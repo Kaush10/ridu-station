@@ -107,8 +107,7 @@ struct EventDetailBody: View {
                     }
                     .padding(.bottom, 3)
                 }
-                EventsSpanBar(share: event.ends > event.starts
-                                ? min(max(now.timeIntervalSince(event.starts) / event.ends.timeIntervalSince(event.starts), 0), 1) : 0)
+                EventsSpanBar(start: event.starts, end: event.ends, now: now)
             }
             .accessibilityElement(children: .combine)
         }
@@ -151,6 +150,10 @@ struct EventClaimControl {
 
 struct EventsSpanBar: View {
     let share: Double
+
+    init(start: Date, end: Date, now: Date) {
+        share = end > start ? min(max(now.timeIntervalSince(start) / end.timeIntervalSince(start), 0), 1) : 0
+    }
 
     var body: some View {
         GeometryReader { box in

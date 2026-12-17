@@ -80,7 +80,7 @@ struct TodayRedrawTests {
     @Test func boardHeadWarningMatchesIndependentDeadlineScans() async throws {
         var inputs = try await openScene(.today).inputs
         let drop = try #require(TodayBoard(inputs).activeNow.doubleDrop)
-        for end in [assaultDeadline.closes, drop.ends] {
+        for end in [assaultDeadline.closes, drop.window.end] {
             for offset in [-urgentWindow - 1, -urgentWindow, -1, 0] {
                 inputs.now = end.addingTimeInterval(offset)
                 let board = TodayBoard(inputs)

@@ -46,6 +46,17 @@ public struct EventsBoard: Hashable, Sendable {
         public let name: String
         public let window: DateInterval
         public let isActive: Bool
+
+        init?(_ event: GameEvent, now: Date, region: ServerRegion) {
+            guard case .doubleDrop(let kind) = event.kind else { return nil }
+            let status = event.window.status(at: now, on: region)
+            guard status != .ended else { return nil }
+            id = event.id
+            drop = kind
+            name = TodayFormat.doubleDropName(kind)
+            window = event.window.interval(on: region)
+            isActive = status == .active
+        }
     }
 
     public struct Code: Hashable, Identifiable, Sendable {
@@ -180,13 +191,8 @@ public struct EventsBoard: Hashable, Sendable {
             .sorted { ($0.starts, $0.name) < ($1.starts, $1.name) }
         nextOpening = upcoming.first(where: \.isClaimable)
 
-        let doubleDrops = inputs.feedEvents.compactMap { event -> DoubleDrop? in
-            guard case .doubleDrop(let drop) = event.kind, event.window.status(at: now, on: region) != .ended else {
-                return nil
-            }
-            return DoubleDrop(id: event.id, drop: drop, name: event.name, window: event.window.interval(on: region),
-                              isActive: event.window.status(at: now, on: region) == .active)
-        }.sorted { $0.window.start < $1.window.start }
+        let doubleDrops = inputs.feedEvents.compactMap { DoubleDrop($0, now: now, region: region) }
+            .sorted { $0.window.start < $1.window.start }
         self.doubleDrops = doubleDrops
 
         activeBanners = (inputs.banners?.content ?? [])

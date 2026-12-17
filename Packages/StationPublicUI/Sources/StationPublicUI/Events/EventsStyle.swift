@@ -65,15 +65,11 @@ enum EventsStyle {
     static let bigKey = PublicTextStyle(17, .bold)
 
     static let faint = Color(hex: 0x6A6E75)
-    static let claimSeam = Color(hex: 0x0D0E10)
     static let activeDrop = Color(hex: 0x6CF58A)
     static let hairline = Color(rgba: 0xFFFFFF0A)
     static let separator = Color(rgba: 0xFFFFFF0D)
     static let foldTint = Color(rgba: 0xFFFFFF05)
     static let secondaryDropInk = Color(hex: 0x5A5D63)
-    static let chargeCellLitBottom = Color(hex: 0xA1A4A9)
-    static let chargeCellMidTop = Color(hex: 0x8A8D92)
-    static let chargeCellMidBottom = Color(hex: 0x4A4D53)
     static let dropSocket = PublicSurface.metalKey(shape: .rounded(12))
 
     static let caughtUpSlab = PublicSurface.slab(shape: .continuous(26))
@@ -135,16 +131,11 @@ struct EventsHairline: View {
 }
 
 struct EventsLamp: View {
-    var lit = true
-
     var body: some View {
         Circle()
-            .fill(lit ? AnyShapeStyle(PublicColor.up)
-                      : AnyShapeStyle(LinearGradient(colors: [PublicColor.bezel, PublicColor.machined, PublicColor.inactiveMetal],
-                                                     startPoint: .top, endPoint: .bottom)))
-            .overlay { if !lit { Circle().strokeBorder(EventsStyle.claimSeam, lineWidth: 1) } }
+            .fill(PublicColor.up)
             .frame(width: 6, height: 6)
-            .background { if lit { Circle().fill(Color(rgba: 0x39D3538C)).frame(width: 6, height: 6).blur(radius: 3) } }
+            .background { Circle().fill(Color(rgba: 0x39D3538C)).frame(width: 6, height: 6).blur(radius: 3) }
             .accessibilityHidden(true)
     }
 }

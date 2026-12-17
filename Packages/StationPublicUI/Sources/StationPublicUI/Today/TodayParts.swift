@@ -33,6 +33,42 @@ struct TodaySectionHeader: View {
     }()
 }
 
+struct TodayArrowLink: View {
+    let title: String
+    let destination: URL
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button {
+            openURL(destination)
+        } label: {
+            HStack(spacing: 3) {
+                Text(title)
+                    .publicText(PublicTextStyle(12, .semibold, color: PublicColor.muted, maxScale: 1))
+                Path { path in
+                    path.move(to: CGPoint(x: 1.5, y: 6.5))
+                    path.addLine(to: CGPoint(x: 6.5, y: 1.5))
+                    path.addLines([CGPoint(x: 2.5, y: 1.5), CGPoint(x: 6.5, y: 1.5), CGPoint(x: 6.5, y: 5.5)])
+                }
+                .stroke(PublicColor.muted, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                .frame(width: 8, height: 8)
+            }
+            .frame(height: 12)
+            .padding(16)
+            .contentShape(Rectangle())
+            .padding(-16)
+        }
+        .buttonStyle(TodayArrowLinkStyle())
+        .accessibilityLabel(title)
+    }
+}
+
+private struct TodayArrowLinkStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.45 : 1)
+    }
+}
+
 struct TodaySlabRow<Socket: View, Trailing: View>: View {
     let title: String
     let detail: String

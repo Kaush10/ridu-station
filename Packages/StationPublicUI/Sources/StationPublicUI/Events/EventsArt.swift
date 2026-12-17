@@ -31,6 +31,15 @@ enum EventsArt: Hashable {
         }
     }
 
+    static func activityIcon(_ kind: EventKind.DoubleDrop) -> URL? {
+        // Area Patrol is the renamed Routine Cleanup and still uses its map icon.
+        let path = switch kind {
+        case .areaPatrol, .routineCleanup: "9/98/Icon_Map_Routine_Cleanup.png"
+        case .combatSimulation: "2/29/Icon_Map_Combat_Simulation.png"
+        }
+        return URL(string: "https://static.wikia.nocookie.net/zenless-zone-zero/images/\(path)/revision/latest")
+    }
+
     static func reward(_ rewards: [String], catalog: PublicCatalog) -> EventsArt {
         for reward in rewards {
             if let url = art(named: reward, catalog: catalog) { return .reward(url) }

@@ -30,7 +30,6 @@ struct TodayPassWell: View {
     @State private var held: Page?
     @State private var sliding = false
     @State private var landings = 0
-    @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if DEBUG || TESTFLIGHT
     @AppStorage(TodayPass.showcaseKey) private var showcaseExtra = 0
@@ -133,7 +132,8 @@ struct TodayPassWell: View {
                     .buttonStyle(PublicChromePressStyle(haptic: PublicHaptics.selection))
                     .accessibilityHidden(true)
                     Spacer(minLength: 0)
-                    storeLink
+                    TodayArrowLink(title: "Store", destination: TodayPass.storeURL)
+                        .accessibilityHint("Opens the top-up store")
                 }
                 .frame(height: 12)
 
@@ -210,31 +210,6 @@ struct TodayPassWell: View {
 
     private func toggleSince() {
         showsSince.toggle()
-    }
-
-    private var storeLink: some View {
-        Button {
-            openURL(TodayPass.storeURL)
-        } label: {
-            HStack(spacing: 3) {
-                Text("Store")
-                    .publicText(PublicTextStyle(12, .semibold, color: PublicColor.muted, maxScale: 1))
-                Path { path in
-                    path.move(to: CGPoint(x: 1.5, y: 6.5))
-                    path.addLine(to: CGPoint(x: 6.5, y: 1.5))
-                    path.addLines([CGPoint(x: 2.5, y: 1.5), CGPoint(x: 6.5, y: 1.5), CGPoint(x: 6.5, y: 5.5)])
-                }
-                .stroke(PublicColor.muted, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-                .frame(width: 8, height: 8)
-            }
-            .frame(height: 12)
-            .padding(16)
-            .contentShape(Rectangle())
-            .padding(-16)
-        }
-        .buttonStyle(TodayStoreLinkStyle())
-        .accessibilityLabel("Store")
-        .accessibilityHint("Opens the top-up store")
     }
 
     private var strip: some View {
@@ -442,13 +417,6 @@ nonisolated enum TodayWellCues {
     static let chipLands = 0.2
     /// After this the card has covered the well and it can reset unseen.
     static let settle = 0.5
-}
-
-/// Held, the Store link dims to 45%.
-private struct TodayStoreLinkStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.45 : 1)
-    }
 }
 
 /// One strip bar in the day-state key: satin claimed, polished or graphite today, graphite to come, a slot otherwise.

@@ -95,6 +95,29 @@ struct EventsWordsTests {
         ])
     }
 
+    @Test func doubleDropTitlesOmitTheBountyPrefixAndUseTheirMapIcons() throws {
+        for event in PublicEventsFeedClient.bundled.events where event.isDoubleDrop {
+            let start = event.window.interval(on: .america).start
+            let card = try #require(EventsBoard.DoubleDrop(event, now: start, region: .america))
+            #expect(!card.name.contains(":"))
+            #expect(card.id == event.id)
+            #expect(card.isActive)
+        }
+        let patrol = try #require(EventsArt.activityIcon(.areaPatrol))
+        let combat = try #require(EventsArt.activityIcon(.combatSimulation))
+        #expect(patrol == EventsArt.activityIcon(.routineCleanup))
+        #expect(patrol != combat)
+    }
+
+    @Test func eventBarMeasuresElapsedTimeAndClampsOutsideTheWindow() {
+        let start = Date(timeIntervalSince1970: 1000)
+        let end = start.addingTimeInterval(100)
+        #expect(EventsSpanBar(start: start, end: end, now: start - 10).share == 0)
+        #expect(EventsSpanBar(start: start, end: end, now: start + 25).share == 0.25)
+        #expect(EventsSpanBar(start: start, end: end, now: end + 10).share == 1)
+        #expect(EventsSpanBar(start: start, end: start, now: start).share == 0)
+    }
+
     @Test func doubleDropsReadActiveAndNext() async throws {
         let (board, now) = try await board(.events)
         #expect(board.doubleDrops.map(\.name) == ["Area Patrol", "Combat Simulation"])

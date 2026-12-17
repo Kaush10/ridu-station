@@ -149,12 +149,6 @@ public struct TodayBoard: Hashable, Sendable {
         }
     }
 
-    public struct DoubleDropCard: Hashable, Sendable {
-        public let drop: EventKind.DoubleDrop
-        public let name: String
-        public let ends: Date
-    }
-
     public struct CodesCard: Hashable, Sendable {
         public let count: Int
         public let polychromes: Int
@@ -164,7 +158,7 @@ public struct TodayBoard: Hashable, Sendable {
         public let toClaim: Int
         public let claimable: Int
         public let rail: [PublicEventRow]
-        public let doubleDrop: DoubleDropCard?
+        public let doubleDrop: EventsBoard.DoubleDrop?
         public let codes: CodesCard?
 
         public var allClaimed: Bool { claimable > 0 && toClaim == 0 }
@@ -198,7 +192,7 @@ public struct TodayBoard: Hashable, Sendable {
 
         let deadlines = inputs.endgameClosingSoon
         let closingSoon = !deadlines.isEmpty || activeNow.rail.contains(where: \.isUrgent)
-        let dropEnds = activeNow.doubleDrop?.ends
+        let dropEnds = activeNow.doubleDrop?.window.end
         headClosingSoon = closingSoon || dropEnds.map { $0 <= now.addingTimeInterval(urgentWindow) } == true
         let dailiesDone = !bulbs.isEmpty && bulbs.allSatisfy(\.isDone)
         lip = switch (isFresh, battery) {
@@ -306,10 +300,9 @@ public struct TodayBoard: Hashable, Sendable {
 
     static func activeNow(_ inputs: PublicInputs) -> ActiveNow {
         let claimable = inputs.activeClaimable
-        let drop = inputs.activeDoubleDrops.compactMap { event -> DoubleDropCard? in
-            guard case .doubleDrop(let drop) = event.kind else { return nil }
-            return DoubleDropCard(drop: drop, name: event.name, ends: event.window.interval(on: inputs.region).end)
-        }.min { $0.ends < $1.ends }
+        let drop = inputs.feedEvents.compactMap { EventsBoard.DoubleDrop($0, now: inputs.now, region: inputs.region) }
+            .filter(\.isActive)
+            .min { $0.window.end < $1.window.end }
         let codes = inputs.newCodes
         let polychromes = codes.flatMap(\.rewards).map { PublicReward($0).polychromes }.reduce(0, +)
         return ActiveNow(toClaim: claimable.count { !$0.isClaimed }, claimable: claimable.count, rail: claimable,

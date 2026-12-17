@@ -38,7 +38,10 @@ struct TodayBoardTests {
         #expect(board.activeNow.rail.map(\.isClaimed) == [false, false, false, false, true, true])
         #expect(board.activeNow.rail.prefix(4).map(\.leadReward) == ["Pom-Pom", "10 Master Tapes", "Opening Act", "Polychromes"])
         #expect(board.activeNow.rail.first?.rewards.count == 4)
-        #expect(board.activeNow.doubleDrop == .init(drop: .areaPatrol, name: "Area Patrol", ends: america(12, 8, 3, 59, 59)))
+        let drop = try #require(board.activeNow.doubleDrop)
+        #expect(drop == station.eventsBoard.doubleDrops.first)
+        #expect(drop.drop == .areaPatrol)
+        #expect(drop.window == DateInterval(start: america(12, 1, 4, 0), end: america(12, 8, 3, 59, 59)))
         #expect(board.activeNow.codes == .init(count: 2, polychromes: 300))
     }
 

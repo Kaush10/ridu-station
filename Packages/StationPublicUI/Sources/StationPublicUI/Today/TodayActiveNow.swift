@@ -19,40 +19,33 @@ struct TodayRailItem: Identifiable, Equatable {
 }
 
 struct TodayActiveNow: View, @MainActor Equatable {
-    let trailingLabel: String?
     let rail: [TodayRailItem]
-    let doubleDrop: TodayBoard.DoubleDropCard?
-    let doubleDropTimeLeft: String?
+    let doubleDrop: EventsBoard.DoubleDrop?
     let codes: TodayCodesCard?
 
     init(active: TodayBoard.ActiveNow, codes: TodayCodesCard?, now: Date) {
-        trailingLabel = if active.claimable > 0 {
-            active.allClaimed ? "All claimed" : "\(active.toClaim) to claim"
-        } else {
-            nil
-        }
         rail = active.rail.map { TodayRailItem($0, now: now) }
         doubleDrop = active.doubleDrop
-        doubleDropTimeLeft = active.doubleDrop.map { TodayFormat.left($0.ends.timeIntervalSince(now)) }
         self.codes = codes
     }
 
     var body: some View {
         if !rail.isEmpty || doubleDrop != nil || codes != nil {
             VStack(alignment: .leading, spacing: 10) {
-                TodaySectionHeader("Active now", trailing: trailingLabel.map { Text($0) })
+                HStack {
+                    TodaySectionHeader("Active now")
+                    TodayEventsLink()
+                        .padding(.trailing, 4)
+                }
                 if !rail.isEmpty {
                     TodayRail(items: rail).equatable()
                 }
-                if doubleDrop != nil || codes != nil {
-                    HStack(spacing: 10) {
-                        if let drop = doubleDrop, let timeLeft = doubleDropTimeLeft {
-                            TodayDoubleDropCard(drop: drop, timeLeft: timeLeft).equatable()
-                        }
-                        if let codes { TodayCodesSlab(card: codes).equatable() }
+                if let drop = doubleDrop {
+                    DoubleDropCard(drop: drop) {
+                        if drop.drop == .areaPatrol { TodayDiscPicksLink() }
                     }
-                    .fixedSize(horizontal: false, vertical: true)
                 }
+                if let codes { TodayCodesSlab(card: codes).equatable() }
             }
         }
     }
@@ -148,54 +141,40 @@ private struct TodayEventCardFace: View, @MainActor Equatable {
     private static let detailStyle = PublicTextStyle(13, tabular: true, color: PublicColor.detail)
 }
 
-/// Area Patrol drops discs, so it points to Agents' disc picks.
-private struct TodayDoubleDropCard: View, @MainActor Equatable {
-    let drop: TodayBoard.DoubleDropCard
-    let timeLeft: String
+private struct TodayEventsLink: View {
+    @Environment(\.publicLinkScheme) private var linkScheme
+
+    var body: some View {
+        TodayArrowLink(title: "Events", destination: PublicLink.url(to: .events, scheme: linkScheme))
+            .accessibilityHint("Opens Events")
+    }
+}
+
+private struct TodayDiscPicksLink: View {
     @State private var openings = 0
     @Environment(\.openURL) private var openURL
     @Environment(\.publicLinkScheme) private var linkScheme
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.drop == rhs.drop && lhs.timeLeft == rhs.timeLeft
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("2×").publicText(Self.figure)
-                Text(TodayFormat.doubleDropName(drop.drop)).publicText(PublicType.rowTitle).lineLimit(1)
-                Text("Drops doubled · \(timeLeft) left")
-                    .publicText(PublicTextStyle(13, tabular: true, color: PublicColor.detail))
-                    .lineLimit(1)
+        Button {
+            openings += 1
+            openURL(PublicLink.url(to: .agents, scheme: linkScheme))
+        } label: {
+            HStack {
+                Text("Disc picks in Agents").publicText(PublicTextStyle(13, .medium, color: PublicColor.figureDim))
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .fixedPublicFont(.symbol(11, .semibold))
+                    .foregroundStyle(PublicColor.faint)
             }
-            Spacer(minLength: 12)
-            if drop.drop == .areaPatrol {
-                Button {
-                    openings += 1
-                    openURL(PublicLink.url(to: .agents, scheme: linkScheme))
-                } label: {
-                    HStack {
-                        Text("Disc picks in Agents").publicText(PublicTextStyle(13, .medium, color: PublicColor.figureDim))
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.right")
-                            .fixedPublicFont(.symbol(11, .semibold))
-                            .foregroundStyle(PublicColor.faint)
-                    }
-                    .padding(.top, 10)
-                    .overlay(alignment: .top) { Rectangle().fill(PublicColor.hairline).frame(height: 1) }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .sensoryFeedback(PublicHaptics.glassKey, trigger: openings)
-            }
+            .frame(minHeight: PublicMetric.tap)
+            .overlay(alignment: .top) { Rectangle().fill(PublicColor.hairline).frame(height: 1) }
+            .padding(.horizontal, 16)
+            .contentShape(Rectangle())
         }
-        .padding(EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 14))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background { TodaySurfaces.slabBacking }
+        .buttonStyle(.plain)
+        .sensoryFeedback(PublicHaptics.glassKey, trigger: openings)
     }
-
-    static let figure = PublicTextStyle(30, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
 }
 
 /// A preview of the codes drawer, in every state. The drawer owns redeeming, so a tap here only ever opens it.
@@ -219,11 +198,11 @@ private struct TodayCodesSlab: View, @MainActor Equatable {
                     if card.polychromes > 0 {
                         HStack(spacing: 7) {
                             PolychromeGlyph().frame(width: 26, height: 26)
-                            PublicFigure(TodayFormat.number(card.polychromes), style: TodayDoubleDropCard.figure)
+                            PublicFigure(TodayFormat.number(card.polychromes), style: EventsStyle.bundleFigure)
                         }
                         Text("\(card.titleCount) \(card.title)").publicText(PublicType.rowTitle).lineLimit(1)
                     } else {
-                        PublicFigure("\(card.titleCount)", style: TodayDoubleDropCard.figure)
+                        PublicFigure("\(card.titleCount)", style: EventsStyle.bundleFigure)
                         Text(card.title).publicText(PublicType.rowTitle).lineLimit(1)
                     }
                     status
