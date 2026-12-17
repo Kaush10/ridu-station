@@ -136,11 +136,9 @@ public struct EventsBoard: Hashable, Sendable {
     public let version: Version?
     public let versionCover: URL?
     public let lip: LipTone
-    public let leadEvent: PublicEventRow?
     public let toClaim: [PublicEventRow]
     public let claimed: [PublicEventRow]
     public let runningNow: [PublicEventRow]
-    public let activeCount: Int
     public let endingSoon: [PublicEventRow]
     public let nextOpening: PublicEventRow?
     public let doubleDrops: [DoubleDrop]
@@ -170,15 +168,7 @@ public struct EventsBoard: Hashable, Sendable {
         claimed = active.filter(\.isClaimed)
         endingSoon = toClaim.filter(\.isUrgent)
 
-        let allRunning = inputs.activeRunning
-        activeCount = allRunning.count
-        let lead = active.filter { $0.cover != nil }
-            .max { $0.ends.timeIntervalSince($0.starts) < $1.ends.timeIntervalSince($1.starts) }
-            ?? active.first ?? allRunning.first
-        leadEvent = lead
-        let otherRunning = allRunning.filter { $0.id != lead?.id }
-        let pool = otherRunning.isEmpty ? allRunning : otherRunning
-        runningNow = pool.sorted { lhs, rhs in
+        runningNow = inputs.activeRunning.sorted { lhs, rhs in
             let lhsHasArt = lhs.cover != nil ? 0 : 1
             let rhsHasArt = rhs.cover != nil ? 0 : 1
             if lhsHasArt != rhsHasArt { return lhsHasArt < rhsHasArt }

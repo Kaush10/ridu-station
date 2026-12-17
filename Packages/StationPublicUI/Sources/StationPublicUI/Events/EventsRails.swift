@@ -30,7 +30,6 @@ private struct EventsRailCaption<Content: View>: View {
 
 struct EventsRunningNowSection: View {
     let events: [PublicEventRow]
-    let activeCount: Int
     let now: Date
     let catalog: PublicCatalog
     let companion: PublicCompanionState
@@ -39,25 +38,22 @@ struct EventsRunningNowSection: View {
     var onOpen: (PublicEventRow) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            EventsSectionHeader(title: "Running now", count: "\(activeCount) active")
-                .padding(.horizontal, PublicMetric.gutter)
-            ScrollView(.horizontal) {
-                EventsRail {
-                    ForEach(events) { event in
-                        Button { onOpen(event) } label: {
-                            card(event)
-                        }
-                        .buttonStyle(EventsPressStyle(feel: PublicHaptics.metalKey))
-                        .accessibilityElement(children: .combine)
-                        .accessibilityHint("Opens the event")
+        ScrollView(.horizontal) {
+            EventsRail {
+                ForEach(events) { event in
+                    Button { onOpen(event) } label: {
+                        card(event)
                     }
+                    .buttonStyle(EventsPressStyle(feel: PublicHaptics.metalKey))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Opens the event")
                 }
-                .padding(.horizontal, PublicMetric.gutter)
             }
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
+            .padding(.horizontal, PublicMetric.gutter)
         }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .accessibilityLabel("Running now")
     }
 
     private func card(_ event: PublicEventRow) -> some View {

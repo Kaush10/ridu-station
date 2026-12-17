@@ -32,77 +32,62 @@ struct EventsScreen: View {
                              expanded: true, onPick: pick)
         } content: {
             VStack(alignment: .leading, spacing: 36) {
-                if board.allClaimed {
-                    EventsAllCaughtUpSlab(
-                        board: board,
-                        now: inputs.now,
-                        format: format,
-                        companion: station.inputs.companion,
-                        remoteArt: station.inputs.remoteArt,
-                        onSelectNextUp: openNextUp,
-                        onShowClaimed: {
-                            withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) {
-                                showAllClaimedList.toggle()
-                            }
+                VStack(alignment: .leading, spacing: 20) {
+                    if !board.runningNow.isEmpty {
+                        EventsRunningNowSection(
+                            events: board.runningNow,
+                            now: inputs.now,
+                            catalog: inputs.catalog,
+                            companion: station.inputs.companion,
+                            fallbackCover: versionArt,
+                            remoteArt: station.inputs.remoteArt
+                        ) { row in
+                            navigation.present(.event(row.id), on: .events)
                         }
-                    )
-                    .padding(.horizontal, PublicMetric.gutter)
-                    .padding(.top, 38)
+                        EventsHairline()
+                            .padding(.horizontal, PublicMetric.gutter)
+                    }
 
-                    if showAllClaimedList, !board.claimed.isEmpty {
-                        claimedUnfold(board: board, now: inputs.now, format: format, catalog: inputs.catalog)
-                            .transition(.opacity)
+                    if board.allClaimed {
+                        EventsAllCaughtUpSlab(
+                            board: board,
+                            now: inputs.now,
+                            format: format,
+                            companion: station.inputs.companion,
+                            remoteArt: station.inputs.remoteArt,
+                            onSelectNextUp: openNextUp,
+                            onShowClaimed: {
+                                withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) {
+                                    showAllClaimedList.toggle()
+                                }
+                            }
+                        )
+                        .padding(.horizontal, PublicMetric.gutter)
+                        .padding(.top, 24)
+
+                        if showAllClaimedList, !board.claimed.isEmpty {
+                            claimedUnfold(board: board, now: inputs.now, format: format, catalog: inputs.catalog)
+                                .transition(.opacity)
+                        }
+                    } else {
+                        EventsClaimSection(
+                            board: board,
+                            now: inputs.now,
+                            format: format,
+                            catalog: inputs.catalog,
+                            companion: station.inputs.companion,
+                            remoteArt: station.inputs.remoteArt,
+                            feedPending: inputs.events == nil,
+                            landing: landing
+                        ) { row in
+                            navigation.present(.event(row.id), on: .events)
+                        }
+                        .zIndex(-1)
                     }
                 }
-
-                if let lead = board.leadEvent {
-                    EventsLeadPosterCard(
-                        event: lead,
-                        board: board,
-                        now: inputs.now,
-                        format: format,
-                        catalog: inputs.catalog,
-                        companion: station.inputs.companion,
-                        remoteArt: station.inputs.remoteArt
-                    ) {
-                        navigation.present(.event(lead.id), on: .events)
-                    }
-                    .padding(.horizontal, PublicMetric.gutter)
-                    .padding(.top, board.allClaimed ? 0 : 20)
-                }
-
-                if !board.allClaimed {
-                    EventsClaimSection(
-                        board: board,
-                        now: inputs.now,
-                        format: format,
-                        catalog: inputs.catalog,
-                        companion: station.inputs.companion,
-                        remoteArt: station.inputs.remoteArt,
-                        feedPending: inputs.events == nil,
-                        landing: landing
-                    ) { row in
-                        navigation.present(.event(row.id), on: .events)
-                    }
-                    .padding(.top, board.leadEvent == nil ? 20 : 0)
-                    .zIndex(-1)
-                }
+                .padding(.top, 20)
 
                 EventsCodesSection(codes: board.codes) { navigation.present(.codes, on: .events) }
-
-                if !board.runningNow.isEmpty {
-                    EventsRunningNowSection(
-                        events: board.runningNow,
-                        activeCount: board.activeCount,
-                        now: inputs.now,
-                        catalog: inputs.catalog,
-                        companion: station.inputs.companion,
-                        fallbackCover: versionArt,
-                        remoteArt: station.inputs.remoteArt
-                    ) { row in
-                        navigation.present(.event(row.id), on: .events)
-                    }
-                }
 
                 if !board.doubleDrops.isEmpty {
                     EventsDoubleDropsSection(drops: board.doubleDrops, version: board.version, now: inputs.now, format: format)
@@ -139,7 +124,7 @@ struct EventsScreen: View {
             Color.clear.frame(height: 40)
         }
         .scrollPosition($position)
-        // The caught-up slab opens at the top of the page, above where the last row was ticked.
+        // Bring the caught-up slab back into view after the last tick.
         .onChange(of: landing.hasFinished) { _, finished in
             guard finished else { return }
             withAnimation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion)) {

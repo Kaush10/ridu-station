@@ -365,13 +365,12 @@ struct EventsCeremonyTests {
         }
     }
 
-    @Test func eventsBoardExposesLeadPosterRailsAndExcludesShopEventsFromClaimList() async throws {
+    @Test func eventsRailIncludesEveryRunningEventAndClaimsExcludeShopEvents() async throws {
         let station = try await openScene(.events)
         let board = EventsBoard(station.inputs)
 
-        #expect(board.leadEvent?.name == "Lost in a Theatrical Dream")
-        #expect(!board.runningNow.isEmpty)
-        #expect(board.activeCount >= board.runningNow.count)
+        #expect(board.runningNow.map(\.id).sorted() == station.inputs.activeRunning.map(\.id).sorted())
+        #expect(board.runningNow.contains { $0.name == "Lost in a Theatrical Dream" })
         #expect(board.activeBanners.map(\.name) == ["Champion's Return", "Frostbound Blade"])
 
         let allClaimed = EventsBoard(try await openScene(.eventsAllClaimed).inputs)

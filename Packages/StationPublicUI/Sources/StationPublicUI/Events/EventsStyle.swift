@@ -31,10 +31,6 @@ enum EventsStyle {
     static let ruler = PublicTextStyle(11, tabular: true, color: PublicColor.muted, maxScale: 1.2)
 
     static let posterKicker = PublicTextStyle(11, .bold, tracking: 0.14, color: PublicColor.text, maxScale: 1.2)
-    static let posterTitle = PublicTextStyle(21, .bold, tracking: -0.01, maxScale: 1.3)
-    static let posterFigure = PublicTextStyle(28, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
-    static let posterUnit = PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.2)
-    static let pillLabel = PublicTextStyle(12, .semibold, maxScale: 1.2)
     static let allClearTitle = PublicTextStyle(26, .bold, tracking: -0.01, maxScale: 1.25)
     static let allClearSubtitle = PublicTextStyle(14, color: PublicColor.detail, maxScale: 1.3)
     static let nextUpKicker = PublicTextStyle(11, .bold, tracking: 0.14, color: PublicColor.muted, maxScale: 1.2)
@@ -74,14 +70,13 @@ enum EventsStyle {
     static let hairline = Color(rgba: 0xFFFFFF0A)
     static let separator = Color(rgba: 0xFFFFFF0D)
     static let foldTint = Color(rgba: 0xFFFFFF05)
-    static let scrimDark = Color(hex: 0x1C1D20)
     static let secondaryDropInk = Color(hex: 0x5A5D63)
     static let chargeCellLitBottom = Color(hex: 0xA1A4A9)
     static let chargeCellMidTop = Color(hex: 0x8A8D92)
     static let chargeCellMidBottom = Color(hex: 0x4A4D53)
     static let dropSocket = PublicSurface.metalKey(shape: .rounded(12))
 
-    static let leadPosterSlab = PublicSurface.slab(shape: .continuous(26))
+    static let caughtUpSlab = PublicSurface.slab(shape: .continuous(26))
 
     static let railPosterCard = PublicSurface(
         shape: .continuous(22),
@@ -93,12 +88,6 @@ enum EventsStyle {
         shape: .continuous(20),
         paints: [.vertical([(0x2C2E32FF, 0), (0x232528FF, 0.46), (0x1C1D20FF, 1)])],
         shadows: [.inset(0, 1, 0, 0, 0xFFFFFF33), .inset(0, 0, 0, 1, 0xFFFFFF14), .outer(0, 0, 0, 1, 0x000000FF)]
-    )
-
-    static let rewardPill = PublicSurface(
-        shape: .capsule,
-        paints: [.vertical([(0x3A3D42FF, 0), (0x26282CFF, 0.55), (0x1D1F22FF, 1)])],
-        shadows: [.inset(0, 1, 0, 0, 0xFFFFFF2E), .inset(0, 0, 0, 1, 0xFFFFFF1A), .outer(0, 0, 0, 1, 0x000000FF)]
     )
 
     static let boosterSocket = PublicSurface(
