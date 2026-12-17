@@ -22,23 +22,6 @@ struct Well<Content: View>: View {
     }
 }
 
-/// A small uppercase label above a reading.
-struct Kicker: View {
-    let text: String
-
-    init(_ text: String) {
-        self.text = text
-    }
-
-    var body: some View {
-        Text(text.uppercased())
-            .font(WatchType.kicker)
-            .tracking(0.6)
-            .foregroundStyle(WatchColor.muted)
-            .lineLimit(1)
-    }
-}
-
 /// One meter as a slim bar; an unread meter stays dark rather than reading zero.
 struct MeterBar: View {
     let fraction: Double?
@@ -63,11 +46,11 @@ struct UnsyncedPage: View {
             Image(systemName: "iphone.radiowaves.left.and.right")
                 .font(WatchType.hero)
                 .foregroundStyle(WatchColor.phosphor)
-            Text("Open Ridu Station on iPhone")
+            Text("Open Ridu on iPhone")
                 .font(WatchType.action)
                 .foregroundStyle(WatchColor.text)
                 .multilineTextAlignment(.center)
-            Text("Battery, dailies and deadlines sync here.")
+            Text("Waiting for sync")
                 .font(WatchType.caption)
                 .foregroundStyle(WatchColor.detail)
                 .multilineTextAlignment(.center)

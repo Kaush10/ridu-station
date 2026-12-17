@@ -40,6 +40,24 @@ final class FakeWatchTransport: WatchSessionTransport {
 }
 
 struct WatchCompanionBridgeTests {
+    @Test func finishesAndCurrentResultsTravelTogetherAndARefundRevokesTheFinish() async throws {
+        let station = try await openScene(.today)
+        var snapshot = WatchStationSnapshot.build(from: station.inputs)
+        snapshot.finishesUnlocked = true
+        snapshot.revision = 1
+        let delivered = try WatchWire.snapshot(in: WatchWire.applicationContext(snapshot))
+        #expect(delivered.results?.assault?.stars == 6)
+        #expect(delivered.results?.shiyu?.rating == .s)
+        #expect(delivered.finishesUnlocked == true)
+        var state = WatchStationState(snapshot: delivered)
+        snapshot.finishesUnlocked = false
+        snapshot.revision = 2
+        _ = state.receive(try WatchWire.snapshot(in: WatchWire.applicationContext(snapshot)))
+        _ = state.receive(delivered)
+        #expect(state.snapshot?.finishesUnlocked == false)
+        #expect(state.snapshot?.results == delivered.results)
+    }
+
     @Test func aClaimFromAnotherUIDDoesNotSignTheActiveProxy() async throws {
         let signs = Mutex(0)
         let (station, watch) = try watchStation(.todayCheckIn) { request in

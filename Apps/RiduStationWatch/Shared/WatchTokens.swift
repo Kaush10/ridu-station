@@ -4,6 +4,10 @@ import SwiftUI
 /// OLED black, anodized charcoal wells and one phosphor accent, with amber and red reserved for warnings.
 nonisolated enum WatchColor {
     static let ground = Color.black
+    static let lime = Color(rgb: 0xDAFF38)
+    static let steel = Color(rgb: 0xD2D6DE)
+    static let ice = Color(rgb: 0x96D3FF)
+    static let orange = Color(rgb: 0xFF603A)
     static let well = Color(rgb: 0x16171A)
     static let wellRim = Color(rgb: 0xFFFFFF, 0.08)
     static let wellLip = Color(rgb: 0xFFFFFF, 0.05)
@@ -42,13 +46,13 @@ nonisolated enum WatchMotion {
 
 /// The one color a reading wears.
 nonisolated enum WatchTone: Hashable {
-    case accent, amber, red
+    case accent, amber, full
 
     init(_ level: WatchStationSnapshot.Battery.Level) {
         self = switch level {
         case .charging: .accent
         case .nearCap: .amber
-        case .full, .overflow: .red
+        case .full, .overflow: .full
         }
     }
 
@@ -56,7 +60,7 @@ nonisolated enum WatchTone: Hashable {
         switch self {
         case .accent: WatchColor.phosphor
         case .amber: WatchColor.amber
-        case .red: WatchColor.red
+        case .full: WatchColor.ice
         }
     }
 }
@@ -66,4 +70,12 @@ private extension Color {
         self.init(.sRGB, red: Double(rgb >> 16 & 0xFF) / 255, green: Double(rgb >> 8 & 0xFF) / 255,
                   blue: Double(rgb & 0xFF) / 255, opacity: opacity)
     }
+}
+enum MarkInk {
+    static let gold = [Color(rgb: 0xF4F22A), Color(rgb: 0xF6B819), Color(rgb: 0xEA7C12)]
+    static let steel = [Color(rgb: 0x9DA0A6), Color(rgb: 0x84878D), Color(rgb: 0x666970)]
+    static let channel = Color(rgb: 0x0E0F12)
+    static let green = WatchColor.phosphor
+    static let blue = Color(rgb: 0xBFCEF6)
+    static func font(_ size: CGFloat) -> Font { Font.system(size: size, weight: .black).italic() }
 }

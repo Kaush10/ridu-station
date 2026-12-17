@@ -44,6 +44,9 @@ public final class WatchCompanionBridge: WatchSessionHandler {
         let changes = Observations<Void, Never>.untilFinished { [weak station] in
             guard let station else { return .finish }
             _ = station.inputs
+            #if os(iOS)
+            _ = StationIconStore.shared.craft
+            #endif
             return .next(())
         }
         Task { [weak self] in
@@ -122,6 +125,14 @@ public final class WatchCompanionBridge: WatchSessionHandler {
         let previous = published ?? transport.flatMap { try? WatchWire.snapshot(in: $0.applicationContext) }
         var snapshot = offer.snapshot.keepingUnread(from: previous, eventsKnown: offer.eventsKnown,
                                                     preserveCheckIn: offer.isLinked)
+        if let uid = snapshot.uid, snapshot.dailies?.checkInSignedToday == true, let station {
+            let library = WidgetLibrary(folder: station.services.storeFolder)
+            snapshot.checkedInArt = library.watchArt(for: uid)
+            if snapshot.checkedInArt != nil {
+                snapshot.revision = (previous?.revision ?? 0) + 1
+                if (try? WatchWire.applicationContext(snapshot)) == nil { snapshot.checkedInArt = nil }
+            }
+        }
         if let previous, let revision = previous.revision, snapshot.hasSameContent(as: previous) {
             snapshot.revision = revision
         } else {

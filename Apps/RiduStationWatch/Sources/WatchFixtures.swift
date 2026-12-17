@@ -3,7 +3,7 @@ import Foundation
 import StationCore
 
 /// Launch states for Simulator QA without a paired iPhone: `RIDU_WATCH_FIXTURE=unclaimed|offline|claimed|capped|empty`,
-/// optionally opened on `RIDU_WATCH_PAGE=today|weeklies|timers`.
+/// optionally opened on `RIDU_WATCH_PAGE=today|weeklies|endgame`.
 enum WatchFixture: String {
     case unclaimed, offline, claimed, capped, empty
 

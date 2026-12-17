@@ -200,6 +200,7 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
 
     public var results: PublicWidgetSnapshot.Endgame?
     public var finishesUnlocked: Bool?
+    public var checkedInArt: Data?
     public var isEstimate: Bool?
     public let schemaVersion: Int
     public var revision: UInt64?

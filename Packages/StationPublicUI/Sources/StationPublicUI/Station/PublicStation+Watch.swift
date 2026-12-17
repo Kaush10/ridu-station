@@ -70,7 +70,7 @@ extension WatchStationSnapshot {
         let today = inputs.today
         let canClaim = inputs.account.isLinked && inputs.gate.allowsBackgroundRead(at: now)
             && inputs.checkIn?.signedToday != true
-        return WatchStationSnapshot(
+        var snapshot = WatchStationSnapshot(
             syncedAt: now,
             proxyName: inputs.account.role?.nickname,
             region: inputs.region,
@@ -89,6 +89,12 @@ extension WatchStationSnapshot {
                 weeklyResetsAt: inputs.uid.map { _ in clock.nextWeeklyReset(after: now) }),
             timers: deadlines(from: inputs),
             uid: inputs.uid)
+        snapshot.results = inputs.uid.flatMap { PublicWidgetSnapshot.results(of: $0, in: inputs.archive) }
+        if case .paused = inputs.gate { snapshot.isEstimate = true }
+        #if os(iOS)
+        snapshot.finishesUnlocked = StationIconStore.shared.craft.collections.contains(.finishes)
+        #endif
+        return snapshot
     }
 
     private static func deadlines(from inputs: PublicInputs) -> [Deadline] {
@@ -103,11 +109,8 @@ extension WatchStationSnapshot {
             return Deadline(kind: .deadlyAssault(stars: cycle.isTracked ? stars : nil, maxStars: AssaultCycle.maxStars),
                             title: "Deadly Assault", closesAt: cycle.closes)
         }.first
-        // Running double drops take event rows first, then the unclaimed events ending soonest.
         let drops = inputs.activeDoubleDrops.map(inputs.row).sorted { $0.ends < $1.ends }
             .map { Deadline(kind: .doubleDrop, title: $0.name, closesAt: $0.ends) }
-        let events = inputs.activeClaimable.filter { !$0.isClaimed }.sorted { $0.ends < $1.ends }
-            .map { Deadline(kind: .event, title: $0.name, closesAt: $0.ends) }
-        return [shiyu, assault].compactMap { $0 } + (drops + events).prefix(eventLimit)
+        return [shiyu, assault].compactMap { $0 } + drops.prefix(eventLimit)
     }
 }
