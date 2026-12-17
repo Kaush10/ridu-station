@@ -210,3 +210,12 @@ enum CompanionURL {
         URL(string: text).flatMap(https)
     }
 }
+
+extension CatalogAgent {
+    public func mindscapeURL(session: URLSession = .shared) async throws -> URL? {
+        let wiki = MediaWikiClient(session: session, apiURL: MediaWikiClient.apiURL)
+        if let image = try await wiki.imageURL("Mindscape \(fullName) Full.png") { return image }
+        guard name != fullName else { return nil }
+        return try await wiki.imageURL("Mindscape \(name) Full.png")
+    }
+}
