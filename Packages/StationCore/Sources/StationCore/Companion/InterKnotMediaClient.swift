@@ -8,10 +8,17 @@ public struct InterKnotTicket: Hashable, Codable, Sendable {
 }
 
 public struct InterKnotMediaClient: Sendable {
+    private enum DownloadOutcome: Sendable {
+        case data(Data)
+        case negativeFailure
+        case transientFailure
+    }
+
     private let wiki: MediaWikiClient
     private let cache: CompanionCache<InterKnotTicket>
     private let cutouts: InterKnotTicketCutoutCache
     private let preprocessedCutoutBaseURL: URL?
+    private let retryPolicy: CompanionRetryPolicy
     private let now: @Sendable () -> Date
 
     public init(cacheDirectory: URL = .cachesDirectory.appending(path: "StationCore", directoryHint: .isDirectory),
@@ -25,9 +32,39 @@ public struct InterKnotMediaClient: Sendable {
     public init(cacheDirectory: URL = .cachesDirectory.appending(path: "StationCore", directoryHint: .isDirectory),
                 session: URLSession = .shared, apiURL: URL = URL(string: "https://zenless-zone-zero.fandom.com/api.php")!,
                 preprocessedCutoutBaseURL: URL?, now: @escaping @Sendable () -> Date = { Date() }) {
-        wiki = MediaWikiClient(session: session, apiURL: apiURL)
-        cache = CompanionCache(directory: cacheDirectory, namespace: "inter-knot-ticket-v1", freshFor: 86_400, now: now)
-        cutouts = InterKnotTicketCutoutCache(directory: cacheDirectory)
+        self.init(
+            cacheDirectory: cacheDirectory,
+            session: session,
+            apiURL: apiURL,
+            preprocessedCutoutBaseURL: preprocessedCutoutBaseURL,
+            retryPolicy: .default,
+            maxDiskBytes: CompanionCacheLimits.mediaMaxDiskBytes,
+            negativeCacheTTL: CompanionCacheLimits.defaultNegativeCacheTTL,
+            maxConcurrentLoads: CompanionCacheLimits.defaultMaxConcurrentLoads,
+            now: now
+        )
+    }
+
+    init(cacheDirectory: URL,
+         session: URLSession,
+         apiURL: URL,
+         preprocessedCutoutBaseURL: URL?,
+         retryPolicy: CompanionRetryPolicy,
+         maxDiskBytes: Int,
+         negativeCacheTTL: TimeInterval,
+         maxConcurrentLoads: Int,
+         now: @escaping @Sendable () -> Date) {
+        self.retryPolicy = retryPolicy
+        wiki = MediaWikiClient(session: session, apiURL: apiURL, retryPolicy: retryPolicy)
+        cache = CompanionCache(directory: cacheDirectory, namespace: "inter-knot-ticket-v1", freshFor: 86_400,
+                               negativeCacheTTL: negativeCacheTTL, maxConcurrentLoads: maxConcurrentLoads, now: now)
+        cutouts = InterKnotTicketCutoutCache(
+            directory: cacheDirectory,
+            maxDiskBytes: maxDiskBytes,
+            negativeCacheTTL: negativeCacheTTL,
+            maxConcurrentLoads: maxConcurrentLoads,
+            now: now
+        )
         self.preprocessedCutoutBaseURL = preprocessedCutoutBaseURL.flatMap(CompanionURL.https)
         self.now = now
     }
@@ -36,19 +73,51 @@ public struct InterKnotMediaClient: Sendable {
     public func cutout(at date: Date? = nil, clock: GameClock) async -> Data? {
         let ticket = InterKnotTicketCatalog.ticket(at: date ?? now(), clock: clock)
         return await cutouts.data(for: ticket) {
-            if let base = preprocessedCutoutBaseURL, let data = await download(base.appending(path: ticket.stem + ".png")) {
-                if InterKnotTicketCutoutProcessor.matchesCutout(data, for: ticket) { return data }
-                StationLog.record(.media(.ticketCutoutInvalid))
+            var sawTransientFailure = false
+            if let base = preprocessedCutoutBaseURL {
+                switch await download(base.appending(path: ticket.stem + ".png")) {
+                case .data(let data):
+                    if InterKnotTicketCutoutProcessor.matchesCutout(data, for: ticket) {
+                        return .success(data)
+                    }
+                    StationLog.record(.media(.ticketCutoutInvalid))
+                case .negativeFailure:
+                    break
+                case .transientFailure:
+                    sawTransientFailure = true
+                }
             }
-            if let processed = await downloadOriginal(ticket.sourceImage, for: ticket) {
-                return processed
+            switch await downloadOriginal(ticket.sourceImage, for: ticket) {
+            case .data(let processed):
+                return .success(processed)
+            case .negativeFailure:
+                break
+            case .transientFailure:
+                sawTransientFailure = true
             }
             let file = "Inter-Knot_Membership_" + ticket.sourceFile
-            guard let fallback = try? await wiki.imageURL(file) else {
+            let fallback: URL?
+            do {
+                fallback = try await wiki.imageURL(file)
+            } catch {
                 if !Task.isCancelled { StationLog.record(.media(.ticketLookupFailed)) }
-                return nil
+                if error is CancellationError || !CompanionCacheLimits.defaultShouldNegativeCache(error) {
+                    sawTransientFailure = true
+                }
+                return sawTransientFailure ? .transientFailure : .negativeFailure
             }
-            return await downloadOriginal(fallback, for: ticket)
+            guard let fallback else {
+                if !Task.isCancelled { StationLog.record(.media(.ticketLookupFailed)) }
+                return sawTransientFailure ? .transientFailure : .negativeFailure
+            }
+            switch await downloadOriginal(fallback, for: ticket) {
+            case .data(let processed):
+                return .success(processed)
+            case .negativeFailure:
+                return sawTransientFailure ? .transientFailure : .negativeFailure
+            case .transientFailure:
+                return .transientFailure
+            }
         }
     }
 
@@ -74,55 +143,227 @@ public struct InterKnotMediaClient: Sendable {
         }
     }
 
-    private func downloadOriginal(_ url: URL, for ticket: InterKnotTicketCatalog.Ticket) async -> Data? {
-        let original = url.appending(queryItems: [.init(name: "format", value: "original")])
-        guard let data = await download(original) else { return nil }
-        guard let cutout = InterKnotTicketCutoutProcessor.process(data, for: ticket) else {
-            StationLog.record(.media(.ticketCutoutFailed))
-            return nil
-        }
-        return cutout
+    public func purgeMemoryCache() async {
+        await cache.purgeMemoryCache()
+        await cutouts.purgeMemoryCache()
     }
 
-    private func download(_ url: URL) async -> Data? {
-        var request = URLRequest(url: url, timeoutInterval: 15)
+    public func diskUsageBytes() async -> Int {
+        await cache.diskUsageBytes() + cutouts.diskUsageBytes()
+    }
+
+    private func downloadOriginal(_ url: URL, for ticket: InterKnotTicketCatalog.Ticket) async -> DownloadOutcome {
+        let original = url.appending(queryItems: [.init(name: "format", value: "original")])
+        switch await download(original) {
+        case .data(let data):
+            guard let cutout = InterKnotTicketCutoutProcessor.process(data, for: ticket) else {
+                StationLog.record(.media(.ticketCutoutFailed))
+                return .negativeFailure
+            }
+            return .data(cutout)
+        case .negativeFailure:
+            return .negativeFailure
+        case .transientFailure:
+            return .transientFailure
+        }
+    }
+
+    private func download(_ url: URL) async -> DownloadOutcome {
+        guard let https = CompanionURL.https(url) else { return .negativeFailure }
+        var request = URLRequest(url: https, timeoutInterval: 15)
         request.httpShouldHandleCookies = false
         request.setValue("image/png", forHTTPHeaderField: "Accept")
         request.setValue("StationCore/1.0 (Zenless Zone Zero public data client)", forHTTPHeaderField: "User-Agent")
         do {
-            return try await CatalogHTTP.get(request, session: wiki.session)
-        } catch {
-            if !Task.isCancelled, error != .transport(.cancelled) {
+            let (bytes, response) = try await CompanionHTTP.data(
+                for: request,
+                session: wiki.session,
+                retryPolicy: retryPolicy
+            )
+            guard response.url.flatMap(CompanionURL.https) != nil else {
+                StationLog.record(.media(.ticketDownloadFailed))
+                return .negativeFailure
+            }
+            let format = try CompanionMediaValidator.validateImage(
+                bytes: bytes,
+                response: response,
+                maxBytes: CompanionMediaValidator.defaultMaxAssetBytes
+            )
+            guard format == .png else {
+                StationLog.record(.media(.ticketDownloadFailed))
+                return .negativeFailure
+            }
+            return .data(bytes)
+        } catch is CancellationError {
+            return .transientFailure
+        } catch let error as CompanionAssetError {
+            if !Task.isCancelled {
                 StationLog.record(.media(.ticketDownloadFailed))
             }
-            return nil
+            return CompanionCacheLimits.defaultShouldNegativeCache(error) ? .negativeFailure : .transientFailure
+        } catch {
+            if !Task.isCancelled {
+                StationLog.record(.media(.ticketDownloadFailed))
+            }
+            return .transientFailure
         }
     }
 }
 
+private enum CutoutLoadResult: Sendable {
+    case success(Data)
+    case negativeFailure
+    case transientFailure
+}
+
 private actor InterKnotTicketCutoutCache {
     private let directory: URL
+    private let maxDiskBytes: Int
+    private let negativeCacheTTL: TimeInterval
+    private let limiter: CompanionLoadLimiter
+    private let now: @Sendable () -> Date
     private var pending: [String: Task<Data?, Never>] = [:]
+    private var negativeFailures: [String: Date] = [:]
 
-    init(directory: URL) {
+    init(directory: URL,
+         maxDiskBytes: Int = CompanionCacheLimits.mediaMaxDiskBytes,
+         negativeCacheTTL: TimeInterval = CompanionCacheLimits.defaultNegativeCacheTTL,
+         maxConcurrentLoads: Int = CompanionCacheLimits.defaultMaxConcurrentLoads,
+         now: @escaping @Sendable () -> Date = { Date() }) {
         self.directory = directory.appending(path: "InterKnotTickets/v1", directoryHint: .isDirectory)
+        self.maxDiskBytes = max(0, maxDiskBytes)
+        self.negativeCacheTTL = max(0, negativeCacheTTL)
+        self.limiter = CompanionLoadLimiter(limit: maxConcurrentLoads)
+        self.now = now
     }
 
-    func data(for ticket: InterKnotTicketCatalog.Ticket, load: @Sendable @escaping () async -> Data?) async -> Data? {
+    func data(for ticket: InterKnotTicketCatalog.Ticket,
+              load: @Sendable @escaping () async -> CutoutLoadResult) async -> Data? {
         let stem = ticket.stem
         if let task = pending[stem] { return await task.value }
         let url = directory.appending(path: stem + ".png")
-        if let cached = try? Data(contentsOf: url), InterKnotTicketCutoutProcessor.matchesCutout(cached, for: ticket) {
+        if let cached = try? Data(contentsOf: url),
+           CompanionMediaValidator.format(of: cached) == .png,
+           InterKnotTicketCutoutProcessor.matchesCutout(cached, for: ticket) {
+            try? FileManager.default.setAttributes(
+                [.modificationDate: now()],
+                ofItemAtPath: url.path(percentEncoded: false)
+            )
             return cached
         }
+        if isNegativelyCached(stem) {
+            return nil
+        }
         let task = Task<Data?, Never> {
-            guard let data = await load() else { return nil }
-            try? StoreFiles.createFolder(directory)
-            try? StoreFiles.write(data, to: url)
-            return data
+            let outcome: CutoutLoadResult
+            do {
+                outcome = try await limiter.withPermit {
+                    await load()
+                }
+            } catch {
+                return nil
+            }
+            switch outcome {
+            case .success(let data):
+                guard CompanionMediaValidator.format(of: data) == .png,
+                      InterKnotTicketCutoutProcessor.matchesCutout(data, for: ticket) else {
+                    recordNegative(stem)
+                    return nil
+                }
+                clearNegative(stem)
+                if maxDiskBytes > 0,
+                   CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: now()) {
+                    pruneDiskIfNeeded(keeping: url)
+                }
+                return data
+            case .negativeFailure:
+                if !Task.isCancelled {
+                    recordNegative(stem)
+                }
+                return nil
+            case .transientFailure:
+                return nil
+            }
         }
         pending[stem] = task
         defer { pending[stem] = nil }
         return await task.value
+    }
+
+    func purgeMemoryCache() {
+        let current = now()
+        guard negativeCacheTTL > 0 else {
+            negativeFailures.removeAll()
+            return
+        }
+        negativeFailures = negativeFailures.filter { _, failedAt in
+            (0..<negativeCacheTTL).contains(current.timeIntervalSince(failedAt))
+        }
+    }
+
+    func diskUsageBytes() -> Int {
+        let keys: [URLResourceKey] = [.fileSizeKey, .isRegularFileKey]
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
+        ) else { return 0 }
+        var total = 0
+        for url in urls where url.pathExtension == "png" {
+            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
+            total += values.fileSize ?? 0
+        }
+        return total
+    }
+
+    private func isNegativelyCached(_ stem: String) -> Bool {
+        guard negativeCacheTTL > 0, let failedAt = negativeFailures[stem] else { return false }
+        if (0..<negativeCacheTTL).contains(now().timeIntervalSince(failedAt)) {
+            return true
+        }
+        negativeFailures.removeValue(forKey: stem)
+        return false
+    }
+
+    private func recordNegative(_ stem: String) {
+        guard negativeCacheTTL > 0 else { return }
+        negativeFailures[stem] = now()
+    }
+
+    private func clearNegative(_ stem: String) {
+        negativeFailures.removeValue(forKey: stem)
+    }
+
+    private func pruneDiskIfNeeded(keeping protectedURL: URL) {
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
+        ) else { return }
+
+        var items: [(url: URL, size: Int, modifiedAt: Date)] = []
+        var totalBytes = 0
+        for url in urls where url.pathExtension == "png" {
+            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
+            let size = values.fileSize ?? 0
+            let modifiedAt = values.contentModificationDate ?? .distantPast
+            items.append((url, size, modifiedAt))
+            totalBytes += size
+        }
+
+        guard totalBytes > maxDiskBytes else { return }
+        let protectedPath = protectedURL.standardizedFileURL.path(percentEncoded: false)
+        let candidates = items.sorted { lhs, rhs in
+            if lhs.modifiedAt != rhs.modifiedAt { return lhs.modifiedAt < rhs.modifiedAt }
+            return lhs.url.lastPathComponent < rhs.url.lastPathComponent
+        }
+        for item in candidates where totalBytes > maxDiskBytes {
+            if item.url.standardizedFileURL.path(percentEncoded: false) == protectedPath { continue }
+            if (try? FileManager.default.removeItem(at: item.url)) != nil {
+                totalBytes -= item.size
+            }
+        }
+        if totalBytes > maxDiskBytes,
+           let protected = items.first(where: { $0.url.standardizedFileURL.path(percentEncoded: false) == protectedPath }),
+           protected.size > maxDiskBytes {
+            _ = try? FileManager.default.removeItem(at: protected.url)
+        }
     }
 }
