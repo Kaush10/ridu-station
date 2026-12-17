@@ -13,7 +13,7 @@
 
 </div>
 
-Open it as a guest for events, codes, the Codex and pull planning. Link HoYoLAB to see your own Battery Charge, scores and builds. Every feature is free.
+Open it as a guest for events, codes, the Codex and pull planning. Link HoYoLAB to see your own Battery Charge, scores and builds. The app is free and open source.
 
 ## What it does
 
@@ -42,10 +42,6 @@ Open it as a guest for events, codes, the Codex and pull planning. Link HoYoLAB 
 | **Two Live Activities** | Battery appears within four hours of full. Endgame appears in the last 24 hours of an unfinished cycle. One shows at a time, and Battery goes first. Both support the Lock Screen, Dynamic Island, Always-On display and StandBy. |
 | **Apple Watch** | Today, Weeklies and Endgame pages, plus complications and Smart Stack widgets. Check in from your wrist. |
 
-## Optional finishes
-
-Four collections of original finishes are for sale: App Icons, Widget Frames, Share Card Skins and Watch Finishes. Buy one, or get all four with the Craft Pass. Each is a single payment with no subscription. Game artwork is never for sale.
-
 ## Privacy
 
 <picture>
@@ -68,7 +64,7 @@ Four Swift packages, an iPhone app and a Watch app. The interface is SwiftUI.
 | --- | --- |
 | [`StationCore`](Packages/StationCore) | Game models, HoYoLAB and Enka clients, build grading, pull odds, the squad allocator and local storage. No package dependencies. |
 | [`StationDesignKit`](Packages/StationDesignKit) | Color, type, radius and motion tokens, and shared components. |
-| [`StationPublicUI`](Packages/StationPublicUI) | Screens, sheets, account flows, Widget Studio and the store. |
+| [`StationPublicUI`](Packages/StationPublicUI) | Screens, sheets, account flows and Widget Studio. |
 | [`StationPublicWidgets`](Packages/StationPublicWidgets) | Widget timelines and Live Activities. |
 | [`Apps`](Apps) | The iPhone and Apple Watch apps. |
 | [`Extensions`](Extensions) | Widget extensions for both. |
@@ -78,7 +74,7 @@ Four Swift packages, an iPhone app and a Watch app. The interface is SwiftUI.
 You need Xcode 27.2 or later. The app runs on iOS 27 and watchOS 26.
 
 <details>
-<summary>Build, test and icon setup</summary>
+<summary>Build and test steps</summary>
 
 <br>
 
@@ -96,9 +92,7 @@ python3 scripts/generate-project.py --check
 
 `scripts/generate-project.py` writes the Xcode project. Change the generator, not the project file.
 
-The Debug scheme uses a local StoreKit file, so test purchases cost nothing.
-
-The artwork for the optional app icons isn't in this repository, and a build without it hides the icon collection. If you have the artwork folder, run `uv run --with pillow python scripts/prepare-icons.py /path/to/Art` before you open Xcode. The script needs the folder's `index.json`, light and dark 1024 px PNGs for every entry in [Icons.txt](Apps/RiduStation/Icons.txt), and the four store images `state-asleep.jpg`, `state-doubt.jpg`, `state-huh.jpg` and `state-off.jpg`.
+A fresh checkout builds with the bundled app icon. `scripts/prepare-icons.py` is an optional local step that prepares alternate icons from artwork kept outside this repository. Its output is gitignored.
 
 </details>
 

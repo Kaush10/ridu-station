@@ -10,17 +10,13 @@ Your iPhone stores your settings, selected game profile (Proxy), pull plans, gam
 
 **Widget photos.** If you pick a photo in Widget Studio, the system photo picker gives the app that photo and nothing else from your library. Ridu Station saves a resized copy on your iPhone for the widget to draw. It never uploads the photo or sends it to your Watch. Deleting the preset deletes the copy.
 
-**Apple Watch.** If you install the Watch app, your iPhone sends it a snapshot through Apple's WatchConnectivity. The snapshot holds your Proxy's name, game ID (UID), server region, Battery Charge, daily and weekly progress, endgame results and deadlines. It also says whether you own the Watch finishes, and can include a small picture of the agent on your widget. When you check in from the Watch, the iPhone sends the request.
+**Apple Watch.** If you install the Watch app, your iPhone sends it a snapshot through Apple's WatchConnectivity. The snapshot holds your Proxy's name, game ID (UID), server region, Battery Charge, daily and weekly progress, endgame results and deadlines. It can include a small picture of the agent on your widget. When you check in from the Watch, the iPhone sends the request.
 
 ## Linking HoYoLAB
 
 Linking HoYoLAB is optional. You sign in on HoYoLAB's own page in a temporary browser window. HoYoLAB, or the sign-in provider you choose, handles your password and verification. Ridu Station keeps the session cookies in the iPhone's Keychain, marked for this device only. They don't sync through iCloud Keychain, and they never reach widgets, the Watch or exported backups.
 
 To remove the session, open Account and choose **Sign out of HoYoLAB**. Your saved game records stay available offline.
-
-## Purchases
-
-Apple processes purchases and restores for the optional finishes. Ridu Station uses StoreKit on your device to check what you own, and saves that list on your iPhone so widgets can use it. Purchases belong to your Apple Account, not your game profile. Ridu Station never receives your payment details.
 
 ## Requests to other services
 

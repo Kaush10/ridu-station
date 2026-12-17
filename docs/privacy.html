@@ -45,14 +45,11 @@
       <h2>What stays on your devices?</h2>
       <p>Your iPhone stores your settings, selected game profile (Proxy), pull plans, game records and widget presets. Widgets and Live Activities read a snapshot from a container that only Ridu Station and its extensions can open. The app reads timestamps on its own files to manage cached content.</p>
       <p>If you pick a photo in Widget Studio, the system photo picker gives the app that photo and nothing else from your library. Ridu Station saves a resized copy on your iPhone for the widget to draw. It never uploads the photo or sends it to your Watch. Deleting the preset deletes the copy.</p>
-      <p>If you install the Watch app, your iPhone sends it a snapshot through Apple's WatchConnectivity. The snapshot holds your Proxy's name, game ID (UID), server region, Battery Charge, daily and weekly progress, endgame results and deadlines. It also says whether you own the Watch finishes, and can include a small picture of the agent on your widget. When you check in from the Watch, the iPhone sends the request.</p>
+      <p>If you install the Watch app, your iPhone sends it a snapshot through Apple's WatchConnectivity. The snapshot holds your Proxy's name, game ID (UID), server region, Battery Charge, daily and weekly progress, endgame results and deadlines. It can include a small picture of the agent on your widget. When you check in from the Watch, the iPhone sends the request.</p>
 
       <h2>What happens when I link HoYoLAB?</h2>
       <p>Linking is optional. You sign in on HoYoLAB's own page in a temporary browser window. HoYoLAB, or the sign-in provider you choose, handles your password and verification. Ridu Station keeps the session cookies in the iPhone's Keychain, marked for this device only. They don't sync through iCloud Keychain, and they never reach widgets, the Watch or exported backups.</p>
       <p>Your iPhone sends the session directly to HoYoLAB and HoYoverse for linked features. iOS can refresh your records in the background. You can turn off Background App Refresh in iOS Settings. To remove the session, open Account and choose <strong>Sign out of HoYoLAB</strong>. Your saved game records stay available offline.</p>
-
-      <h2>What happens when I buy something?</h2>
-      <p>Apple processes purchases and restores for the optional finishes. Ridu Station uses StoreKit on your device to check what you own, and saves that list on your iPhone so widgets can use it. Purchases belong to your Apple Account, not your game profile. Ridu Station never receives your payment details.</p>
 
       <h2>What about backups and iCloud?</h2>
       <p>Exporting a backup writes a JSON file to the location you choose in Files, which can be iCloud Drive. The app also tries to keep a copy on your iPhone. A backup can contain your UID and game records. It excludes passwords, session cookies and Signal Search authorization links.</p>

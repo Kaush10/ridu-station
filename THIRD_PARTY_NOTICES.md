@@ -34,7 +34,7 @@ SOFTWARE.
 - **HoYoWiki** provides attribute and specialty icons, Bangboo portraits and W-Engine animations. Ridu Station fetches them at runtime and caches them on the device. [HoYoWiki](https://wiki.hoyolab.com/)
 - **StarRailAssistant** publishes the event feed. Ridu Station fetches the feed and bundles an offline snapshot. [Feed source](https://starrailassistant.top/api/v1/activity/zzz-en-US.json)
 
-Zenless Zone Zero artwork belongs to HoYoverse and its respective owners and remains subject to their terms. Ridu Station sells only its own finishes, never game artwork.
+Zenless Zone Zero artwork belongs to HoYoverse and its respective owners and remains subject to their terms.
 
 ## Fonts
 
