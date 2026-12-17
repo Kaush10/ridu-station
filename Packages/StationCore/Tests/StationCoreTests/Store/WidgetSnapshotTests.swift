@@ -65,29 +65,13 @@ struct WidgetSnapshotTests {
         #expect(proxy.weekly?.lostVoidBounty?.meter == .init(current: 2, max: 4))
         #expect(proxy.endgame?.shiyu?.outcome == .cleared(rating: .s, frontier: 7, score: 21_300))
         #expect(proxy.endgame?.assault == .init(cycleID: 1023, closes: StoreFixtures.time("2026-12-05T04:00:00-05:00"),
-                                                stars: 6, maxStars: 9, score: 14_920))
+                                                stars: 6, maxStars: 9, score: 14_920, percent: 24.1,
+                                                runs: assault.runs.map(PublicWidgetSnapshot.Trial.init)))
         #expect(proxy.claimedEventIDs == ["Special Visitor"])
         #expect(widget.doubleDrops?.map(\.kind) == [.areaPatrol, .combatSimulation])
         #expect(widget.events?.map(\.id) == ["Special Visitor", "Lost in a Theatrical Dream"])
         #expect(widget.readStatus(of: proxy) == .live(readAt: now))
         #expect(widget.checkedIn(proxy, at: now) == true)
-    }
-
-    @Test func theActivityGridHoldsTwentySixWholeWeeksEndingWithTheReadsDay() throws {
-        var archive = StoreFixtures.archiveWithProfile()
-        try archive.recordToday(StoreFixtures.today(engagement: 0, at: StoreFixtures.time("2026-12-01T12:00:00-05:00")))
-        try archive.recordToday(StoreFixtures.today(engagement: 260, at: StoreFixtures.time("2026-12-02T12:00:00-05:00")))
-        try archive.recordToday(StoreFixtures.today(engagement: 400))
-
-        let activity = try #require(PublicWidgetSnapshot(archive: archive, facts: .none).selected?.activity)
-
-        #expect(activity.first == StoreFixtures.day("2026-06-08"))
-        #expect(activity.first.weekdayFromMonday == 0)
-        #expect(activity.days.count == 25 * 7 + 5)
-        #expect(activity.days.suffix(4) == [.noEngagement, .active, .unobserved, .dailiesComplete])
-        #expect(activity.days.dropLast(4).allSatisfy { $0 == .unobserved })
-        #expect(activity.since == StoreFixtures.day("2026-12-01"))
-        #expect(activity.activeDays == 2)
     }
 
     @Test func everyProfileIsInTheSnapshotAndAWidgetPicksOneByUID() throws {
@@ -123,7 +107,7 @@ struct WidgetSnapshotTests {
         #expect(proxy.battery?.current == 182)
         #expect(proxy.dailies?.day == .dailiesComplete)
         #expect(proxy.endgame?.assault?.stars == 6)
-        #expect(proxy.activity == nil)
+        #expect(proxy.pass == nil)
         #expect(snapshot.doubleDrops?.map(\.kind) == [.areaPatrol, .combatSimulation])
         #expect(snapshot.events == nil)
         #expect(snapshot.readStatus(of: proxy) == .live(readAt: now))

@@ -77,12 +77,6 @@
         "region" : "prod_gf_us",
         "uid" : "1000000042"
       },
-      "activity" : {
-        "activeDays" : 2,
-        "days" : "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuaud",
-        "first" : "2026-06-08",
-        "since" : "2026-12-02"
-      },
       "battery" : {
         "current" : 182,
         "fullAt" : "2026-12-04T20:29:00Z",
@@ -112,6 +106,24 @@
           "closes" : "2026-12-05T09:00:00Z",
           "cycleID" : 1023,
           "maxStars" : 9,
+          "percent" : 24.1,
+          "runs" : [
+            {
+              "name" : "Fixture Boss A",
+              "score" : 6050,
+              "stars" : 3
+            },
+            {
+              "name" : "Fixture Boss B",
+              "score" : 5120,
+              "stars" : 2
+            },
+            {
+              "name" : "Fixture Boss C",
+              "score" : 3750,
+              "stars" : 1
+            }
+          ],
           "score" : 14920,
           "stars" : 6
         },
@@ -124,10 +136,17 @@
               "rating" : "S",
               "score" : 21300
             }
-          }
+          },
+          "rank" : 1250,
+          "seconds" : 512
         }
       },
       "linked" : true,
+      "pass" : {
+        "active" : {
+          "expiresAt" : "2026-12-23T01:00:00Z"
+        }
+      },
       "readAt" : "2026-12-04T14:41:00Z",
       "weekly" : {
         "lostVoidBounty" : {

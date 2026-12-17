@@ -6,7 +6,6 @@ import Foundation
 public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
     public static let fileName = "widget-snapshot.json"
     public static let schemaVersion = 2
-    public static let activityWeeks = 26
 
     public struct Account: Hashable, Codable, Sendable {
         public let uid: GameUID
@@ -33,6 +32,23 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
         public let cycleID: Int
         public let closes: Date
         public let outcome: ShiyuCycle.Outcome
+        public var rank: Int?
+        public var seconds: Int?
+
+        public var frontier: Int {
+            switch outcome {
+            case .notAttempted: 0
+            case .reached(let count), .cleared(_, let count, _): count
+            }
+        }
+
+        public var rating: ShiyuCycle.Rating? {
+            if case .cleared(let rating, _, _) = outcome { rating } else { nil }
+        }
+
+        public var score: Int? {
+            if case .cleared(_, _, let score) = outcome { score } else { nil }
+        }
     }
 
     public struct Assault: Hashable, Codable, Sendable {
@@ -41,20 +57,25 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
         public let stars: Int
         public let maxStars: Int
         public let score: Int
+        public var percent: Double?
+        public var runs: [Trial]?
+    }
+
+    public struct Trial: Hashable, Codable, Sendable {
+        public let name: String?
+        public let stars: Int
+        public let score: Int
+
+        public init(_ run: AssaultCycle.Run) {
+            name = run.boss.contains("???") || run.boss.isEmpty ? nil : String(run.boss.prefix(48))
+            stars = run.stars
+            score = run.score
+        }
     }
 
     public struct Endgame: Hashable, Codable, Sendable {
         public let shiyu: Shiyu?
         public let assault: Assault?
-    }
-
-    /// The play grid: one state per day from `first` (a Monday) through the last read's day, and the record's
-    /// totals from its first observed day.
-    public struct Activity: Hashable, Codable, Sendable {
-        public let first: GameDay
-        public let days: [PlayActivityMatrix.DayState]
-        public let since: GameDay
-        public let activeDays: Int
     }
 
     public struct Profile: Hashable, Codable, Sendable, Identifiable {
@@ -66,7 +87,7 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
         public let weekly: Weekly?
         public let endgame: Endgame?
         public let claimedEventIDs: [String]?
-        public let activity: Activity?
+        public var pass: TodaySnapshot.InterKnotPass?
 
         public var id: GameUID { account.uid }
     }
@@ -144,6 +165,19 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
 
     public var selected: Profile? { profile(selectedUID) }
 
+    public static func results(of uid: GameUID, in archive: PublicArchive) -> Endgame? {
+        let shiyu = archive.endgame.shiyuCycles(of: uid).first.map { listed in
+            Shiyu(cycleID: listed.cycle.id, closes: listed.cycle.closes, outcome: listed.cycle.outcome,
+                  rank: listed.cycle.topRankBasisPoints, seconds: listed.cycle.clearSeconds)
+        }
+        let assault = archive.endgame.assaultCycles(of: uid).first.map { listed in
+            Assault(cycleID: listed.cycle.id, closes: listed.cycle.closes, stars: listed.cycle.stars,
+                    maxStars: AssaultCycle.maxStars, score: listed.cycle.score,
+                    percent: listed.cycle.rankPercent, runs: listed.cycle.runs.isEmpty ? nil : listed.cycle.runs.prefix(3).map(Trial.init))
+        }
+        return shiyu == nil && assault == nil ? nil : Endgame(shiyu: shiyu, assault: assault)
+    }
+
     /// The profile a widget asked for, or the selected one when it asked for none (or for one no longer here).
     public func profile(_ uid: GameUID?) -> Profile? {
         profiles.first { $0.id == uid } ?? profiles.first { $0.id == selectedUID } ?? profiles.first
@@ -191,27 +225,13 @@ public struct PublicWidgetSnapshot: Hashable, Codable, Sendable {
         let hunt = archive.claims.storedNotoriousHunt(of: uid)
         let weekly = today == nil && hunt == nil ? nil
             : Weekly(notoriousHunt: hunt, ridu: today?.riduWeekly, lostVoidBounty: today?.lostVoidBounty)
-        let shiyu = archive.endgame.shiyuCycles(of: uid).first.map { listed in
-            Shiyu(cycleID: listed.cycle.id, closes: listed.cycle.closes, outcome: listed.cycle.outcome)
-        }
-        let assault = archive.endgame.assaultCycles(of: uid).first.map { listed in
-            Assault(cycleID: listed.cycle.id, closes: listed.cycle.closes, stars: listed.cycle.stars,
-                    maxStars: AssaultCycle.maxStars, score: listed.cycle.score)
-        }
         let claimed = archive.claims.claimedEventIDs(of: uid).sorted()
         return Profile(account: Account(uid: uid, nickname: profile.role.nickname, region: profile.role.region),
                        linked: linked, readAt: today?.readAt, battery: today?.battery,
                        dailies: dailies, weekly: weekly,
-                       endgame: shiyu == nil && assault == nil ? nil : Endgame(shiyu: shiyu, assault: assault),
+                       endgame: results(of: uid, in: archive),
                        claimedEventIDs: claimed.isEmpty ? nil : claimed,
-                       activity: dailies.flatMap { activity(of: uid, through: $0.gameDay, in: archive.activity) })
-    }
-
-    private static func activity(of uid: GameUID, through last: GameDay, in matrix: PlayActivityMatrix) -> Activity? {
-        guard let since = matrix.firstObservedDay(of: uid), since <= last else { return nil }
-        let first = GameWeek(containing: last).monday.adding(days: -7 * (activityWeeks - 1))
-        return Activity(first: first, days: matrix.cells(of: uid, from: first, through: last).map(\.state), since: since,
-                        activeDays: matrix.summary(of: uid, from: since, through: last).activeDays)
+                       pass: today?.interKnotPass)
     }
 
     public static func read(from folder: URL) -> PublicWidgetSnapshot? {
@@ -265,7 +285,7 @@ extension PublicWidgetSnapshot {
                             dailies: try v1.decodeIfPresent(Dailies.self, forKey: .dailies),
                             weekly: try v1.decodeIfPresent(Weekly.self, forKey: .weekly),
                             endgame: try v1.decodeIfPresent(Endgame.self, forKey: .endgame),
-                            claimedEventIDs: nil, activity: nil)]
+                            claimedEventIDs: nil, pass: nil)]
         selectedUID = account.uid
     }
 
@@ -281,34 +301,6 @@ extension PublicWidgetSnapshot {
         try c.encodeIfPresent(readsPausedSince, forKey: .readsPausedSince)
         try c.encodeIfPresent(authenticatedUIDs, forKey: .authenticatedUIDs)
         try c.encodeIfPresent(pausedUIDs, forKey: .pausedUIDs)
-    }
-}
-
-extension PublicWidgetSnapshot.Activity {
-    private enum CodingKeys: String, CodingKey { case first, days, since, activeDays }
-
-    private static let letters: [PlayActivityMatrix.DayState: Character] = [
-        .unobserved: "u", .noEngagement: "n", .active: "a", .dailiesComplete: "d",
-    ]
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let states = Dictionary(Self.letters.map { ($0.value, $0.key) }, uniquingKeysWith: { _, latest in latest })
-        let letters = try c.decode(String.self, forKey: .days)
-        let days = letters.compactMap { states[$0] }
-        guard days.count == letters.count else {
-            throw DecodingError.dataCorruptedError(forKey: .days, in: c, debugDescription: "Unknown day letter")
-        }
-        self.init(first: try c.decode(GameDay.self, forKey: .first), days: days,
-                  since: try c.decode(GameDay.self, forKey: .since), activeDays: try c.decode(Int.self, forKey: .activeDays))
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(first, forKey: .first)
-        try c.encode(String(days.compactMap { Self.letters[$0] }), forKey: .days)
-        try c.encode(since, forKey: .since)
-        try c.encode(activeDays, forKey: .activeDays)
     }
 }
 
