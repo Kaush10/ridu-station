@@ -29,13 +29,48 @@ enum StoreFiles {
         return date
     }
 
-    static func write(_ data: Data, to url: URL) throws(StoreFileError) {
+    static let maxQuarantineBackups = 2
+
+    static func write(_ data: Data, to url: URL, excludeFromBackup: Bool = false) throws(StoreFileError) {
+        if !excludeFromBackup {
+            do {
+                try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                return
+            } catch {
+                StationLog.record(.store(.fileWriteFailed))
+                throw StoreFileError(url, error)
+            }
+        }
+        let staging = url.deletingLastPathComponent().appending(path: ".write-\(UUID().uuidString).tmp")
+        var moved = false
+        defer {
+            if !moved { try? remove(staging) }
+        }
         do {
-            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try data.write(to: staging, options: [.completeFileProtectionUntilFirstUserAuthentication])
+            var stagingURL = staging
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try stagingURL.setResourceValues(values)
+            guard Darwin.rename(staging.path, url.path) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+            moved = true
         } catch {
             StationLog.record(.store(.fileWriteFailed))
             throw StoreFileError(url, error)
         }
+    }
+
+    static func setExcludedFromBackup(_ excluded: Bool, at url: URL) {
+        var target = url
+        target.removeAllCachedResourceValues()
+        if (try? target.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup) == excluded {
+            return
+        }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = excluded
+        try? target.setResourceValues(values)
     }
 
     static func read(_ url: URL) throws(StoreFileError) -> Data? {
@@ -51,7 +86,15 @@ enum StoreFiles {
 
     static func createFolder(_ url: URL) throws(StoreFileError) {
         do {
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            #if os(iOS) || os(tvOS) || os(watchOS) || os(visionOS)
+            let attributes: [FileAttributeKey: Any]? = [
+                .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+            ]
+            #else
+            let attributes: [FileAttributeKey: Any]? = nil
+            #endif
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                    attributes: attributes)
         } catch {
             throw StoreFileError(url, error)
         }
@@ -106,6 +149,86 @@ enum StoreFiles {
         }
     }
 
+    /// Moves a corrupt store file to a timestamped `.corrupt` backup in the same folder, marks it excluded from device
+    /// backup, and bounds the folder to at most `maxBackups` quarantined copies for that file stem.
+    @discardableResult
+    static func quarantineCorruptFile(_ url: URL, at now: Date,
+                                      maxBackups: Int = maxQuarantineBackups) throws(StoreFileError) -> URL {
+        let folder = url.deletingLastPathComponent()
+        let ext = url.pathExtension
+        let stem = url.deletingPathExtension().lastPathComponent
+        let suffixExt = ext.isEmpty ? "" : ".\(ext)"
+        let prefix = "\(stem).corrupt-"
+        let stamp = Int(now.timeIntervalSince1970)
+        let existing = try contents(of: folder)
+        let taken = Set(existing.map(\.lastPathComponent))
+        var maxCollision: Int?
+        for fileName in taken {
+            guard let parsed = parseQuarantineStamp(fileName, prefix: prefix, suffixExt: suffixExt),
+                  parsed.stamp == stamp else { continue }
+            maxCollision = max(maxCollision ?? parsed.collision, parsed.collision)
+        }
+        var collision = maxCollision.map { $0 + 1 } ?? 0
+        var name = collision == 0 ? "\(prefix)\(stamp)\(suffixExt)" : "\(prefix)\(stamp)-\(collision)\(suffixExt)"
+        while taken.contains(name) {
+            collision += 1
+            name = "\(prefix)\(stamp)-\(collision)\(suffixExt)"
+        }
+        let aside = folder.appending(path: name)
+        try move(url, to: aside)
+        setExcludedFromBackup(true, at: aside)
+
+        let limit = max(1, maxBackups)
+        let quarantined = (try? contents(of: folder)) ?? []
+        let ranked = quarantined.compactMap { file -> (url: URL, stamp: Int, collision: Int)? in
+            guard let parsed = parseQuarantineStamp(file.lastPathComponent, prefix: prefix, suffixExt: suffixExt) else {
+                return nil
+            }
+            return (file, parsed.stamp, parsed.collision)
+        }.sorted { lhs, rhs in
+            if lhs.stamp != rhs.stamp { return lhs.stamp > rhs.stamp }
+            if lhs.collision != rhs.collision { return lhs.collision > rhs.collision }
+            return lhs.url.lastPathComponent > rhs.url.lastPathComponent
+        }
+        for stale in ranked.dropFirst(limit) {
+            try? remove(stale.url)
+        }
+        return aside
+    }
+
+    private static func parseQuarantineStamp(_ fileName: String, prefix: String,
+                                             suffixExt: String) -> (stamp: Int, collision: Int)? {
+        guard fileName.hasPrefix(prefix), fileName.hasSuffix(suffixExt) else { return nil }
+        let middle = fileName.dropFirst(prefix.count).dropLast(suffixExt.count)
+        let parts = middle.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let parsedStamp = parts.first.flatMap({ Int($0) }) else { return nil }
+        let parsedCollision: Int
+        if parts.count == 2 {
+            guard let parsed = Int(parts[1]) else { return nil }
+            parsedCollision = parsed
+        } else {
+            parsedCollision = 0
+        }
+        return (parsedStamp, parsedCollision)
+    }
+
+    static func pruneFiles(in folder: URL, matchingPrefix prefix: String, suffix: String, keep: Int) {
+        let limit = max(0, keep)
+        guard let files = try? contents(of: folder) else { return }
+        let matching = files.filter {
+            let name = $0.lastPathComponent
+            return name.hasPrefix(prefix) && name.hasSuffix(suffix)
+        }.sorted { lhs, rhs in
+            let lDate = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let rDate = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            if lDate != rDate { return lDate > rDate }
+            return lhs.lastPathComponent > rhs.lastPathComponent
+        }
+        for stale in matching.dropFirst(limit) {
+            try? remove(stale)
+        }
+    }
+
     static func decodeArchive(_ data: Data) throws(StationPublicStoreError) -> PublicArchive? {
         if data.count >= 4096, let archive = decodeArchiveFastPath(data) {
             return archive
@@ -127,16 +250,36 @@ enum StoreFiles {
     /// generic keyed-container / custom-date closure overhead. Falls back to `JSONDecoder` on any unexpected
     /// token, escape sequence, or out-of-range value so error/schema semantics stay identical.
     private static func decodeArchiveFastPath(_ data: Data) -> PublicArchive? {
-        guard let extracted = FastPullHistoriesParser.extract(from: data) else { return nil }
-        var patched = Data()
-        patched.reserveCapacity(data.count - (extracted.range.upperBound - extracted.range.lowerBound) + 2)
-        patched.append(data[..<extracted.range.lowerBound])
-        patched.append(0x7B) // '{'
-        patched.append(0x7D) // '}'
-        patched.append(data[extracted.range.upperBound...])
+        guard let extracted = FastPullHistoriesParser.extract(from: data, nestedUnder: nil) else { return nil }
+        let patched = patchHistoriesPlaceholder(in: data, range: extracted.range)
         guard var archive = try? decoder().decode(PublicArchive.self, from: patched) else { return nil }
         archive.pulls.setDecodedHistories(extracted.histories)
         return archive
+    }
+
+    static func decodeBackupFastPath<Envelope: Decodable>(
+        _ data: Data,
+        as type: Envelope.Type,
+        attaching: (inout Envelope, [GameUID: PullHistory]) -> Bool
+    ) -> Envelope? {
+        guard data.count >= 4096,
+              let extracted = FastPullHistoriesParser.extract(from: data, nestedUnder: "archive")
+        else { return nil }
+        let patched = patchHistoriesPlaceholder(in: data, range: extracted.range)
+        guard var envelope = try? decoder().decode(type, from: patched),
+              attaching(&envelope, extracted.histories)
+        else { return nil }
+        return envelope
+    }
+
+    private static func patchHistoriesPlaceholder(in data: Data, range: Range<Int>) -> Data {
+        var patched = Data()
+        patched.reserveCapacity(data.count - (range.upperBound - range.lowerBound) + 2)
+        patched.append(data[..<range.lowerBound])
+        patched.append(0x7B) // '{'
+        patched.append(0x7D) // '}'
+        patched.append(data[range.upperBound...])
+        return patched
     }
 }
 
@@ -144,18 +287,18 @@ private enum FastPullHistoriesParser {
     private static let minDateRef = GameClock.supportedInstants.lowerBound.timeIntervalSinceReferenceDate
     private static let maxDateRef = GameClock.supportedInstants.upperBound.timeIntervalSinceReferenceDate
 
-    static func extract(from data: Data) -> (range: Range<Int>, histories: [GameUID: PullHistory])? {
+    static func extract(from data: Data, nestedUnder outerKey: StaticString?) -> (range: Range<Int>, histories: [GameUID: PullHistory])? {
         data.withUnsafeBytes { raw in
             guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
             let count = raw.count
             var i = 0
             skipWS(ptr, count, &i)
+            guard let outerKey else {
+                return extractFromArchiveObject(ptr, count, &i)
+            }
             guard i < count, ptr[i] == 0x7B else { return nil } // '{'
             i &+= 1
-
-            var foundRange: Range<Int>?
-            var foundHistories: [GameUID: PullHistory]?
-
+            var found: (range: Range<Int>, histories: [GameUID: PullHistory])?
             while true {
                 skipWS(ptr, count, &i)
                 guard i < count else { return nil }
@@ -167,26 +310,60 @@ private enum FastPullHistoriesParser {
                 guard i < count, ptr[i] == 0x3A else { return nil } // ':'
                 i &+= 1
                 skipWS(ptr, count, &i)
-                if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, "pulls") {
-                    guard foundRange == nil else { return nil }
-                    guard let inner = extractPullsObject(ptr, count, &i) else { return nil }
-                    foundRange = inner.range
-                    foundHistories = inner.histories
+                if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, outerKey) {
+                    guard found == nil, let inner = extractFromArchiveObject(ptr, count, &i) else { return nil }
+                    found = inner
                 } else {
                     guard skipJSONValue(ptr, count, &i) else { return nil }
                 }
                 skipWS(ptr, count, &i)
                 guard i < count else { return nil }
-                if ptr[i] == 0x2C { // ','
-                    i &+= 1
-                    continue
-                }
-                if ptr[i] == 0x7D { break } // '}'
+                if ptr[i] == 0x2C { i &+= 1; continue }
+                if ptr[i] == 0x7D { break }
                 return nil
             }
-            guard let range = foundRange, let histories = foundHistories, !histories.isEmpty else { return nil }
-            return (range, histories)
+            return found
         }
+    }
+
+    private static func extractFromArchiveObject(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int)
+        -> (range: Range<Int>, histories: [GameUID: PullHistory])? {
+        guard i < count, ptr[i] == 0x7B else { return nil } // '{'
+        i &+= 1
+
+        var foundRange: Range<Int>?
+        var foundHistories: [GameUID: PullHistory]?
+
+        while true {
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x7D { i &+= 1; break } // '}'
+            let keyStart = i
+            guard skipPlainString(ptr, count, &i) else { return nil }
+            let keyEnd = i
+            skipWS(ptr, count, &i)
+            guard i < count, ptr[i] == 0x3A else { return nil } // ':'
+            i &+= 1
+            skipWS(ptr, count, &i)
+            if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, "pulls") {
+                guard foundRange == nil else { return nil }
+                guard let inner = extractPullsObject(ptr, count, &i) else { return nil }
+                foundRange = inner.range
+                foundHistories = inner.histories
+            } else {
+                guard skipJSONValue(ptr, count, &i) else { return nil }
+            }
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x2C { // ','
+                i &+= 1
+                continue
+            }
+            if ptr[i] == 0x7D { i &+= 1; break } // '}'
+            return nil
+        }
+        guard let range = foundRange, let histories = foundHistories, !histories.isEmpty else { return nil }
+        return (range, histories)
     }
 
     private static func extractPullsObject(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int)

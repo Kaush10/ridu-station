@@ -81,11 +81,18 @@ struct CloudKitPrivateDatabase: CloudKitPrivateRecordStore {
         do {
             let results = try await database.records(for: [Self.recordID], desiredKeys: keys)
             return try results[Self.recordID]?.get()
-        } catch let error as CKError where error.code == .unknownItem {
+        } catch let error as CKError where Self.isUnknownItem(error) {
             return nil
         } catch {
             throw BackupSyncError(cloudKit: error)
         }
+    }
+
+    static func isUnknownItem(_ error: CKError) -> Bool {
+        if error.code == .unknownItem { return true }
+        guard error.code == .partialFailure,
+              let nested = error.partialErrorsByItemID?[Self.recordID] as? CKError else { return false }
+        return nested.code == .unknownItem
     }
 
     /// Writes the backup's fields and returns the staged asset file the caller deletes after saving.
@@ -100,7 +107,9 @@ struct CloudKitPrivateDatabase: CloudKitPrivateRecordStore {
             return nil
         }
         let staged = folder.appending(path: "station-backup-\(UUID().uuidString).lzfse")
-        try BackupSyncError.fileStep { () throws(StoreFileError) in try StoreFiles.write(backup.payload, to: staged) }
+        try BackupSyncError.fileStep { () throws(StoreFileError) in
+            try StoreFiles.write(backup.payload, to: staged, excludeFromBackup: true)
+        }
         record[Field.payload] = nil
         record[Field.payloadAsset] = CKAsset(fileURL: staged)
         return staged
@@ -169,11 +178,14 @@ extension BackupSyncError {
         case .missingEntitlement, .badContainer:
             self = .unavailable(.entitlementMissing)
         case .partialFailure:
-            guard let first = error.partialErrorsByItemID?.values.first else {
+            guard let partial = error.partialErrorsByItemID, !partial.isEmpty else {
                 self = .cloud(.rejected(code: error.errorCode))
                 return
             }
-            self = BackupSyncError(cloudKit: first)
+            let preferred = partial[CloudKitPrivateDatabase.recordID]
+                ?? partial.values.first { ($0 as? CKError)?.code != .batchRequestFailed }
+                ?? partial.values.first!
+            self = BackupSyncError(cloudKit: preferred)
         default:
             self = .cloud(.rejected(code: error.errorCode))
         }

@@ -104,14 +104,22 @@ public actor CloudKitAutoSyncCoordinator {
     private let baselineURL: URL
     private var canUseBaseline: Bool
     private let debounce: Duration
+    private let retryBaseDelay: Duration
+    private let retryMaxDelay: Duration
+    private let maxRetryAttempts: Int
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Duration) async throws -> Void
     public private(set) var status: CloudSyncStatus
     private var running: Task<Result<CloudSyncOutcome, BackupSyncError>, Never>?
     private var pending: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
+    private var consecutiveTransientFailures = 0
+    private var ignoredArchiveChange: PublicArchive?
     private var observers: [Task<Void, Never>] = []
 
     public init(store: StationPublicStore, cloud: CloudKitBackupAdapter, debounce: Duration = .seconds(3),
+                retryBaseDelay: Duration = .seconds(5), retryMaxDelay: Duration = .seconds(300),
+                maxRetryAttempts: Int = 5,
                 now: @escaping @Sendable () -> Date = { Date() },
                 sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.store = store
@@ -120,6 +128,9 @@ public actor CloudKitAutoSyncCoordinator {
         // A missing or quarantined archive is not a local deletion to upload over the last good backup.
         canUseBaseline = store.opening == .loaded
         self.debounce = debounce
+        self.retryBaseDelay = retryBaseDelay
+        self.retryMaxDelay = retryMaxDelay
+        self.maxRetryAttempts = max(0, maxRetryAttempts)
         self.now = now
         self.sleep = sleep
         status = switch cloud.availability {
@@ -131,6 +142,7 @@ public actor CloudKitAutoSyncCoordinator {
     deinit {
         observers.forEach { $0.cancel() }
         pending?.cancel()
+        retryTask?.cancel()
     }
 
     /// Syncs now, after every later store commit, and whenever the iCloud account changes. Does nothing without the
@@ -141,7 +153,8 @@ public actor CloudKitAutoSyncCoordinator {
         observers = [
             Task { [weak self, store] in
                 for await _ in await store.changes() {
-                    await self?.localArchiveChanged()
+                    let current = await store.archive
+                    await self?.observeStoreChange(current)
                 }
             },
             Task { [weak self] in
@@ -158,10 +171,24 @@ public actor CloudKitAutoSyncCoordinator {
         observers = []
         pending?.cancel()
         pending = nil
+        retryTask?.cancel()
+        retryTask = nil
+        consecutiveTransientFailures = 0
+    }
+
+    private func observeStoreChange(_ current: PublicArchive) {
+        if ignoredArchiveChange == current {
+            ignoredArchiveChange = nil
+            return
+        }
+        ignoredArchiveChange = nil
+        localArchiveChanged()
     }
 
     /// Schedules one sync for a burst of edits.
     public func localArchiveChanged() {
+        retryTask?.cancel()
+        retryTask = nil
         pending?.cancel()
         pending = Task { [debounce, sleep] in
             do {
@@ -174,10 +201,30 @@ public actor CloudKitAutoSyncCoordinator {
     }
 
     func settle() async {
-        while let task = pending {
-            await task.value
-            if pending == task { pending = nil }
+        while true {
+            if let task = pending {
+                await task.value
+                if pending == task { pending = nil }
+                continue
+            }
+            if let task = retryTask {
+                await task.value
+                if retryTask == task { retryTask = nil }
+                continue
+            }
+            break
         }
+    }
+
+    static func retryDelay(forAttempt attempt: Int, base: Duration, maxDelay: Duration) -> Duration {
+        guard attempt > 0, base > .zero, maxDelay > .zero else { return .zero }
+        var delay = base
+        if delay >= maxDelay { return maxDelay }
+        for _ in 1..<attempt {
+            if delay >= maxDelay / 2 { return maxDelay }
+            delay += delay
+        }
+        return min(delay, maxDelay)
     }
 
     /// Runs after any sync already in flight. Cancelling the caller does not abandon a half-finished upload.
@@ -208,6 +255,9 @@ public actor CloudKitAutoSyncCoordinator {
         status.phase = .syncing
         do throws(BackupSyncError) {
             let outcome = try await cycle(answer)
+            consecutiveTransientFailures = 0
+            retryTask?.cancel()
+            retryTask = nil
             status = CloudSyncStatus(phase: .synced, lastSyncedAt: now())
             return .success(outcome)
         } catch {
@@ -216,7 +266,35 @@ public actor CloudKitAutoSyncCoordinator {
             case .accountChanged(let account): .accountChanged(to: account)
             default: .failed(error)
             }
+            scheduleRetryIfNeeded(after: error)
             return .failure(error)
+        }
+    }
+
+    private func scheduleRetryIfNeeded(after error: BackupSyncError) {
+        guard !observers.isEmpty, error.isTransientCloudFailure else {
+            consecutiveTransientFailures = 0
+            retryTask?.cancel()
+            retryTask = nil
+            return
+        }
+        consecutiveTransientFailures += 1
+        guard consecutiveTransientFailures <= maxRetryAttempts else {
+            retryTask?.cancel()
+            retryTask = nil
+            return
+        }
+        let delay = Self.retryDelay(forAttempt: consecutiveTransientFailures,
+                                    base: retryBaseDelay, maxDelay: retryMaxDelay)
+        retryTask?.cancel()
+        retryTask = Task { [sleep] in
+            do {
+                try await sleep(delay)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            _ = try? await self.sync()
         }
     }
 
@@ -271,14 +349,17 @@ public actor CloudKitAutoSyncCoordinator {
                 // If the app quits between these writes, neither account may claim the records without asking.
                 try writeBaseline(.unsynced(with: nil))
             }
+            let updatedArchive: PublicArchive
             do throws(StationPublicStoreError) {
-                try await store.update { [step] archive in
+                updatedArchive = try await store.update { [step] archive -> PublicArchive in
                     let replaces = step == .replaceLocal || (step == .adoptRemote && archive == local)
                     archive = replaces ? incoming : archive.merging(incoming)
+                    return archive
                 }
             } catch {
                 throw .localStore(error)
             }
+            ignoredArchiveChange = updatedArchive
             try writeBaseline(CloudSyncBaseline(accountID: account, remoteDigest: fetched.value.header.digest,
                                                 archive: incoming))
             let applied = await store.archive
@@ -303,7 +384,9 @@ public actor CloudKitAutoSyncCoordinator {
         } catch {
             throw .unencodable
         }
-        let saved = try await records.save(CloudBackupRecord(file: file), replacing: version)
+        let record = try CloudBackupRecord(file: file)
+        try await requireSameAccount(account, in: records)
+        let saved = try await records.save(record, replacing: version)
         try await requireSameAccount(account, in: records)
         try writeBaseline(CloudSyncBaseline(accountID: account, remoteDigest: saved.value.digest, archive: archive))
     }
@@ -315,13 +398,21 @@ public actor CloudKitAutoSyncCoordinator {
         else { return nil }
         guard let baseline = try? StoreFiles.decoder().decode(CloudSyncBaseline.self, from: data) else {
             let owner = try? StoreFiles.decoder().decode(CloudSyncBaselineOwner.self, from: data)
-            return .unsynced(with: owner?.accountID)
+            _ = try? StoreFiles.quarantineCorruptFile(baselineURL, at: now())
+            let unsynced = CloudSyncBaseline.unsynced(with: owner?.accountID)
+            try writeBaseline(unsynced)
+            return unsynced
         }
         if canUseBaseline || baseline.archive == PublicArchive() { return baseline }
 
         // Keep the old copy, but don't let a relaunch after offline edits mistake it for this archive's baseline.
-        let aside = store.folder.appending(path: "cloudkit-sync.orphaned-\(UUID().uuidString).json")
-        try BackupSyncError.fileStep { () throws(StoreFileError) in try StoreFiles.write(data, to: aside) }
+        let stamp = Int(now().timeIntervalSince1970)
+        let aside = store.folder.appending(path: "cloudkit-sync.orphaned-\(stamp)-\(UUID().uuidString).json")
+        try BackupSyncError.fileStep { () throws(StoreFileError) in
+            try StoreFiles.write(data, to: aside, excludeFromBackup: true)
+        }
+        StoreFiles.pruneFiles(in: store.folder, matchingPrefix: "cloudkit-sync.orphaned-", suffix: ".json",
+                              keep: StoreFiles.maxQuarantineBackups)
         let unsynced = CloudSyncBaseline.unsynced(with: baseline.accountID)
         try writeBaseline(unsynced)
         return unsynced
@@ -329,7 +420,18 @@ public actor CloudKitAutoSyncCoordinator {
 
     private func writeBaseline(_ baseline: CloudSyncBaseline) throws(BackupSyncError) {
         guard let data = try? StoreFiles.encoder().encode(baseline) else { throw .unencodable }
-        try BackupSyncError.fileStep { () throws(StoreFileError) in try StoreFiles.write(data, to: baselineURL) }
+        try BackupSyncError.fileStep { () throws(StoreFileError) in
+            try StoreFiles.write(data, to: baselineURL, excludeFromBackup: true)
+        }
         canUseBaseline = true
+    }
+}
+
+private extension BackupSyncError {
+    var isTransientCloudFailure: Bool {
+        switch self {
+        case .cloud(.networkUnavailable), .cloud(.serviceUnavailable): true
+        default: false
+        }
     }
 }

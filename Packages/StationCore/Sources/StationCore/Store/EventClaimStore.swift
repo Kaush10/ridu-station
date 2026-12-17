@@ -31,6 +31,24 @@ public struct EventClaimStore: Hashable, Sendable {
         var notoriousHunt: NotoriousHuntWeek?
         var redeemedCodes: Set<RedeemedCode> = []
 
+        init(claimedEventIDs: Set<String> = [], notoriousHunt: NotoriousHuntWeek? = nil,
+             redeemedCodes: Set<RedeemedCode> = []) {
+            self.claimedEventIDs = claimedEventIDs
+            self.notoriousHunt = notoriousHunt
+            self.redeemedCodes = redeemedCodes
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case claimedEventIDs, notoriousHunt, redeemedCodes
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            claimedEventIDs = try c.decodeIfPresent(Set<String>.self, forKey: .claimedEventIDs) ?? []
+            notoriousHunt = try c.decodeIfPresent(NotoriousHuntWeek.self, forKey: .notoriousHunt)
+            redeemedCodes = try c.decodeIfPresent(Set<RedeemedCode>.self, forKey: .redeemedCodes) ?? []
+        }
+
         func merging(_ other: Claims) -> Claims {
             var merged = self
             merged.claimedEventIDs.formUnion(other.claimedEventIDs)

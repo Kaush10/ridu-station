@@ -101,9 +101,11 @@ public struct CloudKitBackupAdapter: BackupSyncAdapter {
 
     private func save(_ file: PublicBackupFile, merging archive: PublicArchive,
                       into records: any CloudKitPrivateRecordStore) async throws(BackupSyncError) -> BackupDelivery {
+        let account = try await records.accountID()
         let remote = try await records.record()
         var upload = file
         if let remote {
+            guard try await records.accountID() == account else { throw .cloud(.serverConflict) }
             let merged = archive.merging(try remote.value.backup().archive)
             do {
                 upload = try PublicBackupCodec.export(merged, exportedAt: file.exportedAt, fileName: file.fileName)
@@ -111,6 +113,7 @@ public struct CloudKitBackupAdapter: BackupSyncAdapter {
                 throw .unencodable
             }
         }
+        guard try await records.accountID() == account else { throw .cloud(.serverConflict) }
         let saved = try await records.save(CloudBackupRecord(file: upload), replacing: remote?.version)
         return .stored(Self.backupRecord(saved.value))
     }

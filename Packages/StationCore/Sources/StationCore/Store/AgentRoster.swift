@@ -156,7 +156,10 @@ extension AgentRoster {
         stats = try c.decodeIfPresent(Read<HoYoLABAccountStats>.self, forKey: .stats)
         showcase = try c.decodeIfPresent(Showcase.self, forKey: .showcase)
         buildsReadAt = try c.decodeIfPresent(Date.self, forKey: .buildsReadAt)
-        starred = try c.decodeIfPresent([AgentID].self, forKey: .starred) ?? []
+        var seenStarred: Set<AgentID> = []
+        starred = (try c.decodeIfPresent([AgentID].self, forKey: .starred) ?? []).filter {
+            seenStarred.insert($0).inserted
+        }
         builds = try c.decodeIfPresent([AgentID: Builds].self, forKey: .builds) ?? [:]
     }
 
