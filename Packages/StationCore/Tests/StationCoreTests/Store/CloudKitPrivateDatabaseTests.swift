@@ -121,5 +121,44 @@ struct CloudKitPrivateDatabaseTests {
         #expect(try await sync.sync() == .uploaded)
         #expect(try await adapter.fetchLatestBackup()?.archive == edited)
     }
+
+    @Test func partialFailureDeterministicUnwrappingAndUnknownItemDetection() {
+        let otherID = CKRecord.ID(recordName: "unrelated-record")
+        let mixedQuota = CKError(.partialFailure, userInfo: [
+            CKPartialErrorsByItemIDKey: [
+                otherID: CKError(.batchRequestFailed),
+                CloudKitPrivateDatabase.recordID: CKError(.quotaExceeded),
+            ],
+        ])
+        #expect(BackupSyncError(cloudKit: mixedQuota) == .cloud(.quotaExceeded))
+
+        let mixedConflict = CKError(.partialFailure, userInfo: [
+            CKPartialErrorsByItemIDKey: [
+                otherID: CKError(.batchRequestFailed),
+                CloudKitPrivateDatabase.recordID: CKError(.serverRecordChanged),
+            ],
+        ])
+        #expect(BackupSyncError(cloudKit: mixedConflict) == .cloud(.serverConflict))
+
+        let nestedUnknown = CKError(.partialFailure, userInfo: [
+            CKPartialErrorsByItemIDKey: [
+                CloudKitPrivateDatabase.recordID: CKError(.unknownItem),
+            ],
+        ])
+        #expect(CloudKitPrivateDatabase.isUnknownItem(CKError(.unknownItem)))
+        #expect(CloudKitPrivateDatabase.isUnknownItem(nestedUnknown))
+        #expect(!CloudKitPrivateDatabase.isUnknownItem(mixedQuota))
+    }
+
+    @Test func cloudKitStagedAssetIsExcludedFromBackup() throws {
+        let staging = TemporaryFolder()
+        try StoreFiles.createFolder(staging.url)
+        let record = blank()
+        let header = CloudBackupHeader(fileName: "large.stationpublic.json", exportedAt: StoreFixtures.now,
+                                       digest: CloudBackupDigest(rawValue: "abc"))
+        let large = CloudBackupRecord(header: header, payload: Data(repeating: 0x5A, count: 600_000))
+        let stagedURL = try #require(try CloudKitPrivateDatabase.write(large, into: record, staging: staging.url))
+        #expect(try stagedURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    }
 }
 #endif

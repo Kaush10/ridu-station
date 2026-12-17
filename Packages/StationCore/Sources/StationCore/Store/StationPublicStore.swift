@@ -49,8 +49,10 @@ public actor StationPublicStore {
         try Self.fileStep { () throws(StoreFileError) in try StoreFiles.createFolder(folder) }
         let (archive, data, opening, widget) = try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
             try PublicStoreMigration.run(from: legacyFolders, into: folder)
-            let (archive, data, opening) = try Self.load(from: folder, now: now())
-            let existing = PublicWidgetSnapshot.read(from: folder)
+            let nowInstant = now()
+            let (archive, data, opening) = try Self.load(from: folder, now: nowInstant)
+            let widgetURL = folder.appending(path: PublicWidgetSnapshot.fileName)
+            let existing = Self.readOrQuarantineWidget(at: widgetURL, now: nowInstant)
             let facts = existing?.facts(for: archive.profiles.selectedUID) ?? .none
             let widget = PublicWidgetSnapshot(archive: archive, facts: facts)
             if widget != existing {
@@ -60,6 +62,8 @@ public actor StationPublicStore {
                     StationLog.record(.store(.widgetSnapshotWriteFailed))
                     return (archive, data, opening, existing)
                 }
+            } else {
+                StoreFiles.setExcludedFromBackup(true, at: widgetURL)
             }
             return (archive, data, opening, widget)
         }
@@ -278,18 +282,15 @@ public actor StationPublicStore {
         return (PublicArchive(), nil, .setAsideCorruptFile(aside))
     }
 
+    private static func readOrQuarantineWidget(at url: URL, now: Date) -> PublicWidgetSnapshot? {
+        guard let data = try? StoreFiles.read(url) else { return nil }
+        if let snapshot = try? PublicWidgetSnapshot.decode(data) { return snapshot }
+        _ = try? StoreFiles.quarantineCorruptFile(url, at: now)
+        return nil
+    }
+
     private static func setAside(_ url: URL, at now: Date) throws(StoreFileError) -> URL {
-        let stamp = Int(now.timeIntervalSince1970)
-        let taken = Set(try StoreFiles.contents(of: url.deletingLastPathComponent()).map(\.lastPathComponent))
-        var name = "archive.corrupt-\(stamp).json"
-        var suffix = 0
-        while taken.contains(name) {
-            suffix += 1
-            name = "archive.corrupt-\(stamp)-\(suffix).json"
-        }
-        let aside = url.deletingLastPathComponent().appending(path: name)
-        try StoreFiles.move(url, to: aside)
-        return aside
+        try StoreFiles.quarantineCorruptFile(url, at: now)
     }
 
     private static func write(_ widget: PublicWidgetSnapshot, in folder: URL) throws(StationPublicStoreError) {
@@ -300,7 +301,8 @@ public actor StationPublicStore {
             throw .unencodable
         }
         try fileStep { () throws(StoreFileError) in
-            try StoreFiles.write(data, to: folder.appending(path: PublicWidgetSnapshot.fileName))
+            try StoreFiles.write(data, to: folder.appending(path: PublicWidgetSnapshot.fileName),
+                                 excludeFromBackup: true)
         }
     }
 

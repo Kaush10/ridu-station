@@ -58,7 +58,17 @@ public enum PublicBackupCodec {
     }
 
     public static func decode(_ data: Data) throws(PublicBackupError) -> PublicBackup {
-        guard let header = try? StoreFiles.decoder().decode(StoreBackupHeader.self, from: data) else {
+        if let fast = StoreFiles.decodeBackupFastPath(data, as: StoreBackupEnvelope.self, attaching: { envelope, histories in
+            guard envelope.format == contentTypeIdentifier, envelope.schemaVersion == PublicArchive.schemaVersion else {
+                return false
+            }
+            envelope.archive.pulls.setDecodedHistories(histories)
+            return true
+        }) {
+            return PublicBackup(exportedAt: fast.exportedAt, archive: fast.archive)
+        }
+        let decoder = StoreFiles.decoder()
+        guard let header = try? decoder.decode(StoreBackupHeader.self, from: data) else {
             throw .unreadable
         }
         guard header.format == contentTypeIdentifier else { throw .notAStationPublicBackup }
@@ -66,11 +76,17 @@ public enum PublicBackupCodec {
         guard version <= PublicArchive.schemaVersion else {
             throw .newerSchema(found: version, supported: PublicArchive.schemaVersion)
         }
-        guard version == PublicArchive.schemaVersion,
-              let envelope = try? StoreFiles.decoder().decode(StoreBackupEnvelope.self, from: data) else {
+        guard version == PublicArchive.schemaVersion else {
             throw .unreadable
         }
-        return PublicBackup(exportedAt: envelope.exportedAt, archive: envelope.archive)
+        if let envelope = try? decoder.decode(StoreBackupEnvelope.self, from: data) {
+            return PublicBackup(exportedAt: envelope.exportedAt, archive: envelope.archive)
+        }
+        if let nestedVersion = try? decoder.decode(StoreBackupNestedVersionProbe.self, from: data).archive?.schemaVersion,
+           nestedVersion > PublicArchive.schemaVersion {
+            throw .newerSchema(found: nestedVersion, supported: PublicArchive.schemaVersion)
+        }
+        throw .unreadable
     }
 
     public static func applying(_ backup: PublicBackup, to archive: PublicArchive, mode: ImportMode) -> PublicArchive {
@@ -86,9 +102,17 @@ private struct StoreBackupHeader: Decodable {
     let schemaVersion: Int?
 }
 
+private struct StoreBackupNestedVersionProbe: Decodable {
+    struct NestedVersion: Decodable {
+        let schemaVersion: Int?
+    }
+
+    let archive: NestedVersion?
+}
+
 private struct StoreBackupEnvelope: Codable {
     let format: String
     let schemaVersion: Int
     let exportedAt: Date
-    let archive: PublicArchive
+    var archive: PublicArchive
 }

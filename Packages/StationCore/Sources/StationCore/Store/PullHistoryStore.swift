@@ -80,7 +80,9 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
 
     func merging(_ other: PullHistoryStore) -> PullHistoryStore {
         var merged = self
-        merged.histories.merge(other.histories) { $0.merging($1.records) }
+        merged.histories.merge(other.histories) { local, incoming in
+            local == incoming ? local : local.merging(incoming.records)
+        }
         for (uid, date) in other.syncDates ?? [:] {
             let previous = merged.lastSyncedAt(for: uid)
             if let evidence = other.pityEvidence?[uid], previous.map({ $0 <= date }) != false {

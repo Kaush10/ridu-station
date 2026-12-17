@@ -44,8 +44,8 @@ public enum UIGFPullImport {
         }
     }
 
-    public static let maximumBytes = 16 * 1024 * 1024
-    static let maximumPullsPerAccount = 50_000
+    public static let maximumBytes = 32 * 1024 * 1024
+    static let maximumPullsPerAccount = 100_000
 
     /// Every supported row of the account must be valid, or nothing is imported. The summary carries no pity evidence: a file
     /// can't show that it holds every pull since the last S-rank.
@@ -60,25 +60,33 @@ public enum UIGFPullImport {
         } catch {
             throw ImportError.unreadable
         }
-        guard file.version?.wholeMatch(of: /v4\.[0-9]+/) != nil else { throw ImportError.unsupportedVersion }
+        guard Self.isSupportedVersion(file.version) else { throw ImportError.unsupportedVersion }
         let accounts = file.accounts.filter { !$0.pulls.isEmpty }
         guard !accounts.isEmpty else { throw ImportError.noPulls }
         let (uid, region) = try account(in: accounts, selected: selected)
-        let (records, skipped) = try records(of: accounts.filter { $0.uid == uid.rawValue }, region: region, now: now)
+        let (records, sortedRecords, skipped) = try records(of: accounts.filter { $0.uid == uid.rawValue },
+                                                            region: region, now: now)
         guard !records.isEmpty else { throw ImportError.unsupportedChannel }
         for saved in archive.records {
             if let record = records[saved.id], !record.isSamePull(as: saved) { throw ImportError.conflictsWithSavedPulls }
         }
 
-        let newRecords = records.values.filter { !archive.contains($0.id) }.sorted { $0.id < $1.id }
-        let added = SignalChannel.allCases.reduce(into: [SignalChannel: Int]()) { added, channel in
-            added[channel] = newRecords.count { $0.channel == channel }
+        let newRecords = archive.isEmpty ? sortedRecords : sortedRecords.filter { !archive.contains($0.id) }
+        var added = SignalChannel.allCases.reduce(into: [SignalChannel: Int]()) { $0[$1] = 0 }
+        for record in newRecords {
+            added[record.channel, default: 0] += 1
         }
         var progress = SignalSearchImporter.Progress()
-        progress.count(Array(records.values))
+        progress.count(sortedRecords)
         return SignalSearchImporter.Summary(uid: uid, importedAt: now, history: archive.merging(newRecords),
                                             added: added, newRecords: newRecords, progress: progress,
                                             pityEvidence: [:], skippedReruns: skipped)
+    }
+
+    private static func isSupportedVersion(_ version: String?) -> Bool {
+        guard let version, version.hasPrefix("v4.") else { return false }
+        let minor = version.utf8.dropFirst(3)
+        return !minor.isEmpty && minor.allSatisfy { $0 >= 0x30 && $0 <= 0x39 }
     }
 
     private static func account(in accounts: [UIGFAccount],
@@ -92,9 +100,12 @@ public enum UIGFPullImport {
     }
 
     private static func records(of accounts: [UIGFAccount], region: ServerRegion,
-                                now: Date) throws(ImportError) -> ([PullID: PullRecord], Int) {
+                                now: Date) throws(ImportError) -> ([PullID: PullRecord], [PullRecord], Int) {
+        let totalRows = accounts.reduce(0) { $0 + $1.pulls.count }
+        guard totalRows <= maximumPullsPerAccount else { throw .tooLarge }
         var skipped = 0
         var records: [PullID: PullRecord] = [:]
+        records.reserveCapacity(totalRows)
         for account in accounts {
             guard let hours = account.timezone, (-12...14).contains(hours) else { throw .damagedPulls }
             // HoYo's ZZZ endpoint reports time zone 0 for server-local times, and Starward exports that 0 unchanged.
@@ -112,12 +123,16 @@ public enum UIGFPullImport {
                 records[record.id] = record
             }
         }
+        let sortedRecords = records.values.sorted { $0.id < $1.id }
         // Pity counts pulls in ID order, so IDs that run against the clock aren't HoYo's.
-        for pulls in Dictionary(grouping: records.values, by: \.channel).values {
-            let times = pulls.sorted { $0.id < $1.id }.map(\.time)
-            guard zip(times, times.dropFirst()).allSatisfy({ $0 <= $1 }) else { throw .contradictoryPulls }
+        var lastTimeByChannel: [SignalChannel: Date] = [:]
+        for record in sortedRecords {
+            if let previous = lastTimeByChannel[record.channel], record.time < previous {
+                throw .contradictoryPulls
+            }
+            lastTimeByChannel[record.channel] = record.time
         }
-        return (records, skipped)
+        return (records, sortedRecords, skipped)
     }
 }
 
@@ -157,6 +172,10 @@ private struct UIGFAccount: Decodable {
         timezone = c.text(.timezone).flatMap { Int($0) }
         var list = try c.nestedUnkeyedContainer(forKey: .list)
         var pulls: [UIGFPull] = []
+        if let count = list.count {
+            guard count <= UIGFPullImport.maximumPullsPerAccount else { throw UIGFPullImport.ImportError.tooLarge }
+            pulls.reserveCapacity(count)
+        }
         while !list.isAtEnd {
             guard pulls.count < UIGFPullImport.maximumPullsPerAccount else { throw UIGFPullImport.ImportError.tooLarge }
             pulls.append(try list.decode(UIGFPull.self))
@@ -189,7 +208,7 @@ private struct UIGFPull: Decodable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         uid = c.text(.uid)
         // A pull ID has 19 digits. A JSON number that long may already have been rounded, so only text counts.
-        id = try? c.decode(String.self, forKey: .id)
+        id = c.contains(.id) ? (try? c.decode(String.self, forKey: .id)) : nil
         gachaType = c.text(.gachaType)
         itemID = c.text(.itemID)
         name = c.text(.name)
@@ -201,27 +220,94 @@ private struct UIGFPull: Decodable {
     func record(utcOffset: Int, now: Date) throws(UIGFPullImport.ImportError) -> PullRecord {
         guard let gachaType = gachaType.flatMap({ Int($0) }) else { throw .damagedPulls }
         // Some trackers keep the game's 1001 form instead of the UIGF number.
-        guard let channel = SignalChannel.allCases.first(where: {
-            gachaType == $0.baseGachaType || gachaType == $0.rawValue
-        }) else { throw .unsupportedChannel }
-        guard let id, id.wholeMatch(of: /[1-9][0-9]{18}/) != nil, let pullID = PullID(id),
+        guard let channel = Self.channel(for: gachaType) else { throw .unsupportedChannel }
+        guard let id, let pullID = Self.parsePullID(id),
               let item = itemID.flatMap({ Int($0) }), let kind = PullItemKind(itemID: item),
               let rarity = rankType.flatMap({ Rarity(signalRankType: $0) }),
-              let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), (1...100).contains(name.count),
-              let wall = time.flatMap({ EventTime.WallClock($0) }), wall >= Self.earliest,
+              let rawName = name, let trimmed = Self.trimmedName(rawName),
+              let rawTime = time, let wall = Self.parseWallClock(rawTime), wall >= Self.earliest,
               // Some apps write an empty count for a single pull.
               count == nil || count == "" || count == "1"
         else { throw .damagedPulls }
         let instant = wall.instant(atUTCOffset: utcOffset)
-        guard instant <= now.addingTimeInterval(Self.clockTolerance) else { throw .damagedPulls }
-        return PullRecord(id: pullID, channel: channel, itemID: item, name: name, kind: kind, rarity: rarity,
+        guard GameClock.supportedInstants.contains(instant),
+              instant <= now.addingTimeInterval(Self.clockTolerance) else { throw .damagedPulls }
+        return PullRecord(id: pullID, channel: channel, itemID: item, name: trimmed, kind: kind, rarity: rarity,
                           time: instant)
+    }
+
+    private static func channel(for gachaType: Int) -> SignalChannel? {
+        switch gachaType {
+        case 1, 1001: .stable
+        case 2, 2001: .exclusive
+        case 3, 3001: .wEngine
+        case 5, 5001: .bangboo
+        default: nil
+        }
+    }
+
+    private static func parsePullID(_ text: String) -> PullID? {
+        let utf8 = text.utf8
+        guard utf8.count == 19 else { return nil }
+        var value: UInt64 = 0
+        var first = true
+        for byte in utf8 {
+            let digit = byte &- 0x30
+            guard digit <= 9, (!first || digit > 0) else { return nil }
+            first = false
+            let (mul, overflow1) = value.multipliedReportingOverflow(by: 10)
+            let (add, overflow2) = mul.addingReportingOverflow(UInt64(digit))
+            guard !overflow1, !overflow2 else { return nil }
+            value = add
+        }
+        return PullID(rawValue: value)
+    }
+
+    private static func trimmedName(_ text: String) -> String? {
+        let utf8 = text.utf8
+        guard let first = utf8.first, let last = utf8.last else { return nil }
+        let result: String
+        if first > 0x20 && first < 0x7F && last > 0x20 && last < 0x7F {
+            result = text
+        } else {
+            result = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return (1...100).contains(result.count) ? result : nil
+    }
+
+    private static func parseWallClock(_ text: String) -> EventTime.WallClock? {
+        let bytes = Array(text.utf8)
+        if bytes.count == 19,
+           bytes[4] == 0x2D, bytes[7] == 0x2D,
+           (bytes[10] == 0x20 || bytes[10] == 0x54),
+           bytes[13] == 0x3A, bytes[16] == 0x3A,
+           let year = parseDigits(bytes, 0, 4),
+           let month = parseDigits(bytes, 5, 2),
+           let day = parseDigits(bytes, 8, 2),
+           let hour = parseDigits(bytes, 11, 2),
+           let minute = parseDigits(bytes, 14, 2),
+           let second = parseDigits(bytes, 17, 2) {
+            return EventTime.WallClock(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
+        }
+        return EventTime.WallClock(text)
+    }
+
+    @inline(__always)
+    private static func parseDigits(_ bytes: [UInt8], _ offset: Int, _ length: Int) -> Int? {
+        var value = 0
+        for index in offset..<(offset + length) {
+            let digit = bytes[index] &- 0x30
+            guard digit <= 9 else { return nil }
+            value = value * 10 + Int(digit)
+        }
+        return value
     }
 }
 
 private extension KeyedDecodingContainer {
     /// Exporters disagree on which fields are numbers and which are text.
     func text(_ key: Key) -> String? {
+        guard contains(key) else { return nil }
         if let text = try? decodeIfPresent(String.self, forKey: key) { return text }
         return (try? decodeIfPresent(Int.self, forKey: key)).map(String.init)
     }

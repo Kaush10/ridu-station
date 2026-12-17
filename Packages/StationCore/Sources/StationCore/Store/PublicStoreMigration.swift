@@ -2,10 +2,15 @@ import Foundation
 
 enum PublicStoreMigration {
     static func run(from legacyFolders: [URL], into folder: URL) throws(StationPublicStoreError) {
-        let legacyFolders = legacyFolders.filter { !sameLocation($0, folder) }
-        guard !legacyFolders.isEmpty else { return }
+        var uniqueLegacy: [URL] = []
+        for candidate in legacyFolders where !sameLocation(candidate, folder) {
+            if !uniqueLegacy.contains(where: { sameLocation($0, candidate) }) {
+                uniqueLegacy.append(candidate)
+            }
+        }
+        guard !uniqueLegacy.isEmpty else { return }
         do {
-            try migrate(from: legacyFolders, into: folder)
+            try migrate(from: uniqueLegacy, into: folder)
         } catch let error as StationPublicStoreError {
             throw error
         } catch let error as StoreFileError {
@@ -45,7 +50,7 @@ enum PublicStoreMigration {
         try StoreFiles.remove(stagingFile(for: target))
 
         for legacy in legacyFolders {
-            try copyFile(PublicWidgetSnapshot.fileName, from: legacy, into: folder) {
+            try copyFile(PublicWidgetSnapshot.fileName, from: legacy, into: folder, excludeFromBackup: true) {
                 (try? PublicWidgetSnapshot.decode($0)) != nil
             }
             try copyFile(DocumentExportBackupAdapter.ledgerFileName, from: legacy, into: folder) {
@@ -62,7 +67,7 @@ enum PublicStoreMigration {
         for (source, _) in sources {
             try StoreFiles.remove(source)
         }
-        try StoreFiles.write(Data(), to: marker)
+        try StoreFiles.write(Data(), to: marker, excludeFromBackup: true)
     }
 
     private static func readArchive(_ url: URL) throws -> PublicArchive? {
@@ -74,14 +79,14 @@ enum PublicStoreMigration {
     }
 
     private static func copyFile(_ name: String, from legacy: URL, into folder: URL,
-                                 validates: (Data) -> Bool) throws {
+                                 excludeFromBackup: Bool = false, validates: (Data) -> Bool) throws {
         let source = legacy.appending(path: name)
         let target = folder.appending(path: name)
         guard !sameLocation(source, target),
               let data = try StoreFiles.read(source), validates(data) else { return }
         try StoreFiles.createFolder(folder)
         if try StoreFiles.read(target) == nil {
-            try publish(data, to: target)
+            try publish(data, to: target, excludeFromBackup: excludeFromBackup)
         }
         try StoreFiles.remove(stagingFile(for: target))
         if try StoreFiles.read(target) == data {
@@ -102,9 +107,10 @@ enum PublicStoreMigration {
         target.appendingPathExtension("migration.tmp")
     }
 
-    private static func publish(_ data: Data, to target: URL) throws(StoreFileError) {
+    private static func publish(_ data: Data, to target: URL,
+                                excludeFromBackup: Bool = false) throws(StoreFileError) {
         let staging = stagingFile(for: target)
-        try StoreFiles.write(data, to: staging)
+        try StoreFiles.write(data, to: staging, excludeFromBackup: excludeFromBackup)
         try StoreFiles.rename(staging, to: target)
     }
 }

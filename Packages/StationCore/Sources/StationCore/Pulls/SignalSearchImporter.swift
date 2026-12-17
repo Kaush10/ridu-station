@@ -9,7 +9,7 @@ public struct SignalSearchImporter: Sendable {
         case failed(ImportError)
     }
 
-    public enum ImportError: Error, Hashable, Sendable {
+    public enum ImportError: LocalizedError, Hashable, Sendable {
         case invalidURL
         case differentAccount(GameUID)
         case unsupportedServer
@@ -18,6 +18,28 @@ public struct SignalSearchImporter: Sendable {
         case emptyHistory
         case network
         case unexpectedResponse(retcode: Int?)
+
+        public var errorDescription: String? {
+            switch self {
+            case .invalidURL:
+                "This link isn't a valid Signal Search history URL."
+            case .differentAccount:
+                "This Signal Search link belongs to a different account."
+            case .unsupportedServer:
+                "This Signal Search link is not from a supported global server."
+            case .expiredAuthkey:
+                "This Signal Search link has expired. Open Signal Search history in-game and copy a fresh link."
+            case .rateLimited:
+                "HoYoVERSE rate-limited Signal Search history requests. Wait a moment and try again."
+            case .emptyHistory:
+                "No Signal Search pulls were returned for this account."
+            case .network:
+                "Couldn't reach HoYoVERSE Signal Search servers. Check your connection and try again."
+            case .unexpectedResponse(let retcode):
+                retcode.map { "Signal Search returned an unexpected response (code \($0))." }
+                    ?? "Signal Search returned an unexpected response."
+            }
+        }
     }
 
     public struct Summary: Hashable, Sendable {
@@ -56,7 +78,8 @@ public struct SignalSearchImporter: Sendable {
 
         mutating func count(_ records: [PullRecord]) {
             read += records.count
-            for time in records.map(\.time) {
+            for record in records {
+                let time = record.time
                 newest = max(newest ?? time, time)
                 oldest = min(oldest ?? time, time)
             }
@@ -212,6 +235,7 @@ private struct WireLogData: Decodable {
 private struct WireLogRow: Decodable {
     let uid: String
     let id: String
+    let gachaType: String?
     let itemID: String
     let name: String
     let rankType: String
@@ -219,6 +243,7 @@ private struct WireLogRow: Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case uid, id, name, time
+        case gachaType = "gacha_type"
         case itemID = "item_id"
         case rankType = "rank_type"
     }
@@ -226,10 +251,19 @@ private struct WireLogRow: Decodable {
     struct Malformed: Error {}
 
     func record(on channel: SignalChannel, region: ServerRegion) throws(Malformed) -> PullRecord {
-        guard let pullID = PullID(id), let item = Int(itemID), let kind = PullItemKind(itemID: item),
-              let rarity = Rarity(signalRankType: rankType), let instant = Self.instant(time, in: region)
+        if let gachaType {
+            guard let parsed = Int(gachaType),
+                  parsed == channel.rawValue || parsed == channel.baseGachaType else { throw Malformed() }
+        }
+        guard let pullID = PullID(id), pullID.rawValue > 0,
+              let item = Int(itemID), let kind = PullItemKind(itemID: item),
+              let rarity = Rarity(signalRankType: rankType),
+              let instant = Self.instant(time, in: region),
+              GameClock.supportedInstants.contains(instant)
         else { throw Malformed() }
-        return PullRecord(id: pullID, channel: channel, itemID: item, name: name, kind: kind, rarity: rarity,
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...100).contains(trimmedName.count) else { throw Malformed() }
+        return PullRecord(id: pullID, channel: channel, itemID: item, name: trimmedName, kind: kind, rarity: rarity,
                           time: instant)
     }
 

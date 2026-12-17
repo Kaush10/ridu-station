@@ -124,6 +124,19 @@ public struct EndgameArchive: Hashable, Codable, Sendable {
         var entries: [Int: Entry] = [:]
         var latestRead: LatestRead?
 
+        init(entries: [Int: Entry] = [:], latestRead: LatestRead? = nil) {
+            self.entries = entries
+            self.latestRead = latestRead
+        }
+
+        private enum CodingKeys: String, CodingKey { case entries, latestRead }
+
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            entries = try c.decodeIfPresent([Int: Entry].self, forKey: .entries) ?? [:]
+            latestRead = try c.decodeIfPresent(LatestRead.self, forKey: .latestRead)
+        }
+
         mutating func record(_ cycles: [Cycle], readAt: Date, complete: Bool, now: Date) {
             for cycle in cycles {
                 keep(Entry(cycle: cycle, readAt: readAt, firstReadAt: readAt), now: now)

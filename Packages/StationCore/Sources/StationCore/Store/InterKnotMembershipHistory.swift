@@ -27,6 +27,21 @@ public struct InterKnotMembershipHistory: Codable, Hashable, Sendable {
         // First sighting of each distinct expiry, independent of when its snapshot arrived locally.
         var expiryReads: [GameDay: Date] = [:]
 
+        init(firstReadAt: Date, claims: [GameDay: Claim] = [:], expiryReads: [GameDay: Date] = [:]) {
+            self.firstReadAt = firstReadAt
+            self.claims = claims
+            self.expiryReads = expiryReads
+        }
+
+        private enum CodingKeys: String, CodingKey { case firstReadAt, claims, expiryReads }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            firstReadAt = try c.decode(Date.self, forKey: .firstReadAt)
+            claims = try c.decodeIfPresent([GameDay: Claim].self, forKey: .claims) ?? [:]
+            expiryReads = try c.decodeIfPresent([GameDay: Date].self, forKey: .expiryReads) ?? [:]
+        }
+
         mutating func record(_ snapshot: TodaySnapshot, clock: GameClock) {
             firstReadAt = min(firstReadAt, snapshot.readAt)
             let card = snapshot.memberCard
