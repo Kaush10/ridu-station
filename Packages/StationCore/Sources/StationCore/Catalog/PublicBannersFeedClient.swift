@@ -210,11 +210,56 @@ private struct BannerDraft {
         return String(wikitext[history][number])
     }
 
-    private static func time(_ wall: EventTime.WallClock, offset: String?) -> EventTime {
+    static func time(_ wall: EventTime.WallClock, offset: String?) -> EventTime {
         guard let offset, let match = offset.range(of: #"^(GMT|UTC)[+-][0-9]{1,2}$"#, options: .regularExpression),
               let hours = Int(offset[match].dropFirst(3))
         else { return .serverLocal(wall) }
         return .instant(wall.instant(atUTCOffset: hours * 3600))
+    }
+}
+
+private struct WireOTABanner: Decodable {
+    let banner: SignalBanner
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, channel, featuredS, featuredA, version, phase, window
+        case startTime, startTimeOffset, endTime, endTimeOffset
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try c.decode(String.self, forKey: .id)
+        let name = try c.decode(String.self, forKey: .name)
+        let channel = try c.decode(SignalBanner.Channel.self, forKey: .channel)
+        let featuredS = try c.decode([String].self, forKey: .featuredS)
+        guard !featuredS.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .featuredS, in: c, debugDescription: "Empty featuredS")
+        }
+        let featuredA = try c.decodeIfPresent([String].self, forKey: .featuredA) ?? []
+        let version = try c.decode(String.self, forKey: .version)
+        let phase = try c.decode(Int.self, forKey: .phase)
+
+        let window: EventWindow
+        if c.contains(.window), try !c.decodeNil(forKey: .window) {
+            window = try c.decode(EventWindow.self, forKey: .window)
+        } else {
+            let startRaw = try c.decode(String.self, forKey: .startTime)
+            let endRaw = try c.decode(String.self, forKey: .endTime)
+            let startOffset = try c.decodeIfPresent(String.self, forKey: .startTimeOffset)
+            let endOffset = try c.decodeIfPresent(String.self, forKey: .endTimeOffset)
+            guard let startWall = EventTime.WallClock(startRaw),
+                  let endWall = EventTime.WallClock(endRaw),
+                  let resolved = EventWindow(start: BannerDraft.time(startWall, offset: startOffset),
+                                             end: BannerDraft.time(endWall, offset: endOffset))
+            else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                        debugDescription: "Invalid banner time window"))
+            }
+            window = resolved
+        }
+
+        banner = SignalBanner(id: id, name: name, channel: channel, featuredS: featuredS,
+                              featuredA: featuredA, version: version, phase: phase, window: window)
     }
 }
 
@@ -232,7 +277,7 @@ private struct WireBannersEnvelope: Decodable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion)
         generatedAt = try c.decodeIfPresent(Date.self, forKey: .generatedAt)
-        banners = try c.lossyArrayIfPresent(SignalBanner.self, forKey: .banners)
+        banners = try c.lossyArrayIfPresent(WireOTABanner.self, forKey: .banners)?.map(\.banner)
         query = try c.decodeIfPresent(WireAnswer.Query.self, forKey: .query)
     }
 }

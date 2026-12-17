@@ -330,4 +330,32 @@ struct EnkaTablesTests {
         #expect(tables.engineName(id: 19991) == "Fixture Engine")
         #expect(tables.engineName(id: 29991) == nil)
     }
+
+    @Test func decodesPublishedTablesStemEnkaV1SchemaWithoutFallingBackToUpstream() async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        var tablesMap: [String: Any] = [:]
+        for file in EnkaTableFile.allCases {
+            let data = try Fixture.data("Enka/tables-update/\(file.fileName)")
+            tablesMap[file.rawValue] = try JSONSerialization.jsonObject(with: data)
+        }
+        let publishedEnkaV1 = try JSONSerialization.data(withJSONObject: [
+            "schemaVersion": 1,
+            "generatedAt": "2026-12-17T18:00:00Z",
+            "tables": tablesMap,
+        ])
+        let server = StubServer { request in
+            if request.url == EnkaTables.defaultOTAURL {
+                return .json(200, publishedEnkaV1, headers: ["ETag": #"W/"enka-tables-v1""#])
+            }
+            return .json("must not fall back to upstream", status: 500)
+        }
+
+        let tables = await EnkaTables.refreshed(session: server.session, cacheDirectory: cache,
+                                                now: { CatalogSample.fixtureNow })
+        #expect(server.requests.map(\.url) == [EnkaTables.defaultOTAURL])
+        #expect(tables.agentName(AgentID(9991)) == "Fixture Agent")
+        #expect(tables.engineName(id: 19991) == "Fixture Engine")
+        #expect(EnkaTables.cached(in: cache).agentName(AgentID(9991)) == "Fixture Agent")
+    }
 }

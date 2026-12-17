@@ -141,6 +141,78 @@ struct PublicBannersFeedClientTests {
         #expect(offlineServer.requests.allSatisfy { $0.header("If-None-Match") == nil })
     }
 
+    @Test func decodesPublishedFlatTimeBannersV1SchemaWithoutFallingBackToUpstream() async throws {
+        let publishedBannersV1 = Data("""
+        {
+          "schemaVersion": 1,
+          "generatedAt": "2026-12-17T18:00:00Z",
+          "banners": [
+            {
+              "id": "Burning Night Into Day/2026-12-02",
+              "name": "Burning Night Into Day",
+              "channel": "exclusive",
+              "featuredS": ["Sunbringer"],
+              "featuredA": ["Anby", "Nicole Demara"],
+              "version": "3.4",
+              "phase": 1,
+              "startTime": "2026-12-02T11:00:00",
+              "startTimeOffset": "GMT+8",
+              "endTime": "2027-01-12T14:59:59",
+              "endTimeOffset": null
+            },
+            {
+              "id": "Radiant Timbre/2026-12-02",
+              "name": "Radiant Timbre",
+              "channel": "wEngine",
+              "featuredS": ["Radiant Timbre"],
+              "featuredA": ["Box Cutter"],
+              "version": "3.4",
+              "phase": 1,
+              "startTime": "2026-12-02T11:00:00",
+              "startTimeOffset": "GMT+8",
+              "endTime": "2027-01-12T14:59:59",
+              "endTimeOffset": null
+            },
+            {
+              "id": "Future Channel/2026-12-02",
+              "name": "Future Channel",
+              "channel": "chronicle",
+              "featuredS": ["FutureAgent"],
+              "featuredA": [],
+              "version": "3.4",
+              "phase": 1,
+              "startTime": "2026-12-02T11:00:00",
+              "startTimeOffset": "GMT+8",
+              "endTime": "2027-01-12T14:59:59",
+              "endTimeOffset": null
+            }
+          ]
+        }
+        """.utf8)
+
+        let server = StubServer { request in
+            if request.url == PublicBannersFeedClient.defaultOTAURL {
+                return .json(200, publishedBannersV1, headers: ["ETag": #"W/"banners-flat-1""#])
+            }
+            return .json("must not fall back to fandom", status: 500)
+        }
+        let feed = await PublicBannersFeedClient(session: server.session, now: { CatalogSample.fixtureNow })
+            .banners(on: .america)
+        #expect(server.requests.map(\.url) == [PublicBannersFeedClient.defaultOTAURL])
+        #expect(feed.origin == .live(fetchedAt: CatalogSample.fixtureNow))
+        #expect(feed.content.count == 2)
+        let exclusive = try #require(feed.content.first { $0.channel == .exclusive })
+        #expect(exclusive.id == "Burning Night Into Day/2026-12-02")
+        #expect(exclusive.name == "Burning Night Into Day")
+        #expect(exclusive.featuredS == ["Sunbringer"])
+        #expect(exclusive.featuredA == ["Anby", "Nicole Demara"])
+        #expect(exclusive.version == "3.4")
+        #expect(exclusive.phase == 1)
+        #expect(exclusive.window.start == .instant(iso.date(from: "2026-12-02T03:00:00Z")!))
+        #expect(exclusive.window.end == .serverLocal(EventTime.WallClock("2027-01-12T14:59:59")!))
+        #expect(exclusive.window.interval(on: .america).end == iso.date(from: "2027-01-12T19:59:59Z"))
+    }
+
     @Test func aBannerEndingAtServerTimeStaysActiveLongerInAmerica() async throws {
         let fixture = try fixture()
         let server = StubServer { _ in .json(200, fixture) }

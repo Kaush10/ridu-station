@@ -152,10 +152,11 @@ extension EnkaTables {
         } else {
             generatedAt = nil
         }
-        guard let rawFiles = object["files"] as? [String: Any] else { return nil }
+        guard let rawFiles = (object["tables"] ?? object["files"]) as? [String: Any] else { return nil }
         var files: [EnkaTableFile: Data] = [:]
         for file in EnkaTableFile.allCases {
-            guard let entry = rawFiles[file.fileName] ?? rawFiles[file.rawValue] else { return nil }
+            let stem = file.fileName.hasSuffix(".json") ? String(file.fileName.dropLast(5)) : file.rawValue
+            guard let entry = rawFiles[file.fileName] ?? rawFiles[file.rawValue] ?? rawFiles[stem] else { return nil }
             if let text = entry as? String {
                 files[file] = Data(text.utf8)
             } else if JSONSerialization.isValidJSONObject(entry),
