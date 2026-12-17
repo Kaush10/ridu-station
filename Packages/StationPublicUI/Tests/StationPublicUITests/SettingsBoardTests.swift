@@ -38,28 +38,36 @@ struct SettingsBoardTests {
                                   liveActivitiesAllowed: true, backup: .init(cloudKit: .unavailable(.notBuilt)),
                                   counts: .init(PublicArchive()), guestRegion: .america)
         #expect(SettingsBoard.Notification.allCases.map(board.canChange) == [false, false, false, true])
-        #expect(board.notificationStatus == "Off in iOS Settings")
-        #expect(board.notificationLamp == .red)
-        #expect(board.notificationFooterLabel == "Alerts off in iOS Settings")
-        #expect(board.liveActivityStatus == "Allowed")
-        #expect(board.liveActivityLamp == .green)
-        #expect(board.liveActivityFooterLabel == "Live Activities allowed")
+        #expect(!board.isEnabled(.batteryBeforeCap))
+        #expect(board.isEnabled(.liveActivity))
         #expect(board.cloudKitStatus == nil)
         #expect(board.lastBackup == "Never exported")
 
-        let liveOff = SettingsBoard(notify: .init(), notifyPermission: .allowed, liveActivitiesAllowed: false,
+        let liveOff = SettingsBoard(notify: .init(liveActivity: true), notifyPermission: .allowed, liveActivitiesAllowed: false,
                                     backup: .init(), counts: .init(PublicArchive()), guestRegion: .america)
         #expect(SettingsBoard.Notification.allCases.map(liveOff.canChange) == [true, true, true, false])
-        #expect(liveOff.notificationLamp == .green)
-        #expect(liveOff.notificationFooterLabel == "Alerts allowed")
-        #expect(liveOff.liveActivityStatus == "Off in iOS Settings")
-        #expect(liveOff.liveActivityLamp == .red)
-        #expect(liveOff.liveActivityFooterLabel == "Live Activities off in iOS Settings")
+        #expect(!liveOff.isEnabled(.liveActivity))
+        #expect(liveOff.notify.liveActivity)
 
         let notRequested = SettingsBoard(notify: .init(), notifyPermission: .unknown, liveActivitiesAllowed: true,
                                          backup: .init(), counts: .init(PublicArchive()), guestRegion: nil)
-        #expect(notRequested.notificationLamp == .off)
-        #expect(notRequested.notificationFooterLabel == "Alerts not requested")
+        #expect(notRequested.canChange(.batteryBeforeCap))
+        #expect(!notRequested.needsSystemSettings)
+    }
+
+    @Test func liveActivitySwitchPersistsWithoutChangingAlertChoices() async throws {
+        let station = try await openScene(.settings)
+        await station.loadSettings()
+        let original = station.inputs.notify
+        #expect(original.liveActivity)
+        await station.setNotification(.liveActivity, enabled: false)
+        var expected = original
+        expected.liveActivity = false
+        #expect(station.inputs.notify == expected)
+        let relaunched = PublicStation(services: station.services)
+        #expect(relaunched.inputs.notify == expected)
+        await relaunched.setNotification(.liveActivity, enabled: true)
+        #expect(relaunched.inputs.notify == original)
     }
 
     @Test func settingsAndAccountDrawersAreMutuallyExclusiveInNavigation() {

@@ -20,18 +20,69 @@ struct SettingsWell<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(spacing: 0) {
-            Group(subviews: content) { rows in
-                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    if index > 0 { StationHairline() }
-                    row
+        AccountList(horizontalPadding: 14, verticalPadding: 4) { content }
+    }
+}
+
+struct SettingsHeader: View {
+    let title: String
+    var subtitle: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        StationDrawerHeader(title, subtitle: subtitle) {
+            Button("Close", systemImage: "xmark") { dismiss() }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .foregroundStyle(PublicColor.text)
+        }
+    }
+}
+
+struct SettingsLabel: View {
+    let symbol: String
+    let title: String
+    var detail: String?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AccountRowIcon(symbol: symbol)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).publicText(PublicType.rowTitle)
+                if let detail {
+                    Text(detail).publicText(PublicType.detail).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity)
-        .publicSurface(.well(radius: PublicRadius.slab))
+        .padding(.vertical, 9)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct SettingsDestination: View {
+    let symbol: String
+    let title: String
+    var value: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                SettingsLabel(symbol: symbol, title: title)
+                if let value {
+                    Text(value).publicText(PublicType.detail).multilineTextAlignment(.trailing)
+                }
+                Image(systemName: "chevron.right")
+                    .fixedPublicFont(.symbol(13, .semibold))
+                    .foregroundStyle(PublicColor.muted)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
     }
 }
 
@@ -47,21 +98,6 @@ struct SettingsFooter: View {
             .publicText(PublicTextStyle(12.5, color: PublicColor.muted))
             .fixedSize(horizontal: false, vertical: true)
             .padding(EdgeInsets(top: 8, leading: 4, bottom: 0, trailing: 4))
-    }
-}
-
-struct SettingsLampNote: View {
-    let lamp: AccountBoard.Lamp
-    let text: String
-
-    var body: some View {
-        HStack(spacing: 6) {
-            AccountLamp(lamp: lamp, size: 6)
-            Text(text)
-                .publicText(PublicTextStyle(12.5, color: PublicColor.muted))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 

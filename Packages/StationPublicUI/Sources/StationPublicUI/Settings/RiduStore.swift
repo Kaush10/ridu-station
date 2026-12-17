@@ -11,7 +11,7 @@ struct StoreFeedback: View {
         return switch store.status {
         case .idle, .unlocked: nil
         case .failed, .unavailable: ("Cannot connect", "Offline · Access stays active")
-        case .restored: ("Restored", store.craft.hasPass ? "Craft Pass is active" : "Purchases restored")
+        case .restored: ("Restored", "Purchases restored")
         case .nothingToRestore: ("Nothing to restore", "Check your Apple Account.")
         case .pending: ("Waiting for approval", "Check purchases later.")
         case .revoked: ("Purchase refunded", "Access updated")
@@ -65,9 +65,9 @@ struct RiduStore: View {
                 HStack {
                     Button { collection = nil } label: { Image(systemName: "chevron.left").dial(16) }
                         .accessibilityLabel("Ridu Store")
-                    CraftHeader(title: title, subtitle: subtitle)
+                    SettingsHeader(title: title, subtitle: subtitle)
                 }
-            } else { CraftHeader(title: title, subtitle: subtitle) }
+            } else { SettingsHeader(title: title, subtitle: subtitle) }
             if let collection {
                 CraftTabs(items: ["Icons", "Widgets", "Share Cards", "Watch"], index: Binding(get: {
                     StationCollection.allCases.firstIndex(of: collection) ?? 0

@@ -276,6 +276,24 @@ struct AccountProxyRowTile: View {
     }
 }
 
+struct AccountRowIcon: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .fixedPublicFont(.symbol(16, .semibold))
+            .foregroundStyle(PublicColor.privacyIcon)
+            .frame(width: 36, height: 36)
+            .background {
+                PublicSurface(shape: .continuous(PublicRadius.iconWell),
+                              paints: [.solid(PublicColor.bezel)],
+                              shadows: [.inset(0, 1, 0, 0, 0xFFFFFF1F), .outer(0, 0, 0, 1, 0x000000FF)])
+                    .equatable()
+            }
+            .accessibilityHidden(true)
+    }
+}
+
 struct AccountPrivacyRow: View {
     let symbol: String
     let title: String
@@ -283,17 +301,7 @@ struct AccountPrivacyRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .fixedPublicFont(.symbol(16, .semibold))
-                .foregroundStyle(PublicColor.privacyIcon)
-                .frame(width: 36, height: 36)
-                .background {
-                    PublicSurface(shape: .continuous(PublicRadius.iconWell),
-                                  paints: [.solid(PublicColor.bezel)],
-                                  shadows: [.inset(0, 1, 0, 0, 0xFFFFFF1F), .outer(0, 0, 0, 1, 0x000000FF)])
-                        .equatable()
-                }
-                .accessibilityHidden(true)
+            AccountRowIcon(symbol: symbol)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).publicText(PublicType.rowTitle)
                 Text(detail)

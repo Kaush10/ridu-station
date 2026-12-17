@@ -60,7 +60,7 @@ struct WidgetStudio: View {
 
     var body: some View {
         StationDrawer(.workspace, spacing: 10, dismissDisabled: store.operation == .purchase) {
-            CraftHeader(title: "Widget Studio")
+            SettingsHeader(title: "Widget Studio")
             HStack {
                 Menu {
                     ForEach(PublicWidgetKind.allCases, id: \.self) { kind in
@@ -106,10 +106,6 @@ struct WidgetStudio: View {
                 case .unlock:
                     if locked {
                         key(priced("Unlock Widget Frames", .collection(.frames))) { buy(.collection(.frames)) }
-                        if let offer = store.bestOffer {
-                            Button(priced(offer == .upgrade ? "Upgrade to Craft Pass" : "Included in Craft Pass", offer)) { buy(offer) }
-                                .buttonStyle(PublicKeyStyle(.metal, fillsWidth: true))
-                        }
                         free
                         Button("Restore Purchases") { Task { await store.restore() } }.dial(15)
                     } else { key("Save Preset") { editingName = true } }

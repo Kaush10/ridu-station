@@ -16,8 +16,9 @@ struct SidebarSettingsSheet: View {
     @State private var exporting = false
     @State private var importing = false
     @State private var regionPicks = 0
+    @State private var showingData = false
+    @State private var showingAbout = false
     #if os(iOS)
-    @State private var showingStore = false
     @AppStorage(StationSound.enabledKey) private var soundEffects = StationSound.enabledByDefault
     #endif
     #if DEBUG || TESTFLIGHT
@@ -28,50 +29,59 @@ struct SidebarSettingsSheet: View {
         let board = station.settingsBoard
         StationDrawer(.workspace, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
+                SettingsHeader(title: "Settings")
                 #if os(iOS)
-                CraftHeader(title: "Settings")
-                WidgetSettings()
-                SettingsSection("Ridu Store")
                 SettingsWell {
-                    Button { showingStore = true } label: {
-                        CraftRow(symbol: "ticket", title: "Craft Pass", detail: "Original finishes, yours to keep.") {
-                            Image(systemName: "chevron.right")
-                        }
-                    }.buttonStyle(PublicChromePressStyle(haptic: PublicHaptics.selection))
-                }.sheet(isPresented: $showingStore) { RiduStore() }
-                StationIconRow()
-                #else
-                StationDrawerHeader("Settings")
-                #endif
-                notifications(board)
-                #if os(iOS)
-                SettingsSection("Feedback")
-                SettingsWell {
+                    WidgetSettings()
+                    if !StationIcon.collection.isEmpty && UIApplication.shared.supportsAlternateIcons {
+                        StationIconRow()
+                    }
+                    WatchSettings()
                     Toggle(isOn: $soundEffects) {
-                        Text("Sound effects").publicText(PublicTextStyle(15, .medium))
+                        SettingsLabel(symbol: "speaker.wave.2", title: "Sound effects")
                     }
                     .tint(PublicColor.actionGreen)
-                    .frame(minHeight: PublicMetric.tap)
                     .accessibilityIdentifier("public.settings.soundEffects")
+                    .accessibilityHint("Muted in Silent Mode or while other audio plays.")
                 }
-                SettingsFooter("Brief action sounds. Quiet in Silent Mode or while other audio plays.")
+                .padding(.top, 16)
                 #endif
                 if let region = board.guestRegion { guestRegion(region) }
-                backup(board)
-                storage(board)
-                about
+                LiveActivitySettings(board: board)
+                    .padding(.top, 18)
+                notifications(board)
+                SettingsSection("Data & support")
+                SettingsWell {
+                    SettingsDestination(symbol: "externaldrive", title: "Backup & storage") { showingData = true }
+                    archiveWarnings
+                    SettingsDestination(symbol: "info.circle", title: "About & support",
+                                        value: SettingsBoard.version) { showingAbout = true }
+                }
                 #if DEBUG || TESTFLIGHT
                 developer
                 #endif
             }
         }
         .scrollEdgeEffectHidden(true, for: .top)
-        .backupTransfer(exporting: $exporting, importing: $importing)
+        .sheet(isPresented: $showingData) {
+            StationDrawer(.workspace, spacing: 0) {
+                SettingsHeader(title: "Backup & storage")
+                backup(station.settingsBoard)
+                storage(station.settingsBoard)
+            }
+            .backupTransfer(exporting: $exporting, importing: $importing)
+            .sensoryFeedback(PublicHaptics.success, trigger: cleared)
+        }
+        .sheet(isPresented: $showingAbout) {
+            StationDrawer(.fitted, spacing: 0) {
+                SettingsHeader(title: "About & support")
+                about
+            }
+        }
         .task {
             await station.loadSettings()
             readingStorage = false
         }
-        .sensoryFeedback(PublicHaptics.success, trigger: cleared)
         #if DEBUG || TESTFLIGHT
         .sheet(isPresented: $showsCeremonyLab) { CeremonyLab() }
         #endif
@@ -82,52 +92,26 @@ struct SidebarSettingsSheet: View {
         SettingsSection("Notifications")
         SettingsWell {
             ForEach(SettingsBoard.Notification.allCases.filter { $0 != .liveActivity }) { row in
-                let enabled = board.canChange(row)
                 Toggle(isOn: Binding(get: { board.isEnabled(row) }, set: { value in
-                    Task {
-                        var settings = station.inputs.notify
-                        settings[keyPath: row.preference] = value
-                        await station.setNotify(settings)
-                    }
+                    Task { await station.setNotification(row, enabled: value) }
                 })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(row.title).publicText(PublicTextStyle(15, .medium))
-                        Text(row.detail)
-                            .publicText(PublicTextStyle(12.5, color: PublicColor.muted))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    SettingsLabel(symbol: row.symbol, title: row.title, detail: row.detail)
                 }
                 .tint(PublicColor.actionGreen)
-                .disabled(!enabled)
-                .opacity(enabled ? 1 : 0.45)
-                .padding(.vertical, 11)
+                .disabled(!board.canChange(row))
             }
             #if os(iOS)
-            if board.needsSystemSettings,
-               let url = URL(string: UIApplication.openSettingsURLString) {
-                SettingsLinkRow(title: "Open iOS Settings", destination: url)
+            if board.notifyPermission == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
+                SettingsLinkRow(title: "Allow notifications in Settings", destination: url)
             }
             #endif
         }
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) {
-                SettingsLampNote(lamp: board.notificationLamp, text: board.notificationFooterLabel)
-                SettingsLampNote(lamp: board.liveActivityLamp, text: board.liveActivityFooterLabel)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                SettingsLampNote(lamp: board.notificationLamp, text: board.notificationFooterLabel)
-                SettingsLampNote(lamp: board.liveActivityLamp, text: board.liveActivityFooterLabel)
-            }
-        }
-        .padding(EdgeInsets(top: 8, leading: 4, bottom: 0, trailing: 4))
     }
 
     @ViewBuilder private func guestRegion(_ region: ServerRegion) -> some View {
         SettingsWell {
             HStack(spacing: 12) {
-                Text("Guest server region")
-                    .publicText(PublicTextStyle(15, .medium))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SettingsLabel(symbol: "globe", title: "Guest region")
                 Menu {
                     Picker("Guest server region", selection: Binding(get: { region }, set: { chosen in
                         regionPicks += 1
@@ -155,19 +139,22 @@ struct SidebarSettingsSheet: View {
             .frame(minHeight: PublicMetric.tap)
         }
         .padding(.top, 18)
-        SettingsFooter("Sets guest reset times, banners and events.")
+    }
+
+    @ViewBuilder private var archiveWarnings: some View {
+        if station.quarantinedArchive != nil {
+            SettingsNoticeRow(lamp: .amber,
+                              text: "Unreadable archive set aside. Import a JSON backup to restore.")
+        }
+        if station.writeError != nil {
+            SettingsNoticeRow(lamp: .red, text: "Couldn't open or save the archive.")
+        }
     }
 
     @ViewBuilder private func backup(_ board: SettingsBoard) -> some View {
-        SettingsSection("Backup & iCloud Drive")
+        SettingsSection("Backups")
         SettingsWell {
-            if station.quarantinedArchive != nil {
-                SettingsNoticeRow(lamp: .amber,
-                                  text: "Unreadable archive set aside. Import a JSON backup to restore.")
-            }
-            if station.writeError != nil {
-                SettingsNoticeRow(lamp: .red, text: "Couldn't open or save the archive.")
-            }
+            archiveWarnings
             if board.backup.lastExport != nil {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Last JSON export").publicText(PublicTextStyle(15, .medium))
@@ -243,7 +230,6 @@ struct SidebarSettingsSheet: View {
     }
 
     @ViewBuilder private var about: some View {
-        SettingsSection("About & legal")
         SettingsWell {
             SettingsLinkRow(title: "Privacy", destination: SettingsBoard.privacyURL)
             SettingsLinkRow(title: "Support", destination: SettingsBoard.supportURL)
@@ -256,6 +242,7 @@ struct SidebarSettingsSheet: View {
                 .buttonStyle(.plain)
             }
         }
+        .padding(.top, 16)
         VStack(alignment: .leading, spacing: 4) {
             Text("Version \(SettingsBoard.version)")
                 .publicText(PublicTextStyle(12.5, .semibold, tabular: true, color: PublicColor.muted))
@@ -270,7 +257,7 @@ struct SidebarSettingsSheet: View {
     @ViewBuilder private var developer: some View {
         SettingsSection("Developer")
         SettingsWell {
-            SettingsActionRow(title: "Ceremony Lab", symbol: "chevron.right", symbolSize: 13) {
+            SettingsDestination(symbol: "hammer", title: "Ceremony Lab") {
                 if let openCeremonyLab {
                     openCeremonyLab()
                 } else {
@@ -278,7 +265,67 @@ struct SidebarSettingsSheet: View {
                 }
             }
         }
-        SettingsFooter("Replay ceremonies with sample data.")
     }
     #endif
+}
+
+private struct LiveActivitySettings: View {
+    let board: SettingsBoard
+    @Environment(PublicStation.self) private var station
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("station.live.battery") private var battery = true
+    @AppStorage("station.live.endgame") private var endgame = true
+    @AppStorage("station.live.bonus") private var bonus = true
+
+    var body: some View {
+        let enabled = board.isEnabled(.liveActivity)
+        let row = SettingsBoard.Notification.liveActivity
+        SettingsWell {
+            Toggle(isOn: Binding(get: { enabled }, set: setEnabled)) {
+                SettingsLabel(symbol: row.symbol, title: row.title)
+            }
+            .disabled(!board.liveActivitiesAllowed)
+            .accessibilityIdentifier("public.settings.liveActivities")
+            .accessibilityHint(row.detail)
+            if enabled {
+                VStack(spacing: 0) {
+                    option("Battery", timing: "Last 4h", isOn: $battery)
+                    if battery {
+                        StationHairline()
+                        option("Include 2× bonus", isOn: $bonus)
+                    }
+                    StationHairline()
+                    option("Endgame", timing: "Last 24h", isOn: $endgame)
+                }
+                .padding(.leading, 48)
+            }
+            #if os(iOS)
+            if !board.liveActivitiesAllowed, let url = URL(string: UIApplication.openSettingsURLString) {
+                SettingsLinkRow(title: "Allow Live Activities in Settings", destination: url)
+            }
+            #endif
+        }
+        .tint(PublicColor.actionGreen)
+        .animation(PublicMotion.unlessReduced(PublicMotion.headFade, reduceMotion), value: enabled)
+        .animation(PublicMotion.unlessReduced(PublicMotion.headFade, reduceMotion), value: battery)
+    }
+
+    private func setEnabled(_ enabled: Bool) {
+        // Older builds could leave both sources off when turning off the last timer.
+        if enabled && !battery && !endgame { battery = true }
+        Task { await station.setNotification(.liveActivity, enabled: enabled) }
+    }
+
+    private func option(_ title: String, timing: String? = nil, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: Binding(get: { isOn.wrappedValue }, set: { value in
+            isOn.wrappedValue = value
+            if !battery && !endgame { setEnabled(false) }
+        })) {
+            HStack(spacing: 8) {
+                Text(title).publicText(PublicTextStyle(15, .medium))
+                if let timing { Text(timing).publicText(PublicType.detail) }
+            }
+        }
+        .frame(minHeight: 48)
+    }
 }

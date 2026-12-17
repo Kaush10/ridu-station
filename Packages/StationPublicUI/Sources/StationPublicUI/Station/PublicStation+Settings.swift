@@ -125,6 +125,13 @@ extension PublicStation {
         return bytes
     }
 
+    func setNotification(_ row: SettingsBoard.Notification, enabled: Bool) async {
+        guard settingsBoard.canChange(row) else { return }
+        var settings = inputs.notify
+        settings[keyPath: row.preference] = enabled
+        await setNotify(settings)
+    }
+
     /// Turning on the first alert asks iOS; a refusal turns the alerts back off and keeps the Live Activity setting.
     public func setNotify(_ settings: PublicNotifySettings) async {
         let asks = settings.wantsAlerts && !inputs.notify.wantsAlerts

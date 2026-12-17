@@ -31,56 +31,18 @@ struct StationIcon: Identifiable, Decodable, Equatable {
 
 struct StationIconRow: View {
     @State private var active = UIApplication.shared.alternateIconName
-    @State private var selection: StationIcon?
     @State private var showPacks = false
     private let icons = StationIcon.collection
 
     var body: some View {
         if let first = icons.first, UIApplication.shared.supportsAlternateIcons {
             let current = icons.first { $0.alternateName == active } ?? first
-            SettingsSection("App icon")
-            VStack(spacing: 0) {
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: 15) {
-                        ForEach(icons) { icon in
-                            Button { selection = icon } label: {
-                                StationIconArt(icon: icon, side: 118, dark: false)
-                                    .publicChromeSink()
-                            }
-                            .accessibilityLabel("Preview \(icon.name)")
-                            .accessibilityIdentifier("public.settings.icon.\(icon.id)")
-                            .buttonStyle(PublicChromePressStyle(haptic: PublicHaptics.selection))
-                        }
-                    }
-                    .scrollTargetLayout()
-                    .padding(16)
-                }
-                .scrollIndicators(.hidden)
-                .scrollTargetBehavior(.viewAligned)
-                Button { showPacks = true } label: {
-                    HStack(spacing: 8) {
-                        AccountLamp(lamp: .green)
-                        Text(current.name).publicText(PublicTextStyle(15, .medium))
-                        Spacer()
-                        Text("Icon packs").publicText(PublicType.detail)
-                        Image(systemName: "chevron.right").fixedPublicFont(.symbol(13, .semibold))
-                            .foregroundStyle(PublicColor.detail)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: PublicMetric.tap)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("public.settings.appIcons")
+            SettingsDestination(symbol: "app.dashed", title: "App icon", value: current.name) {
+                showPacks = true
             }
-            .padding(.bottom, 5)
-            .clipShape(RoundedRectangle(cornerRadius: PublicRadius.slab, style: .continuous))
-            .publicSurface(.well(radius: PublicRadius.slab))
+            .accessibilityIdentifier("public.settings.appIcons")
             .sheet(isPresented: $showPacks) {
                 StationIconSheet(preview: current, active: $active, stage: .packs)
-            }
-            .sheet(item: $selection) { icon in
-                StationIconSheet(preview: icon, active: $active)
             }
             .onAppear { active = UIApplication.shared.alternateIconName }
             .onChange(of: StationIconStore.shared.installing) { active = UIApplication.shared.alternateIconName }

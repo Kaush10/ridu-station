@@ -4,105 +4,48 @@ import StationDesignKit
 import SwiftUI
 import WidgetKit
 
-struct CraftHeader: View {
-    let title: String
-    var subtitle: String?
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        StationDrawerHeader(title, subtitle: subtitle) {
-            Button { dismiss() } label: {
-                Image(systemName: "multiply").dial(17, .semibold)
-                    .frame(width: 42, height: 42)
-                    .publicSurface(.chrome(.graphite, shape: .rounded(21)))
-            }
-            .buttonStyle(PublicChromePressStyle(haptic: PublicHaptics.metalKey))
-            .accessibilityLabel("Close")
-        }
-    }
-}
-
 struct WidgetSettings: View {
     @Environment(PublicStation.self) private var station
     @State private var hub = false
-    @State private var handoff = false
-    @State private var store = false
-    var library = WidgetLibrary()
     @State private var count = 0
-    @State private var installed = 0
-    @AppStorage("station.live.battery") private var battery = true
-    @AppStorage("station.live.endgame") private var endgame = true
-    @AppStorage("station.live.bonus") private var bonus = true
+    private let library = WidgetLibrary()
 
     var body: some View {
-        SettingsSection("Widgets")
-        SettingsWell {
-            Button { hub = true } label: {
-                CraftRow(symbol: "square.grid.2x2", title: "Saved presets",
-                         detail: "\(count) saved · \(installed) on your Home Screen") {
-                    Text("Edit").dial(14).padding(.horizontal, 16).frame(height: 32)
-                        .publicSurface(.chrome(.graphite, shape: .rounded(9)))
-                }
-            }
-            Button { handoff = true } label: {
-                CraftRow(symbol: "plus", title: "Add & assign preset", detail: "Home Screen and Lock Screen") {
-                    Image(systemName: "chevron.right")
-                }
-            }
+        SettingsDestination(symbol: "square.grid.2x2", title: "Widgets",
+                            value: count == 0 ? nil : count == 1 ? "1 preset" : "\(count) presets") {
+            hub = true
         }
-        .buttonStyle(PublicChromePressStyle(haptic: PublicHaptics.selection))
         .sheet(isPresented: $hub, onDismiss: reload) { WidgetHub(library: library) }
-        .sheet(isPresented: $handoff, onDismiss: reload) { WidgetHandoff(library: library) }
         .onAppear(perform: reload)
-        SettingsSection("Live Activities")
-        SettingsWell {
-            live("bolt.fill", "Battery", "Show up to 4h before cap", isOn: activity(.station))
-            live("cup.and.saucer", "Include 2× bonus", "Only during a bonus window", isOn: $bonus)
-                .disabled(!station.inputs.notify.liveActivity || !battery)
-            live("shield", "Endgame", "Final 24h of an open cycle", isOn: activity(.endgame))
-        }
-        .disabled(!station.liveActivitySystemAllowed)
-        SettingsFooter("One activity runs at a time. Battery takes priority.")
-        SettingsSection("Apple Watch")
-        SettingsWell {
-            let pairing = station.watchBridge.pairing
-            CraftRow(symbol: "applewatch", title: pairing.isWatchAppInstalled ? "Paired, app installed" :
-                        pairing.isPaired ? "Paired" : "Not paired",
-                     detail: pairing.lastSyncedAt.map { "Last sent " + $0.formatted(date: .omitted, time: .shortened) }) {
-                Button("Sync") { station.watchBridge.syncNow() }
-                    .buttonStyle(AccountKeyStyle(kind: .metal)).disabled(!pairing.isWatchAppInstalled)
-            }
-            Button { store = true } label: {
-                CraftRow(symbol: "square.3.layers.3d", title: "Watch finishes",
-                         detail: StationIconStore.shared.craft.collections.contains(.finishes) ? "Unlocked" : "Stock OLED") {
-                    Image(systemName: "chevron.right")
-                }
-            }.buttonStyle(PublicChromePressStyle(haptic: PublicHaptics.selection))
-        }
-        .sheet(isPresented: $store) { RiduStore(collection: .finishes) }
     }
 
     private func reload() {
-        count = library.presets.filter { $0.uid == station.inputs.uid }.count
-        WidgetCenter.shared.getCurrentConfigurations { result in
-            let number = (try? result.get())?.count { [.systemSmall, .systemMedium, .systemLarge].contains($0.family) } ?? 0
-            Task { @MainActor in installed = number }
-        }
+        count = library.presets.count { $0.uid == station.inputs.uid }
     }
+}
 
-    private func activity(_ kind: PublicWidgetKind) -> Binding<Bool> {
-        Binding(get: { station.inputs.notify.liveActivity && (kind == .station ? battery : endgame) }, set: { on in
-            if !station.inputs.notify.liveActivity { battery = false; endgame = false }
-            if kind == .station { battery = on } else { endgame = on }
-            var settings = station.inputs.notify
-            settings.liveActivity = battery || endgame
-            Task { await station.setNotify(settings) }
-        })
-    }
+struct WatchSettings: View {
+    @Environment(PublicStation.self) private var station
 
-    private func live(_ symbol: String, _ title: String, _ detail: String, isOn: Binding<Bool>) -> some View {
-        CraftRow(symbol: symbol, title: title, detail: detail) {
-            Toggle(title, isOn: isOn).labelsHidden().tint(PublicColor.actionGreen)
+    var body: some View {
+        let pairing = station.watchBridge.pairing
+        HStack(spacing: 8) {
+            SettingsLabel(symbol: "applewatch", title: "Apple Watch",
+                          detail: pairing.lastSyncedAt.map { "Last sync " + $0.formatted(date: .omitted, time: .shortened) })
+            if pairing.isWatchAppInstalled {
+                Button {
+                    station.watchBridge.syncNow()
+                } label: {
+                    Label("Sync", systemImage: "arrow.triangle.2.circlepath")
+                        .labelStyle(.iconOnly)
+                        .frame(width: PublicMetric.tap, height: PublicMetric.tap)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
+                .stationInteractiveGlass(in: Circle())
+            } else {
+                Text(pairing.isPaired ? "Paired" : "Not paired").publicText(PublicType.detail)
+            }
         }
     }
 }
@@ -110,6 +53,7 @@ struct WidgetSettings: View {
 struct WidgetHub: View {
     @Environment(PublicStation.self) private var station
     @State private var presets: [StationPreset] = []
+    @State private var installed = 0
     @State private var editor: StationPreset?
     @State private var handoff = false
     @State private var deleting: StationPreset?
@@ -117,9 +61,28 @@ struct WidgetHub: View {
     var library = WidgetLibrary()
 
     var body: some View {
-        StationDrawer(.workspace, spacing: 14) {
-            CraftHeader(title: "Widgets", subtitle: "Saved for this Proxy")
-            SettingsSection("Saved presets")
+        StationDrawer(.fitted, spacing: 14) {
+            SettingsHeader(title: "Widgets", subtitle: installed > 0 ? "\(installed) on your Home Screen" : nil)
+            if presets.isEmpty {
+                if let uid = station.inputs.uid {
+                    WidgetPreview(preset: StationPreset(uid: uid, name: "Daily"))
+                        .frame(maxWidth: 340)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    SettingsFooter("Link a Proxy to create a preset.")
+                }
+            }
+            VStack(spacing: 12) {
+                Button("New Preset") {
+                    if let uid = station.inputs.uid { editor = StationPreset(uid: uid, name: "Daily") }
+                }.buttonStyle(PublicKeyStyle(.lit, fillsWidth: true)).disabled(station.inputs.uid == nil)
+                Button(presets.isEmpty ? "How to add a widget" : "Add & assign a preset") { handoff = true }
+                    .buttonStyle(PublicKeyStyle(.metal, fillsWidth: true))
+            }
+
+            if !presets.isEmpty {
+                Text("Saved presets").publicText(PublicType.rowTitle).accessibilityAddTraits(.isHeader)
+            }
             ForEach(presets) { preset in
                 SettingsWell {
                     HStack(spacing: 14) {
@@ -142,22 +105,18 @@ struct WidgetHub: View {
                     }.dial(14).frame(minHeight: 44)
                 }
             }
-            if presets.isEmpty { SettingsFooter(station.inputs.uid == nil ? "Link a Proxy" : "No saved presets") }
-            else { SettingsFooter("Edits update every widget using this preset. Duplicate it to keep the current version.") }
+            if !presets.isEmpty { SettingsFooter("Edits apply to every widget using the preset.") }
             if failed { SettingsFooter("Couldn’t save changes.") }
-        } footer: {
-            VStack(spacing: 12) {
-                Button("New Preset") {
-                    if let uid = station.inputs.uid { editor = StationPreset(uid: uid, name: "Daily") }
-                }.buttonStyle(PublicKeyStyle(.lit, fillsWidth: true)).disabled(station.inputs.uid == nil)
-                Button("Add & assign a preset") { handoff = true }.dial(16)
-            }.padding(.horizontal, 20).padding(.bottom, 12)
         }
         .scrollEdgeEffectHidden(true, for: .top)
         .buttonStyle(.plain)
         .onAppear(perform: reload)
+        .task {
+            let widgets = try? await WidgetCenter.shared.currentConfigurations()
+            installed = widgets?.count { [.systemSmall, .systemMedium, .systemLarge].contains($0.family) } ?? 0
+        }
         .sheet(item: $editor, onDismiss: reload) { WidgetStudio(preset: $0, library: library) }
-        .sheet(isPresented: $handoff) { WidgetHandoff(library: library) }
+        .sheet(isPresented: $handoff, onDismiss: reload) { WidgetHandoff(library: library) }
         .confirmationDialog("Delete preset?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             presenting: deleting) { preset in
             Button("Delete", role: .destructive) {
@@ -202,7 +161,7 @@ struct WidgetHandoff: View {
     var body: some View {
         let preset = selected ?? list.first
         StationDrawer(.workspace, spacing: 16) {
-            CraftHeader(title: "Add & assign preset")
+            SettingsHeader(title: list.isEmpty ? "Add a widget" : "Add & assign preset")
             CraftTabs(items: ["Lock Screen", "Home Screen"], index: Binding(get: { home ? 1 : 0 }, set: { home = $0 == 1 }))
             ZStack {
                 LinearGradient(colors: [PublicColor.lcdInk.opacity(0.16), PublicColor.sidebarGround, PublicColor.amber.opacity(0.5)],
@@ -225,8 +184,9 @@ struct WidgetHandoff: View {
             }.frame(height: 250).clipShape(.rect(cornerRadius: PublicRadius.slab))
             if let preset {
                 SettingsWell {
-                    CraftRow(symbol: "square.grid.2x2", title: preset.kind.title + (installed == nil ? "" : " added"),
-                             detail: (home ? "Home Screen" : "Lock Screen") + (installed.map { " · " + $0.rawValue } ?? "")) {
+                    HStack {
+                        SettingsLabel(symbol: "square.grid.2x2", title: preset.kind.title + (installed == nil ? "" : " added"),
+                                      detail: (home ? "Home Screen" : "Lock Screen") + (installed.map { " · " + $0.rawValue } ?? ""))
                         if installed != nil { AccountLamp(lamp: .green, size: 8) }
                     }
                 }
@@ -239,8 +199,8 @@ struct WidgetHandoff: View {
             } else {
                 assignment(preset)
             }
-            SettingsFooter("To add another widget, hold the Home Screen, then tap Edit → Add Widget → Ridu Station.")
-            SettingsFooter("For Lock Screen, hold it and tap Customize. Tap below the clock and choose Ridu Station.")
+            SettingsFooter(home ? "Hold the Home Screen, then tap Edit → Add Widget → Ridu Station."
+                                : "Hold the Lock Screen, tap Customize, then tap below the clock and choose Ridu Station.")
         }
         .scrollEdgeEffectHidden(true, for: .top)
         .sheet(item: $editor, onDismiss: { selected = list.first }) { WidgetStudio(preset: $0, library: library) }
@@ -266,9 +226,10 @@ struct WidgetHandoff: View {
     @ViewBuilder private func assignment(_ preset: StationPreset?) -> some View {
         SettingsSection("Assign a saved preset")
         SettingsWell {
-            CraftRow(symbol: "pencil", title: home ? "Hold the widget, then tap Edit Widget" : "Hold the clock, then tap Customize",
-                     detail: "Choose your Proxy and a preset.") { EmptyView() }
-            CraftRow(symbol: "viewfinder", title: "Preset") {
+            SettingsLabel(symbol: "pencil", title: home ? "Hold the widget, then tap Edit Widget" : "Hold the clock, then tap Customize",
+                          detail: "Choose your Proxy and a preset.")
+            HStack {
+                SettingsLabel(symbol: "viewfinder", title: "Preset")
                 Menu {
                     ForEach(list) { item in Button(item.name) { selected = item } }
                 } label: { CraftChoice(preset?.name ?? "—") }.buttonStyle(.plain).menuIndicator(.hidden)

@@ -9,18 +9,27 @@ struct SettingsBoard: Equatable {
 
         var title: String {
             switch self {
-            case .batteryBeforeCap: "Battery before cap"
-            case .endgameClosing: "Endgame closing"
+            case .batteryBeforeCap: "Battery charge"
+            case .endgameClosing: "Endgame deadline"
             case .doubleDrops: "Double drops"
-            case .liveActivity: "Live Activity"
+            case .liveActivity: "Live Activities"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .batteryBeforeCap: "bolt.fill"
+            case .endgameClosing: "shield"
+            case .doubleDrops: "gift"
+            case .liveActivity: "waveform"
             }
         }
 
         var detail: String {
             switch self {
-            case .batteryBeforeCap: "Up to 20 charges before full."
-            case .endgameClosing: "24 hours before Shiyu Defense or Deadly Assault closes."
-            case .doubleDrops: "When a double-drop window opens."
+            case .batteryBeforeCap: "20 charges before full"
+            case .endgameClosing: "24h before reset"
+            case .doubleDrops: "When the event starts"
             case .liveActivity: "Battery and endgame timers on the Lock Screen."
             }
         }
@@ -68,40 +77,6 @@ struct SettingsBoard: Equatable {
     }
 
     var needsSystemSettings: Bool { notifyPermission == .denied || !liveActivitiesAllowed }
-
-    var notificationStatus: String {
-        switch notifyPermission {
-        case .allowed: "Allowed"
-        case .denied: "Off in iOS Settings"
-        case .unknown: "Not requested"
-        }
-    }
-
-    var liveActivityStatus: String { liveActivitiesAllowed ? "Allowed" : "Off in iOS Settings" }
-
-    var notificationLamp: AccountBoard.Lamp {
-        switch notifyPermission {
-        case .allowed: .green
-        case .denied: .red
-        case .unknown: .off
-        }
-    }
-
-    var notificationFooterLabel: String {
-        switch notifyPermission {
-        case .allowed: "Alerts allowed"
-        case .denied: "Alerts off in iOS Settings"
-        case .unknown: "Alerts not requested"
-        }
-    }
-
-    var liveActivityLamp: AccountBoard.Lamp {
-        liveActivitiesAllowed ? .green : .red
-    }
-
-    var liveActivityFooterLabel: String {
-        liveActivitiesAllowed ? "Live Activities allowed" : "Live Activities off in iOS Settings"
-    }
 
     var lastBackup: String {
         guard let record = backup.lastExport else { return "Never exported" }
