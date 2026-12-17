@@ -8,7 +8,7 @@ public struct HoYoLABPublicClient: Sendable {
     public init(session: URLSession, jar: HoYoLABCookieJar, now: @escaping @Sendable () -> Date = { Date() },
                 dynamicSecret: HoYoLABDynamicSecret? = nil,
                 buildRequestPause: Duration = .milliseconds(200),
-                retryPolicy: HTTPRetryPolicy = .default,
+                retryPolicy: HTTPRetryPolicy = .hoYoLAB,
                 circuitBreaker: HostCircuitBreaker<HoYoLABError>? = nil) {
         self.init(
             session: session,
@@ -26,7 +26,7 @@ public struct HoYoLABPublicClient: Sendable {
     init(session: URLSession, jar: HoYoLABCookieJar, now: @escaping @Sendable () -> Date = { Date() },
          dynamicSecret: HoYoLABDynamicSecret? = nil,
          buildRequestPause: Duration = .milliseconds(200),
-         retryPolicy: HTTPRetryPolicy = .default,
+         retryPolicy: HTTPRetryPolicy = .hoYoLAB,
          circuitBreaker: HostCircuitBreaker<HoYoLABError>? = nil,
          sleep: @escaping @Sendable (Duration) async throws -> Void,
          randomUnit: @escaping @Sendable () -> Double = { Double.random(in: 0...1) }) {

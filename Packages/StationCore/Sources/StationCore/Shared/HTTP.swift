@@ -8,14 +8,25 @@ public struct HTTPRetryPolicy: Hashable, Sendable {
         baseDelay: 0.25,
         maxDelay: 8.0,
         maxRetryAfter: 15.0,
-        jitterFraction: 0.25
+        jitterFraction: 0.25,
+        retryableStatusCodes: retryableStatusCodes
+    )
+    /// HoYoLAB HTTP 429 must fail immediately without retries so the per-host circuit breaker and global read gate halt traffic.
+    public static let hoYoLAB = HTTPRetryPolicy(
+        maxAttempts: 3,
+        baseDelay: 0.25,
+        maxDelay: 8.0,
+        maxRetryAfter: 15.0,
+        jitterFraction: 0.25,
+        retryableStatusCodes: [502, 503, 504]
     )
     public static let none = HTTPRetryPolicy(
         maxAttempts: 1,
         baseDelay: 0,
         maxDelay: 0,
         maxRetryAfter: 0,
-        jitterFraction: 0
+        jitterFraction: 0,
+        retryableStatusCodes: []
     )
 
     public let maxAttempts: Int
@@ -23,17 +34,24 @@ public struct HTTPRetryPolicy: Hashable, Sendable {
     public let maxDelay: TimeInterval
     public let maxRetryAfter: TimeInterval
     public let jitterFraction: Double
+    public let retryableStatusCodes: Set<Int>
 
     public init(maxAttempts: Int = 3, baseDelay: TimeInterval = 0.25, maxDelay: TimeInterval = 8.0,
-                maxRetryAfter: TimeInterval = 15.0, jitterFraction: Double = 0.25) {
+                maxRetryAfter: TimeInterval = 15.0, jitterFraction: Double = 0.25,
+                retryableStatusCodes: Set<Int> = Self.retryableStatusCodes) {
         self.maxAttempts = max(1, maxAttempts)
         self.baseDelay = max(0, baseDelay)
         self.maxDelay = max(0, maxDelay)
         self.maxRetryAfter = max(0, maxRetryAfter)
         self.jitterFraction = min(max(0, jitterFraction), 1)
+        self.retryableStatusCodes = retryableStatusCodes
     }
 
     public static func isRetryable(statusCode: Int) -> Bool {
+        retryableStatusCodes.contains(statusCode)
+    }
+
+    public func isRetryable(statusCode: Int) -> Bool {
         retryableStatusCodes.contains(statusCode)
     }
 
@@ -242,7 +260,7 @@ extension URLSession {
             try Task.checkCancellation()
             do {
                 let (data, http) = try await httpData(for: request, delegate: delegate)
-                guard canRetry, attempt < maxAttempts, HTTPRetryPolicy.isRetryable(statusCode: http.statusCode) else {
+                guard canRetry, attempt < maxAttempts, retryPolicy.isRetryable(statusCode: http.statusCode) else {
                     return (data, http)
                 }
                 let delay = retryPolicy.retryDelay(
