@@ -20,7 +20,7 @@ struct SidebarSettingsSheet: View {
     @State private var showingData = false
     @State private var showingAbout = false
     #if os(iOS)
-    #if RIDU_PAID_PASS
+    #if RIDU_PAID_PASS && !RIDU_LOCAL_ICONS
     @State private var showingStore = false
     #endif
     @AppStorage(StationSound.enabledKey) private var soundEffects = StationSound.enabledByDefault
@@ -38,8 +38,10 @@ struct SidebarSettingsSheet: View {
                 SettingsWell {
                     WidgetSettings()
                     #if RIDU_PAID_PASS
+                    #if !RIDU_LOCAL_ICONS
                     SettingsDestination(symbol: "ticket", title: "Ridu Store") { showingStore = true }
                         .sheet(isPresented: $showingStore) { RiduStore() }
+                    #endif
                     StationIconRow()
                     #endif
                     WatchSettings()

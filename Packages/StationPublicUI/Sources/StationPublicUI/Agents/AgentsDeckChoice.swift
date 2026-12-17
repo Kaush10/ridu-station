@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import SwiftUI
 
 enum AgentsDeckChoice: Codable, Hashable {
     case bestRated, recentUpgrade, specific(Int)
@@ -87,5 +88,46 @@ struct AgentsDeckFaces {
 
     func tab(under list: AgentsList) -> AgentsDeckTab? {
         list == .agents ? bangbooTab : agentTab
+    }
+}
+
+struct DeckHighlights: DynamicProperty {
+    @AppStorage("agents.onDeck") private var savedChoices = Data()
+    @Environment(PublicStation.self) private var station
+
+    private var preferences: [GameUID: AgentsDeckChoices] {
+        guard !savedChoices.isEmpty else { return [:] }
+        return (try? JSONDecoder().decode([GameUID: AgentsDeckChoices].self, from: savedChoices)) ?? [:]
+    }
+
+    func deckChoices(for uid: GameUID?) -> AgentsDeckChoices {
+        uid.flatMap { preferences[$0] } ?? AgentsDeckChoices()
+    }
+
+    func selection(for list: AgentsList, uid: GameUID?, choices: AgentsDeckChoices) -> Binding<AgentsDeckChoice> {
+        Binding(get: { choices[list] }, set: { choice in
+            guard let uid, station.inputs.uid == uid else { return }
+            var stored = preferences
+            stored[uid, default: AgentsDeckChoices()][list] = choice
+            if let data = try? JSONEncoder().encode(stored) { savedChoices = data }
+        })
+    }
+}
+
+struct HighlightAgentButton: View {
+    let id: AgentID
+    private var highlights = DeckHighlights()
+    @Environment(PublicStation.self) private var station
+
+    var body: some View {
+        let uid = station.inputs.uid
+        let choices = highlights.deckChoices(for: uid)
+        let highlighted = choices.agents == .specific(id.rawValue)
+        if uid != nil {
+            Button(highlighted ? "Highlighted on TV" : "Highlight on TV", systemImage: highlighted ? "checkmark" : "tv") {
+                highlights.selection(for: .agents, uid: uid, choices: choices).wrappedValue = .specific(id.rawValue)
+            }
+            .disabled(highlighted)
+        }
     }
 }

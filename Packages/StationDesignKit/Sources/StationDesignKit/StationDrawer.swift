@@ -116,9 +116,14 @@ extension EnvironmentValues {
     /// True once a hero peek or overhang drawer has settled on `.large`, until it settles back on its half. Always true
     /// in a workspace drawer, and in a fitted one only at accessibility sizes. It never changes mid-drag.
     @Entry public var stationDrawerLandedLarge: Bool = false
+    @Entry fileprivate var gameDrawerTint: Color?
 }
 
 public extension View {
+    func gameDrawer(tint: Color = PublicColor.figureDim) -> some View {
+        environment(\.gameDrawerTint, tint)
+    }
+
     func stationHero() -> some View {
         modifier(StationHeroMarker())
     }
@@ -545,7 +550,27 @@ extension View {
     }
 }
 
+private struct GameDrawerGround: View {
+    let tint: Color
+
+    var body: some View {
+        RadialGradient(colors: [tint.opacity(0.055), .clear], center: .topTrailing,
+                       startRadius: 0, endRadius: 390)
+            .overlay {
+                Canvas { context, size in
+                    var lines = Path()
+                    for y in stride(from: 0.0, to: size.height, by: 2) {
+                        lines.addRect(CGRect(x: 0, y: y, width: size.width, height: 0.5))
+                    }
+                    context.fill(lines, with: .color(PublicColor.white.opacity(0.024)))
+                }
+            }
+            .allowsHitTesting(false)
+    }
+}
+
 private struct StationSheetGround: ViewModifier {
+    @Environment(\.gameDrawerTint) private var gameTint
     let surface: StationSheetSurface
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -560,6 +585,7 @@ private struct StationSheetGround: ViewModifier {
                         .ignoresSafeArea()
                         .transition(.opacity)
                 }
+                if let gameTint { GameDrawerGround(tint: gameTint).ignoresSafeArea() }
             }
             .animation(PublicMotion.reducedToFade(PublicMotion.headFade, reduceMotion), value: surface)
     }

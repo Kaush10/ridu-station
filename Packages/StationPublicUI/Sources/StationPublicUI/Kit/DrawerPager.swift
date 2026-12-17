@@ -42,22 +42,26 @@ struct DrawerPager<Item: Hashable, Screen: View, Page: View>: View {
     @ViewBuilder let screen: (CGFloat) -> Screen
     @ViewBuilder let page: (Item, CGFloat) -> Page
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.stationDrawerLandedLarge) private var full
     @State private var drag: CGFloat?
+    @State private var expandedSize: CGSize = .zero
 
     var body: some View {
-        let index = items.firstIndex(of: selection) ?? 0
+        let index = full ? items.firstIndex(of: selection) ?? 0 : 0
         let paging = DrawerPaging(count: items.count, index: index)
-        let position = reduced ? CGFloat(index) : drag ?? CGFloat(index)
+        let position = reduced || !full ? CGFloat(index) : drag ?? CGFloat(index)
         VStack(spacing: 0) {
             GeometryReader { proxy in
                 let width = proxy.size.width
-                let heights = items.map { height($0, proxy.size.height) }
+                // A downward sheet drag reveals less of the expanded page. Keep its layout intact until landing.
+                let viewport = full && expandedSize.width == width ? max(expandedSize.height, proxy.size.height) : proxy.size.height
+                let heights = items.map { height($0, viewport) }
                 let current = paging.height(at: position, heights: heights)
-                // Give each page its own resting frame. The moving screen can cover its top edge in transit.
+                // Give each page its own resting frame. Pages slide in front of the independently resizing screen.
                 ZStack(alignment: .bottom) {
-                    ForEach(Array(items.enumerated()), id: \.element) { offset, item in
-                        let visible = item == selection
-                        let available = max(1, proxy.size.height - heights[offset] - 12)
+                    ForEach(Array(items.prefix(full ? items.count : 1).enumerated()), id: \.element) { offset, item in
+                        let visible = offset == index
+                        let available = max(1, viewport - heights[offset] - 12)
                         page(item, available)
                             .padding(.horizontal, PublicMetric.gutter)
                             .frame(width: width, height: available, alignment: .top)
@@ -67,28 +71,33 @@ struct DrawerPager<Item: Hashable, Screen: View, Page: View>: View {
                             .accessibilityHidden(!visible)
                     }
                 }
-                .frame(width: width, height: proxy.size.height, alignment: .bottom)
-                .overlay(alignment: .top) {
+                .frame(width: width, height: viewport, alignment: .bottom)
+                .background(alignment: .top) {
                     screen(current)
                         .frame(height: current)
                         .padding(.horizontal, PublicMetric.gutter)
                 }
                 .contentShape(.rect)
-                .drawerPan { translation in
+                .drawerPan(enabled: full) { translation in
                     drag = paging.position(translation: translation, width: width)
                 } released: { projected in
                     settle(items[paging.destination(projected: projected, width: width)])
                 }
                 .accessibilityScrollAction { edge in
+                    guard full else { return }
                     if edge == .leading || edge == .trailing {
                         settle(items[Int(paging.clamped(CGFloat(index + (edge == .trailing ? 1 : -1))))])
                     }
                 }
             }
+            .onGeometryChange(for: CGSize.self) { full ? $0.size : .zero } action: { size in
+                if size.width != expandedSize.width || size.height > expandedSize.height { expandedSize = size }
+            }
             DrawerTabs(items: items, selection: selection, title: title, symbol: symbol, detail: detail,
                        identifier: identifier, progress: paging.clamped(position), scrub: { drag = paging.clamped($0) },
                        select: settle)
         }
+        .onChange(of: full) { drag = nil }
         .animation(reduced ? PublicMotion.wellReduced : PublicMotion.deckMorph, value: selection)
     }
 

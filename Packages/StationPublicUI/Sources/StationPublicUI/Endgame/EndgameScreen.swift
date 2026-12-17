@@ -96,34 +96,37 @@ struct EndgameScreen: View {
             }
         }
         .sheet(item: presentedSheet, onDismiss: linkIfRequested) { sheet in
-            switch sheet {
-            case .publicRoute(let route):
-                switch route {
-                case .cycle(let ref): EndgameCycleSheet(ref: ref ?? board.shareable)
-                case .season(let mode): EndgameSeasonSheet(mode: mode ?? .shiyu)
-                case .teams(let mode): EndgameTeamsSheet(mode: mode ?? .assault)
-                case .share(let ref): EndgameShareSheet(ref: ref ?? board.shareable)
-                case .day, .event, .codes, .account, .accountPage, .build, .bangboo, .discDomains,
-                     .shareBuild, .pulls:
-                    EmptyView()
+            Group {
+                switch sheet {
+                case .publicRoute(let route):
+                    switch route {
+                    case .cycle(let ref): EndgameCycleSheet(ref: ref ?? board.shareable)
+                    case .season(let mode): EndgameSeasonSheet(mode: mode ?? .shiyu)
+                    case .teams(let mode): EndgameTeamsSheet(mode: mode ?? .assault)
+                    case .share(let ref): EndgameShareSheet(ref: ref ?? board.shareable)
+                    case .day, .event, .codes, .account, .accountPage, .build, .bangboo, .discDomains,
+                         .shareBuild, .pulls:
+                        EmptyView()
+                    }
+                case .companion(let route):
+                    CodexPresentedSheet(route: route, root: .endgame)
+                case .pullAdvisor:
+                    EndgamePullAdvisorSheet { route in
+                        linkAfterDismiss = route
+                        pullAdvisorPresented = false
+                    }
+                case .afterglow(let payload):
+                    #if DEBUG
+                    EndgameAfterglowSheet(plan: payload.plan,
+                                          format: format, mode: .live(onShare: { present(.share($0)) }),
+                                          debugStage: payload.debugStage)
+                    #else
+                    EndgameAfterglowSheet(plan: payload.plan,
+                                          format: format, mode: .live(onShare: { present(.share($0)) }))
+                    #endif
                 }
-            case .companion(let route):
-                CodexPresentedSheet(route: route, root: .endgame)
-            case .pullAdvisor:
-                EndgamePullAdvisorSheet { route in
-                    linkAfterDismiss = route
-                    pullAdvisorPresented = false
-                }
-            case .afterglow(let payload):
-                #if DEBUG
-                EndgameAfterglowSheet(plan: payload.plan,
-                                      format: format, mode: .live(onShare: { present(.share($0)) }),
-                                      debugStage: payload.debugStage)
-                #else
-                EndgameAfterglowSheet(plan: payload.plan,
-                                      format: format, mode: .live(onShare: { present(.share($0)) }))
-                #endif
             }
+            .gameDrawer()
         }
         .task {
             if station.inputs.companion.currentAssaultBrief == nil {

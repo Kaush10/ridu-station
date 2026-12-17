@@ -11,7 +11,7 @@ struct BuildSheet: View {
     @State private var expandRequested = false
 
     // Reserve one two-line status row for every build, including while a new agent loads.
-    private static let heroHeight: CGFloat = 22 + 244 + 64 + 52 + 56 + 3 * 16
+    private static let heroHeight: CGFloat = 22 + 216 + 64 + 52 + 56 + 3 * 12
     @Environment(PublicStation.self) private var station
 
     var body: some View {
@@ -21,6 +21,7 @@ struct BuildSheet: View {
                 BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,
                                    onStep: show)
             }
+            .gameDrawer(tint: Attribute.tint(board.agent.attribute, sub: board.agent.subAttribute))
             .task(id: station.inputs.roster?.agents?.value.contains(where: { $0.id == agent }) == true ? agent : nil) {
                 await station.readBuild(of: board.agent.id)
             }
@@ -71,7 +72,6 @@ private struct BuildDrawerContent: View {
     let onStep: (AgentID) -> Void
     @State private var picked: DiscSlot?
     @State private var detail: BuildDetail?
-    @Namespace private var morph
     @Environment(\.stationDrawerLandedLarge) private var full
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PublicStation.self) private var station
@@ -82,40 +82,13 @@ private struct BuildDrawerContent: View {
     private var awaitingBuild: Bool { board.build == nil && loadState == .reading }
 
     var body: some View {
-        Group {
-            if full {
-                DrawerPager(items: BuildTab.allCases, selection: $tab, title: { $0.rawValue.capitalized },
-                            symbol: { $0.symbol }, detail: board.readout, identifier: "build",
-                            height: { $0.screenHeight(available: $1) }, screen: screen, page: page)
-                    .padding(.top, 22)
-                    .background {
-                        BuildDrawerGround(tint: Attribute.tint(board.agent.attribute, sub: board.agent.subAttribute))
-                    }
-            } else {
-                ScrollView {
-                    VStack(spacing: 16) {
-                        screen(244)
-                        wells
-                        if awaitingBuild {
-                            AgentReadingRow(label: "Reading \(board.agent.name)’s build")
-                            PublicLoadingLine(height: 36)
-                        } else if case let .failed(error) = loadState {
-                            errorCard(error)
-                        } else {
-                            engineRow
-                            halfGrade
-                                .modifier(BuildGeometry(id: "grade", namespace: morph, reduceMotion: reduceMotion))
-                        }
-                    }
-                    .animation(PublicMotion.headFade, value: loadState)
-                    .padding(.horizontal, PublicMetric.gutter)
-                    .padding(.top, 22)
-                }
-                .scrollIndicators(.hidden)
-                .scrollBounceBehavior(.basedOnSize)
-            }
-        }
-        .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: full)
+        DrawerPager(items: BuildTab.allCases, selection: $tab, title: { $0.rawValue.capitalized },
+                    symbol: { $0.symbol }, detail: board.readout, identifier: "build",
+                    height: { item, height in
+                        full ? item.screenHeight(available: height) : min(216, max(104, height - 208))
+                    }, screen: screen, page: page)
+        .padding(.top, 22)
+        .animation(PublicMotion.reducedToFade(PublicMotion.drawerSettle, reduceMotion), value: full)
         .sensoryFeedback(PublicHaptics.segment, trigger: tab) { _, next in full || next != .overview }
         .sensoryFeedback(PublicHaptics.selection, trigger: detail) { _, next in next != nil }
         .sensoryFeedback(PublicHaptics.segment, trigger: id)
@@ -175,47 +148,13 @@ private struct BuildDrawerContent: View {
         case .ungraded(let count):
             BuildUngradedLine(board: board, count: count, pick: inspect)
         case .graded(let report):
-            HStack(spacing: 12) {
-                Button { expandRequested = true } label: {
-                    HStack(spacing: 10) {
-                        Text(report.tier.rawValue).publicText(PublicTextStyle(22, .heavy, italic: true))
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 4) {
-                                Text(BuildFormat.rolls(report.effectiveRolls)).publicText(AgentSheetStyle.tier(15))
-                                Text("/ \(GradingFormat.oneDecimal(report.calibratedCeiling))").publicText(BuildStyle.small)
-                                if let since = board.visibleChange {
-                                    Text(BuildFormat.delta(since.delta))
-                                        .publicText(BuildStyle.labelStrong, color: AgentSheetStyle.delta(since.delta))
-                                }
-                            }
-                            BuildRollMeter(fraction: report.effectiveRolls / max(report.calibratedCeiling, 1))
-                        }
-                        Image(systemName: "chevron.up").publicText(BuildStyle.small)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
+            Button { expandRequested = true } label: {
+                GradeMeter(report: report, compact: true)
                     .contentShape(.rect)
-                }
-                .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
-                .accessibilityHint("Expands build overview")
-                if let weakest = board.weakest {
-                    AgentSheetStyle.hairline.frame(width: 1, height: 28)
-                    Button { inspect(weakest.slot) } label: {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text("Weakest").publicText(BuildStyle.small)
-                                Text("Slot \(weakest.slot.rawValue)").publicText(BuildStyle.labelStrong, color: PublicColor.amber)
-                            }
-                            Image(systemName: "chevron.right").publicText(BuildStyle.small)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
-                    }
-                    .accessibilityHint("Opens this Drive Disc and its rolls")
-                }
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .buttonStyle(AgentsPressStyle())
+            .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
+            .accessibilityHint("Expands build overview")
+            .accessibilityIdentifier("build.grade.expand")
         case .kit, .noProfile:
             Button { expandRequested = true } label: { gradeLine.contentShape(.rect) }
                 .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
@@ -245,6 +184,7 @@ private struct BuildDrawerContent: View {
 
     private var menu: some View {
         Menu {
+            HighlightAgentButton(id: id)
             Button("Share Build", systemImage: "square.and.arrow.up") { detail = .share }
         } label: {
             Image(systemName: "ellipsis")
@@ -339,48 +279,59 @@ private struct BuildDrawerContent: View {
                     engineRow
                 }
             }
-            Group {
-                if item == .kit {
-                    BuildKit(board: board) { detail = .mindscape }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 14)
-                } else {
-                    let available = height - (item == .overview ? 140 : 0)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: item == .overview ? overviewSpacing(available) : 10) {
-                            if case let .failed(error) = loadState { errorCard(error) }
-                            if awaitingBuild {
-                                AgentReadingRow(label: "Reading \(board.agent.name)’s build")
-                                PublicLoadingLine(height: 36)
-                                PublicLoadingLine(height: 36)
-                            } else {
-                                panel(item, height: available)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 14)
-                        .padding(.bottom, 16)
-                    }
-                    .scrollIndicators(.hidden)
-                    .scrollBounceBehavior(.basedOnSize)
-                    .clipShape(.rect(cornerRadius: 28))
-                }
+            if full {
+                expandedPanel(item, height: height)
+                    .transition(.opacity)
+            } else if case let .failed(error) = loadState {
+                errorCard(error)
+            } else if awaitingBuild {
+                AgentReadingRow(label: "Reading \(board.agent.name)’s build")
+            } else {
+                halfGrade.transition(.opacity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background { PublicMorphSurface(AgentSheetStyle.frontSlab) }
         }
+        .animation(PublicMotion.headFade, value: loadState)
     }
 
-    private func overviewSpacing(_ height: CGFloat) -> CGFloat {
-        guard board.report != nil, board.dock == nil else { return 10 }
-        return min(24, 10 + max(0, height - 320) / 6)
+    private func expandedPanel(_ item: BuildTab, height: CGFloat) -> some View {
+        Group {
+            if item == .kit {
+                BuildKit(board: board) { detail = .mindscape }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+            } else {
+                let available = height - (item == .overview ? 140 : 0)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if case let .failed(error) = loadState { errorCard(error) }
+                        if awaitingBuild {
+                            AgentReadingRow(label: "Reading \(board.agent.name)’s build")
+                            PublicLoadingLine(height: 36)
+                            PublicLoadingLine(height: 36)
+                        } else {
+                            panel(item, height: available)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 14)
+                    .padding(.bottom, 16)
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .clipShape(.rect(cornerRadius: 28))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { PublicMorphSurface(AgentSheetStyle.frontSlab) }
     }
 
     @ViewBuilder private func panel(_ item: BuildTab, height: CGFloat) -> some View {
         switch item {
         case .overview:
-            BuildOverview(board: board, region: station.inputs.region, morph: morph,
+            BuildOverview(board: board, region: station.inputs.region, height: height,
+                          onEngine: { if let engine = board.engine { detail = .engine(engine.id, engine.name) } },
+                          onSkills: { tab = .kit },
                           onStats: { tab = .stats }, onWeakest: inspect)
         case .stats:
             BuildStats(board: board).id(id)
@@ -396,40 +347,11 @@ private struct BuildDrawerContent: View {
 extension BuildTab {
     func screenHeight(available: CGFloat) -> CGFloat {
         switch self {
-        case .overview, .stats: min(216, max(112, available - 464))
+        case .overview: min(216, max(112, available - 504))
+        case .stats: min(216, max(112, available - 464))
         case .discs: min(148, max(104, available - 552))
         case .kit: min(112, max(100, available - 580))
         }
-    }
-}
-
-private struct BuildDrawerGround: View {
-    let tint: Color
-
-    var body: some View {
-        RadialGradient(colors: [tint.opacity(0.055), .clear], center: .topTrailing,
-                       startRadius: 0, endRadius: 390)
-            .overlay {
-                Canvas { context, size in
-                    var lines = Path()
-                    for y in stride(from: 0.0, to: size.height, by: 2) {
-                        lines.addRect(CGRect(x: 0, y: y, width: size.width, height: 0.5))
-                    }
-                    context.fill(lines, with: .color(PublicColor.white.opacity(0.024)))
-                }
-            }
-            .allowsHitTesting(false)
-    }
-}
-
-struct BuildGeometry: ViewModifier {
-    let id: String
-    let namespace: Namespace.ID
-    let reduceMotion: Bool
-
-    func body(content: Content) -> some View {
-        if reduceMotion { content.transition(.opacity) }
-        else { content.matchedGeometryEffect(id: id, in: namespace).transition(.opacity) }
     }
 }
 

@@ -99,27 +99,33 @@ extension View {
         #endif
     }
 
-    func drawerPan(changed: @escaping (CGFloat) -> Void, released: @escaping (CGFloat?) -> Void) -> some View {
+    func drawerPan(enabled: Bool, changed: @escaping (CGFloat) -> Void, released: @escaping (CGFloat?) -> Void) -> some View {
         #if os(iOS)
-        gesture(DeckPan(changed: changed) { _, projected in released(projected?.width) })
+        gesture(DeckPan(enabled: enabled, changed: changed) { _, projected in released(projected?.width) })
         #else
         simultaneousGesture(DragGesture()
             .onChanged { if DeckSwipe.horizontal($0.translation) { changed($0.translation.width) } }
-            .onEnded { released(DeckSwipe.horizontal($0.translation) ? $0.predictedEndTranslation.width : nil) })
+            .onEnded { released(DeckSwipe.horizontal($0.translation) ? $0.predictedEndTranslation.width : nil) }, isEnabled: enabled)
         #endif
     }
 }
 
 #if os(iOS)
 private struct DeckPan: UIGestureRecognizerRepresentable {
+    var enabled = true
     let changed: (CGFloat) -> Void
     let end: (CGSize, CGSize?) -> Void
 
     func makeUIGestureRecognizer(context: Context) -> Pan {
         let pan = Pan()
+        pan.isEnabled = enabled
         pan.maximumNumberOfTouches = 1
         pan.delegate = pan
         return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: Pan, context: Context) {
+        pan.isEnabled = enabled
     }
 
     func handleUIGestureRecognizerAction(_ pan: Pan, context: Context) {

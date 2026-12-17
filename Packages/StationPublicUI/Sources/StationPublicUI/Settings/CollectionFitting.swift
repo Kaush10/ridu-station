@@ -3,6 +3,7 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+#if !RIDU_LOCAL_ICONS
 struct CollectionFitting: View {
     let collection: StationCollection
     let store: StationIconStore
@@ -97,6 +98,8 @@ struct CollectionFitting: View {
         SettingsFooter("Keep your build, artwork and stats free. This pack unlocks the card finishes.")
     }
 }
+
+#endif
 
 struct StoreCard: View {
     enum Skin: String, CaseIterable { case standard = "Standard", silver = "Silver", crt = "CRT" }

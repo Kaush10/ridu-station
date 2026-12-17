@@ -1,4 +1,4 @@
-#if RIDU_PAID_PASS && os(iOS)
+#if RIDU_PAID_PASS && !RIDU_LOCAL_ICONS && os(iOS)
 import StationCore
 import StationDesignKit
 import SwiftUI

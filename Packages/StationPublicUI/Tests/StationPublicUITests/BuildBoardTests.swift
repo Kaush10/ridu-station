@@ -5,6 +5,40 @@ import Testing
 @testable import StationPublicUI
 
 struct BuildBoardTests {
+    @Test func gradeTicksStartExactlyAtTheirScoringThresholds() {
+        for tier in BuildGrade.Tier.allCases {
+            #expect(BuildGrade.Tier(score: tier.minimumScore) == tier)
+            if tier != .b { #expect(BuildGrade.Tier(score: tier.minimumScore.nextDown) < tier) }
+        }
+    }
+
+    @Test func skillReadinessExcludesMindscapeBonusesAndRequiresAllReadings() {
+        var levels = Dictionary(uniqueKeysWithValues: SkillKind.allCases.map { ($0, 12) })
+        levels[.core] = 7
+        #expect(BuildReadiness.skills(levels, mindscape: 0) == .maxed)
+        #expect(BuildReadiness.skills(levels, mindscape: 3) == .built)
+        #expect(BuildReadiness.skills(levels, mindscape: 5) == .training)
+        levels[.special] = 14
+        levels[.basic] = 14
+        #expect(BuildReadiness.skills(levels, mindscape: 5) == .built)
+        levels[.core] = 6
+        #expect(BuildReadiness.skills(levels, mindscape: 0) == .training)
+        levels[.assist] = nil
+        #expect(BuildReadiness.skills(levels, mindscape: 0) == .unknown)
+    }
+
+    @Test func engineReadinessUsesSpecialtyAndLevelWithoutRequiringDuplicates() {
+        func engine(_ level: Int, signature: Bool = false) -> BuildBoard.Engine {
+            BuildBoard.Engine(id: 1, name: "Test", rarity: nil, level: level, refinement: 1, art: nil, isSignature: signature)
+        }
+        #expect(BuildReadiness.weapon(nil, matches: nil) == .missing)
+        #expect(BuildReadiness.weapon(engine(60), matches: nil) == .unknown)
+        #expect(BuildReadiness.weapon(engine(60), matches: false) == .mismatch)
+        #expect(BuildReadiness.weapon(engine(59, signature: true), matches: true) == .training)
+        #expect(BuildReadiness.weapon(engine(60), matches: true) == .built)
+        #expect(BuildReadiness.weapon(engine(60, signature: true), matches: nil) == .maxed)
+    }
+
     @Test func statsPrecedesDiscsInTheDrawerAndSwipeOrder() {
         #expect(BuildTab.allCases == [.overview, .stats, .discs, .kit])
     }

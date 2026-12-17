@@ -89,7 +89,7 @@ enum AgentSheetStyle {
     }
     static let slotDetail = PublicSurface(shape: .continuous(18), paints: [.solid(Color(rgba: 0x17181BFF))],
                                          shadows: [.inset(0, 1, 2, 0, 0x000000B3), .inset(0, 0, 0, 1, 0xFFFFFF0A),
-                                                   .outer(0, 1, 0, 0, 0xFFFFFF0D)])
+                                                   .outer(0, 1, 0, 0, 0xFFFFFF0D)], glassRole: .well)
     static let slotBadge = PublicSurface(shape: .capsule, paints: [.solid(PublicColor.bezel)])
 
     static let hairline = Color(rgba: 0xFFFFFF0D)

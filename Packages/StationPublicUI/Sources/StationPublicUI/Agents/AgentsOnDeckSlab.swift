@@ -313,7 +313,7 @@ struct AgentsOnDeckStateRow: View {
 
     private func gradeCell(_ grade: AgentsOnDeck.Grade) -> some View {
         HStack(spacing: 6) {
-            DeckChromeLetters(text: grade.tier, size: 22)
+            GradeLetters(text: grade.tier, size: 22, lift: 2)
             if let lead = grade.lead {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(lead)

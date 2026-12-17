@@ -25,6 +25,7 @@ struct BuildAgentPager<Actions: View>: View {
                 BuildAgentFace(agent: board.agent, faction: board.faction, height: height)
             }
         }
+        .animation(nil, value: full)
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: center)
         .background(PublicColor.crtInk)
         .clipShape(.rect(cornerRadius: 12))

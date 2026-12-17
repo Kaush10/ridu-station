@@ -2,6 +2,25 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+extension BuildGrade.Tier {
+    var gradeColors: [Color] {
+        switch self {
+        case .b: [Color(hex: 0xBFC4CB), Color(hex: 0x9399A2)]
+        case .a: [PublicColor.white, Color(hex: 0xE0E4EC)]
+        case .s: [Color(hex: 0xE4B362), Color(hex: 0xC89347)]
+        case .ss: [Color(hex: 0xFFCA58), Color(hex: 0xEA9E29)]
+        case .sss: [Color(hex: 0xFFE27C), Color(hex: 0xFFBE07), Color(hex: 0xFFAB00)]
+        case .god: [Color(hex: 0x87D6FF), Color(hex: 0xD2F6FF), PublicColor.white, Color(hex: 0x8CD7FF), Color(hex: 0xC5EFFF)]
+        case .zero: [0x9AF7FF, 0x99B6FF, 0xD5A2FF, 0xFFBCD9, 0xFFF0BE, 0x8CF4E2, 0xAEBAFF].map { Color(hex: $0) }
+        }
+    }
+
+    var ink: LinearGradient {
+        LinearGradient(colors: gradeColors, startPoint: self >= .god ? .topLeading : .top,
+                              endPoint: self >= .god ? .bottomTrailing : .bottom)
+    }
+}
+
 enum AgentsStyle {
     static let wellLabel = PublicTextStyle(13, .medium, color: PublicColor.muted, maxScale: 1.3)
     static let wellFigure = PublicTextStyle(24, .bold, expanded: true, tabular: true, maxScale: 1.2)
@@ -36,10 +55,8 @@ enum AgentsStyle {
         Color(hue: hue, saturation: 0.45, brightness: 0.85)
     }
 
-    /// Core stats and the ZERO grade.
+    /// Core stats.
     static let gold = PublicColor.sidebarAmber
-
-    static func tierInk(_ tier: BuildGrade.Tier) -> Color { tier == .zero ? gold : PublicColor.text }
 
     static func rarity(_ rarity: Rarity?) -> PublicRarity? {
         switch rarity {

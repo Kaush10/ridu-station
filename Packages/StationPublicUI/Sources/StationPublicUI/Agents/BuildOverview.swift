@@ -5,56 +5,25 @@ import SwiftUI
 struct BuildOverview: View {
     let board: BuildBoard
     let region: ServerRegion
-    let morph: Namespace.ID
+    let height: CGFloat
+    let onEngine: () -> Void
+    let onSkills: () -> Void
     let onStats: () -> Void
     let onWeakest: (DiscSlot) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         switch board.state {
         case .graded(let report):
-            BuildGradeCard(board: board, report: report, region: region)
-                .modifier(BuildGeometry(id: "grade", namespace: morph, reduceMotion: reduceMotion))
-            if let weakest = board.weakest {
-                Button { onWeakest(weakest.slot) } label: {
-                    BuildWeakestCard(weakest: weakest)
+            VStack(alignment: .leading, spacing: 6) {
+                BuildGradeCard(board: board, report: report, region: region)
+                BuildReadinessRow(board: board, engine: onEngine, skills: onSkills)
+                    .padding(.top, 2)
+                if board.weakest != nil || !report.kitTargets.isEmpty || board.critRecommendation != nil {
+                    StationHairline().padding(.vertical, 2)
                 }
-                .buttonStyle(AgentsPressStyle())
+                actions(report)
             }
-            if !report.kitTargets.isEmpty || board.critRecommendation != nil {
-                StationHairline()
-                Button(action: onStats) {
-                    HStack(spacing: 12) {
-                        let missing = board.stats.filter { stat in
-                            switch stat.detail {
-                            case .kit(let targets): targets.contains { !$0.isMet }
-                            case .recommendation(_, let gap): gap > 0
-                            default: false
-                            }
-                        }
-                        let met = missing.isEmpty
-                        Image(systemName: met ? "checkmark.circle.fill" : "scope")
-                            .foregroundStyle(met ? PublicColor.up : PublicColor.amber)
-                            .frame(width: 34)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(met ? "Stat goals met" : "Stat goals")
-                                .publicText(BuildStyle.rowTitle)
-                            if !met {
-                                Text(missing.map { BuildFormat.mainName($0.id) }.joined(separator: " · "))
-                                    .publicText(BuildStyle.body, color: PublicColor.amber)
-                            }
-                        }
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.right").publicText(BuildStyle.small)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(AgentsPressStyle())
-                .accessibilityHint("Shows targets in Stats")
-            }
+            .frame(minHeight: max(0, height - 30), alignment: .topLeading)
         case .unbuilt(let discs):
             BuildProgress(board: board, discs: discs)
             if board.suggested != nil { StationHairline() }
@@ -67,6 +36,48 @@ struct BuildOverview: View {
             Text("No grading profile yet.").publicText(BuildStyle.body)
         }
     }
+
+    @ViewBuilder private func actions(_ report: BuildGrade.Report) -> some View {
+        if let weakest = board.weakest {
+            Button { onWeakest(weakest.slot) } label: {
+                BuildWeakestCard(weakest: weakest)
+            }
+            .buttonStyle(AgentsPressStyle())
+        }
+        if !report.kitTargets.isEmpty || board.critRecommendation != nil {
+            Button(action: onStats) {
+                HStack(spacing: 10) {
+                    let missing = board.stats.filter { stat in
+                        switch stat.detail {
+                        case .kit(let targets): targets.contains { !$0.isMet }
+                        case .recommendation(_, let gap): gap > 0
+                        default: false
+                        }
+                    }
+                    let met = missing.isEmpty
+                    Image(systemName: met ? "checkmark.circle.fill" : "scope")
+                        .foregroundStyle(met ? PublicColor.up : PublicColor.amber)
+                        .frame(width: 30)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(met ? "Stat goals met" : "Stat goals")
+                            .publicText(PublicTextStyle(14, .semibold))
+                        if !met {
+                            Text(missing.map { BuildFormat.mainName($0.id) }.joined(separator: " · "))
+                                .publicText(BuildStyle.small, color: PublicColor.amber)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").publicText(BuildStyle.small)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(AgentsPressStyle())
+            .accessibilityHint("Shows targets in Stats")
+        }
+    }
 }
 
 struct BuildGradeCard: View {
@@ -74,30 +85,38 @@ struct BuildGradeCard: View {
     let report: BuildGrade.Report
     let region: ServerRegion
 
+    @State private var showingGrade = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            let grade = Text("BUILD GRADE · \(report.roleClass.displayName.uppercased())")
-                .publicText(PublicTextStyle(10, .semibold, tracking: 0.07, color: PublicColor.muted))
-            let precision = Text(BuildFormat.precision(report.precision)).publicText(BuildStyle.small)
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    grade.fixedSize()
-                    Spacer(minLength: 6)
-                    precision.fixedSize()
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("BUILD GRADE · \(report.roleClass.displayName.uppercased())")
+                    .publicText(PublicTextStyle(10, .semibold, tracking: 0.07, color: PublicColor.muted))
+                Spacer(minLength: 4)
+                Button { showingGrade = true } label: {
+                    Image(systemName: "questionmark.circle")
+                        .fixedPublicFont(.symbol(18, .medium))
+                        .foregroundStyle(PublicColor.figureDim)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    grade
-                    precision
-                }
+                .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
+                .accessibilityLabel("How this grade is calculated")
+                .accessibilityIdentifier("build.grade.help")
+                .padding(-12)
             }
             .padding(.horizontal, 2)
             HStack(alignment: .bottom) {
-                Text(report.tier.rawValue)
-                    .publicChromeText(.satin, font: .text(64, .heavy, expanded: true), figure: report.tier.rawValue,
-                                      keyline: 0, lift: 3)
-                    .frame(height: 64)
+                GradeLetters(text: report.tier.rawValue, size: report.tier == .zero ? 42 : 52, lift: 3)
+                    .minimumScaleFactor(0.65)
+                    .frame(height: 52)
                 Spacer(minLength: 6)
-                if let since = board.visibleChange {
+                if let dock = board.dock {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("4-piece cap").publicText(BuildStyle.rowTitle, color: PublicColor.amber)
+                        Text("\(dock.from.rawValue) → \(dock.to.rawValue)").publicText(BuildStyle.small)
+                    }
+                } else if let since = board.visibleChange {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(BuildFormat.delta(since.delta))
                             .publicText(AgentSheetStyle.tier(22), color: AgentSheetStyle.delta(since.delta))
@@ -107,73 +126,16 @@ struct BuildGradeCard: View {
                 } else if let rolls = report.rollsToNextTier, rolls > 0,
                           let next = BuildGrade.Tier.allCases.first(where: { $0 > report.tier }) {
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text("\(AgentsFormat.rolls(rolls)) to \(next.rawValue)").publicText(AgentSheetStyle.tier(20))
+                        Text("\(AgentsFormat.rolls(rolls)) to \(next.rawValue)").publicText(AgentSheetStyle.tier(19)).minimumScaleFactor(0.72)
                         Text("Effective rolls").publicText(BuildStyle.small)
                     }
                 }
             }
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .firstTextBaseline) {
-                    AgentSheetLCDFigure(text: "\(BuildFormat.rolls(report.effectiveRolls)) / \(GradingFormat.oneDecimal(report.calibratedCeiling))",
-                                        size: 13)
-                    Spacer(minLength: 6)
-                    Text("EFF. ROLLS · CEILING")
-                        .publicText(PublicTextStyle(9, .semibold, tracking: 0.06, color: AgentSheetStyle.lcdHead))
-                }
-                BuildRollMeter(fraction: report.effectiveRolls / max(report.calibratedCeiling, 1))
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 11)
-            .publicSurface(AgentSheetStyle.lcd(14))
-            if let dock = board.dock {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("4-piece dock").publicText(BuildStyle.labelStrong, color: PublicColor.amber)
-                        Spacer(minLength: 8)
-                        Text("\(dock.from.rawValue) → \(dock.to.rawValue)").publicText(BuildStyle.dockFigure)
-                    }
-                    Text(BuildOverviewWords.dock(dock, agent: board.agent.name)).publicText(BuildStyle.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .publicSurface(.well(radius: 14))
-            }
+            .lineLimit(1)
+            GradeMeter(report: report)
         }
-    }
-}
-
-struct BuildRollMeter: View {
-    let fraction: Double
-    @State private var filled = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        GeometryReader { geometry in
-            cells(BuildStyle.meterUnlit)
-                .overlay(alignment: .leading) {
-                    cells(PublicColor.lampGreen)
-                        .frame(width: geometry.size.width)
-                        .frame(width: geometry.size.width * (filled || reduceMotion ? min(1, max(0, fraction)) : 0),
-                               alignment: .leading)
-                        .clipped()
-                }
-        }
-        .frame(height: 8)
-        .accessibilityHidden(true)
-        .task {
-            guard !filled else { return }
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            withAnimation(PublicMotion.unlessReduced(PublicMotion.fill, reduceMotion)) { filled = true }
-        }
-    }
-
-    private func cells(_ color: Color) -> some View {
-        HStack(spacing: 2) {
-            ForEach(0..<50, id: \.self) { _ in
-                Rectangle().fill(color).frame(maxWidth: .infinity)
-            }
+        .sheet(isPresented: $showingGrade) {
+            BuildGradeExplanation(board: board, report: report)
         }
     }
 }
@@ -182,20 +144,20 @@ struct BuildWeakestCard: View {
     let weakest: BuildBoard.Weakest
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Text("\(weakest.slot.rawValue)").accessibilityLabel("Slot \(weakest.slot.rawValue)").publicText(AgentSheetStyle.tier(14), color: PublicColor.amber)
-                .frame(width: 34, height: 34)
-                .publicSurface(AgentSheetStyle.slot(17))
+                .frame(width: 30, height: 30)
+                .publicSurface(AgentSheetStyle.slot(15))
                 .overlay { Circle().strokeBorder(PublicColor.amber, lineWidth: 1.5) }
             VStack(alignment: .leading, spacing: 3) {
-                Text("Weakest · \(BuildFormat.mainName(weakest.main))").publicText(BuildStyle.rowTitle)
+                Text("Weakest · \(BuildFormat.mainName(weakest.main))").publicText(PublicTextStyle(14, .semibold))
                 Text(BuildOverviewWords.weakestTitle(weakest)).publicText(BuildStyle.small)
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 2)
             VStack(alignment: .trailing, spacing: 2) {
-                Text("+\(BuildFormat.rolls(weakest.headroom))").publicText(AgentSheetStyle.tier(17), color: PublicColor.amber)
+                Text("+\(BuildFormat.rolls(weakest.headroom))").publicText(AgentSheetStyle.tier(15), color: PublicColor.amber)
                 Text("HEADROOM").publicText(PublicTextStyle(9, .semibold, tracking: 0.06, color: PublicColor.muted))
             }
         }
@@ -316,7 +278,7 @@ struct BuildSuggested: View {
     }
 
     private func row(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(title).publicText(BuildStyle.body).fixedSize(horizontal: true, vertical: false)
             Spacer(minLength: 8)
             Text(value).publicText(PublicTextStyle(14, .semibold)).multilineTextAlignment(.trailing)

@@ -434,10 +434,10 @@ struct CodexPresentedSheet: View {
         if let board = CodexDrawerFixture.board, ["07.8", "08.8d"].contains(board) {
             CodexDrawerStateBoard(board: board)
         } else {
-            drawer
+            drawer.gameDrawer()
         }
         #else
-        drawer
+        drawer.gameDrawer()
         #endif
     }
 

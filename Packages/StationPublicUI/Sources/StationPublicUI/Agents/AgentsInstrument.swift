@@ -93,7 +93,7 @@ private struct AgentsGradeFigures: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("BUILD GRADES").publicText(DrawerStyle.kicker)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(grades.averageTier?.rawValue ?? "–").publicText(DrawerStyle.average)
+                    GradeLetters(text: grades.averageTier?.rawValue ?? "–", size: DrawerStyle.average.size)
                     Text("average").publicText(DrawerStyle.averageUnit)
                 }
             }
@@ -145,7 +145,7 @@ private struct AgentsGradeHistogram: View {
             Text(tier.rawValue)
                 .fixedPublicFont(.lcd(11, .bold))
                 .tracking(11 * 0.04)
-                .foregroundStyle(average ? PublicColor.text : count > 0 ? PublicColor.detail : PublicColor.dimMetal)
+                .foregroundStyle(tier.ink).opacity(average || count > 0 ? 1 : 0.38)
                 .padding(.horizontal, average ? 6 : 0)
                 .padding(.vertical, 1)
                 .background { if average { RoundedRectangle(cornerRadius: DrawerStyle.averageRadius).fill(PublicColor.bezel) } }
@@ -188,12 +188,13 @@ private struct AgentsUpgradeNext: View {
             HStack(spacing: 12) {
                 AgentsOnDeckAvatar(avatar: AgentsOnDeck.avatar(agent), size: 36, ring: DrawerStyle.divider)
                 Text(agent.name).publicText(DrawerStyle.name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                let arrow = Text(" → ").foregroundStyle(PublicColor.faint).fontWeight(.regular)
-                let nextTier = Text(next?.rawValue ?? "").foregroundStyle(PublicColor.text)
-                Text("\(upgrade.currentTier.rawValue)\(arrow)\(nextTier)")
-                    .publicText(DrawerStyle.step)
-                    .lineLimit(1)
-                    .frame(width: 72, alignment: .leading)
+                HStack(spacing: 3) {
+                    GradeLetters(text: upgrade.currentTier.rawValue, size: DrawerStyle.step.size)
+                    Text("→").publicText(BuildStyle.small)
+                    if let next { GradeLetters(text: next.rawValue, size: DrawerStyle.step.size) }
+                }
+                .minimumScaleFactor(0.7)
+                .frame(width: 86, alignment: .leading)
                 Text(rolls).publicText(DrawerStyle.rolls).frame(width: 64, alignment: .trailing)
                 DrawerChevron()
             }

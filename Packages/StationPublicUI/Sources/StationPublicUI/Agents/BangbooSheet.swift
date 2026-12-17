@@ -55,7 +55,7 @@ private struct OwnedBangbooDrawer: View {
             .stationHero()
             if full { details }
         }
-        .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: full)
+        .animation(PublicMotion.reducedToFade(PublicMotion.drawerSettle, reduceMotion), value: full)
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: board.bangboo.id)
         .sensoryFeedback(PublicHaptics.segment, trigger: board.bangboo.id)
         .onChange(of: full) { _, isFull in

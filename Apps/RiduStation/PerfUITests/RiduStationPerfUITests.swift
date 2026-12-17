@@ -590,6 +590,35 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertEqual(kit.frame.midY, y, accuracy: 2)
     }
 
+    @MainActor func testGradeBreakdownOpensFromOverview() {
+        open("agents", route: Self.build, extra: ["-AgentDrawerBoard", "04.1"])
+        let meter = app.buttons["build.grade.expand"]
+        XCTAssertTrue(meter.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        XCTAssertGreaterThan(meter.frame.width, app.frame.width * 0.8)
+        meter.tap()
+        let button = app.buttons["build.grade.help"]
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        button.tap()
+        XCTAssertTrue(text("Effective rolls").isHittable)
+        XCTAssertTrue(app.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH 'Disc 1,'")).firstMatch.exists)
+    }
+
+    @MainActor func testBossPagesFollowScreenSwipeAndTabScrub() {
+        open("codex", route: "codex?sheet=boss&boss=Dead%20End%20Butcher", board: "06.3")
+        let cycle = app.buttons["bossDossier.tab.thisCycle"]
+        let intel = app.buttons["bossDossier.tab.bossIntel"]
+        let runs = app.buttons["bossDossier.tab.yourRuns"]
+        XCTAssertTrue(cycle.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        let screen = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.18))
+        screen.press(forDuration: 0.02, thenDragTo: screen.withOffset(CGVector(dx: -app.frame.width * 0.6, dy: 0)))
+        XCTAssertTrue(intel.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        intel.press(forDuration: 0.05, thenDragTo: runs)
+        XCTAssertTrue(runs.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        cycle.tap()
+        XCTAssertTrue(cycle.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    }
+
     @MainActor func testBuildPagesFollowScreenSwipeAndTabScrub() {
         open("agents", route: Self.build, extra: ["-AgentDrawerBoard", "04.2"])
         let overview = app.buttons["build.tab.overview"]

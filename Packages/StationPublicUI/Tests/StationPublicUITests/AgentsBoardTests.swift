@@ -149,9 +149,11 @@ struct AgentsBoardTests {
         #expect([0.04, 0.1, 2.36].map(AgentsFormat.rolls) == ["<0.1", "0.1", "2.4"])
     }
 
-    @Test func zeroGradeIsGoldAndSetApartFromGod() {
-        #expect(AgentsStyle.tierInk(.zero) == AgentsStyle.gold)
-        #expect(AgentsStyle.tierInk(.zero) != AgentsStyle.tierInk(.god))
-        #expect(AgentsStyle.tierInk(.sss) == PublicColor.text)
+    @Test func eachGradeHasItsOwnFinish() {
+        let palettes = BuildGrade.Tier.allCases.map(\.gradeColors)
+        #expect(Set(palettes).count == palettes.count)
+        #expect(BuildGrade.Tier.a.gradeColors.first == PublicColor.white)
+        #expect(BuildGrade.Tier.god.gradeColors.contains(PublicColor.white))
+        #expect(Set(BuildGrade.Tier.zero.gradeColors).count >= 6)
     }
 }

@@ -156,7 +156,7 @@ struct BuildDiscs: View {
                 if let grade = disc.grade {
                     HStack(spacing: 4) {
                         if weakest { Circle().fill(PublicColor.amber).frame(width: 5, height: 5) }
-                        Text(grade.tier.rawValue).publicText(AgentSheetStyle.tier(11), color: PublicColor.amber)
+                        GradeLetters(text: grade.tier.rawValue, size: 11)
                     }
                 } else {
                     Text("+\(disc.level)").publicText(BuildStyle.small)

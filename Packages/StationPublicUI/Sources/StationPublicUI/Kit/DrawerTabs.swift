@@ -31,8 +31,8 @@ struct DrawerTabs<Item: Hashable>: View {
     let symbol: (Item) -> String
     let detail: (Item) -> String
     let identifier: String
-    var progress: CGFloat?
-    var scrub: ((CGFloat) -> Void)?
+    let progress: CGFloat
+    let scrub: (CGFloat) -> Void
     let select: (Item) -> Void
     @State private var width: CGFloat = 0
     @Environment(\.stationDrawerLandedLarge) private var full
@@ -47,7 +47,7 @@ struct DrawerTabs<Item: Hashable>: View {
                 }
             }
             .background {
-                if let progress, !reduceMotion {
+                if !reduceMotion {
                     GeometryReader { box in
                         let step = DrawerTabTrack(width: box.size.width, count: items.count).step
                         AgentSheetStyle.satin(PublicRadius.iconWell)
@@ -57,7 +57,7 @@ struct DrawerTabs<Item: Hashable>: View {
                 }
             }
             .overlay {
-                if let progress, !reduceMotion {
+                if !reduceMotion {
                     // Reveal the dark ink only where the sliding satin key passes under each label.
                     GeometryReader { box in
                         let step = DrawerTabTrack(width: box.size.width, count: items.count).step
@@ -79,11 +79,10 @@ struct DrawerTabs<Item: Hashable>: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .contentShape(.rect)
             .highPriorityGesture(DragGesture(minimumDistance: 5)
-                .onChanged { value in scrub?(track.page(at: value.location.x)) }
+                .onChanged { value in scrub(track.page(at: value.location.x)) }
                 .onEnded { value in
                     select(items[track.destination(at: value.location.x, velocity: value.velocity.width)])
-                },
-                isEnabled: scrub != nil)
+                })
             .padding(4)
             .background {
                 PublicSurface.instrumentWell(radius: PublicRadius.well)
@@ -91,7 +90,7 @@ struct DrawerTabs<Item: Hashable>: View {
             }
             .drawerFrame()
             .environment(\.stationSheetSurface, .solid)
-            .padding(.horizontal, PublicMetric.gutter + (progress == nil ? 4 : 0))
+            .padding(.horizontal, PublicMetric.gutter)
             .padding(.top, 14)
             .padding(.bottom, 2)
             .background {
@@ -127,13 +126,12 @@ struct DrawerTabs<Item: Hashable>: View {
 
     private func key(_ item: Item) -> some View {
         let selected = item == selection
-        let ink = selected && (progress == nil || reduceMotion) ? PublicColor.chromeSatinInk : PublicColor.figureDim
+        let ink = selected && reduceMotion ? PublicColor.chromeSatinInk : PublicColor.figureDim
         return Button { select(item) } label: {
             label(item, ink: ink)
                 .background {
-                    if progress == nil || reduceMotion {
+                    if reduceMotion {
                         AgentSheetStyle.satin(PublicRadius.iconWell)
-                            .scaleEffect(selected || reduceMotion ? 1 : 0.94)
                             .opacity(selected ? 1 : 0)
                     }
                 }

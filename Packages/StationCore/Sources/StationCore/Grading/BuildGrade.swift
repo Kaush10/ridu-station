@@ -39,6 +39,10 @@ extension BuildGrade {
             self = GradingCalibration.tierFloors.first { score >= $0.1 }?.0 ?? .b
         }
 
+        public var minimumScore: Double {
+            GradingCalibration.tierFloors.first { $0.0 == self }?.1 ?? 0
+        }
+
         public var rank: Int { Self.allCases.firstIndex(of: self)! }
 
         public static func < (lhs: Tier, rhs: Tier) -> Bool { lhs.rank < rhs.rank }

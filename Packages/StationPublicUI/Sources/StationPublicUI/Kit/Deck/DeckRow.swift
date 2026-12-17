@@ -122,7 +122,7 @@ struct DeckLaneView: View {
             .accessibilityLabel("\(filled) of \(total) discs")
         case .grade(let grade):
             if let grade {
-                Text(grade).publicText(DeckStyle.laneGrade).lineLimit(1).fixedSize()
+                GradeLetters(text: grade, size: DeckStyle.laneGrade.size).lineLimit(1).fixedSize()
             } else {
                 dash
             }

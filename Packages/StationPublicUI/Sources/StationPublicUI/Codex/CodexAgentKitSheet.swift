@@ -123,8 +123,11 @@ struct CodexAgentKitSheet: View {
                         let tier = station.agentsBoard.agents.first { $0.id == agent.id }?.tier?.rawValue
                         let core = build?.skills[.core].map { "Core \(BuildFormat.core($0))" }
                         let pieces = [(build?.level ?? owned?.level).map { "Lv \($0)" },
-                                      (build?.mindscape ?? owned?.mindscape).map { "M\($0)" }, core, tier]
-                        Text(pieces.compactMap(\.self).joined(separator: " · ")).publicText(PublicType.rowTitle)
+                                      (build?.mindscape ?? owned?.mindscape).map { "M\($0)" }, core]
+                        HStack(spacing: 5) {
+                            Text(pieces.compactMap(\.self).joined(separator: " · ")).publicText(PublicType.rowTitle)
+                            if let tier { GradeLetters(text: tier, size: 13) }
+                        }
                     }
                     Spacer(minLength: 0)
                     Text("Open build").publicText(PublicTextStyle(14, .semibold))

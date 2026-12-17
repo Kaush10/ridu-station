@@ -68,8 +68,7 @@ struct DeckTile: View {
             Text(meta.text).publicText(style, color: ink).lineLimit(1).allowsTightening(true)
             if let grade = card.tile.grade {
                 Spacer(minLength: 4)
-                Text(grade).publicText(DeckStyle.grade, color: isSelected ? PublicColor.ground
-                    : grade == DeckFormat.ungraded ? PublicColor.inactiveMetal : nil)
+                GradeLetters(text: grade, size: DeckStyle.grade.size, selected: isSelected)
                     .lineLimit(1).fixedSize()
             }
         }

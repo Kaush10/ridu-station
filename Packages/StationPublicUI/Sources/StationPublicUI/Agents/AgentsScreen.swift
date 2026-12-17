@@ -16,7 +16,7 @@ struct AgentsScreen: View {
     @State private var opened: [String: String] = [:]
     @State private var crtLit = false
     @State private var position = ScrollPosition()
-    @AppStorage("agents.onDeck") private var savedChoices = Data()
+    private var highlights = DeckHighlights()
     @State private var tabFeedback = DeckTabFeedback()
     @State private var opens = 0
     @State private var browse: AgentsBrowse?
@@ -34,7 +34,7 @@ struct AgentsScreen: View {
         let query = AgentsDeck.query(agentSearch, sort: agentsSort, starredFirst: starredFirst)
         let deck = deck(board, query: query)
         let searched = isSearched
-        let choices = deckChoices(for: inputs.uid)
+        let choices = highlights.deckChoices(for: inputs.uid)
         let onDeck = searched ? nil : AgentsDeckFaces(board, inputs: inputs, choices: choices)
         let wordmark = BrushWordmark.Name.agents
         let reading = list == .bangboos ? inputs.readingBangboos : inputs.readingRoster
@@ -162,31 +162,13 @@ struct AgentsScreen: View {
         return !search.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !search.tokens.isEmpty
     }
 
-    private var preferences: [GameUID: AgentsDeckChoices] {
-        guard !savedChoices.isEmpty else { return [:] }
-        return (try? JSONDecoder().decode([GameUID: AgentsDeckChoices].self, from: savedChoices)) ?? [:]
-    }
-
-    private func deckChoices(for uid: GameUID?) -> AgentsDeckChoices {
-        uid.flatMap { preferences[$0] } ?? AgentsDeckChoices()
-    }
-
-    private func selection(for list: AgentsList, uid: GameUID?, choices: AgentsDeckChoices) -> Binding<AgentsDeckChoice> {
-        Binding(get: { choices[list] }, set: { choice in
-            guard let uid, station.inputs.uid == uid else { return }
-            var stored = preferences
-            stored[uid, default: AgentsDeckChoices()][list] = choice
-            if let data = try? JSONEncoder().encode(stored) { savedChoices = data }
-        })
-    }
-
     @ViewBuilder
     private func anchor(_ faces: AgentsDeckFaces, board: AgentsBoard, choices: AgentsDeckChoices) -> some View {
         Group {
             if let deck = faces[list] {
                 AgentsOnDeckAnchor(faces: faces, list: list, lit: reduceMotion || crtLit || navigation.hasEntered(.agents),
                                    menu: AgentsDeckMenu(list: list, board: board,
-                                                        choice: selection(for: list, uid: station.inputs.uid, choices: choices)),
+                                                        choice: highlights.selection(for: list, uid: station.inputs.uid, choices: choices)),
                                    onOpen: { openOnDeck(deck) }, onSwap: swap)
                     .onAppear(perform: powerOn)
             } else if let tab = faces.tab(under: list) {
@@ -449,6 +431,7 @@ struct AgentsCardMenu: View {
             onAction()
             Task { await station.setStarred(!agent.isStarred, agent: agent.id) }
         }
+        HighlightAgentButton(id: agent.id)
         if agent.build != nil {
             Button("Share build", systemImage: "square.and.arrow.up") {
                 onAction()

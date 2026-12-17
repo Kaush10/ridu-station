@@ -1,4 +1,5 @@
 import StationCore
+import StationDesignKit
 import SwiftUI
 
 struct AgentsSheet: View {
@@ -8,6 +9,10 @@ struct AgentsSheet: View {
     var onPage: (AgentsDeckTarget) -> Void = { _ in }
 
     var body: some View {
+        drawer.gameDrawer()
+    }
+
+    @ViewBuilder private var drawer: some View {
         switch route {
         case .build(let agent, let tab):
             BuildSheet(agent: agent, browse: browse, root: root, tab: tab) { onPage(.agent($0)) }

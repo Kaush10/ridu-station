@@ -12,7 +12,6 @@ struct BossDossierSheet: View {
     @State private var expandRequested: Bool
     @State private var phaseIndex = 0
     @State private var tabChanges = 0
-    @State private var scroll = ScrollPosition(edge: .top)
     @State private var read = CodexRead()
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
@@ -36,49 +35,29 @@ struct BossDossierSheet: View {
         let format = EndgameFormat(region: inputs.region)
 
         let readingRuns = board.runs.isEmpty && inputs.account.isLinked && inputs.isReading
-        let fill = (tab == .thisCycle && board.cycleState == .outsideRotation)
-            || (tab == .yourRuns && board.runs.isEmpty && !readingRuns)
-        ScrollViewReader { reader in
-            StationDrawer(.heroPeek, layout: fill ? .scrollFilling : .scroll, spacing: 12,
-                          prefersFull: expandRequested || CodexDrawerFixture.opensFull, footerStyle: .inset) {
-                BossDossierFront(board: board, tab: tab, phaseIndex: phaseIndex, expandRequested: $expandRequested,
-                                 onPage: { page(board, direction: $0) }) { destination in
-                    if destination == .bossIntel { phaseIndex = 0 }
-                    if destination == tab { tabChanges += 1 }
-                    else { select(destination) }
-                    expandRequested = true
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .stationHero()
-
-                BossDossierPanels(tab: tab, select: select) {
-                    switch tab {
-                    case .thisCycle:
-                        BossCyclePanel(board: board) { selectFromKey(.bossIntel) }
-                    case .bossIntel:
-                        BossIntelPanel(board: board, phaseIndex: $phaseIndex, loading: read.loading) {
-                            read.retry()
-                        }
-                    case .yourRuns:
-                        if readingRuns {
-                            CodexLoadingStatus(subject: "saved runs")
-                        } else {
-                            BossRunsPanel(board: board, format: format, presentBuild: { navigation.presentBuild(of: $0, on: root) },
-                                          openCycle: openCycle, select: selectFromKey)
-                        }
+        StationDrawer(.heroPeek, layout: .plain, prefersFull: expandRequested || CodexDrawerFixture.opensFull) {
+            BossDossierFront(board: board, tab: Binding(get: { tab }, set: select), phaseIndex: phaseIndex,
+                             now: inputs.now, readingRuns: readingRuns, expandRequested: $expandRequested,
+                             onPage: { page(board, direction: $0) }, expand: { destination in
+                if destination == .bossIntel { phaseIndex = 0 }
+                if destination == tab { tabChanges += 1 }
+                else { select(destination) }
+                expandRequested = true
+            }) { item in
+                switch item {
+                case .thisCycle:
+                    BossCyclePanel(board: board) { selectFromKey(.bossIntel) }
+                case .bossIntel:
+                    BossIntelPanel(board: board, phaseIndex: $phaseIndex, loading: read.loading) {
+                        read.retry()
                     }
-                }
-            } footer: {
-                BossDossierTabs(board: board, tab: tab, now: inputs.now, readingRuns: readingRuns, select: select)
-            }
-            .scrollPosition($scroll)
-            .onChange(of: tab) {
-                if scroll.isPositionedByUser { scroll.scrollTo(edge: .top) }
-            }
-            .task(id: board.intel != nil) {
-                if CodexDrawerFixture.matches("06.4b"), board.intel != nil {
-                    await Task.yield()
-                    reader.scrollTo("boss.stun", anchor: .top)
+                case .yourRuns:
+                    if readingRuns {
+                        CodexLoadingStatus(subject: "saved runs")
+                    } else {
+                        BossRunsPanel(board: board, format: format, presentBuild: { navigation.presentBuild(of: $0, on: root) },
+                                      openCycle: openCycle, select: selectFromKey)
+                    }
                 }
             }
         }
@@ -129,13 +108,16 @@ struct BossDossierSheet: View {
     }
 }
 
-private struct BossDossierFront: View {
+private struct BossDossierFront<Panel: View>: View {
     let board: BossDossierBoard
-    let tab: BossDossierTab
+    @Binding var tab: BossDossierTab
     let phaseIndex: Int
+    let now: Date
+    let readingRuns: Bool
     @Binding var expandRequested: Bool
     let onPage: (Int) -> Void
     let expand: (BossDossierTab) -> Void
+    @ViewBuilder let panel: (BossDossierTab) -> Panel
     @Environment(\.stationDrawerLandedLarge) private var large
     @Environment(\.stationSheetSurface) private var surface
 
@@ -144,13 +126,53 @@ private struct BossDossierFront: View {
     private var canPage: Bool { board.cycleBossNames.count > 1 && board.cycleIndex != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            crt
-            if !large, let stage = board.stageBrief { halfCycle(stage) }
+        Group {
+            if large {
+                DrawerPager(items: BossDossierTab.allCases, selection: $tab, title: { $0.title }, symbol: { $0.symbol },
+                            detail: detail, identifier: "bossDossier", height: { item, available in
+                    min(item == .thisCycle ? 232 : 210, max(186, available - 400))
+                }, screen: crt, page: page)
+                .padding(.top, 22)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        crt(248)
+                        if let stage = board.stageBrief { halfCycle(stage) }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .stationHero()
+                    .padding(.horizontal, PublicMetric.gutter)
+                    .padding(.top, 22)
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+            }
         }
-        .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: large)
+        .animation(PublicMotion.reducedToFade(PublicMotion.drawerSettle, reduceMotion), value: large)
         .onChange(of: large) { _, isFull in
             if !isFull { expandRequested = false }
+        }
+    }
+
+    private func page(_ item: BossDossierTab, height: CGFloat) -> some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    panel(item)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .clipShape(.rect(cornerRadius: 28))
+            .background { PublicMorphSurface(AgentSheetStyle.frontSlab) }
+            .task(id: board.intel != nil) {
+                if item == .bossIntel, CodexDrawerFixture.matches("06.4b"), board.intel != nil {
+                    await Task.yield()
+                    reader.scrollTo("boss.stun", anchor: .top)
+                }
+            }
         }
     }
 
@@ -179,10 +201,10 @@ private struct BossDossierFront: View {
         .buttonStyle(AgentsPressStyle())
         .accessibilityHint("Shows stage mechanic and scoring")
         .deckFace(board.bossName)
-        .deckPager(enabled: canPage, page: onPage)
+        .deckPager(enabled: !large && canPage, page: onPage)
     }
 
-    private var crt: some View {
+    private func crt(_ height: CGFloat) -> some View {
         ZStack(alignment: .bottomLeading) {
             PublicColor.sidebarChamber.opacity(surface == .glass ? 0.65 : 1)
             ZStack(alignment: .bottomLeading) {
@@ -207,7 +229,7 @@ private struct BossDossierFront: View {
                         .frame(width: box.size.width * 0.64, alignment: .leading)
                         .frame(maxHeight: .infinity, alignment: .bottomLeading)
                         .padding(.leading, 18)
-                        .padding(.top, 48)
+                        .padding(.top, large ? 18 : 48)
                         .padding(.bottom, 16)
                 }
             }
@@ -215,10 +237,10 @@ private struct BossDossierFront: View {
             .deckFace(board.bossName)
             .accessibilityElement(children: .contain)
             .accessibilityValue(board.cycleIndex.map { "\($0 + 1) of \(board.cycleBossNames.count)" } ?? "")
-            .deckPager(enabled: canPage, page: onPage)
+            .deckPager(enabled: !large && canPage, page: onPage)
             Color.clear.crtGlass(radius: radius, depth: .hero).allowsHitTesting(false)
         }
-        .frame(height: 248)
+        .frame(height: height)
         .clipShape(.rect(cornerRadius: radius))
         .overlay(alignment: .top) {
             HStack {
@@ -290,56 +312,9 @@ private struct BossDossierFront: View {
         case "Clockwork Sentinel": "Clockwork\nSentinel"
         default: board.bossName
         }
-        return StationDisplayHeading(name, size: name.count > 22 ? 30 : 40, lineLimit: 3)
+        return StationDisplayHeading(name, size: large ? (name.count > 22 ? 24 : 30) : (name.count > 22 ? 30 : 40), lineLimit: 3)
             .accessibilityLabel(board.bossName)
             .accessibilityAddTraits(.isHeader)
-    }
-}
-
-private struct BossDossierPanels<Content: View>: View {
-    let tab: BossDossierTab
-    let select: (BossDossierTab) -> Void
-    @ViewBuilder let content: () -> Content
-    @Environment(\.stationDrawerLandedLarge) private var large
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pull: CGFloat = 0
-
-    var body: some View {
-        if large {
-            VStack(alignment: .leading, spacing: 16, content: content)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .offset(x: pull)
-                .padding(16)
-                .background { PublicMorphSurface(AgentSheetStyle.frontSlab) }
-                .contentShape(.rect)
-                .deckSwipe { distance in
-                    if !reduceMotion { pull = DeckSwipe.offset(distance) }
-                } end: { step in
-                    withAnimation(PublicMotion.passLatch) { pull = 0 }
-                    if let step { changeTab(step) }
-                }
-                .transition(.opacity.animation(PublicMotion.headFade))
-        }
-    }
-
-    private func changeTab(_ step: Int) {
-        let tabs = BossDossierTab.allCases
-        guard let index = tabs.firstIndex(of: tab) else { return }
-        let next = index + step
-        if tabs.indices.contains(next) { select(tabs[next]) }
-    }
-}
-
-private struct BossDossierTabs: View {
-    let board: BossDossierBoard
-    let tab: BossDossierTab
-    let now: Date
-    let readingRuns: Bool
-    let select: (BossDossierTab) -> Void
-
-    var body: some View {
-        DrawerTabs(items: BossDossierTab.allCases, selection: tab, title: { $0.title }, symbol: { $0.symbol },
-                   detail: detail, identifier: "bossDossier", select: select)
     }
 
     private func detail(_ item: BossDossierTab) -> String {
