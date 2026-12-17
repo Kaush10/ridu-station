@@ -539,29 +539,18 @@ struct TodayBroadcastDeck: View {
             .contentShape(.rect(cornerRadius: 10))
     }
 
-    /// ON AIR and the channel number, then the kicker, title and deadline clock. Powering on, the small print comes up
-    /// with the picture and the title's lines sink in a beat later.
+    /// The lamp and kicker light with the picture, followed by the title.
     private func crtText(_ channel: TodayBroadcastChannel) -> some View {
         let on = showing(.battery)
-        return VStack {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(PublicColor.up)
-                    .frame(width: 7, height: 7)
-                    .publicCastShadow(PublicColor.up.opacity(0.7), radius: 3, shape: .capsule)
-                    .publicCastShadow(PublicColor.onAirGlow, radius: 3, shape: .capsule)
-                Text("ON AIR")
-                    .publicGlow(PublicColor.onAirGlow, radius: 3)
-                Spacer()
-                Text(channel.id.rawValue)
-                    .publicGlow(PublicColor.onAirGlow, radius: 3)
-            }
-            .fixedPublicFont(.lcd(12, .medium))
-            .tracking(0.96)
-            .foregroundStyle(PublicColor.onAirPhosphor)
-            .padding(.top, 12)
-            .padding(.horizontal, 14)
-            .todayStage(on, away: TodayDeckCues.crtTextAway, enter: TodayDeckCues.crtTextIn, exit: TodayDeckCues.crtTextOut)
+        return VStack(alignment: .leading) {
+            Circle()
+                .fill(PublicColor.up)
+                .frame(width: 7, height: 7)
+                .publicCastShadow(PublicColor.up.opacity(0.7), radius: 3, shape: .capsule)
+                .publicCastShadow(PublicColor.onAirGlow, radius: 3, shape: .capsule)
+                .padding(.top, 16)
+                .padding(.leading, 14)
+                .todayStage(on, away: TodayDeckCues.crtTextAway, enter: TodayDeckCues.crtTextIn, exit: TodayDeckCues.crtTextOut)
 
             Spacer(minLength: 0)
 
@@ -602,7 +591,7 @@ struct TodayBroadcastDeck: View {
     private func deadlineClock(ends: Date) -> some View {
         VisibleClock(.everyMinute, enabled: showing(.battery)) {
             let urgent = TodayDeckLayout.isClosing(ends.timeIntervalSince(station.now()))
-            TodayDeadlineGlyph()
+            EventDeadlineGlyph()
                 .fill(urgent ? LinearGradient.stationDisplayUrgent : LinearGradient.stationDisplay)
                 .frame(width: 15, height: 15)
                 .publicCastShadow(PublicColor.black.opacity(0.8), radius: 2, y: 1, shape: .capsule)
@@ -614,18 +603,8 @@ struct TodayBroadcastDeck: View {
         VisibleClock(.everyMinute, enabled: showing(.battery)) {
             let interval = ends.timeIntervalSince(station.now())
             let left = TodayFormat.closesIn(interval)
-            let ink = TodayDeckLayout.isClosing(interval) ? PublicColor.passYellow : PublicColor.white
-            HStack(spacing: 3) {
-                TodayDeadlineGlyph()
-                    .fill(ink)
-                    .frame(width: 10, height: 10)
-                Text(left.value + left.unit.trimmingCharacters(in: .whitespaces))
-                    .publicText(PublicTextStyle(10, .heavy, expanded: true, tabular: true, color: ink, maxScale: 1.1))
-            }
-            .padding(.leading, 4)
-            .padding(.trailing, 6)
-            .padding(.vertical, 2.5)
-            .background(PublicColor.black.opacity(0.85), in: .capsule)
+            EventDeadlinePill(text: left.value + left.unit.trimmingCharacters(in: .whitespaces),
+                              isClosing: TodayDeckLayout.isClosing(interval))
         }
         .padding(5)
         .accessibilityHidden(true)

@@ -68,13 +68,13 @@ struct EventsRunningNowSection: View {
                     Text(event.name)
                         .publicText(PublicType.rowTitle)
                         .publicLineLimit()
+                        .minimumScaleFactor(0.94)
                     Text(subtitle(for: event))
                         .publicText(PublicType.detail)
                         .publicLineLimit()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                PublicFigure(left.value, unit: left.unit, style: EventsStyle.railFigure,
-                             unitStyle: EventsStyle.rowUnit, color: event.isUrgent ? PublicColor.amber : nil)
+                EventDeadlinePill(text: left.value + left.unit, isClosing: event.isUrgent)
                     .eventsFigureColumn(40)
             }
             .padding(EdgeInsets(top: 10, leading: 14, bottom: 13, trailing: 14))

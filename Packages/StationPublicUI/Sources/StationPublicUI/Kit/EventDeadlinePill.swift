@@ -1,9 +1,32 @@
+import StationDesignKit
 import SwiftUI
+
+struct EventDeadlinePill: View {
+    let text: String
+    let isClosing: Bool
+
+    var body: some View {
+        let ink = isClosing ? PublicColor.passYellow : PublicColor.white
+        HStack(spacing: 3) {
+            EventDeadlineGlyph()
+                .fill(ink)
+                .frame(width: 10, height: 10)
+                .accessibilityHidden(true)
+            Text(text)
+                .publicText(PublicTextStyle(10, .heavy, expanded: true, tabular: true, color: ink, maxScale: 1.1))
+        }
+        .fixedSize()
+        .padding(.leading, 4)
+        .padding(.trailing, 6)
+        .padding(.vertical, 2.5)
+        .background(PublicColor.black.opacity(0.85), in: .capsule)
+    }
+}
 
 /// The deadline clock from the game's event list, redrawn as one shape: an outer ring, and inside it a solid middle
 /// circle with a clean triangular pointer aimed at half past ten. The ring's hole winds against everything else, so a
 /// single fill shades the whole mark.
-nonisolated struct TodayDeadlineGlyph: Shape {
+nonisolated struct EventDeadlineGlyph: Shape {
     func path(in rect: CGRect) -> Path {
         let r = min(rect.width, rect.height) / 2
         let c = CGPoint(x: rect.midX, y: rect.midY)
