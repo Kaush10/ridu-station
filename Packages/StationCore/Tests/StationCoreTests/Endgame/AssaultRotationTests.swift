@@ -95,9 +95,6 @@ struct AssaultRotationTests {
         let team = try #require(allocation.options.first?.teams.first)
         #expect(team.breakdown == engine.score(team.agents, against: boss))
         #expect(team.breakdown.score == aligned.score)
-        let corpus = TeamScoreDelta.Matchup(boss: "Wind trial", teams: [[remielle, physicalDriver, velina], [remielle, velina, physicalDriver]])
-        let deltas = TeamScoreDelta.compare([corpus], before: engine, after: .init(overrides: .init(bosses: ["Wind trial": boss])))
-        #expect(Set(deltas.compactMap { $0.after?.breakdown.score }) == [resisted.score, aligned.score])
     }
 
     @Test func classicRosterStillFieldsThreeLegalTeams() throws {

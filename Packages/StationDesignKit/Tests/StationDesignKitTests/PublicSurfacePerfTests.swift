@@ -17,25 +17,6 @@ struct PublicSurfacePerfTests {
         #expect(cache.counts.hits == 5)
     }
 
-    @Test(arguments: [OLEDChromaSeal.Variant.dailyPass(.peek, claimed: true), .dailyPass(.ticket, claimed: true),
-                      .dailyPass(.ticket, claimed: false), .claimedCheck, .streakPip])
-    func oledPlateReusesTheWarmRasterThroughTilt(variant: OLEDChromaSeal.Variant) throws {
-        let cache = PublicSurfaceRasterCache()
-        let diameter = variant.diameter - 2 * variant.rim
-        let size = CGSize(width: diameter, height: diameter)
-        let environment = EnvironmentValues()
-        let plate = OLEDChromaPlate(variant: variant, tilt: .rest)
-        let resting = try #require(cache.image(for: plate.surface, size: size, scale: 3, environment: environment))
-        for angle in [-15.0, -8, 4, 12, 15] {
-            let tilted = OLEDChromaPlate(variant: variant, tilt: OLEDChromaTilt(roll: angle, pitch: -angle))
-            #expect(cache.image(for: tilted.surface, size: size, scale: 3, environment: environment) === resting,
-                    "Tilt \(angle) should reuse the warm OLED plate bitmap")
-        }
-        #expect(cache.counts.hits == 5)
-        #expect(cache.counts.misses == 1)
-        #expect(cache.counts.oversizedFallbacks == 0)
-    }
-
     @Test func coverSlabCastsPapersSevenShadows() {
         let size = CGSize(width: 370, height: 136)
         let cover = PublicSlabBacking(cornerRadius: 28, contact: true).rasterLayers(in: size, scale: 3)

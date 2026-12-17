@@ -131,7 +131,6 @@ private struct BuildDrawerContent: View {
                 WEngineInspectSheet(engineID: engineID, engineName: name, root: root, wearer: id, onWearer: showWearer)
             case .set(let setID, let name):
                 DriveDiscInspectSheet(discID: setID, discName: name, root: root, onWearer: showWearer)
-            case .history: BuildHistorySheet(agent: id)
             case .share: ShareSheet(agent: id)
             case .mindscape: BuildMindscapeSheet(board: board)
             }
@@ -235,7 +234,7 @@ private struct BuildDrawerContent: View {
     }
 
     private enum BuildDetail: Hashable, Identifiable {
-        case engine(Int, String), set(Int, String), history, share, mindscape
+        case engine(Int, String), set(Int, String), share, mindscape
         var id: Self { self }
     }
 
@@ -250,7 +249,6 @@ private struct BuildDrawerContent: View {
 
     private var menu: some View {
         Menu {
-            Button("Build History", systemImage: "clock.arrow.circlepath") { detail = .history }
             Button("Share Build", systemImage: "square.and.arrow.up") { detail = .share }
         } label: {
             Image(systemName: "ellipsis")
@@ -343,8 +341,7 @@ private struct BuildDrawerContent: View {
                     PublicLoadingLine(height: 36)
                 case .overview:
                     BuildOverview(board: board, region: station.inputs.region, morph: morph,
-                                  onHistory: { detail = .history }, onStats: { tab = .stats },
-                                  onWeakest: inspect)
+                                  onStats: { tab = .stats }, onWeakest: inspect)
                 case .stats:
                     BuildStats(board: board).id(id)
                 case .discs:

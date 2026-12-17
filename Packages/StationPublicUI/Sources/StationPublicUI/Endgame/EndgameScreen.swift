@@ -105,7 +105,7 @@ struct EndgameScreen: View {
                 case .season(let mode): EndgameSeasonSheet(mode: mode ?? .shiyu)
                 case .teams(let mode): EndgameTeamsSheet(mode: mode ?? .assault)
                 case .share(let ref): EndgameShareSheet(ref: ref ?? board.shareable)
-                case .day, .event, .codes, .account, .accountPage, .build, .buildHistory, .compare, .bangboo, .discDomains,
+                case .day, .event, .codes, .account, .accountPage, .build, .bangboo, .discDomains,
                      .shareBuild, .pulls:
                     EmptyView()
                 }

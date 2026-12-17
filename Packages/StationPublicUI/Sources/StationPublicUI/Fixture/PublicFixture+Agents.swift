@@ -9,7 +9,6 @@ extension PublicFixtureScene {
         case .agentsBangboos: PublicLink(root: .agents, extras: AgentsLinkOptions(list: .bangboos).extras)
         case .agentsHoYoLABUngraded, .agentsPartial: PublicLink(root: .agents, sheet: .build(AgentID(1371), .discs))
         case .agentsUnbuilt: PublicLink(root: .agents, sheet: .build(AgentID(1061), .overview))
-        case .agentsDiffFirst, .agentsDiffRegression: PublicLink(root: .agents, sheet: .buildHistory(AgentID(1371)))
         case .agentsEmptyStarred: PublicLink(root: .agents, sheet: .discDomains)
         default: PublicLink(root: .agents)
         }
@@ -17,17 +16,12 @@ extension PublicFixtureScene {
 
     private static func drawerLink(_ board: String) -> PublicLink? {
         let yixuan = AgentID(1371)
-        let miyabi = AgentID(1091)
         let route: PublicSheetRoute
         switch board {
         case "04.1", "04.1b", "04.1c", "04.2", "04.6", "04.14": route = .build(yixuan, .overview)
         case "04.3": route = .build(yixuan, .discs)
         case "04.4": route = .build(yixuan, .stats)
         case "04.5": route = .build(yixuan, .kit)
-        case "04.7", "04.7b": route = .buildHistory(yixuan)
-        case "04.8": route = .compare([yixuan, miyabi])
-        case "04.9": route = .compare([yixuan, miyabi, AgentID(1261), AgentID(1431)])
-        case "04.9b": route = .compare([yixuan, miyabi])
         case "04.10": route = .shareBuild(yixuan)
         case "04.11", "04.12":
             return PublicLink(root: .agents, sheet: .bangboo(54004), extras: AgentsLinkOptions(list: .bangboos).extras)
@@ -53,20 +47,13 @@ extension PublicFixtureScene {
             agents.overlay = "agents-avatar-info-partial.json"
         case .agentsEmptyStarred:
             agents.starred = []
-        case .agentsDiffFirst:
-            agents.history = ["2026-12-03"]
-            agents.pinned = nil
         case .agentsDiffRegression:
             agents.overlay = "agents-avatar-info-regression.json"
             agents.pinned = "2026-12-03"
         default:
             break
         }
-        switch AgentDrawerFixture.board {
-        case "04.1b": agents.skipBuild = 1371
-        case "04.9b": agents.skipBuild = 1091
-        default: break
-        }
+        if AgentDrawerFixture.board == "04.1b" { agents.skipBuild = 1371 }
         let state = StationStateFixture.current
         if state?.singleBuildFailure != nil { agents.skipBuild = 1371 }
         if state == .emptyRoster { agents.showcase = false }

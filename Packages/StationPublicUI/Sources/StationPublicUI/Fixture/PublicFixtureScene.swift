@@ -53,7 +53,6 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
     case agentsUnbuilt = "agents-unbuilt"
     case agentsPartial = "agents-partial"
     case agentsEmptyStarred = "agents-empty-starred"
-    case agentsDiffFirst = "agents-diff-first"
     case agentsDiffRegression = "agents-diff-regression"
     case pulls
     case pullsColdStart = "pulls-cold-start"
@@ -104,7 +103,7 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
         case .endgameAdversity, .codex, .codexOffline:
             codexLink
         case .agents, .agentsBangboos, .agentsColdStart, .agentsEnkaOnly, .agentsHoYoLABUngraded, .agentsUnbuilt,
-             .agentsPartial, .agentsEmptyStarred, .agentsDiffFirst, .agentsDiffRegression:
+             .agentsPartial, .agentsEmptyStarred, .agentsDiffRegression:
             agentsLink
         case .pulls, .pullsColdStart, .pullsSoftPity, .pullsHardPity, .pullsShortfall, .pullsShortfallClosed,
              .pullsUnlinked, .pullsUrgent, .pullsImport, .pullsImportFetching, .pullsImportExpired,
@@ -201,7 +200,7 @@ public enum PublicFixtureScene: String, CaseIterable, Sendable {
         case .endgameAdversity, .codex, .codexOffline:
             codexSetup(&setup)
         case .agents, .agentsBangboos, .agentsColdStart, .agentsEnkaOnly, .agentsHoYoLABUngraded, .agentsUnbuilt,
-             .agentsPartial, .agentsEmptyStarred, .agentsDiffFirst, .agentsDiffRegression:
+             .agentsPartial, .agentsEmptyStarred, .agentsDiffRegression:
             agentsSetup(&setup)
         case .pulls, .pullsColdStart, .pullsSoftPity, .pullsHardPity, .pullsShortfall, .pullsShortfallClosed,
              .pullsUnlinked, .pullsUrgent, .pullsImport, .pullsImportFetching, .pullsImportExpired,

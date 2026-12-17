@@ -127,13 +127,13 @@ class CheckStyleTests(unittest.TestCase):
         path = PUBLIC_UI + "Today/TodayBroadcastDeck.swift"
         result = self.run_check({
             path: 'StationDisplayHeading("The Finality of the Day")',
-            PUBLIC_UI + "Agents/CompareSheet.swift": 'Text("Yixuan").publicText(PublicType.rowTitle)',
+            PUBLIC_UI + "Agents/DomainsSheet.swift": 'Text("Yixuan").publicText(PublicType.rowTitle)',
         })
         self.assertEqual(result.returncode, 0, result.stderr)
         result = self.run_check({
             path: 'StationDisplayHeading("The Finality of the Day")\nStationDisplayHeading("42")',
             PUBLIC_UI + "Endgame/EndgameAfterglowSheet.swift": 'StationDisplayHeading("9 OF 9")',
-            PUBLIC_UI + "Agents/CompareSheet.swift": 'StationDisplayHeading("Yixuan")',
+            PUBLIC_UI + "Agents/DomainsSheet.swift": 'StationDisplayHeading("Yixuan")',
         })
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stderr.count("Tektur is reserved for CRT poster headings"), 3)

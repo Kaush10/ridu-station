@@ -5,7 +5,6 @@ import SwiftUI
 /// Where the Agents Top Drawer can send you. AgentsScreen decides how each one opens.
 enum AgentsDrawerPlace: Hashable {
     case build(AgentID)
-    case history(AgentID)
     case bangboos
     case domains
     case kit(String)
@@ -216,7 +215,6 @@ private struct AgentsGoTo: View {
 
     var body: some View {
         let starred = board.starredAgents
-        let changed = board.agents.compactMap { agent in agent.changedAt.map { (agent, $0) } }.max { $0.1 < $1.1 }
         VStack(alignment: .leading, spacing: 0) {
             Text("GO TO").publicText(DrawerStyle.kicker).padding(.bottom, 2)
             if !board.bangboos.isEmpty {
@@ -233,10 +231,6 @@ private struct AgentsGoTo: View {
                     HStack(spacing: -6) { ForEach(domain.sets.prefix(2), id: \.id) { AgentsDiscGlyph(set: $0.name, size: 32) } }
                 }
                 .jump(to: .domains, go: go)
-            }
-            if let (agent, at) = changed {
-                AgentsChangedRow(agent: agent, changedAt: at, format: format)
-                    .jump(to: .history(agent.id), go: go)
             }
             if let first = board.coming.first {
                 AgentsDrawerRow(title: "Coming · from \(format.dayMonth(first.opens))",
@@ -265,28 +259,6 @@ private struct AgentsGoTo: View {
                     AgentsOnDeckAvatar(avatar: face, size: 28, ring: DrawerStyle.avatarRing)
                 }
             }
-        }
-    }
-}
-
-/// The latest changed build and how far its grade moved since the baseline the history compares against.
-private struct AgentsChangedRow: View {
-    let agent: AgentsBoard.Agent
-    let changedAt: Date
-    let format: EndgameFormat
-    @Environment(PublicStation.self) private var station
-
-    var body: some View {
-        let history = BuildHistoryBoard(station.inputs, agent: agent.id)
-        let delta = history?.delta.flatMap { abs($0) >= 0.05 ? $0 : nil }
-        let tier = agent.tier?.rawValue ?? "Ungraded"
-        let sign = delta.map { " · " + ($0 > 0 ? "+" : "\u{2212}") } ?? ""
-        let amount = Text(delta.map { abs($0).formatted(.number.precision(.fractionLength(1)).locale(EndgameFormat.locale)) } ?? "")
-            .foregroundStyle(delta.map { $0 > 0 ? PublicColor.up : PublicColor.down } ?? PublicColor.muted)
-        let since = history?.baseline.map { delta == nil ? "" : " since \(format.dayMonth($0.takenAt))" } ?? ""
-        AgentsDrawerRow(title: "\(agent.name) · changed \(format.dayMonth(changedAt))",
-                        detail: Text("\(tier)\(sign)\(amount)\(since)")) {
-            AgentsOnDeckAvatar(avatar: AgentsOnDeck.avatar(agent), size: 28, ring: DrawerStyle.avatarRing)
         }
     }
 }

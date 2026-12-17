@@ -15,7 +15,6 @@ public struct PublicKitLab: View {
                 VStack(alignment: .leading, spacing: 36) {
                     links
                     lipLamps
-                    crt
                     surfaces
                     bars
                     meters
@@ -67,23 +66,6 @@ public struct PublicKitLab: View {
         VStack(spacing: 6) {
             LipLamp(tone: tone)
             Text(title).publicText(PublicType.muted)
-        }
-    }
-
-    private var crt: some View {
-        LabSection("CRT glass · every agent, event, banner and boss image") {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .top, spacing: 16) {
-                    AgentTile(name: "Yixuan", art: PublicKitSamples.tileArt, attribute: PublicKitSamples.tileAttribute, rarity: .s,
-                              level: "60", mindscape: "M0", grade: "SSS", starred: true)
-                    AgentTile(name: "Yixuan", art: nil, rarity: .a, level: "50", mindscape: "M2")
-                }
-                BannerCard(title: "Burning Night Into Day", detail: "Sunbringer · until Jan 8", art: PublicKitSamples.bannerArt,
-                           rarity: .s, figure: "7", unit: "d")
-                    .frame(width: 300)
-                AgentHero(name: "Yixuan", art: PublicKitSamples.heroArt, badge: PublicKitSamples.heroBadge, tags: PublicKitSamples.heroTags)
-                    .frame(width: 342)
-            }
         }
     }
 

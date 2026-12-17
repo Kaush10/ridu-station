@@ -6,7 +6,6 @@ struct BuildOverview: View {
     let board: BuildBoard
     let region: ServerRegion
     let morph: Namespace.ID
-    let onHistory: () -> Void
     let onStats: () -> Void
     let onWeakest: (DiscSlot) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -14,7 +13,7 @@ struct BuildOverview: View {
     var body: some View {
         switch board.state {
         case .graded(let report):
-            BuildGradeCard(board: board, report: report, region: region, onHistory: onHistory)
+            BuildGradeCard(board: board, report: report, region: region)
                 .modifier(BuildGeometry(id: "grade", namespace: morph, reduceMotion: reduceMotion))
             if let weakest = board.weakest {
                 Button { onWeakest(weakest.slot) } label: {
@@ -74,7 +73,6 @@ struct BuildGradeCard: View {
     let board: BuildBoard
     let report: BuildGrade.Report
     let region: ServerRegion
-    let onHistory: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -100,18 +98,12 @@ struct BuildGradeCard: View {
                     .frame(height: 64)
                 Spacer(minLength: 6)
                 if let since = board.visibleChange {
-                    Button(action: onHistory) {
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(BuildFormat.delta(since.delta))
-                                .publicText(AgentSheetStyle.tier(22), color: AgentSheetStyle.delta(since.delta))
-                            Label("since \(EventsFormat(region: region).day(since.since))", systemImage: "chevron.right")
-                                .labelStyle(.titleAndIcon)
-                                .publicText(BuildStyle.small)
-                        }
-                        .frame(minHeight: 44)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(BuildFormat.delta(since.delta))
+                            .publicText(AgentSheetStyle.tier(22), color: AgentSheetStyle.delta(since.delta))
+                        Text("since \(EventsFormat(region: region).day(since.since))")
+                            .publicText(BuildStyle.small)
                     }
-                    .buttonStyle(AgentsPressStyle())
-                    .accessibilityHint("Opens build history")
                 } else if let rolls = report.rollsToNextTier, rolls > 0,
                           let next = BuildGrade.Tier.allCases.first(where: { $0 > report.tier }) {
                     VStack(alignment: .trailing, spacing: 2) {

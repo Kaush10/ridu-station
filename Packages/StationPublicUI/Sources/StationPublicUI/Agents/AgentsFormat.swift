@@ -16,15 +16,6 @@ enum AgentsFormat {
         value < 0.1 ? "<0.1" : value.formatted(.number.precision(.fractionLength(1)).locale(EndgameFormat.locale))
     }
 
-    static func trayNames(_ names: [String]) -> String {
-        switch names.count {
-        case 0: "Select agents to compare"
-        case 1: names[0]
-        case 2: "\(names[0]) and \(names[1])"
-        default: "\(names[0]), \(names[1]) and \(names.count - 2) more"
-        }
-    }
-
     static func headStatus(_ board: AgentsBoard, query: AgentsQuery, list: AgentsList, selected: Int?, linked: Bool,
                            reading: Bool) -> PublicHeadAgentsStatus? {
         guard selected == nil, list == .agents, query.text.isEmpty, !query.isFiltered,

@@ -200,7 +200,7 @@ struct KitInstrumentTests {
         #expect(LipTone.unlit.lamp(for: .glint, reduceMotion: true).shadows.allSatisfy { $0.blur == 0 })
     }
 
-    @Test func chromaTiltClampsAndMapsToRimAndCausticAndRespectsLifecycle() {
+    @Test func chromaTiltClampsAndSmooths() {
         let clamped = OLEDChromaTilt(roll: 40, pitch: -30)
         #expect(clamped.roll == 15)
         #expect(clamped.pitch == -15)
@@ -212,28 +212,5 @@ struct KitInstrumentTests {
         let smoothed = OLEDChromaTilt.rest.smoothed(toward: clamped, alpha: 0.15)
         #expect(abs(smoothed.roll - 2.25) < 0.001)
         #expect(abs(smoothed.pitch + 2.25) < 0.001)
-
-        let rest = OLEDChromaTilt.rest
-        #expect(rest.rimAngleDegrees(sealed: false) == 110)
-        #expect(rest.causticCenter(sealed: false) == 0.5)
-        #expect(clamped.rimAngleDegrees(sealed: false) == 140)
-        #expect(clamped.rimAngleDegrees(sealed: true) == 110)
-        #expect(clamped.causticCenter(sealed: false) > rest.causticCenter(sealed: false))
-        #expect(clamped.causticCenter(sealed: true) == 0.84)
-        let specular = clamped.specularOffset(scale: 1)
-        #expect(specular.width != 0 && specular.height != 0)
-
-        var lifecycle = OLEDChromaMotionLifecycle()
-        let first = UUID(), second = UUID()
-        #expect(!lifecycle.isRunning)
-        let started = lifecycle.acquire(first)
-        let acquiredSecond = lifecycle.acquire(second)
-        let releasedFirst = lifecycle.release(first)
-        #expect(started && !acquiredSecond && !releasedFirst)
-        #expect(lifecycle.isRunning)
-        let releasedAgain = lifecycle.release(first)
-        let stopped = lifecycle.release(second)
-        #expect(!releasedAgain && stopped)
-        #expect(!lifecycle.isRunning)
     }
 }

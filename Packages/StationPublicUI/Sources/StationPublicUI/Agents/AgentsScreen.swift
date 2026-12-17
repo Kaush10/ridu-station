@@ -381,7 +381,6 @@ struct AgentsScreen: View {
         opens += 1
         switch place {
         case .build(let agent): navigation.presentBuild(of: agent, on: .agents)
-        case .history(let agent): present(.buildHistory(agent))
         case .bangboos:
             navigation.setDetent(.compact, of: .agents)
             withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
@@ -467,10 +466,6 @@ struct AgentsCardMenu: View {
             Task { await station.setStarred(!agent.isStarred, agent: agent.id) }
         }
         if agent.build != nil {
-            Button("Build history", systemImage: "clock.arrow.circlepath") {
-                onAction()
-                present(.buildHistory(agent.id))
-            }
             Button("Share build", systemImage: "square.and.arrow.up") {
                 onAction()
                 present(.shareBuild(agent.id))

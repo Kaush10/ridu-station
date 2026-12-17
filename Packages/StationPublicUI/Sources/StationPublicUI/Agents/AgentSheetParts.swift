@@ -64,12 +64,6 @@ struct AgentSheetAvatar: View {
     }
 }
 
-struct AgentSheetDot: View {
-    var body: some View {
-        Circle().fill(PublicColor.down).frame(width: 5, height: 5).padding(.top, 6)
-    }
-}
-
 enum AgentSheetStyle {
     static let factionLabel = PublicTextStyle(10, .medium, tracking: 0.14, color: PublicColor.white.opacity(0.6))
     static let identity = PublicTextStyle(13, .semibold, color: PublicColor.white.opacity(0.85))
