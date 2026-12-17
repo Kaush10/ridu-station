@@ -8,7 +8,10 @@ struct DrawerTabs<Item: Hashable>: View {
     let symbol: (Item) -> String
     let detail: (Item) -> String
     let identifier: String
+    var progress: CGFloat?
+    var scrub: ((CGFloat) -> Void)?
     let select: (Item) -> Void
+    @State private var width: CGFloat = 0
     @Environment(\.stationDrawerLandedLarge) private var full
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -19,6 +22,42 @@ struct DrawerTabs<Item: Hashable>: View {
                     key(item)
                 }
             }
+            .background {
+                if let progress, !reduceMotion {
+                    GeometryReader { box in
+                        let step = (box.size.width + 2) / CGFloat(items.count)
+                        AgentSheetStyle.satin(PublicRadius.iconWell)
+                            .frame(width: step - 2)
+                            .offset(x: step * progress)
+                    }
+                }
+            }
+            .overlay {
+                if let progress, !reduceMotion {
+                    // Reveal the dark ink only where the sliding satin key passes under each label.
+                    GeometryReader { box in
+                        let step = (box.size.width + 2) / CGFloat(items.count)
+                        HStack(spacing: 2) {
+                            ForEach(items, id: \.self) { item in
+                                label(item, ink: PublicColor.chromeSatinInk)
+                            }
+                        }
+                        .frame(width: box.size.width)
+                        .offset(x: -step * progress)
+                        .frame(width: step - 2, alignment: .leading)
+                        .clipShape(.rect(cornerRadius: PublicRadius.iconWell))
+                        .offset(x: step * progress)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .contentShape(.rect)
+            .highPriorityGesture(DragGesture(minimumDistance: 5)
+                .onChanged { value in scrub?(page(at: value.location.x)) }
+                .onEnded { value in select(items[Int(page(at: value.location.x).rounded())]) },
+                isEnabled: scrub != nil)
             .padding(4)
             .background {
                 PublicSurface.instrumentWell(radius: PublicRadius.well)
@@ -26,7 +65,7 @@ struct DrawerTabs<Item: Hashable>: View {
             }
             .drawerFrame()
             .environment(\.stationSheetSurface, .solid)
-            .padding(.horizontal, PublicMetric.gutter + 4)
+            .padding(.horizontal, PublicMetric.gutter + (progress == nil ? 4 : 0))
             .padding(.top, 14)
             .padding(.bottom, 2)
             .background {
@@ -44,30 +83,41 @@ struct DrawerTabs<Item: Hashable>: View {
         }
     }
 
+    private func page(at x: CGFloat) -> CGFloat {
+        let step = (width + 2) / CGFloat(items.count)
+        return min(CGFloat(items.count - 1), max(0, (x + 1) / step - 0.5))
+    }
+
+    private func label(_ item: Item, ink: Color) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol(item))
+                .fixedPublicFont(.symbol(17, .semibold))
+                .foregroundStyle(ink)
+                .frame(height: 20)
+            Text(title(item))
+                .publicText(PublicTextStyle(13, .semibold, maxScale: 1.3), color: ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
+        }
+        .padding(.horizontal, 2)
+        .padding(.vertical, 5)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 50)
+    }
+
     private func key(_ item: Item) -> some View {
         let selected = item == selection
-        let ink = selected ? PublicColor.chromeSatinInk : PublicColor.figureDim
+        let ink = selected && (progress == nil || reduceMotion) ? PublicColor.chromeSatinInk : PublicColor.figureDim
         return Button { select(item) } label: {
-            VStack(spacing: 4) {
-                Image(systemName: symbol(item))
-                    .fixedPublicFont(.symbol(17, .semibold))
-                    .foregroundStyle(ink)
-                    .frame(height: 20)
-                Text(title(item))
-                    .publicText(PublicTextStyle(13, .semibold, maxScale: 1.3), color: ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.78)
-            }
-            .padding(.horizontal, 2)
-            .padding(.vertical, 5)
-            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 50)
-            .background {
-                AgentSheetStyle.satin(PublicRadius.iconWell)
-                    .scaleEffect(selected || reduceMotion ? 1 : 0.94)
-                    .opacity(selected ? 1 : 0)
-            }
-            .contentShape(.rect)
-            .animation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion), value: selected)
+            label(item, ink: ink)
+                .background {
+                    if progress == nil || reduceMotion {
+                        AgentSheetStyle.satin(PublicRadius.iconWell)
+                            .scaleEffect(selected || reduceMotion ? 1 : 0.94)
+                            .opacity(selected ? 1 : 0)
+                    }
+                }
+                .contentShape(.rect)
+                .animation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion), value: selected)
         }
         .buttonStyle(AgentsPressStyle())
         .accessibilityLabel(title(item))

@@ -6,7 +6,6 @@ struct AgentStarKey: View {
     let agent: AgentID
     let name: String
     let starred: Bool
-    var compact = false
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduced
 
@@ -22,7 +21,7 @@ struct AgentStarKey: View {
                         .opacity(starred ? 1 : 0)
                         .scaleEffect(reduced || starred ? 1 : 0.45)
                 }
-                .fixedPublicFont(.symbol(compact ? 13 : 15, .semibold))
+                .fixedPublicFont(.symbol(15, .semibold))
                 .animation(reduced ? nil : PublicMotion.tabSnap, value: starred)
                 .id(agent)
                 .frame(width: 34, height: 34)

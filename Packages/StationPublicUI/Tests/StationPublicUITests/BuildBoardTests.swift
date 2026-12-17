@@ -9,6 +9,32 @@ struct BuildBoardTests {
         #expect(BuildTab.allCases == [.overview, .stats, .discs, .kit])
     }
 
+    @Test func pageMotionTracksFractionalDragsAndReversals() {
+        let pages = DrawerPaging(count: 4, index: 1)
+        let heights = BuildTab.allCases.map { $0.screenHeight(available: 730) }
+        #expect(heights == [216, 216, 148, 112])
+        let halfway = pages.position(translation: -200, width: 400)
+        #expect(halfway == 1.5)
+        #expect(pages.height(at: halfway, heights: heights) == 182)
+        #expect(pages.height(at: 2.5, heights: heights) == 130)
+        #expect(pages.destination(projected: -240, width: 400) == 2)
+        #expect(pages.destination(projected: -80, width: 400) == 1)
+        #expect(pages.destination(projected: 280, width: 400) == 0)
+        #expect(pages.destination(projected: nil, width: 400) == 1)
+        #expect(pages.destination(projected: -1_600, width: 400) == 2)
+    }
+
+    @Test func pageEdgesResistAndKeepTheScreenHeightStable() {
+        let first = DrawerPaging(count: 4, index: 0)
+        let last = DrawerPaging(count: 4, index: 3)
+        let leading = first.position(translation: 120, width: 400)
+        let trailing = last.position(translation: -120, width: 400)
+        #expect(leading < 0 && leading > -0.12)
+        #expect(trailing > 3 && trailing < 3.12)
+        #expect(first.clamped(leading) == 0)
+        #expect(last.clamped(trailing) == 3)
+    }
+
     @Test func discSocketsClearTheEngineAndEachOther() {
         for width: CGFloat in [256, 311, 338, 366] {
             let wheel = DiscWheel(width: width)
@@ -128,7 +154,7 @@ struct BuildBoardTests {
     @Test func statsStackOnNarrowScreensAndAtLargeTextSizes() async throws {
         let board = try await build(1371)
         func height(width: CGFloat, size: DynamicTypeSize) throws -> Int {
-            let renderer = ImageRenderer(content: BuildStats(board: board)
+            let renderer = ImageRenderer(content: BuildStats(board: board, available: 400)
                 .frame(width: width)
                 .environment(\.dynamicTypeSize, size))
             return try #require(renderer.cgImage).height

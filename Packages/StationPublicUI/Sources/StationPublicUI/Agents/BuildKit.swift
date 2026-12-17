@@ -9,10 +9,17 @@ struct BuildKit: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selected: SkillKind = .core
+    @State private var position = ScrollPosition(edge: .top)
     @Namespace private var selection
 
     var body: some View {
-        let name = station.inputs.catalog.agent(board.agent.id)?.fullName ?? board.agent.name
+        VStack(alignment: .leading, spacing: 10) {
+            controls
+            descriptions
+        }
+    }
+
+    private var controls: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Skills").publicText(BuildStyle.sectionTitle).accessibilityAddTraits(.isHeader)
@@ -39,34 +46,45 @@ struct BuildKit: View {
             .publicSurface(.well(radius: 18))
         }
         .sensoryFeedback(PublicHaptics.segment, trigger: selected)
-        CompanionDetailView(subject: "agent kit", load: { await station.loadBuildKit(named: name) }) { entry in
-            VStack(alignment: .leading, spacing: 12) {
-                if selected == .core {
-                    if let passive = entry.corePassive {
-                        let level = board.build?.skills[.core]
-                        Text("CORE PASSIVE").publicText(PublicType.kicker)
-                        Text(passive.name).publicText(BuildStyle.title)
-                        CodexProse(paragraphs: passive.coreEffect(atLevel: level).paragraphs, litVariables: level != nil)
-                        if let values = passive.levelValues { CodexLevelTable(values: values, selected: level, core: true) }
-                    }
-                    if let ability = entry.additionalAbility {
-                        if entry.corePassive != nil { StationHairline() }
-                        BuildKitAbility(ability: ability)
-                    }
-                    if entry.corePassive == nil && entry.additionalAbility == nil {
-                        Text("Core skill details unavailable").publicText(BuildStyle.body)
-                    }
-                } else if let category = AgentSkillCategory(rawValue: selected.rawValue) {
-                    let moves = entry.moves(in: category)
-                    if moves.isEmpty { Text("No moves available").publicText(BuildStyle.body) }
-                    ForEach(Array(moves.enumerated()), id: \.offset) { index, move in
-                        KitMoveCard(move: move, level: board.build?.skills[selected], startsOpen: index == 0)
+    }
+
+    private var descriptions: some View {
+        let name = station.inputs.catalog.agent(board.agent.id)?.fullName ?? board.agent.name
+        return ScrollView {
+            CompanionDetailView(subject: "agent kit", load: { await station.loadBuildKit(named: name) }) { entry in
+                VStack(alignment: .leading, spacing: 12) {
+                    if selected == .core {
+                        if let passive = entry.corePassive {
+                            let level = board.build?.skills[.core]
+                            Text("CORE PASSIVE").publicText(PublicType.kicker)
+                            Text(passive.name).publicText(BuildStyle.title)
+                            CodexProse(paragraphs: passive.coreEffect(atLevel: level).paragraphs, litVariables: level != nil)
+                            if let values = passive.levelValues { CodexLevelTable(values: values, selected: level, core: true) }
+                        }
+                        if let ability = entry.additionalAbility {
+                            if entry.corePassive != nil { StationHairline() }
+                            BuildKitAbility(ability: ability)
+                        }
+                        if entry.corePassive == nil && entry.additionalAbility == nil {
+                            Text("Core skill details unavailable").publicText(BuildStyle.body)
+                        }
+                    } else if let category = AgentSkillCategory(rawValue: selected.rawValue) {
+                        let moves = entry.moves(in: category)
+                        if moves.isEmpty { Text("No moves available").publicText(BuildStyle.body) }
+                        ForEach(Array(moves.enumerated()), id: \.offset) { index, move in
+                            KitMoveCard(move: move, level: board.build?.skills[selected], startsOpen: index == 0)
+                        }
                     }
                 }
+                .deckFace(selected)
             }
-            .deckFace(selected)
+            .id(name)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .id(name)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollPosition($position)
+        .onChange(of: selected) { position.scrollTo(edge: .top) }
     }
 
     private func skill(_ kind: SkillKind) -> some View {

@@ -4,6 +4,7 @@ import SwiftUI
 
 struct BuildDiscs: View {
     let board: BuildBoard
+    let available: CGFloat
     let inspectSet: (BuildBoard.SetCount) -> Void
     @Binding var picked: DiscSlot?
     let inspectEngine: (BuildBoard.Engine) -> Void
@@ -36,12 +37,8 @@ struct BuildDiscs: View {
         if let shown {
             BuildSlotDetail(slot: shown, headroom: shown.slot == weakest?.slot ? weakest?.headroom : nil)
                 .animation(PublicMotion.reducedToFade(PublicMotion.deckMorph, reduceMotion), value: shown.slot)
-        }
-        switch board.state {
-        case .graded: EmptyView()
-        case .unbuilt(let discs): BuildProgress(board: board, discs: discs)
-        case .ungraded: BuildUngraded(board: board)
-        case .kit, .noProfile: BuildSuggested(board: board)
+        } else {
+            BuildSuggested(board: board)
         }
     }
 
@@ -75,8 +72,9 @@ struct BuildDiscs: View {
                 selector(slot, shown: shown, size: 56, left: false)
             }
         } else {
+            let height = min(244, max(182, available - 310))
             GeometryReader { proxy in
-                let wheel = DiscWheel(width: proxy.size.width)
+                let wheel = DiscWheel(width: proxy.size.width, canvasHeight: height)
                 ZStack {
                     DiscHousing(wheel: wheel)
                     engine(size: wheel.hub)
@@ -89,9 +87,9 @@ struct BuildDiscs: View {
                             .position(x: left ? span / 2 : wheel.width - span / 2, y: center.y)
                     }
                 }
-                .frame(width: wheel.width, height: DiscWheel.height)
+                .frame(width: wheel.width, height: height)
             }
-            .frame(height: DiscWheel.height)
+            .frame(height: height)
         }
     }
 
@@ -178,13 +176,14 @@ struct BuildDiscs: View {
 nonisolated struct DiscWheel {
     let width: CGFloat
     static let height: CGFloat = 214
-    var radius: CGFloat { min(81, width * 0.235) }
+    var canvasHeight: CGFloat = DiscWheel.height
+    var radius: CGFloat { min(canvasHeight * 0.38, width * 0.235) }
     var disc: CGFloat { max(44, radius * 0.70) }
     var hub: CGFloat { radius * 1.12 }
 
     func center(_ slot: DiscSlot) -> CGPoint {
         let angle = CGFloat(slot.rawValue + 1) * .pi / 3
-        return CGPoint(x: width / 2 + radius * cos(angle), y: Self.height / 2 - radius * sin(angle))
+        return CGPoint(x: width / 2 + radius * cos(angle), y: canvasHeight / 2 - radius * sin(angle))
     }
 }
 

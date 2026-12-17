@@ -89,11 +89,23 @@ extension View {
     func deckSwipe(changed: @escaping (CGFloat) -> Void = { _ in },
                     end: @escaping (Int?) -> Void) -> some View {
         #if os(iOS)
-        gesture(DeckPan(changed: changed, end: end))
+        gesture(DeckPan(changed: changed) { delta, projected in
+            end(projected.flatMap { DeckSwipe.step(delta, predicted: $0) })
+        })
         #else
         simultaneousGesture(DragGesture()
             .onChanged { if DeckSwipe.horizontal($0.translation) { changed($0.translation.width) } }
             .onEnded { end(DeckSwipe.step($0.translation, predicted: $0.predictedEndTranslation)) })
+        #endif
+    }
+
+    func drawerPan(changed: @escaping (CGFloat) -> Void, released: @escaping (CGFloat?) -> Void) -> some View {
+        #if os(iOS)
+        gesture(DeckPan(changed: changed) { _, projected in released(projected?.width) })
+        #else
+        simultaneousGesture(DragGesture()
+            .onChanged { if DeckSwipe.horizontal($0.translation) { changed($0.translation.width) } }
+            .onEnded { released(DeckSwipe.horizontal($0.translation) ? $0.predictedEndTranslation.width : nil) })
         #endif
     }
 }
@@ -101,7 +113,7 @@ extension View {
 #if os(iOS)
 private struct DeckPan: UIGestureRecognizerRepresentable {
     let changed: (CGFloat) -> Void
-    let end: (Int?) -> Void
+    let end: (CGSize, CGSize?) -> Void
 
     func makeUIGestureRecognizer(context: Context) -> Pan {
         let pan = Pan()
@@ -118,8 +130,8 @@ private struct DeckPan: UIGestureRecognizerRepresentable {
         case .ended:
             let velocity = pan.velocity(in: nil)
             let projected = CGSize(width: delta.width + velocity.x * 0.15, height: delta.height + velocity.y * 0.15)
-            end(DeckSwipe.step(delta, predicted: projected))
-        case .cancelled, .failed: end(nil)
+            end(delta, projected)
+        case .cancelled, .failed: end(delta, nil)
         default: break
         }
     }

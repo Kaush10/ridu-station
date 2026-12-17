@@ -580,12 +580,35 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertGreaterThan(y, app.frame.height * 0.8)
         kit.tap()
         let skills = text("Skills")
-        drag(from: app.frame.height * 0.75, by: -300, speed: .fast)
-        XCTAssertFalse(skills.isHittable)
+        let headerY = skills.frame.midY
+        drag(from: app.frame.height * 0.75, by: -220, speed: .fast)
+        XCTAssertTrue(skills.isHittable)
+        XCTAssertEqual(skills.frame.midY, headerY, accuracy: 2)
         XCTAssertEqual(kit.frame.midY, y, accuracy: 2)
         app.buttons["build.tab.stats"].tap()
         XCTAssertTrue(text("Outside combat").isHittable)
         XCTAssertEqual(kit.frame.midY, y, accuracy: 2)
+    }
+
+    @MainActor func testBuildPagesFollowScreenSwipeAndTabScrub() {
+        open("agents", route: Self.build, extra: ["-AgentDrawerBoard", "04.2"])
+        let overview = app.buttons["build.tab.overview"]
+        let stats = app.buttons["build.tab.stats"]
+        let discs = app.buttons["build.tab.discs"]
+        XCTAssertTrue(overview.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let hero = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.19))
+        hero.press(forDuration: 0.02, thenDragTo: hero.withOffset(CGVector(dx: -app.frame.width * 0.6, dy: 0)))
+        XCTAssertTrue(stats.wait(for: \.isSelected, toEqual: true, timeout: 4))
+        XCTAssertTrue(text("Outside combat").isHittable)
+        stats.press(forDuration: 0.05, thenDragTo: discs)
+        XCTAssertTrue(discs.wait(for: \.isSelected, toEqual: true, timeout: 4))
+        let engine = app.buttons["build.discs.engine"]
+        XCTAssertTrue(engine.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        let y = engine.frame.midY
+        drag(from: app.frame.height * 0.7, by: -90, speed: .slow)
+        XCTAssertEqual(engine.frame.midY, y, accuracy: 2)
+        discs.press(forDuration: 0.05, thenDragTo: overview)
+        XCTAssertTrue(overview.wait(for: \.isSelected, toEqual: true, timeout: 4))
     }
 
     /// 04.6: the ground stays glass at the half and through every drag. It turns solid once the sheet lands on full,

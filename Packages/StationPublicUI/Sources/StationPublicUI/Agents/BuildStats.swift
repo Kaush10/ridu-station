@@ -4,6 +4,7 @@ import SwiftUI
 
 struct BuildStats: View {
     let board: BuildBoard
+    let available: CGFloat
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric private var minimumPairWidth: CGFloat = 300
@@ -39,18 +40,20 @@ struct BuildStats: View {
 
     private func wells(_ stats: [BuildBoard.Stat], columns: Int) -> some View {
         let starts = Array(stride(from: 0, to: stats.count, by: columns))
+        let room = available - 44 - 7 * CGFloat(starts.count - 1)
+        let rowHeight = selected == nil ? min(68, max(44, (room / CGFloat(starts.count)).rounded(.down))) : 44
         return VStack(spacing: 7) {
             ForEach(starts, id: \.self) { start in
                 let row = Array(stats[start...].prefix(columns))
                 HStack(spacing: 8) {
                     ForEach(row) { stat in
                         if stat.detail != nil {
-                            Button { select(selected == stat.id ? nil : stat.id) } label: { well(stat) }
+                            Button { select(selected == stat.id ? nil : stat.id) } label: { well(stat, height: rowHeight) }
                                 .buttonStyle(AgentsPressStyle())
                                 .accessibilityValue(selected == stat.id ? "Expanded" : "Collapsed")
                                 .accessibilityHint(selected == stat.id ? "Hide stat details" : "Show stat details")
                         } else {
-                            well(stat)
+                            well(stat, height: rowHeight)
                         }
                     }
                     if row.count < columns { Color.clear.frame(maxWidth: .infinity) }
@@ -66,7 +69,7 @@ struct BuildStats: View {
         }
     }
 
-    private func well(_ stat: BuildBoard.Stat) -> some View {
+    private func well(_ stat: BuildBoard.Stat, height: CGFloat) -> some View {
         let important = stat.detail != nil
         let open = stat.id == selected
         let accent = open ? PublicColor.chromePolishedInk : PublicColor.amber
@@ -84,7 +87,7 @@ struct BuildStats: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: .infinity)
         .publicSurface(open ? AgentSheetStyle.satin(PublicRadius.instrument) : AgentSheetStyle.lcd(PublicRadius.instrument))
         .contentShape(.rect)
         .accessibilityElement(children: .combine)

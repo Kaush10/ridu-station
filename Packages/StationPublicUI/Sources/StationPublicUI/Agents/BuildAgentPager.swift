@@ -4,7 +4,7 @@ import SwiftUI
 
 struct BuildAgentPager<Actions: View>: View {
     let board: BuildBoard
-    let compact: Bool
+    let height: CGFloat
     let onStep: (AgentID) -> Void
     @ViewBuilder let actions: Actions
     @Environment(PublicStation.self) private var station
@@ -14,29 +14,27 @@ struct BuildAgentPager<Actions: View>: View {
     @Environment(\.stationSheetSurface) private var surface
 
     var body: some View {
-        let canPage = board.step(1) != nil
+        let canPage = !full && board.step(1) != nil
         Group {
             if canPage {
-                BuildAgentTrack(pages: pages, compact: compact, page: page)
+                BuildAgentTrack(pages: pages, height: height, page: page)
                     .accessibilityElement(children: .combine)
                     .accessibilityValue(board.position)
                     .accessibilityAdjustableAction { page($0 == .increment ? 1 : -1) }
             } else {
-                BuildAgentFace(agent: board.agent, faction: board.faction, compact: compact)
+                BuildAgentFace(agent: board.agent, faction: board.faction, height: height)
             }
         }
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: center)
         .background(PublicColor.crtInk)
         .clipShape(.rect(cornerRadius: 12))
-        .crtGlass(radius: 12, depth: compact ? .strip : .hero)
-        .overlay(alignment: compact ? .trailing : .topTrailing) {
-            let layout = compact ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-            layout { actions }.padding(.trailing, 4)
+        .crtGlass(radius: 12, depth: .hero)
+        .overlay(alignment: .topTrailing) {
+            VStack(spacing: 0) { actions }.padding(.trailing, 4)
         }
         .padding(4)
         .background { PublicMorphSurface(PublicSurface.drawerTile(radius: 16).resolved(for: surface)) }
-        .frame(height: compact ? 84 : full ? 216 : 244)
-        .animation(PublicMotion.reducedToFade(PublicMotion.deckMorph, reduceMotion), value: compact)
+        .frame(height: height)
     }
 
     private var pages: [BuildAgentPage] {
@@ -67,7 +65,7 @@ private struct BuildAgentPage: Identifiable {
 
 private struct BuildAgentTrack: View {
     let pages: [BuildAgentPage]
-    let compact: Bool
+    let height: CGFloat
     let page: (Int) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drag: CGFloat = 0
@@ -77,7 +75,7 @@ private struct BuildAgentTrack: View {
             let width = box.size.width
             ZStack {
                 ForEach(pages) { slot in
-                    BuildAgentFace(agent: slot.agent, faction: slot.faction, compact: compact)
+                    BuildAgentFace(agent: slot.agent, faction: slot.faction, height: height)
                         .frame(width: width, height: box.size.height)
                         .offset(x: CGFloat(slot.offset) * width + drag)
                         .accessibilityHidden(slot.offset != 0)
@@ -100,57 +98,29 @@ private struct BuildAgentTrack: View {
 private struct BuildAgentFace: View {
     let agent: AgentsBoard.Agent
     let faction: String?
-    let compact: Bool
+    let height: CGFloat
     @Environment(\.stationSheetSurface) private var surface
 
+    private var compression: CGFloat { min(1, max(0, (216 - height) / 104)) }
+
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            if compact {
-                strip.transition(.opacity)
-            } else {
-                heroArt.overlay(alignment: .bottomLeading) { identity.padding(16) }
-                    .transition(.opacity)
+        heroArt
+            .overlay(alignment: .bottomLeading) {
+                identity
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.trailing, 72)
+                    .padding(.leading, 16)
+                    .padding(.bottom, 16 - 4 * compression)
             }
-        }
-        .overlay {
-            LinearGradient(stops: [.init(color: PublicColor.crtInk, location: 0),
-                                   .init(color: .clear, location: 0.05),
-                                   .init(color: .clear, location: 0.95),
-                                   .init(color: PublicColor.crtInk, location: 1)],
-                           startPoint: .leading, endPoint: .trailing)
-                .allowsHitTesting(false)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var heading: some View {
-        StationDisplayHeading(agent.name, size: compact ? 28 : 46)
-    }
-
-    private var strip: some View {
-        HStack(spacing: 12) {
-            Group {
-                if let framing = AgentArtFraming(agent.face, role: .avatar), let art = agent.art {
-                    PublicFramedImage(art, framing: framing.cacheName) { framing.place(image: $0, frame: $1) } placeholder: {
-                        EmptyView()
-                    }
-                } else {
-                    PublicRemoteImage(agent.art, focus: UnitPoint(x: 0.5, y: 0.16))
-                }
+            .overlay {
+                LinearGradient(stops: [.init(color: PublicColor.crtInk, location: 0),
+                                       .init(color: .clear, location: 0.05),
+                                       .init(color: .clear, location: 0.95),
+                                       .init(color: PublicColor.crtInk, location: 1)],
+                               startPoint: .leading, endPoint: .trailing)
+                    .allowsHitTesting(false)
             }
-            .frame(width: 84)
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                heading
-                Text([agent.subAttribute?.rawValue ?? agent.attribute?.rawValue, agent.specialty?.rawValue,
-                      "Lv \(agent.level) · M\(agent.mindscape)"].compactMap { $0 }.joined(separator: " · "))
-                    .publicText(BuildStyle.body)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.trailing, 96)
+            .accessibilityElement(children: .combine)
     }
 
     private var identity: some View {
@@ -165,7 +135,12 @@ private struct BuildAgentFace: View {
                         .lineLimit(2)
                 }
             }
-            heading
+            .opacity(max(0, 1 - compression * 1.5))
+            .accessibilityHidden(compression > 0.65)
+            StationDisplayHeading(agent.name, size: 46)
+                .fixedSize(horizontal: false, vertical: true)
+                .scaleEffect(1 - compression * 0.30, anchor: .bottomLeading)
+                .frame(height: 54 - compression * 18, alignment: .bottomLeading)
             HStack(spacing: 5) {
                 if let attribute = agent.subAttribute?.rawValue ?? agent.attribute?.rawValue {
                     OfficialIcon(agent.attribute, sub: agent.subAttribute, size: 15)
@@ -193,7 +168,10 @@ private struct BuildAgentFace: View {
                                        .init(color: PublicColor.crtInk, location: 1)],
                                center: center, startRadius: 0, endRadius: reach)
                     .opacity(surface == .glass ? 0.68 : 1)
+                // Keep one decoded crop as the bezel moves. Only the visible portion of the portrait changes.
                 PublicFramedImage(agent.art, framing: framing.cacheName, place: framing.place) { EmptyView() }
+                    .frame(height: max(208, height - 8))
+                    .offset(y: -compression * 27)
                 LinearGradient(colors: [PublicColor.crtInk.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
                     .frame(height: 52)
                 LinearGradient(stops: [.init(color: PublicColor.crtInk.opacity(0.85), location: 0),
