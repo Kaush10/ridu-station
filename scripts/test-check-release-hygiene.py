@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import json
 import plistlib
 import runpy
 import tempfile
@@ -8,6 +9,17 @@ from unittest.mock import patch
 
 GUARD = runpy.run_path(str(Path(__file__).with_name("check-release-hygiene.py")))
 LAB = Path("Packages/StationPublicUI/Sources/StationPublicUI/Lab/CeremonyLab.swift")
+VALID_PRIVACY_MANIFEST = plistlib.dumps({
+    "NSPrivacyTracking": False,
+    "NSPrivacyTrackingDomains": [],
+    "NSPrivacyCollectedDataTypes": [],
+    "NSPrivacyAccessedAPITypes": [
+        {"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+         "NSPrivacyAccessedAPITypeReasons": ["CA92.1", "1C8F.1"]},
+        {"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+         "NSPrivacyAccessedAPITypeReasons": ["C617.1"]},
+    ],
+})
 
 
 class ReleaseHygieneTests(unittest.TestCase):
@@ -202,8 +214,9 @@ logger.error("\\(token)")
                     "CFBundleExecutable": name,
                     "CFBundleShortVersionString": "1.0.0",
                     "CFBundleVersion": "42",
+                    "ITSAppUsesNonExemptEncryption": False,
                 }))
-                (bundle / "PrivacyInfo.xcprivacy").touch()
+                (bundle / "PrivacyInfo.xcprivacy").write_bytes(VALID_PRIVACY_MANIFEST)
                 (bundle / name).write_text("Production\n")
             (app / "THIRD_PARTY_NOTICES.md").touch()
             check = GUARD["archive_problems"]
@@ -238,6 +251,105 @@ logger.error("\\(token)")
                         f"{widget}: CFBundleVersion must match RiduStation",
                         "ticket-01-alt.png: bundled Inter-Knot ticket PNG (Q13)",
                     ])
+
+    def test_rejects_paper_urls_in_release_sources_and_binaries(self):
+        url = 'let art = URL(string: "https://app.paper.design/file-assets/abc/hero.png")'
+        self.assertEqual(list(GUARD["swift_problems"](Path("Hero.swift"), url)), [
+            "Hero.swift:1: app.paper.design URL is reachable in Release",
+        ])
+        self.assertEqual(list(GUARD["swift_problems"](Path("Hero.swift"), f"#if DEBUG\n{url}\n#endif")), [])
+        with patch("subprocess.check_output", side_effect=[b"https://app.paper.design/file-assets/1.png", b""]):
+            self.assertEqual(list(GUARD["binary_problems"]("App", "App")), [
+                "App: app.paper.design URL in the binary",
+            ])
+
+    def test_rejects_leftover_temp_media_in_bundles_and_resources(self):
+        with tempfile.TemporaryDirectory() as temp:
+            archive = Path(temp) / "Station.xcarchive"
+            app = archive / "Products/Applications/RiduStation.app"
+            for name, (_, relative) in GUARD["TARGETS"].items():
+                bundle = app / relative
+                bundle.mkdir(parents=True, exist_ok=True)
+                (bundle / "Info.plist").write_bytes(plistlib.dumps({
+                    "CFBundleExecutable": name,
+                    "CFBundleShortVersionString": "1.0.0",
+                    "CFBundleVersion": "42",
+                    "ITSAppUsesNonExemptEncryption": False,
+                }))
+                (bundle / "PrivacyInfo.xcprivacy").write_bytes(VALID_PRIVACY_MANIFEST)
+                (bundle / name).write_text("Production\n")
+            (app / "THIRD_PARTY_NOTICES.md").touch()
+            welcome = app / "StationPublicUI_StationPublicUI.bundle/Bundled/Welcome"
+            welcome.mkdir(parents=True, exist_ok=True)
+            (welcome / "FirstSignal-temp.mp4").write_bytes(b"mp4")
+            (welcome / "banner-temp.png").write_bytes(b"png")
+            (welcome / "WikiTemplateParser.swift").write_text("// safe\n")
+            self.assertEqual(list(GUARD["archive_problems"](archive)), [
+                "StationPublicUI_StationPublicUI.bundle/Bundled/Welcome/FirstSignal-temp.mp4: "
+                "leftover temp media in Release bundle",
+                "StationPublicUI_StationPublicUI.bundle/Bundled/Welcome/banner-temp.png: "
+                "leftover temp media in Release bundle",
+            ])
+            self.assertEqual(list(GUARD["temp_media_problems"](app)), [
+                "StationPublicUI_StationPublicUI.bundle/Bundled/Welcome/FirstSignal-temp.mp4: leftover temp media",
+                "StationPublicUI_StationPublicUI.bundle/Bundled/Welcome/banner-temp.png: leftover temp media",
+            ])
+
+    def test_validates_non_exempt_encryption_across_all_target_info_plists(self):
+        self.assertEqual(list(GUARD["info_plist_problems"]()), [])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name, (directory, _) in GUARD["TARGETS"].items():
+                plist = root / directory / "Info.plist"
+                plist.parent.mkdir(parents=True, exist_ok=True)
+                value = True if name == "RiduStationWidgets" else False
+                plist.write_bytes(plistlib.dumps({"ITSAppUsesNonExemptEncryption": value}))
+            self.assertEqual(list(GUARD["info_plist_problems"](root)), [
+                "RiduStationWidgets: Extensions/RiduStationWidgets/Info.plist must set "
+                "ITSAppUsesNonExemptEncryption to false",
+            ])
+
+    def test_validates_privacy_manifests_and_archive_manifest_contents(self):
+        self.assertEqual(list(GUARD["privacy_manifest_problems"](run_plutil=True)), [])
+        with tempfile.TemporaryDirectory() as temp:
+            archive = Path(temp) / "Station.xcarchive"
+            app = archive / "Products/Applications/RiduStation.app"
+            for name, (_, relative) in GUARD["TARGETS"].items():
+                bundle = app / relative
+                bundle.mkdir(parents=True, exist_ok=True)
+                (bundle / "Info.plist").write_bytes(plistlib.dumps({
+                    "CFBundleExecutable": name,
+                    "CFBundleShortVersionString": "1.0.0",
+                    "CFBundleVersion": "42",
+                    "ITSAppUsesNonExemptEncryption": False,
+                }))
+                (bundle / "PrivacyInfo.xcprivacy").write_bytes(VALID_PRIVACY_MANIFEST)
+                (bundle / name).write_text("Production\n")
+            (app / "THIRD_PARTY_NOTICES.md").touch()
+            (app / "PrivacyInfo.xcprivacy").write_text("<broken")
+            problems = list(GUARD["archive_problems"](archive))
+            self.assertEqual(len(problems), 1)
+            self.assertIn("invalid property list", problems[0])
+
+    def test_validates_bundled_fallback_jsons(self):
+        self.assertEqual(list(GUARD["bundled_json_problems"]()), [])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for rel in GUARD["BUNDLED_CATALOG_JSONS"]:
+                full = root / rel
+                full.parent.mkdir(parents=True, exist_ok=True)
+                full.write_text(json.dumps({"ok": True}))
+            enka = root / GUARD["BUNDLED_ENKA_DIR"]
+            enka.mkdir(parents=True, exist_ok=True)
+            (enka / "avatars.json").write_text(json.dumps({"1011": {}}))
+            self.assertEqual(list(GUARD["bundled_json_problems"](root)), [])
+
+            (root / GUARD["BUNDLED_CATALOG_JSONS"][0]).write_text("{}")
+            (enka / "weapons.json").write_text("{broken")
+            problems = list(GUARD["bundled_json_problems"](root))
+            self.assertEqual(len(problems), 2)
+            self.assertIn("must be a non-empty object or array", problems[0])
+            self.assertIn("invalid bundled fallback JSON", problems[1])
 
 
 if __name__ == "__main__":
