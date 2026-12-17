@@ -1,4 +1,4 @@
-#if os(iOS)
+#if RIDU_PAID_PASS && os(iOS)
 import StationCore
 import StationDesignKit
 import SwiftUI

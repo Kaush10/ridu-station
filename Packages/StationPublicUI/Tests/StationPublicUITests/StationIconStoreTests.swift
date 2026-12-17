@@ -1,4 +1,4 @@
-#if os(iOS)
+#if RIDU_PAID_PASS && os(iOS)
 import Foundation
 import StationCore
 import Testing

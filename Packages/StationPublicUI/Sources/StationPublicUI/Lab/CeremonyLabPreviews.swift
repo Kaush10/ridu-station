@@ -6,7 +6,9 @@ import SwiftUI
 enum CeremonyLabRoute: Hashable, Identifiable {
     case firstSignal, keys
     case account(CeremonyLabAccountState)
+    #if RIDU_PAID_PASS
     case icon(CeremonyLabIconState)
+    #endif
 
     struct Group: Identifiable {
         let title: String
@@ -21,11 +23,18 @@ enum CeremonyLabRoute: Hashable, Identifiable {
         case .firstSignal: "First Signal"
         case .keys: "Aluminum and graphite"
         case .account(let state): state.title
+        #if RIDU_PAID_PASS
         case .icon(let state): state.title
+        #endif
         }
     }
 
-    var fillsScreen: Bool { self == .firstSignal || self == .icon(.inspector) }
+    var fillsScreen: Bool {
+        #if RIDU_PAID_PASS
+        if self == .icon(.inspector) { return true }
+        #endif
+        return self == .firstSignal
+    }
 
     static func groups(hasIcons: Bool) -> [Group] {
         let accounts = [
@@ -36,8 +45,10 @@ enum CeremonyLabRoute: Hashable, Identifiable {
             ]),
             Group(title: "Verification", routes: [.account(.verifyAccount), .account(.privateChronicle)]),
         ]
-        return hasIcons ? accounts + [Group(title: "App icons", routes: CeremonyLabIconState.allCases.map(Self.icon))]
-            : accounts
+        #if RIDU_PAID_PASS
+        if hasIcons { return accounts + [Group(title: "App icons", routes: CeremonyLabIconState.allCases.map(Self.icon))] }
+        #endif
+        return accounts
     }
 }
 
@@ -48,7 +59,7 @@ struct CeremonyLabPreviews: View {
     @State private var cover: CeremonyLabRoute?
 
     private var hasIcons: Bool {
-        #if os(iOS)
+        #if RIDU_PAID_PASS && os(iOS)
         !StationIcon.collection.isEmpty
         #else
         false
@@ -73,9 +84,11 @@ struct CeremonyLabPreviews: View {
                 Text("Screen").publicText(PublicType.rowTitle)
             }
             .frame(minHeight: PublicMetric.tap)
+            #if RIDU_PAID_PASS
             if !hasIcons {
                 Text("This build has no icon pack, so the app icon screens are off.").publicText(PublicType.detail)
             }
+            #endif
             Button("Open Screen", action: open)
                 .buttonStyle(.publicKey(.lit, fillsWidth: true))
                 .accessibilityIdentifier("public.lab.open")
@@ -87,7 +100,7 @@ struct CeremonyLabPreviews: View {
     }
 
     private func open() {
-        #if os(iOS)
+        #if RIDU_PAID_PASS && os(iOS)
         CeremonyLabIconReplay.forgetLastRun()
         #endif
         if route.fillsScreen { cover = route } else { sheet = route }
@@ -101,18 +114,25 @@ struct CeremonyLabPreviews: View {
         case .keys: CeremonyLabKeys()
         case .firstSignal:
             FirstSignalView(root: nil)
+        #else
+        case .firstSignal, .keys:
+            EmptyView()
+        #endif
+        #if RIDU_PAID_PASS
         case .icon(let state):
+            #if os(iOS)
             if let icon = StationIcon.collection.dropFirst().first {
                 CeremonyLabIconReplay(state, icon: icon)
             }
-        #else
-        case .firstSignal, .keys, .icon:
+            #else
             EmptyView()
+            #endif
         #endif
         }
     }
 }
 
+#if RIDU_PAID_PASS
 enum CeremonyLabIconState: String, CaseIterable {
     case packs, buy, supporter, partial, pending, purchaseFailed, unverified, restoreFailed, nothingToRestore, storeUnavailable, purchasesOff
     case unlocked, change, changeFailed, refunded, inspector
@@ -216,5 +236,6 @@ struct CeremonyLabIconReplay: View {
         }
     }
 }
+#endif
 #endif
 #endif

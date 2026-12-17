@@ -43,6 +43,9 @@ struct WatchCompanionBridgeTests {
     @Test func finishesAndCurrentResultsTravelTogetherAndARefundRevokesTheFinish() async throws {
         let station = try await openScene(.today)
         var snapshot = WatchStationSnapshot.build(from: station.inputs)
+        #if !RIDU_PAID_PASS
+        #expect(snapshot.finishesUnlocked == false)
+        #endif
         snapshot.finishesUnlocked = true
         snapshot.revision = 1
         let delivered = try WatchWire.snapshot(in: WatchWire.applicationContext(snapshot))

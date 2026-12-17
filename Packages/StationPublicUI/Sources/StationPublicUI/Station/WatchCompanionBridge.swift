@@ -44,7 +44,7 @@ public final class WatchCompanionBridge: WatchSessionHandler {
         let changes = Observations<Void, Never>.untilFinished { [weak station] in
             guard let station else { return .finish }
             _ = station.inputs
-            #if os(iOS)
+            #if RIDU_PAID_PASS && os(iOS)
             _ = StationIconStore.shared.craft
             #endif
             return .next(())

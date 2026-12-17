@@ -20,6 +20,9 @@ struct SidebarSettingsSheet: View {
     @State private var showingData = false
     @State private var showingAbout = false
     #if os(iOS)
+    #if RIDU_PAID_PASS
+    @State private var showingStore = false
+    #endif
     @AppStorage(StationSound.enabledKey) private var soundEffects = StationSound.enabledByDefault
     #endif
     #if DEBUG || TESTFLIGHT
@@ -34,9 +37,11 @@ struct SidebarSettingsSheet: View {
                 #if os(iOS)
                 SettingsWell {
                     WidgetSettings()
-                    if !StationIcon.collection.isEmpty && UIApplication.shared.supportsAlternateIcons {
-                        StationIconRow()
-                    }
+                    #if RIDU_PAID_PASS
+                    SettingsDestination(symbol: "ticket", title: "Ridu Store") { showingStore = true }
+                        .sheet(isPresented: $showingStore) { RiduStore() }
+                    StationIconRow()
+                    #endif
                     WatchSettings()
                     Toggle(isOn: $soundEffects) {
                         SettingsLabel(symbol: "speaker.wave.2", title: "Sound effects")

@@ -115,7 +115,7 @@ class GenerateProjectTests(unittest.TestCase):
                     self.assertEqual(expected['SWIFT_COMPILATION_MODE'], 'wholemodule')
                     expected['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = '$(inherited) TESTFLIGHT'
                 if owner.get('name') == 'RiduStation':
-                    self.assertEqual(expected['EXCLUDED_SOURCE_FILE_NAMES'], 'Fixture')
+                    self.assertEqual(expected['EXCLUDED_SOURCE_FILE_NAMES'], '$(inherited) Fixture')
                 self.assertIn('TestFlight', configurations, owner.get('name', 'project'))
                 self.assertEqual(configurations['TestFlight'], expected)
 
@@ -235,6 +235,11 @@ class GenerateProjectTests(unittest.TestCase):
                 self.assertIn(shared, self.object_line(pbxproj, target))
             self.assertNotIn(shared, self.object_line(pbxproj, 'RiduStation'))
 
+            for target in ('RiduStation', 'RiduStationWatch'):
+                for mode in ('Debug', 'Release', 'TestFlight'):
+                    config = self.object_line(pbxproj, target + mode)
+                    self.assertIn(f'baseConfigurationReference = {ident("Apps/RiduStation/Icons.xcconfig")};', config)
+                    self.assertNotIn('ASSETCATALOG_COMPILER_APPICON_NAME', config)
             icons = self.object_line(pbxproj, 'watch-assets-build')
             self.assertIn(f'fileRef = {ident("Apps/RiduStation/Assets.xcassets")};', icons)
             self.assertIn(ident('watch-assets-build'), self.object_line(pbxproj, 'RiduStationWatch-resources'))

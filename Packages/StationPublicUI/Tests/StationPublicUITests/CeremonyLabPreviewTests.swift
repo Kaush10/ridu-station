@@ -10,8 +10,12 @@ struct CeremonyLabPreviewTests {
         let full = CeremonyLabRoute.groups(hasIcons: true).flatMap(\.routes)
 
         #expect(CeremonyLabAccountState.allCases.allSatisfy { bare.contains(.account($0)) })
+        #if RIDU_PAID_PASS
         #expect(!bare.contains(.icon(.buy)))
         #expect(full.contains(.icon(.inspector)))
+        #else
+        #expect(bare == full)
+        #endif
         #expect(Set(full).count == full.count)
     }
 
@@ -76,7 +80,7 @@ struct CeremonyLabPreviewTests {
         #expect(showcase.player.nickname == "Sample Proxy")
     }
 
-    #if os(iOS)
+    #if RIDU_PAID_PASS && os(iOS)
     @Test func scriptedPurchaseUnlocksAndChangesOnlyTheSampleIcon() async {
         let store = StationIconStore(ceremonyLab: CeremonyLabIconState.buy.script)
         #expect(store.unlockedPacks.isEmpty)

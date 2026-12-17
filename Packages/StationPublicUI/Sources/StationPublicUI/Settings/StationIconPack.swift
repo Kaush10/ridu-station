@@ -1,4 +1,4 @@
-#if os(iOS)
+#if RIDU_PAID_PASS && os(iOS)
 import Foundation
 
 /// Pack membership is part of the purchase. Never move a released icon between products.

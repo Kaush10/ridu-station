@@ -9,8 +9,6 @@ struct TodayPass: Equatable {
         case claimed, todayClaimed, todayWaiting, toCome, slot, outside
     }
 
-    static let storeURL = URL(string: "https://sdk.hoyoverse.com/payment/zenless/index.html#/")!
-
     let projection: InterKnotPassProjection
     let ticket: InterKnotTicketCatalog.Ticket
     let daysLeft: Int
