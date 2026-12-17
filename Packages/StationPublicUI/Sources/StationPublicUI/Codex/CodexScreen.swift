@@ -12,7 +12,7 @@ struct CodexScreen: View {
     @State private var opened: [String: String] = [:]
     @State private var marks = UnobservedScrollMarks()
     @State private var position = ScrollPosition()
-    @State private var arriving: CodexCategory?
+    @State private var arriving: (category: CodexCategory, fromCover: Bool)?
     @State private var switches = 0
     @State private var opens = 0
     @State private var browse: CodexBrowse?
@@ -52,8 +52,7 @@ struct CodexScreen: View {
                             .padding(.horizontal, PublicMetric.gutter).padding(.top, 12)
                     }
                     lead(deck, board: board, surface: surface, matches: matches, loading: loading)
-                    // A category's sections are its own deck: a switch cross-fades them in place, where a lazy stack
-                    // would hold the old sections' space as they fade and slide the new ones up.
+                    // Clear the old rows before the new labels settle into the same space.
                     DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
                              chrome: .codex, marks: marks, onOpen: { open(deck.targets[$0.id], from: deck) },
                              onTrailing: { _ in openStageBuffs() }, menu: { _ -> EmptyView? in nil }) {
@@ -62,6 +61,7 @@ struct CodexScreen: View {
                         EmptyView()
                     }
                     .id(category)
+                    .transition(CodexCoverLayout.replaceText(reduceMotion: reduceMotion, enter: PublicMotion.todayScreenIn))
                 }
                 .sensoryFeedback(PublicHaptics.selection, trigger: Reflow(category: category, sort: preferences.sort(category).wrappedValue,
                                                                          group: preferences.group(category)?.wrappedValue,
@@ -73,11 +73,16 @@ struct CodexScreen: View {
             }
             .scrollPosition($position)
             .modifier(DeckRestore(scope: .codex(category.listScope), sections: deck.sections,
-                                  marks: marks, position: $position))
+                                  marks: marks, position: $position, skipRestore: arriving?.fromCover == true))
             .onChange(of: category) { _, next in
                 if CodexListPreferences.restoresLists { lastCategory = next.rawValue }
-                guard arriving == next else { return }
+                guard let arrival = arriving, arrival.category == next else { return }
                 arriving = nil
+                // A tab or swipe on the cover must keep the controls under the finger.
+                if arrival.fromCover {
+                    position.scrollTo(edge: .top)
+                    return
+                }
                 let place = navigation.codexPlaces[next].flatMap { place in
                     deck.sections.contains { DeckBandCards.bands(in: $0).contains { $0.id == place.id } } ? place : nil
                 }
@@ -152,7 +157,7 @@ struct CodexScreen: View {
         let searched = matches != nil
         if !searched || deck.isEmpty || deck.cover.specialty != nil {
             CodexCoverDeck(cover: deck.cover, category: deck.category, counts: Self.counts(board), loading: loading, tokens: tokens) {
-                select($0, from: deck)
+                select($0, from: deck, fromCover: true)
             }
                 .padding(.horizontal, PublicMetric.gutter)
                 .padding(.top, AgentsOnDeckLayout.slabTop)
@@ -241,14 +246,14 @@ struct CodexScreen: View {
         }
     }
 
-    private func select(_ next: CodexCategory, from deck: CodexDeck) {
+    private func select(_ next: CodexCategory, from deck: CodexDeck, fromCover: Bool = false) {
         let current = CodexCategory(navigation.codexSearch.category)
         guard next != current else { return }
-        navigation.codexPlaces[current] = marks.place(in: deck.sections)
+        navigation.codexPlaces[current] = fromCover ? nil : marks.place(in: deck.sections)
         marks.pinned.removeAll()
         marks.bands.removeAll()
         switches += 1
-        arriving = next
+        arriving = (next, fromCover)
         withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
             navigation.codexSearch = CodexListPreferences.restoresLists
                 ? CodexListPreferences().codexSearch(next) : CodexSearchQuery(category: next.searchCategory)

@@ -20,6 +20,7 @@ struct OnDeckLab: View {
     @State private var lit = true
     @State private var slow = false
     @State private var replays = 0
+    @State private var tabFeedback = DeckTabFeedback()
     @State private var taps = 0
     @Environment(PublicStation.self) private var station
 
@@ -57,6 +58,7 @@ struct OnDeckLab: View {
         .padding(.top, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PublicColor.ground)
+        .modifier(DeckTabHaptics(feedback: tabFeedback))
         .accessibilityAddTraits(.isModal)
         .task { await station.readAgents() }
         .task(id: replays) {

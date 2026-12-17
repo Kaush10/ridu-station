@@ -5,6 +5,41 @@ import SwiftUI
 import UIKit
 #endif
 
+/// The owner stays on screen while the two tabs trade places. Count crossings so a quick
+/// release in the same update cannot erase the arm feedback.
+@Observable final class DeckTabFeedback {
+    @ObservationIgnored private var armed = false
+    private(set) var arms = 0
+    private(set) var tucks = 0
+
+    func track(_ distance: CGFloat) {
+        let reached = TodayPassTug.isArmed(pull: distance)
+        if reached && !armed { arms += 1 }
+        armed = reached
+    }
+
+    func reset() { armed = false }
+
+    func tuck() {
+        reset()
+        tucks += 1
+    }
+}
+
+struct DeckTabHaptics: ViewModifier {
+    let feedback: DeckTabFeedback
+    var battery = true
+
+    func body(content: Content) -> some View {
+        content
+            .environment(feedback)
+            .sensoryFeedback(trigger: feedback.arms) { _, _ in
+                battery ? PublicHaptics.batteryArm : PublicHaptics.selection
+            }
+            .sensoryFeedback(PublicHaptics.passTuck, trigger: feedback.tucks)
+    }
+}
+
 /// The month's ticket, scaled so its body spans `bodyWidth`, drawn from the image's own top-left corner.
 struct TodayTicketArt: View {
     let image: CGImage

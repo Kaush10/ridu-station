@@ -4,6 +4,28 @@ import Testing
 @testable import StationPublicUI
 
 struct DeckMotionTests {
+    @Test func batteryTabFeedbackCountsCrossingsAndKeepsQuickReleases() {
+        let feedback = DeckTabFeedback()
+        feedback.track(35)
+        #expect(feedback.arms == 0)
+        feedback.track(36)
+        feedback.track(50)
+        #expect(feedback.arms == 1)
+        feedback.track(20)
+        feedback.track(40)
+        feedback.tuck()
+        #expect(feedback.arms == 2)
+        #expect(feedback.tucks == 1)
+
+        feedback.track(42)
+        feedback.reset()
+        #expect(feedback.arms == 3)
+        #expect(feedback.tucks == 1)
+        feedback.tuck()
+        #expect(feedback.arms == 3)
+        #expect(feedback.tucks == 2)
+    }
+
     @Test func verticalDragsAndShortCorrectionsStayOnTheSamePage() {
         #expect(DeckSwipe.step(CGSize(width: 50, height: 63), predicted: CGSize(width: 161, height: 76)) == nil)
         #expect(DeckSwipe.step(CGSize(width: -18, height: 1), predicted: CGSize(width: -20, height: 1)) == nil)

@@ -17,6 +17,7 @@ struct AgentsScreen: View {
     @State private var crtLit = false
     @State private var position = ScrollPosition()
     @AppStorage("agents.onDeck") private var savedChoices = Data()
+    @State private var tabFeedback = DeckTabFeedback()
     @State private var opens = 0
     @State private var browse: AgentsBrowse?
     @State private var paged = DeckPageMark<AgentsDeckTarget>()
@@ -98,6 +99,7 @@ struct AgentsScreen: View {
                                tokens: tokens, starredFirst: $starredFirst)
             }
         }
+        .modifier(DeckTabHaptics(feedback: tabFeedback))
         .sensoryFeedback(PublicHaptics.selection, trigger: choices)
         .sensoryFeedback(PublicHaptics.selection, trigger: opens)
         .sensoryFeedback(trigger: rosterFailures, Self.failureHaptic)

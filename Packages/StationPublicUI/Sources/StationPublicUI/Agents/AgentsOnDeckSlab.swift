@@ -440,8 +440,7 @@ struct AgentsTuckedTab: View {
     let onSwap: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pull: CGFloat = 0
-    @State private var armed = false
-    @State private var swaps = 0
+    @Environment(DeckTabFeedback.self) private var feedback
     @State private var readyAt = Date.distantPast
 
     private var motion: Animation {
@@ -457,10 +456,8 @@ struct AgentsTuckedTab: View {
             .onChange(of: visible) { _, shown in
                 if shown { readyAt = Date.now.addingTimeInterval(reduceMotion ? 0.2 : TodayMotion.wait(0.55)) }
                 pull = 0
-                armed = false
+                feedback.reset()
             }
-            .sensoryFeedback(PublicHaptics.batteryArm, trigger: armed) { _, reached in reached }
-            .sensoryFeedback(PublicHaptics.passTuck, trigger: swaps)
     }
 
     private var control: some View {
@@ -497,7 +494,7 @@ struct AgentsTuckedTab: View {
                 pull = TodayPassTug.offset(forPull: distance, battery: true)
             }
         }
-        armed = TodayPassTug.isArmed(pull: distance)
+        feedback.track(distance)
     }
 
     private func ended(_ distance: CGFloat) {
@@ -505,14 +502,13 @@ struct AgentsTuckedTab: View {
     }
 
     private func cancel() {
-        armed = false
+        feedback.reset()
         withAnimation(PublicMotion.tabSnap) { pull = 0 }
     }
 
     private func commit() {
         guard visible, Date.now >= readyAt else { return }
-        cancel()
-        if !tab.linksAccount { swaps += 1 }
+        if tab.linksAccount { cancel() } else { feedback.tuck() }
         onSwap()
     }
 

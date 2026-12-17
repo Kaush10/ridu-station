@@ -29,6 +29,7 @@ struct DeckRestore: ViewModifier {
     let sections: [DeckSection]
     let marks: UnobservedScrollMarks
     @Binding var position: ScrollPosition
+    var skipRestore = false
     @State private var pending: String?
     private let store = CodexListPreferences()
 
@@ -39,7 +40,7 @@ struct DeckRestore: ViewModifier {
         content
             .onChange(of: scope, initial: true) { _, _ in
                 guard CodexListPreferences.restoresLists else { return }
-                pending = store[restore: scope].anchor
+                pending = skipRestore ? nil : store[restore: scope].anchor
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
                 marks.viewport = height

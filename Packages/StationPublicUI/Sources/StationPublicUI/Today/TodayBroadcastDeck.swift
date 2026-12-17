@@ -31,10 +31,8 @@ struct TodayBroadcastDeck: View {
     let onOpenDrawer: () -> Void
     @State private var selected: TodayBroadcastChannel.ID?
     @State private var deck: TodayDeckSwitch
-    @State private var armed = false
-    @State private var armCount = 0
+    @State private var tabFeedback = DeckTabFeedback()
     @State private var openCount = 0
-    @State private var tuckCount = 0
     @State private var art: CGImage?
     /// False until the deck first appears, so its parts power on in their order rather than arriving drawn.
     @State private var lit = false
@@ -91,13 +89,10 @@ struct TodayBroadcastDeck: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                 fit = TodayDeckLayout.fit(width)
             }
-            .sensoryFeedback(trigger: armCount) { _, _ in
-                shown == .pass ? PublicHaptics.batteryArm : PublicHaptics.selection
-            }
+            .modifier(DeckTabHaptics(feedback: tabFeedback, battery: shown == .pass))
             .sensoryFeedback(PublicHaptics.selection, trigger: channelFlips)
             .sensoryFeedback(PublicHaptics.glassKey, trigger: screenTaps)
             .sensoryFeedback(PublicHaptics.passOpen, trigger: openCount)
-            .sensoryFeedback(PublicHaptics.passTuck, trigger: tuckCount)
             .sensoryFeedback(PublicHaptics.claimLand, trigger: claim?.landings ?? 0)
             .task(id: pass?.ticket.stem) {
                 art = nil
@@ -114,7 +109,7 @@ struct TodayBroadcastDeck: View {
                 // playing a tap haptic. A cold launch still starts directly on the requested face.
                 if lit, !launchCovered, pass != nil, choice.visiting == .battery, shown == .battery,
                    let flight = deck.begin(at: .now) {
-                    armed = false
+                    tabFeedback.reset()
                     tuck(flight: flight)
                 } else {
                     rest(at: shown)
@@ -348,11 +343,7 @@ struct TodayBroadcastDeck: View {
             withAnimation(PublicMotion.takeOver) { deck.pullTab(offset, showing: shown) }
             still { deck.holdTicket(underTug: offset, showing: shown) }
         }
-        let reached = TodayPassTug.isArmed(pull: pull)
-        if reached != armed {
-            armed = reached
-            if reached { armCount += 1 }
-        }
+        tabFeedback.track(pull)
     }
 
     private func tugEnded(_ pull: CGFloat) {
@@ -365,7 +356,7 @@ struct TodayBroadcastDeck: View {
     }
 
     private func tugCancelled() {
-        armed = false
+        tabFeedback.reset()
         guard !deck.inFlight(at: .now) else { return }
         withAnimation(PublicMotion.tabSnap) { deck.pullTab(0, showing: shown) }
         still { deck.holdTicket(underTug: 0, showing: shown) }
@@ -375,15 +366,15 @@ struct TodayBroadcastDeck: View {
 
     private func toggle(tug: CGFloat) {
         guard let pass, let flight = deck.begin(at: .now) else { return }
-        armed = false
         if shown == .pass {
             choice.choose(.battery)
-            tuckCount += 1
+            tabFeedback.tuck()
             #if DEBUG || TESTFLIGHT
             claim?.rearm()
             #endif
             return tuck(flight: flight)
         }
+        tabFeedback.reset()
         // Today's first open after the claim: the ceremony draws the ticket out while the deck switches behind it.
         let claiming = claim?.isDue(pass) == true && stage != nil
         if claiming { beginClaim(.drawn) }
@@ -442,7 +433,7 @@ struct TodayBroadcastDeck: View {
 
     private func rest(at target: Mode) {
         still { deck.rest(at: target) }
-        armed = false
+        tabFeedback.reset()
     }
 
     private func still(_ change: () -> Void) {
