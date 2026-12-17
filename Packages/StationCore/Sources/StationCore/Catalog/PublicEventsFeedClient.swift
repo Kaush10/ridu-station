@@ -13,6 +13,8 @@ public struct PublicEventsFeedClient: Sendable {
         }
     }
 
+    public static let schemaVersion = 1
+    public static let defaultOTAURL = CatalogOTA.url("events-v1.json")
     public static let feedURL = URL(string: "https://starrailassistant.top/api/v1/activity/zzz-en-US.json")!
 
     public static let bundled: Snapshot = {
@@ -25,45 +27,107 @@ public struct PublicEventsFeedClient: Sendable {
 
     private let session: URLSession
     private let now: @Sendable () -> Date
+    private let otaURL: URL?
     private let url: URL
+    private let maxFutureSkew: TimeInterval
 
-    public init(session: URLSession, now: @escaping @Sendable () -> Date = { Date() }, url: URL = feedURL) {
+    public init(session: URLSession, now: @escaping @Sendable () -> Date = { Date() },
+                otaURL: URL? = defaultOTAURL, url: URL = feedURL,
+                maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew) {
         self.session = session
         self.now = now
+        self.otaURL = otaURL
         self.url = url
+        self.maxFutureSkew = maxFutureSkew
     }
 
-    /// The live feed, or the bundled one when it can't be read. A live read is also kept at `cache`, so the next
-    /// launch can draw from it before the network answers.
+    /// Fetches the events feed using ordered failover:
+    /// OTA primary -> direct upstream -> last-known-good disk cache -> bundled snapshot.
+    /// Live reads use conditional ETag/304 caching and are saved atomically (excluded from backup) at `cache`.
     public func fetch(caching cache: URL? = nil) async -> CatalogFeed<Snapshot> {
-        do throws(CatalogError) {
-            let data = try await CatalogHTTP.get(URLRequest(url: url), session: session)
-            let feed = CatalogFeed(content: try Self.parse(data), origin: .live(fetchedAt: now()))
-            if let cache { CatalogCache.keep(data, at: cache) }
-            return feed
-        } catch {
-            return CatalogFeed(content: Self.bundled, origin: .bundled(fallbackFrom: error))
+        let cachedEntry = cache.flatMap { Self.readCachedEntry(at: $0) }
+        let sources = CatalogOTA.deduplicated([otaURL, url])
+        var lastError: CatalogError?
+
+        for sourceURL in sources {
+            do throws(CatalogError) {
+                let etag = cachedEntry?.metadata?.source == sourceURL ? cachedEntry?.metadata?.etag : nil
+                var request = URLRequest(url: sourceURL, cachePolicy: .reloadIgnoringLocalCacheData)
+                request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+                let (data, response) = try await CatalogHTTP.response(for: request, session: session,
+                                                                      allowNotModified: etag != nil)
+                let responseTag = response.value(forHTTPHeaderField: "ETag")
+                if response.statusCode == 304, let cachedEntry, let cache {
+                    let fetchedAt = now()
+                    CatalogCache.updateMetadata(at: cache, source: sourceURL, etag: responseTag ?? etag,
+                                                fetchedAt: fetchedAt, generatedAt: cachedEntry.metadata?.generatedAt)
+                    return CatalogFeed(content: cachedEntry.snapshot, origin: .live(fetchedAt: fetchedAt))
+                }
+
+                let parsed = try Self.parseWithMetadata(data)
+                let fetchedAt = now()
+                if let generatedAt = parsed.generatedAt {
+                    try CatalogFreshness.validate(remote: generatedAt, current: cachedEntry?.metadata?.generatedAt,
+                                                  now: fetchedAt, maxFutureSkew: maxFutureSkew)
+                }
+                if let cache {
+                    CatalogCache.keep(data, at: cache, source: sourceURL, etag: responseTag,
+                                      fetchedAt: fetchedAt, generatedAt: parsed.generatedAt)
+                }
+                return CatalogFeed(content: parsed.snapshot, origin: .live(fetchedAt: fetchedAt))
+            } catch {
+                lastError = error
+            }
         }
+
+        if let cachedEntry {
+            return CatalogFeed(content: cachedEntry.snapshot, origin: .live(fetchedAt: cachedEntry.fetchedAt))
+        }
+        return CatalogFeed(content: Self.bundled, origin: .bundled(fallbackFrom: lastError))
     }
 
     /// The last live read kept at `cache`, dated when it was fetched. Nil when there is none or it no longer parses.
     public static func cached(at cache: URL) -> CatalogFeed<Snapshot>? {
-        guard let (data, fetchedAt) = CatalogCache.read(cache), let snapshot = try? parse(data) else { return nil }
-        return CatalogFeed(content: snapshot, origin: .live(fetchedAt: fetchedAt))
+        guard let entry = readCachedEntry(at: cache) else { return nil }
+        return CatalogFeed(content: entry.snapshot, origin: .live(fetchedAt: entry.fetchedAt))
+    }
+
+    private static func readCachedEntry(at cache: URL)
+        -> (snapshot: Snapshot, fetchedAt: Date, metadata: CatalogCache.Metadata?)? {
+        guard let entry = CatalogCache.readEntry(cache),
+              let parsed = try? parseWithMetadata(entry.data)
+        else { return nil }
+        return (parsed.snapshot, entry.fetchedAt, entry.metadata)
     }
 
     static func parse(_ data: Data) throws(CatalogError) -> Snapshot {
-        guard let feed = try? JSONDecoder().decode(WireFeed.self, from: data),
-              let versionStart = EventTime.WallClock(feed.startTime),
+        try parseWithMetadata(data).snapshot
+    }
+
+    static func parseWithMetadata(_ data: Data) throws(CatalogError) -> (snapshot: Snapshot, generatedAt: Date?) {
+        let envelope: WireEnvelope
+        do {
+            envelope = try CatalogJSON.decoder.decode(WireEnvelope.self, from: data)
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw .malformed
+        }
+        if let schemaVersion = envelope.schemaVersion, schemaVersion != Self.schemaVersion {
+            throw .unsupportedSchema(schemaVersion)
+        }
+        let feed = envelope.feed
+        guard let versionStart = EventTime.WallClock(feed.startTime),
               let versionEnd = EventTime.WallClock(feed.endTime),
               let versionWindow = EventWindow(start: .instant(versionStart.instant(atUTCOffset: globalUTCOffset)),
                                               end: .instant(versionEnd.instant(atUTCOffset: globalUTCOffset)))
         else { throw .malformed }
         let events = feed.activities.compactMap { event(from: $0, versionStart: versionStart) }
         guard !events.isEmpty else { throw .malformed }
-        return Snapshot(version: feed.version, versionName: feed.versionName, versionWindow: versionWindow,
-                        versionCover: feed.cover.flatMap(CompanionURL.https),
-                        events: events)
+        let snapshot = Snapshot(version: feed.version, versionName: feed.versionName, versionWindow: versionWindow,
+                                versionCover: feed.cover.flatMap(CompanionURL.https),
+                                events: events)
+        return (snapshot, envelope.generatedAt)
     }
 
     private static func event(from activity: WireActivity, versionStart: EventTime.WallClock) -> GameEvent? {
@@ -73,10 +137,28 @@ public struct PublicEventsFeedClient: Sendable {
                                        end: eventTime(endWall, isStart: false, versionStart: versionStart))
         else { return nil }
         let summary = activity.description ?? ""
+        let resolvedKind = activity.kind.flatMap(Self.explicitKind)
+            ?? activity.category.flatMap(Self.explicitKind)
+            ?? kind(name: activity.name, summary: summary)
         return GameEvent(id: "\(activity.name)@\(startWall)", name: activity.name,
-                         kind: kind(name: activity.name, summary: summary), window: window,
+                         kind: resolvedKind, window: window,
                          rewards: rewards(in: summary), summary: summary,
                          cover: activity.cover.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil })
+    }
+
+    private static func explicitKind(_ raw: String) -> EventKind? {
+        switch raw {
+        case "login": .login
+        case "combat": .combat
+        case "minigame": .minigame
+        case "shop": .shop
+        case "story": .story
+        case "other": .other
+        case "areaPatrol": .doubleDrop(.areaPatrol)
+        case "combatSimulation": .doubleDrop(.combatSimulation)
+        case "routineCleanup": .doubleDrop(.routineCleanup)
+        default: nil
+        }
     }
 
     // HoYoverse times tied to a version update ("after the update", "before the next update") are UTC+8;
@@ -151,6 +233,27 @@ public struct PublicEventsFeedClient: Sendable {
     }
 }
 
+private struct WireEnvelope: Decodable {
+    let schemaVersion: Int?
+    let generatedAt: Date?
+    let feed: WireFeed
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, generatedAt, payload
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion)
+        generatedAt = try c.decodeIfPresent(Date.self, forKey: .generatedAt)
+        if c.contains(.payload), try !c.decodeNil(forKey: .payload) {
+            feed = try c.decode(WireFeed.self, forKey: .payload)
+        } else {
+            feed = try WireFeed(from: decoder)
+        }
+    }
+}
+
 private struct WireFeed: Decodable {
     let version: String
     let versionName: String
@@ -158,6 +261,24 @@ private struct WireFeed: Decodable {
     let endTime: String
     let cover: String?
     let activities: [WireActivity]
+
+    private enum CodingKeys: String, CodingKey {
+        case version, versionName, startTime, endTime, cover, activities
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(String.self, forKey: .version)
+        versionName = try c.decode(String.self, forKey: .versionName)
+        startTime = try c.decode(String.self, forKey: .startTime)
+        endTime = try c.decode(String.self, forKey: .endTime)
+        cover = try c.decodeIfPresent(String.self, forKey: .cover)
+        guard c.contains(.activities) else {
+            throw DecodingError.keyNotFound(CodingKeys.activities,
+                                            .init(codingPath: decoder.codingPath, debugDescription: "Missing activities"))
+        }
+        activities = try c.lossyArray(WireActivity.self, forKey: .activities)
+    }
 }
 
 private struct WireActivity: Decodable {
@@ -166,4 +287,6 @@ private struct WireActivity: Decodable {
     let startTime: String
     let endTime: String
     let cover: String?
+    let kind: String?
+    let category: String?
 }

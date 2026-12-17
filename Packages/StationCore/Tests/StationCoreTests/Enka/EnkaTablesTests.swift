@@ -62,7 +62,8 @@ struct EnkaTablesTests {
 
         let tables = await EnkaTables.refreshed(session: server.session, cacheDirectory: cache)
 
-        #expect(server.requests.map(\.url.absoluteString).sorted() == Self.tableURLs)
+        let expectedURLs = (Self.tableURLs + [EnkaTables.defaultOTAURL.absoluteString]).sorted()
+        #expect(server.requests.map(\.url.absoluteString).sorted() == expectedURLs)
         #expect(server.requests.allSatisfy { $0.header("User-Agent") == "StationPublic/1.0" })
         #expect(tables.agentName(AgentID(9991)) == "Fixture Agent")
         #expect(tables.engineName(id: 19991) == "Fixture Engine")
@@ -72,6 +73,11 @@ struct EnkaTablesTests {
             for: AgentID(9991), progression: try #require(.init(level: 60, promotion: 6, coreEnhancement: 0)),
             engine: EquippedEngine(id: 19991, rarity: .s, level: 60, modification: 5, refinement: 1), discs: [])
         #expect(stats[.atk] == 1053)
+        let storeDir = EnkaTables.storeDirectory(in: cache)
+        #expect(try storeDir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        for file in EnkaTableFile.allCases {
+            #expect(try storeDir.appending(path: file.fileName).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        }
     }
 
     @Test(arguments: ["weapon_star.json", "locs.json"])
@@ -181,5 +187,147 @@ struct EnkaTablesTests {
 
         #expect(tables.agentName(AgentID(1091)) == "Miyabi")
         #expect(tables.agentName(AgentID(9991)) == nil)
+    }
+
+    static func otaBundle(generatedAt: String = "2026-12-10T00:00:00Z",
+                          directory: String = "Enka/tables-update") throws -> Data {
+        var files: [String: Any] = [:]
+        for file in EnkaTableFile.allCases {
+            let data = try Fixture.data("\(directory)/\(file.fileName)")
+            files[file.fileName] = try JSONSerialization.jsonObject(with: data)
+        }
+        return try JSONSerialization.data(withJSONObject: [
+            "schemaVersion": 1,
+            "generatedAt": generatedAt,
+            "files": files,
+        ])
+    }
+
+    @Test func otaPrimaryBundleETag304RollbackGuardAndCorruptCacheFallback() async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let bundle = try Self.otaBundle(generatedAt: "2026-12-10T00:00:00Z")
+        let tag = #"W/"enka-ota-1""#
+
+        // 1. OTA primary succeeds in a single request and marks cache excluded from backup
+        let otaServer = StubServer { request in
+            if request.url == EnkaTables.defaultOTAURL {
+                return .json(200, bundle, headers: ["ETag": tag])
+            }
+            return .json("should not hit upstream", status: 500)
+        }
+        let first = await EnkaTables.refreshed(session: otaServer.session, cacheDirectory: cache,
+                                               now: { CatalogSample.fixtureNow })
+        #expect(otaServer.requests.map(\.url) == [EnkaTables.defaultOTAURL])
+        #expect(first.agentName(AgentID(9991)) == "Fixture Agent")
+        let storeDir = EnkaTables.storeDirectory(in: cache)
+        #expect(try storeDir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        #expect(try storeDir.appending(path: ".meta.plist").resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+
+        // 2. 304 Not Modified sends If-None-Match and reuses cached tables without hitting upstream
+        let unchangedServer = StubServer { request in
+            if request.url == EnkaTables.defaultOTAURL {
+                return .json("", status: 304)
+            }
+            return .json("should not hit upstream", status: 500)
+        }
+        let revalidated = await EnkaTables.refreshed(session: unchangedServer.session, cacheDirectory: cache,
+                                                     now: { CatalogSample.fixtureNow.addingTimeInterval(60) })
+        #expect(unchangedServer.requests.map(\.url) == [EnkaTables.defaultOTAURL])
+        #expect(unchangedServer.requests.first?.header("If-None-Match") == tag)
+        #expect(revalidated.agentName(AgentID(9991)) == "Fixture Agent")
+
+        // 3. Stale OTA rollback is rejected and keeps cached tables when direct upstream is down
+        let staleBundle = try Self.otaBundle(generatedAt: "2026-12-01T00:00:00Z")
+        let staleServer = StubServer { request in
+            if request.url == EnkaTables.defaultOTAURL {
+                return .json(200, staleBundle)
+            }
+            return .failure(.notConnectedToInternet)
+        }
+        let defended = await EnkaTables.refreshed(session: staleServer.session, cacheDirectory: cache,
+                                                  now: { CatalogSample.fixtureNow.addingTimeInterval(120) })
+        #expect(defended.agentName(AgentID(9991)) == "Fixture Agent")
+
+        // 4. Corrupt disk cache + offline -> falls back to bundled snapshot
+        try Data("corrupted".utf8).write(to: storeDir.appending(path: "avatars.json"))
+        let offline = StubServer { _ in .failure(.notConnectedToInternet) }
+        let bundled = await EnkaTables.refreshed(session: offline.session, cacheDirectory: cache)
+        #expect(bundled.agentName(AgentID(1091)) == "Miyabi")
+        #expect(bundled.agentName(AgentID(9991)) == nil)
+    }
+
+    @Test func directUpstreamReusesPerFile304NotModifiedETags() async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+
+        let initialServer = StubServer { request in
+            let file = request.url.lastPathComponent
+            if request.url == EnkaTables.defaultOTAURL { return .json("missing", status: 404) }
+            guard let data = try? Fixture.data("Enka/tables-update/\(file)") else { return .json("{}", status: 404) }
+            return .json(200, data, headers: ["ETag": #"W/"\#(file)-1""#])
+        }
+        let first = await EnkaTables.refreshed(session: initialServer.session, cacheDirectory: cache)
+        #expect(first.agentName(AgentID(9991)) == "Fixture Agent")
+
+        let revalServer = StubServer { request in
+            if request.url == EnkaTables.defaultOTAURL { return .json("missing", status: 404) }
+            let file = request.url.lastPathComponent
+            if request.header("If-None-Match") == #"W/"\#(file)-1""# {
+                return .json("", status: 304)
+            }
+            return .json("expected If-None-Match", status: 500)
+        }
+        let second = await EnkaTables.refreshed(session: revalServer.session, cacheDirectory: cache)
+        #expect(second.agentName(AgentID(9991)) == "Fixture Agent")
+    }
+
+    @Test func forwardCompatibleEnkaPayloadsWithFutureZZZ30IDsAndSchemaAdditionsDecodeCleanly() throws {
+        var files: [EnkaTableFile: Data] = [:]
+        for file in EnkaTableFile.allCases {
+            files[file] = try Fixture.data("Enka/tables-update/\(file.fileName)")
+        }
+
+        // Inject invented ZZZ 3.0 avatar ID, future specialty/element, metadata key, and incomplete future entry
+        var avatars = try #require(JSONSerialization.jsonObject(with: files[.avatars]!) as? [String: Any])
+        var futureAgent = try #require(avatars["9991"] as? [String: Any])
+        futureAgent["Name"] = "FUTURE_30_AGENT"
+        futureAgent["ProfessionType"] = "Vanguard"
+        futureAgent["ElementTypes"] = ["Chrono", "Ice"]
+        futureAgent["FutureField"] = ["nested": true]
+        avatars["19991"] = futureAgent
+        avatars["19992"] = ["Name": "INCOMPLETE_FUTURE", "ProfessionType": "Pilot"]
+        avatars["_meta"] = ["patch": "3.0"]
+        files[.avatars] = try JSONSerialization.data(withJSONObject: avatars)
+
+        // Inject future rarity-5 weapon (skipped) + non-integer metadata key
+        var weapons = try #require(JSONSerialization.jsonObject(with: files[.weapons]!) as? [String: Any])
+        var futureWeapon = try #require(weapons["19991"] as? [String: Any])
+        futureWeapon["Rarity"] = 5
+        weapons["29991"] = futureWeapon
+        weapons["_meta"] = "ignore-me"
+        files[.weapons] = try JSONSerialization.data(withJSONObject: weapons)
+
+        // Inject future Enka property ID + non-string entry in locs.json
+        var props = try #require(JSONSerialization.jsonObject(with: files[.property]!) as? [String: Any])
+        props["99901"] = ["Name": "PROP_CHRONO_DMG"]
+        props["_schema"] = 2
+        files[.property] = try JSONSerialization.data(withJSONObject: props)
+
+        var locs = try #require(JSONSerialization.jsonObject(with: files[.locs]!) as? [String: Any])
+        var en = try #require(locs["en"] as? [String: Any])
+        en["FUTURE_30_AGENT"] = "Chrono Ranger"
+        en["PROP_CHRONO_DMG"] = "Chrono DMG"
+        en["NESTED_FUTURE_OBJ"] = ["plural": "items"]
+        locs["en"] = en
+        files[.locs] = try JSONSerialization.data(withJSONObject: locs)
+
+        let tables = try EnkaTables(files: files)
+        #expect(tables.agentName(AgentID(9991)) == "Fixture Agent")
+        #expect(tables.agentName(AgentID(19991)) == "Chrono Ranger")
+        #expect(tables.agentName(AgentID(19992)) == nil)
+        #expect(tables.statName(propertyID: 99901) == "Chrono DMG")
+        #expect(tables.engineName(id: 19991) == "Fixture Engine")
+        #expect(tables.engineName(id: 29991) == nil)
     }
 }

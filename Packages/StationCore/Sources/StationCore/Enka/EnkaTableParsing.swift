@@ -38,10 +38,10 @@ extension EnkaTables {
         let english = try Self.decode(WireLocs.self, .locs, files).english
         let name = { (key: String) in english[key] }
 
-        let agents = try Self.decode([Int: WireAgent].self, .avatars, files).compactMapKeysAndValues { id, row in
+        let agents = try Self.decode(LossyIntKeyedMap<WireAgent>.self, .avatars, files).entries.compactMapKeysAndValues { id, row in
             row.agent(name: name).map { (AgentID(id), $0) }
         }
-        let engines = try Self.decode([Int: WireEngine].self, .weapons, files).compactMapKeysAndValues { id, row in
+        let engines = try Self.decode(LossyIntKeyedMap<WireEngine>.self, .weapons, files).entries.compactMapKeysAndValues { id, row in
             row.engine(name: name).map { (id, $0) }
         }
         let equipments = try Self.decode(WireEquipments.self, .equipments, files)
@@ -56,7 +56,7 @@ extension EnkaTables {
                         return CompanionURL.https("https://enka.network" + path)
                     })
         }
-        let statNames = try Self.decode([Int: WireProperty].self, .property, files).compactMapValues { name($0.nameKey) }
+        let statNames = try Self.decode(LossyIntKeyedMap<WireProperty>.self, .property, files).entries.compactMapValues { name($0.nameKey) }
         let engineLevelRates = try Self.levelRates(Self.decode(WireItems<WireLevelRate>.self, .weaponLevel, files))
         let discLevelRates = try Self.levelRates(Self.decode(WireItems<WireLevelRate>.self, .equipmentLevel, files))
         var engineStars: [Rarity: [Int: EngineStar]] = [:]
@@ -115,10 +115,57 @@ private extension Dictionary {
     }
 }
 
+/// Decodes a JSON object keyed by integer strings while skipping non-integer metadata keys or
+/// individually unrecognized future entries, preserving all valid rows.
+private struct LossyIntKeyedMap<Value: Decodable>: Decodable {
+    let entries: [Int: Value]
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StringCodingKey.self)
+        var parsed: [Int: Value] = [:]
+        parsed.reserveCapacity(container.allKeys.count)
+        for key in container.allKeys {
+            guard let id = Int(key.stringValue), String(id) == key.stringValue else { continue }
+            if let value = try? container.decode(Value.self, forKey: key) {
+                parsed[id] = value
+            }
+        }
+        entries = parsed
+    }
+}
+
+private struct LossyIntPropMap: Decodable {
+    let values: [Int: Int]
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StringCodingKey.self)
+        var parsed: [Int: Int] = [:]
+        parsed.reserveCapacity(container.allKeys.count)
+        for key in container.allKeys {
+            guard let id = Int(key.stringValue), String(id) == key.stringValue else { continue }
+            parsed[id] = try container.decode(Int.self, forKey: key)
+        }
+        values = parsed
+    }
+}
+
 private struct WireLocs: Decodable {
     let english: [String: String]
 
-    enum CodingKeys: String, CodingKey { case english = "en" }
+    private enum CodingKeys: String, CodingKey { case english = "en" }
+
+    init(from decoder: Decoder) throws {
+        let root = try decoder.container(keyedBy: CodingKeys.self)
+        let en = try root.nestedContainer(keyedBy: StringCodingKey.self, forKey: .english)
+        var map: [String: String] = [:]
+        map.reserveCapacity(en.allKeys.count)
+        for key in en.allKeys {
+            if let text = try? en.decode(String.self, forKey: key) {
+                map[key.stringValue] = text
+            }
+        }
+        english = map
+    }
 }
 
 private struct WireAgent: Decodable {
@@ -134,6 +181,17 @@ private struct WireAgent: Decodable {
         case nameKey = "Name", professionType = "ProfessionType", elementTypes = "ElementTypes"
         case baseProps = "BaseProps", growthProps = "GrowthProps", promotionProps = "PromotionProps"
         case coreEnhancementProps = "CoreEnhancementProps"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        nameKey = try c.decode(String.self, forKey: .nameKey)
+        professionType = try c.decode(String.self, forKey: .professionType)
+        elementTypes = (try? c.decodeIfPresent([String].self, forKey: .elementTypes)) ?? []
+        baseProps = try c.decode(LossyIntPropMap.self, forKey: .baseProps).values
+        growthProps = try c.decode(LossyIntPropMap.self, forKey: .growthProps).values
+        promotionProps = try c.decode([LossyIntPropMap].self, forKey: .promotionProps).map(\.values)
+        coreEnhancementProps = try c.decode([LossyIntPropMap].self, forKey: .coreEnhancementProps).map(\.values)
     }
 
     func agent(name: (String) -> String?) -> EnkaTables.Agent? {
@@ -199,12 +257,25 @@ private struct WireEquipments: Decodable {
         let icon: String?
 
         enum CodingKeys: String, CodingKey { case nameKey = "Name", setBonusProps = "SetBonusProps", icon = "Icon" }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            nameKey = try c.decode(String.self, forKey: .nameKey)
+            setBonusProps = try c.decodeIfPresent(LossyIntPropMap.self, forKey: .setBonusProps)?.values ?? [:]
+            icon = try? c.decodeIfPresent(String.self, forKey: .icon)
+        }
     }
 
     let items: [Int: Item]
     let suits: [Int: Suit]
 
     enum CodingKeys: String, CodingKey { case items = "Items", suits = "Suits" }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        items = try c.decode(LossyIntKeyedMap<Item>.self, forKey: .items).entries
+        suits = try c.decode(LossyIntKeyedMap<Suit>.self, forKey: .suits).entries
+    }
 }
 
 private struct WireProperty: Decodable {
@@ -217,6 +288,15 @@ private struct WireItems<Row: Decodable>: Decodable {
     let items: [Row]
 
     enum CodingKeys: String, CodingKey { case items = "Items" }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard c.contains(.items) else {
+            throw DecodingError.keyNotFound(CodingKeys.items,
+                                            .init(codingPath: decoder.codingPath, debugDescription: "Missing Items"))
+        }
+        items = try c.lossyArray(Row.self, forKey: .items)
+    }
 }
 
 private struct WireLevelRate: Decodable {

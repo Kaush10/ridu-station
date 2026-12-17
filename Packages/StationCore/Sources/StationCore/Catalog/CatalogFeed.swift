@@ -41,18 +41,96 @@ public struct CatalogFeed<Content: Sendable>: Sendable {
 
 extension CatalogFeed: Equatable where Content: Equatable {}
 
-/// A feed's last live bytes on disk, dated by the file's modification time.
+enum CatalogOTA {
+    static let baseURLString = "https://raw.githubusercontent.com/Kaush10/ridu-station/catalog-data"
+
+    static func url(_ fileName: String) -> URL {
+        URL(string: "\(baseURLString)/\(fileName)")!
+    }
+
+    static func deduplicated(_ urls: [URL?]) -> [URL] {
+        var seen: Set<URL> = []
+        var result: [URL] = []
+        for case let url? in urls where seen.insert(url).inserted {
+            result.append(url)
+        }
+        return result
+    }
+}
+
+/// A feed's last live bytes on disk, dated by sidecar metadata or the file's modification time,
+/// written atomically and excluded from iCloud/iTunes backup (App Store Guideline 2.23).
 enum CatalogCache {
+    struct Metadata: Codable, Hashable, Sendable {
+        var source: URL
+        var etag: String?
+        var fetchedAt: Date
+        var generatedAt: Date?
+    }
+
+    static func metadataURL(for url: URL) -> URL {
+        url.appendingPathExtension("meta")
+    }
+
+    static func excludeFromBackup(_ url: URL) {
+        var target = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? target.setResourceValues(values)
+    }
+
+    static func writeAtomically(_ data: Data, to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+        excludeFromBackup(url)
+    }
+
     static func keep(_ data: Data, at url: URL) {
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url, options: .atomic)
+        try? writeAtomically(data, to: url)
+    }
+
+    static func keep(_ data: Data, at url: URL, source: URL, etag: String?, fetchedAt: Date,
+                     generatedAt: Date? = nil) {
+        do {
+            try writeAtomically(data, to: url)
+            let metadata = Metadata(source: source, etag: etag, fetchedAt: fetchedAt, generatedAt: generatedAt)
+            try writeAtomically(PropertyListEncoder().encode(metadata), to: metadataURL(for: url))
+        } catch {
+            // Disk caches are best-effort; the verified in-memory snapshot remains usable.
+        }
+    }
+
+    static func updateMetadata(at url: URL, source: URL, etag: String?, fetchedAt: Date,
+                               generatedAt: Date? = nil) {
+        excludeFromBackup(url)
+        let metadata = Metadata(source: source, etag: etag, fetchedAt: fetchedAt, generatedAt: generatedAt)
+        if let encoded = try? PropertyListEncoder().encode(metadata) {
+            try? writeAtomically(encoded, to: metadataURL(for: url))
+        }
+    }
+
+    static func readMetadata(for url: URL) -> Metadata? {
+        guard let data = try? Data(contentsOf: metadataURL(for: url)) else { return nil }
+        return try? PropertyListDecoder().decode(Metadata.self, from: data)
+    }
+
+    static func readEntry(_ url: URL) -> (data: Data, fetchedAt: Date, metadata: Metadata?)? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let metadata = readMetadata(for: url)
+        let fetchedAt: Date
+        if let recorded = metadata?.fetchedAt {
+            fetchedAt = recorded
+        } else if let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {
+            fetchedAt = modified
+        } else {
+            return nil
+        }
+        return (data, fetchedAt, metadata)
     }
 
     static func read(_ url: URL) -> (Data, Date)? {
-        guard let data = try? Data(contentsOf: url),
-              let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-        else { return nil }
-        return (data, modified)
+        guard let entry = readEntry(url) else { return nil }
+        return (entry.data, entry.fetchedAt)
     }
 }
 

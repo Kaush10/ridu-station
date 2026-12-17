@@ -121,6 +121,42 @@ struct PublicCatalogStoreTests {
         #expect(await corrupt.origin == .bundled(fallbackFrom: nil))
         #expect(await corrupt.catalog == .bundled)
     }
+
+    @Test func excludesCacheFileFromBackupAndSupportsMultiSourceFailover() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "catalog.plist")
+        let mirrorURL = URL(string: "https://mirror.example.test/zzz/catalog-v1.json")!
+        let server = StubServer { request in
+            if request.url == PublicCatalog.defaultOTAURL {
+                return .json("Primary failed", status: 500)
+            }
+            return .json(200, CatalogSample.json(agents: [CatalogSample.agent(1091, "Miyabi")]),
+                         headers: ["ETag": #"W/"mirror-1""#])
+        }
+        let store = PublicCatalogStore(cacheURL: file, now: { CatalogSample.fixtureNow })
+        let catalog = try await store.refresh(session: server.session, from: [PublicCatalog.defaultOTAURL, mirrorURL])
+        #expect(catalog.agents.map(\.name) == ["Miyabi"])
+        #expect(server.requests.map(\.url) == [PublicCatalog.defaultOTAURL, mirrorURL])
+        #expect(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    }
+
+    @Test func guardsAgainstFarFutureTimestampPoisoningWhileToleratingBackwardDeviceClockSkew() async throws {
+        let skewedBackClock = ISO8601DateFormatter().date(from: "2020-01-01T00:00:00Z")!
+        let validFuture = CatalogSample.json(generatedAt: "2027-02-01T00:00:00Z")
+        let poisonedFarFuture = CatalogSample.json(generatedAt: "2099-01-01T00:00:00Z")
+
+        let poisonServer = StubServer { _ in .json(200, poisonedFarFuture) }
+        let store = PublicCatalogStore(now: { skewedBackClock })
+        await #expect(throws: CatalogError.malformed) {
+            try await store.refresh(session: poisonServer.session, from: remoteURL)
+        }
+        #expect(await store.catalog == .bundled)
+
+        let freshServer = StubServer { _ in .json(200, validFuture) }
+        let applied = try await store.refresh(session: freshServer.session, from: remoteURL)
+        #expect(applied.generatedAt == ISO8601DateFormatter().date(from: "2027-02-01T00:00:00Z"))
+    }
 }
 
 final class CatalogReplyCounter: Sendable {

@@ -18,13 +18,19 @@ public actor PublicCatalogStore {
     private var lastApplied: UInt64 = 0
     private let cacheURL: URL?
     private let now: @Sendable () -> Date
+    private let maxFutureSkew: TimeInterval
 
-    public init(catalog: PublicCatalog = .bundled, cacheURL: URL? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(catalog: PublicCatalog = .bundled, cacheURL: URL? = nil,
+                now: @escaping @Sendable () -> Date = { Date() },
+                maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew) {
         self.cacheURL = cacheURL
         self.now = now
+        self.maxFutureSkew = maxFutureSkew
         if let cacheURL, let data = try? Data(contentsOf: cacheURL),
            let saved = try? PropertyListDecoder().decode(Entry.self, from: data),
-           let verified = try? PublicCatalog.decode(saved.payload), verified.generatedAt >= catalog.generatedAt {
+           let verified = try? PublicCatalog.decode(saved.payload),
+           (try? CatalogFreshness.validate(remote: verified.generatedAt, current: catalog.generatedAt,
+                                           now: now(), maxFutureSkew: maxFutureSkew)) != nil {
             self.catalog = verified
             entry = saved
         } else {
@@ -51,9 +57,8 @@ public actor PublicCatalogStore {
         }
 
         let remote = try PublicCatalog.decode(data)
-        guard remote.generatedAt >= catalog.generatedAt else {
-            throw .stale(remote: remote.generatedAt, current: catalog.generatedAt)
-        }
+        try CatalogFreshness.validate(remote: remote.generatedAt, current: catalog.generatedAt,
+                                      now: now(), maxFutureSkew: maxFutureSkew)
         if remote.generatedAt == catalog.generatedAt, sequence < lastApplied { return catalog }
         lastApplied = max(lastApplied, sequence)
         catalog = remote
@@ -61,12 +66,29 @@ public actor PublicCatalogStore {
         return remote
     }
 
+    /// Tries each source URL in order (for example, OTA primary followed by fallback mirrors),
+    /// returning the first valid catalog update or throwing the last failure while keeping the current catalog.
+    @discardableResult
+    public func refresh(session: URLSession, from urls: [URL] = [PublicCatalog.defaultOTAURL])
+        async throws(CatalogError) -> PublicCatalog {
+        let candidates = CatalogOTA.deduplicated(urls)
+        guard !candidates.isEmpty else { throw .malformed }
+        var lastError: CatalogError = .malformed
+        for url in candidates {
+            do throws(CatalogError) {
+                return try await refresh(session: session, from: url)
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
     private func save(_ entry: Entry) {
         self.entry = entry
         guard let cacheURL else { return }
         do {
-            try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try PropertyListEncoder().encode(entry).write(to: cacheURL, options: .atomic)
+            try CatalogCache.writeAtomically(PropertyListEncoder().encode(entry), to: cacheURL)
         } catch {
             // Caches can be unavailable while the verified in-memory catalog is still usable.
         }

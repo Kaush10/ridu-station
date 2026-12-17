@@ -56,7 +56,12 @@ struct PublicBannersFeedClientTests {
 
     @Test func returnsActiveAndUpcomingBannersForTheServer() async throws {
         let fixture = try fixture()
-        let server = StubServer { _ in .json(200, fixture) }
+        let server = StubServer { request in
+            if request.url == PublicBannersFeedClient.defaultOTAURL {
+                return .json("OTA unavailable", status: 500)
+            }
+            return .json(200, fixture)
+        }
         let client = PublicBannersFeedClient(session: server.session, now: { CatalogSample.fixtureNow })
         let feed = await client.banners(on: .america)
         #expect(feed.origin == .live(fetchedAt: CatalogSample.fixtureNow))
@@ -65,12 +70,75 @@ struct PublicBannersFeedClientTests {
             "Final Act's Nocturne", "Sworn to Noble Courage", "Practiced Perfection", "Requiem Araneae",
         ])
         #expect(feed.content.map(\.phase) == [1, 1, 1, 1, 2, 2, 2, 2])
-        let request = try #require(server.requests.first)
+        #expect(server.requests.first?.url == PublicBannersFeedClient.defaultOTAURL)
+        let request = try #require(server.requests.last)
         #expect(request.url.host == "zenless-zone-zero.fandom.com")
         #expect(request.query("generator") == "categorymembers")
         #expect(request.query("gcmtitle") == "Category:Signal Searches by Date Descending")
         #expect(request.query("gcmlimit") == "16")
         #expect(request.query("rvprop") == "content")
+    }
+
+    @Test func supportsOTAPrimaryETag304DiskFallbackCorruptFallbackAndFutureBannerChannels() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = folder.appending(path: "banners.json")
+
+        let start = EventTime.instant(iso.date(from: "2026-12-02T03:00:00Z")!)
+        let end = EventTime.instant(iso.date(from: "2027-01-12T22:00:00Z")!)
+        let window = try #require(EventWindow(start: start, end: end))
+        let validBanner = SignalBanner(id: "Future/2026-12-02", name: "Starlight Signal", channel: .exclusive,
+                                       featuredS: ["Sunbringer"], featuredA: ["Anby"], version: "3.5", phase: 1,
+                                       window: window)
+        let encodedValid = try JSONSerialization.jsonObject(with: CatalogJSON.encoder.encode(validBanner))
+        let futureUnknownChannel: [String: Any] = [
+            "id": "Chronicle/2026-12-02", "name": "Chronicle Wish", "channel": "chronicleChannel",
+            "featuredS": ["FutureAgent"], "featuredA": [], "version": "3.5", "phase": 1,
+            "window": try JSONSerialization.jsonObject(with: CatalogJSON.encoder.encode(window)),
+        ]
+        let otaBody = try JSONSerialization.data(withJSONObject: [
+            "schemaVersion": 1,
+            "generatedAt": "2026-12-10T00:00:00Z",
+            "banners": [encodedValid, futureUnknownChannel],
+            "extraTopLevel": true,
+        ])
+
+        // 1. OTA primary succeeds and drops only the unknown future channel
+        let tag = #"W/"banners-ota-1""#
+        let otaServer = StubServer { _ in .json(200, otaBody, headers: ["ETag": tag]) }
+        let first = await PublicBannersFeedClient(session: otaServer.session, now: { CatalogSample.fixtureNow })
+            .banners(on: .america, caching: cache)
+        #expect(otaServer.requests.map(\.url) == [PublicBannersFeedClient.defaultOTAURL])
+        #expect(first.origin == .live(fetchedAt: CatalogSample.fixtureNow))
+        #expect(first.content == [validBanner])
+        #expect(try cache.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        #expect(try CatalogCache.metadataURL(for: cache).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+
+        // 2. 304 Not Modified reuses cached banners with If-None-Match
+        let later = CatalogSample.fixtureNow.addingTimeInterval(180)
+        let unchangedServer = StubServer { _ in .json("", status: 304) }
+        let revalidated = await PublicBannersFeedClient(session: unchangedServer.session, now: { later })
+            .banners(on: .america, caching: cache)
+        #expect(unchangedServer.requests.first?.header("If-None-Match") == tag)
+        #expect(revalidated.origin == .live(fetchedAt: later))
+        #expect(revalidated.content == [validBanner])
+
+        // 3. Both OTA and direct upstream down -> disk cache fallback
+        let outageServer = StubServer { _ in .json("Down", status: 503) }
+        let fromDisk = await PublicBannersFeedClient(session: outageServer.session, now: { later })
+            .banners(on: .america, caching: cache)
+        #expect(fromDisk.origin == .live(fetchedAt: later))
+        #expect(fromDisk.content == [validBanner])
+
+        // 4. Corrupt disk cache + outage -> bundled fallback
+        try Data("corrupt".utf8).write(to: cache)
+        let offlineServer = StubServer { _ in .failure(.notConnectedToInternet) }
+        let fromBundle = await PublicBannersFeedClient(session: offlineServer.session, now: { later })
+            .banners(on: .america, caching: cache)
+        #expect(fromBundle.origin == .bundled(fallbackFrom: .offline))
+        #expect(fromBundle.content == PublicBannersFeedClient.current(PublicBannersFeedClient.bundled,
+                                                                      at: later, on: .america))
+        #expect(offlineServer.requests.allSatisfy { $0.header("If-None-Match") == nil })
     }
 
     @Test func aBannerEndingAtServerTimeStaysActiveLongerInAmerica() async throws {
