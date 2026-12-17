@@ -2,26 +2,40 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+private extension EnvironmentValues {
+    @Entry var editingSidebar: Binding<Bool> = .constant(false)
+}
+
 struct SidebarPanel<Header: View, Rows: View, Footer: View>: View {
     let sidebarIdentifier: String
     let header: Header
     let rows: Rows
     let footer: Footer
+    @Environment(\.stationShell) private var shell
+    @State private var editing = false
 
     var body: some View {
         VStack(spacing: 0) {
             header
                 .padding(.horizontal, 24)
                 .padding(.bottom, 23)
-            ScrollView {
+            if editing {
                 rows
-                    .padding(.horizontal, 12)
+            } else {
+                ScrollView {
+                    rows.padding(.horizontal, 12)
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
 
             footer
                 .padding(.horizontal, 30)
+        }
+        .animation(PublicMotion.headFade, value: editing)
+        .environment(\.editingSidebar, $editing)
+        .onChange(of: shell.isOpen) { _, open in
+            if !open { editing = false }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(sidebarIdentifier)
@@ -162,6 +176,7 @@ public struct StationShellAccountHeader: View {
     private let openAccount: () -> Void
     @Environment(PublicStation.self) private var station: PublicStation?
     @Environment(\.stationShell) private var shell
+    @Environment(\.editingSidebar) private var editing
     @State private var showsSettings = false
 
     public init(fallbackTitle: String = "Ridu Station", openSettings: (() -> Void)? = nil,
@@ -189,6 +204,7 @@ public struct StationShellAccountHeader: View {
     }
 
     public var body: some View {
+        let isEditing = editing.wrappedValue
         HStack(spacing: 12) {
             Button {
                 if shell.isOpen { shell.close() }
@@ -218,6 +234,10 @@ public struct StationShellAccountHeader: View {
             .accessibilityIdentifier("sidebar.account")
 
             Button {
+                if isEditing {
+                    editing.wrappedValue = false
+                    return
+                }
                 if shell.isOpen { shell.close() }
                 if let openSettings {
                     openSettings()
@@ -225,18 +245,19 @@ public struct StationShellAccountHeader: View {
                     showsSettings = true
                 }
             } label: {
-                Image(systemName: "gearshape")
-                    .fixedPublicFont(.symbol(18, .medium))
-                    .foregroundStyle(PublicColor.text)
+                Image(systemName: isEditing ? "checkmark" : "gearshape")
+                    .fixedPublicFont(.symbol(18, isEditing ? .semibold : .medium))
+                    .foregroundStyle(isEditing ? PublicColor.white : PublicColor.text)
+                    .contentTransition(.symbolEffect(.replace))
                     .frame(width: 34, height: 34)
                     .stationInteractiveGlass(in: Circle())
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Settings")
-            .accessibilityIdentifier("sidebar.settings")
-            .disabled(openSettings == nil && station == nil)
+            .accessibilityLabel(isEditing ? "Done" : "Settings")
+            .accessibilityIdentifier(isEditing ? "sidebar.done" : "sidebar.settings")
+            .disabled(!isEditing && openSettings == nil && station == nil)
         }
         .frame(minHeight: 48)
         .sheet(isPresented: $showsSettings) {
@@ -258,6 +279,7 @@ public struct StationShellAccountHeader: View {
 
 public struct StationShellDestinationList<Destination: StationShellDestination>: View {
     @Binding private var selection: Destination
+    @Environment(\.editingSidebar) private var editing
     private let sections: [StationShellSection<Destination>]
     private let inputsOverride: PublicInputs?
     @Environment(PublicStation.self) private var station: PublicStation?
@@ -283,6 +305,37 @@ public struct StationShellDestinationList<Destination: StationShellDestination>:
     }
 
     public var body: some View {
+        #if os(iOS)
+        if editing.wrappedValue {
+            List {
+                ForEach(visibleSections) { section in
+                    if let title = section.title {
+                        StationShellSectionHeader(title)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                    destinationRows(section)
+                }
+            }
+            .listStyle(.plain)
+            .environment(\.defaultMinListRowHeight, PublicMetric.tap + 2)
+            .padding(.trailing, 16)
+            .scrollContentBackground(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .environment(\.editMode, .constant(.active))
+        } else {
+            navigationRows
+        }
+        #else
+        navigationRows
+        #endif
+    }
+
+    private func destinationRows(_ section: StationShellSection<Destination>) -> some View {
+        SidebarDestinations(selection: $selection, section: section, inputs: inputs)
+    }
+
+    private var navigationRows: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(visibleSections.enumerated()), id: \.element.id) { index, section in
                 if index > 0 {
@@ -299,20 +352,98 @@ public struct StationShellDestinationList<Destination: StationShellDestination>:
                         .padding(.bottom, 6)
                 }
                 VStack(spacing: 2) {
-                    ForEach(section.destinations) { destination in
-                        StationShellRow(
-                            title: destination.title,
-                            symbol: destination.symbol,
-                            fact: destination.sidebarFact(inputs),
-                            isSelected: selection == destination,
-                            accessibilityIdentifier: "sidebar.\(destination.id)"
-                        ) {
-                            selection = destination
-                        }
-                    }
+                    destinationRows(section)
                 }
             }
         }
+    }
+}
+
+private struct SidebarDestinations<Destination: StationShellDestination>: View {
+    @Binding var selection: Destination
+    let section: StationShellSection<Destination>
+    let inputs: PublicInputs
+    @Environment(\.editingSidebar) private var editing
+    @AppStorage private var saved: Data
+
+    init(selection: Binding<Destination>, section: StationShellSection<Destination>, inputs: PublicInputs) {
+        _selection = selection
+        self.section = section
+        self.inputs = inputs
+        _saved = AppStorage(wrappedValue: Data(), "station.sidebar.\(section.id)")
+    }
+
+    var body: some View {
+        let layout = SidebarLayout(ids: section.destinations.map(\.id), saved: saved)
+        let destinations = layout.order.compactMap { id in section.destinations.first { $0.id == id } }
+        if editing.wrappedValue {
+            ForEach(destinations) { destination in
+                pinRow(destination, layout: layout)
+                    .listRowInsets(EdgeInsets(top: 1, leading: 30, bottom: 1, trailing: 12))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(PublicColor.sidebarGround)
+            }
+            .onMove { offsets, target in
+                var next = layout
+                next.move(from: offsets, to: target)
+                saved = next.data
+            }
+        } else {
+            ForEach(destinations.filter { !layout.hidden.contains($0.id) }) { destination in
+                StationShellRow(
+                    title: destination.title,
+                    symbol: destination.symbol,
+                    fact: destination.sidebarFact(inputs),
+                    isSelected: selection == destination,
+                    accessibilityIdentifier: "sidebar.\(destination.id)"
+                ) {
+                    selection = destination
+                }
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PublicRadius.sidebarRow))
+                .contextMenu {
+                    Button("Edit sidebar", systemImage: "arrow.up.arrow.down") {
+                        editing.wrappedValue = true
+                    }
+                    Button("Unpin", systemImage: "pin.slash") {
+                        toggle(destination, layout: layout)
+                    }
+                    .disabled(!layout.canToggle(destination.id))
+                }
+            }
+        }
+    }
+
+    private func pinRow(_ destination: Destination, layout: SidebarLayout) -> some View {
+        let pinned = !layout.hidden.contains(destination.id)
+        return Button {
+            toggle(destination, layout: layout)
+        } label: {
+            HStack(spacing: 13) {
+                Image(systemName: destination.symbol)
+                    .fixedPublicFont(.symbol(19))
+                    .frame(width: 20)
+                Text(destination.title).publicText(PublicTextStyle(17))
+                Spacer(minLength: 0)
+                Image(systemName: pinned ? "pin.fill" : "pin.slash")
+                    .fixedPublicFont(.symbol(16, .medium))
+                    .frame(width: PublicMetric.tap)
+            }
+            .frame(minHeight: PublicMetric.tap)
+            .foregroundStyle(PublicColor.white)
+            .opacity(pinned ? 1 : 0.45)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!layout.canToggle(destination.id))
+        .accessibilityLabel("\(pinned ? "Unpin" : "Pin") \(destination.title)")
+        .sensoryFeedback(PublicHaptics.selection, trigger: pinned)
+        .accessibilityIdentifier("sidebar.pin.\(destination.id)")
+    }
+
+    private func toggle(_ destination: Destination, layout: SidebarLayout) {
+        var next = layout
+        next.toggle(destination.id)
+        saved = next.data
     }
 }
 

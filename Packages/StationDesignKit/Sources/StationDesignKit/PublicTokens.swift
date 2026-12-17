@@ -32,7 +32,7 @@ nonisolated public enum PublicColor {
     public static let sidebarGround = Color(hex: 0x141518)
     public static let sidebarSelection = Color(hex: 0xFFFFFF, 0.07)
     public static let sidebarChamber = Color(hex: 0x0E0F12)
-    public static let sidebarGreen = Color(hex: 0x8DFF9E)
+    public static let sidebarGreen = lampGreen
     public static let sidebarAmber = Color(hex: 0xFFD27A)
     public static let sidebarCobalt = Color(hex: 0x9DB8FF)
     public static let sidebarCrimson = Color(hex: 0xFF9AA2)

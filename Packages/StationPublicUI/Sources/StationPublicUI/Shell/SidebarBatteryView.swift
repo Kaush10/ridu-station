@@ -80,8 +80,7 @@ public struct SidebarBatteryView: View {
                         }
                         .overlay(alignment: .leading) {
                             if fill > 0 {
-                                slot.fill(.linearGradient(colors: battery.state.track,
-                                                          startPoint: .leading, endPoint: .trailing))
+                                slot.fill(battery.state.ink)
                                     .frame(width: geometry.size.width * fill)
                             }
                         }
@@ -100,15 +99,6 @@ private extension SidebarBattery.State {
         case .amber: PublicColor.sidebarAmber
         case .cobalt: PublicColor.sidebarCobalt
         case .crimson: PublicColor.sidebarCrimson
-        }
-    }
-
-    var track: [Color] {
-        switch self {
-        case .green: PublicColor.sidebarGreenTrack
-        case .amber: PublicColor.sidebarAmberTrack
-        case .cobalt: PublicColor.sidebarCobaltTrack
-        case .crimson: PublicColor.sidebarCrimsonTrack
         }
     }
 }

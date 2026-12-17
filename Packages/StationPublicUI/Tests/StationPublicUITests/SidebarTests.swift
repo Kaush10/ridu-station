@@ -85,7 +85,7 @@ struct SidebarTests {
         #expect(typography.drewAvatarSymbol)
     }
 
-    @Test func sidebarIncludesAllSixRootsInLockedOrderWithNoFactOnCodex() {
+    @Test func sidebarDefaultsToAllSixRootsWithNoFactOnCodex() {
         let roots = PublicRoot.allCases
         #expect(roots.count == 6)
         #expect(roots.map(\.rawValue) == ["today", "events", "endgame", "agents", "pulls", "codex"])
@@ -93,6 +93,35 @@ struct SidebarTests {
         #expect(PublicRoot.codex.symbol == "book.closed")
         let inputs = PublicInputs(now: Date(timeIntervalSince1970: 0))
         #expect(PublicRoot.codex.sidebarFact(inputs) == nil)
+    }
+
+    @Test func sidebarRestoresOrderAndPinsAndKeepsHiddenRowsInPlace() {
+        let ids = ["today", "events", "agents"]
+        var layout = SidebarLayout(ids: ids)
+        layout.toggle("events")
+        layout.move(from: IndexSet(integer: 2), to: 0)
+        var restored = SidebarLayout(ids: ids, saved: layout.data)
+        #expect(restored.order == ["agents", "today", "events"])
+        #expect(restored.hidden == ["events"])
+        restored.toggle("today")
+        #expect(!restored.canToggle("agents"))
+        restored.toggle("agents")
+        #expect(restored.hidden == ["today", "events"])
+        restored.toggle("events")
+        #expect(restored.hidden == ["today"])
+        #expect(restored.order == layout.order)
+    }
+
+    @Test func sidebarReconcilesChangedDestinationsAndUnreadablePreferences() {
+        var layout = SidebarLayout(ids: ["today", "events", "agents"])
+        layout.toggle("events")
+        layout.move(from: IndexSet(integer: 2), to: 0)
+        let ids = ["today", "agents", "codex"]
+        let updated = SidebarLayout(ids: ids, saved: layout.data)
+        #expect(updated.order == ["agents", "today", "codex"])
+        #expect(updated.hidden.isEmpty)
+        #expect(SidebarLayout(ids: ["events"], saved: layout.data).hidden.isEmpty)
+        #expect(SidebarLayout(ids: ids, saved: Data([0xff])) == SidebarLayout(ids: ids))
     }
 
     @Test(arguments: [(375.0, 278.0), (393.0, 291.0), (402.0, 298.0), (440.0, 304.0), (768.0, 304.0)])
@@ -312,6 +341,22 @@ struct SidebarTests {
     }
 
     #if os(iOS)
+    @Test(arguments: [SidebarBattery.State.green, .amber, .cobalt, .crimson])
+    func batteryFillIsSolidAndEmptyChambersStayRecessed(state: SidebarBattery.State) throws {
+        let reading = SidebarBattery(state: state, current: 90, maximum: 240, timing: .text(""))
+        let renderer = ImageRenderer(content: SidebarBatteryView(battery: reading).frame(width: 252))
+        renderer.scale = 2
+        let pixels = try rgbaPixels(of: #require(renderer.cgImage))
+        // Four 60-point chambers with 4-point gaps. Sample the full, half-full and empty interiors.
+        let fill = pixels.luminance(atX: 10, y: 3)
+        #expect(fill > 100)
+        for x in [60, 110, 138, 178] {
+            #expect(abs(pixels.luminance(atX: x, y: 3) - fill) < 2)
+        }
+        #expect(pixels.luminance(atX: 210, y: 3) < 25)
+        #expect(pixels.luminance(atX: 300, y: 1) < pixels.luminance(atX: 300, y: 6))
+    }
+
     @Test(arguments: [true, false])
     func selectionReplacesThePageBeforeTheSidebarStartsClosing(reduced: Bool) {
         let motion = SidebarMotionModel(isOpen: true)
