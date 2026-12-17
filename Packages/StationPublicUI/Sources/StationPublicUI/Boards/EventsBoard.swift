@@ -273,8 +273,7 @@ public struct EventsBoard: Hashable, Sendable {
         let banners = (inputs.banners?.content ?? [])
             .filter { $0.channel == .exclusive && $0.window.status(at: inputs.now, on: inputs.region) == .upcoming }
             .map { banner($0, inputs: inputs) }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = inputs.region.timeZone
+        let calendar = Self.calendar(for: inputs.region)
         let days = Dictionary(grouping: upcoming) { calendar.startOfDay(for: $0.starts) }
             .map { ComingDay(starts: $0.key, events: $0.value) }
             .sorted { $0.starts < $1.starts }
@@ -284,6 +283,19 @@ public struct EventsBoard: Hashable, Sendable {
             unannounced = Unannounced(version: nextVersion(after: versionNumber), at: versionEnd)
         }
         return Coming(banners: banners, days: days, unannounced: unannounced)
+    }
+
+    private static let calendarsByRegion: [ServerRegion: Calendar] = Dictionary(ServerRegion.allCases.map { region in
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = region.timeZone
+        return (region, cal)
+    }, uniquingKeysWith: { _, last in last })
+
+    static func calendar(for region: ServerRegion) -> Calendar {
+        if let cached = calendarsByRegion[region] { return cached }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = region.timeZone
+        return cal
     }
 
     static func banner(_ banner: SignalBanner, inputs: PublicInputs) -> Banner {

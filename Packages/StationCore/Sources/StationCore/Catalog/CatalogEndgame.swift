@@ -17,13 +17,63 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
             self.portraitURL = portraitURL
         }
 
+        private static let posixLocale = Locale(identifier: "en_US_POSIX")
+
         static func key(_ name: String) -> String {
-            name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
-                         locale: Locale(identifier: "en_US_POSIX"))
-                .replacingOccurrences(of: #"\s*[-‐‑‒–—−]\s*"#, with: " - ", options: .regularExpression)
-                .replacingOccurrences(of: "_", with: " ")
-                .split(whereSeparator: \.isWhitespace)
-                .joined(separator: " ")
+            var allASCII = true
+            for byte in name.utf8 where byte >= 0x80 {
+                allASCII = false
+                break
+            }
+            if allASCII {
+                var out: [UInt8] = []
+                out.reserveCapacity(name.utf8.count + 4)
+                var pendingSpace = false
+                for raw in name.utf8 {
+                    if raw == 0x2D { // '-'
+                        if !out.isEmpty { out.append(0x20) }
+                        out.append(0x2D)
+                        pendingSpace = true
+                    } else if raw == 0x5F || raw == 0x20 || raw == 0x09 || raw == 0x0A || raw == 0x0D || raw == 0x0B || raw == 0x0C {
+                        if !out.isEmpty { pendingSpace = true }
+                    } else {
+                        if pendingSpace {
+                            out.append(0x20)
+                            pendingSpace = false
+                        }
+                        let lower = (raw >= 0x41 && raw <= 0x5A) ? (raw &+ 32) : raw
+                        out.append(lower)
+                    }
+                }
+                return String(decoding: out, as: UTF8.self)
+            }
+
+            let folded = name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+                                      locale: posixLocale)
+            var result = ""
+            result.reserveCapacity(folded.utf8.count + 4)
+            var pendingSpace = false
+            for scalar in folded.unicodeScalars {
+                switch scalar.value {
+                case 0x2D, 0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2212: // - ‐ ‑ ‒ – — −
+                    if !result.isEmpty { result.append(" ") }
+                    result.append("-")
+                    pendingSpace = true
+                case 0x5F: // '_'
+                    if !result.isEmpty { pendingSpace = true }
+                default:
+                    if Character(scalar).isWhitespace {
+                        if !result.isEmpty { pendingSpace = true }
+                    } else {
+                        if pendingSpace {
+                            result.append(" ")
+                            pendingSpace = false
+                        }
+                        result.unicodeScalars.append(scalar)
+                    }
+                }
+            }
+            return result
         }
     }
 
@@ -54,11 +104,46 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
     public let bosses: [Boss]
     public let assaultLineups: [AssaultLineup]
     public let shiyuWindows: [Window]
+    private let bossesByKey: [String: Boss]
 
     public init(bosses: [Boss], assaultLineups: [AssaultLineup], shiyuWindows: [Window]) {
         self.bosses = bosses
         self.assaultLineups = assaultLineups.sorted { $0.opens < $1.opens }
         self.shiyuWindows = shiyuWindows.sorted { $0.opens < $1.opens }
+        var byKey: [String: Boss] = [:]
+        byKey.reserveCapacity(bosses.count * 2)
+        // Aliases and shortNames first (first match wins), then canonical names override (first match wins).
+        for boss in bosses {
+            if let shortName = boss.shortName {
+                let k = Boss.key(shortName)
+                if byKey[k] == nil { byKey[k] = boss }
+            }
+            if let aliases = boss.aliases {
+                for alias in aliases {
+                    let k = Boss.key(alias)
+                    if byKey[k] == nil { byKey[k] = boss }
+                }
+            }
+        }
+        var canonical: Set<String> = []
+        canonical.reserveCapacity(bosses.count)
+        for boss in bosses {
+            let k = Boss.key(boss.name)
+            if canonical.insert(k).inserted {
+                byKey[k] = boss
+            }
+        }
+        bossesByKey = byKey
+    }
+
+    public static func == (lhs: CatalogEndgame, rhs: CatalogEndgame) -> Bool {
+        lhs.bosses == rhs.bosses && lhs.assaultLineups == rhs.assaultLineups && lhs.shiyuWindows == rhs.shiyuWindows
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(bosses)
+        hasher.combine(assaultLineups)
+        hasher.combine(shiyuWindows)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -72,11 +157,15 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
                   shiyuWindows: try container.decodeIfPresent([Window].self, forKey: .shiyuWindows) ?? [])
     }
 
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(bosses, forKey: .bosses)
+        try container.encode(assaultLineups, forKey: .assaultLineups)
+        try container.encode(shiyuWindows, forKey: .shiyuWindows)
+    }
+
     public func boss(named name: String) -> Boss? {
-        let key = Boss.key(name)
-        return bosses.first { Boss.key($0.name) == key } ?? bosses.first { boss in
-            boss.shortName.map(Boss.key) == key || boss.aliases?.contains { Boss.key($0) == key } == true
-        }
+        bossesByKey[Boss.key(name)]
     }
 
     public func assaultLineup(opening opens: Date) -> AssaultLineup? {

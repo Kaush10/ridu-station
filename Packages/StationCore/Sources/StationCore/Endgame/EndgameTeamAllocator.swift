@@ -85,6 +85,7 @@ public struct EndgameTeamAllocator: Sendable {
             indices.filter { scoring.units[$0].id.map(encounter.pins.contains) == true }
         }
         let stages = encounters.map { scoring.prepare($0.profile) }
+        let canUseBitmask = scoring.units.count < 64
         let strictLists: [[Candidate]] = try stages.indices.map { room throws(InputError) in
             guard !Task.isCancelled else { throw .cancelled }
             var candidates: [Candidate] = []
@@ -92,7 +93,12 @@ public struct EndgameTeamAllocator: Sendable {
                 TeamSlots.forEach(pins: pins[room], available: unpinned, size: 3) { slots in
                     let evaluation = scoring.evaluate(slots, against: stages[room], strictOnly: true)
                     if evaluation.violations == 0 {
-                        candidates.append(Candidate(slots: slots, score: evaluation.score,
+                        let mask: UInt64 = canUseBitmask
+                            ? ((slots.first != 0 ? (1 << slots.first) : 0)
+                               | (slots.second != 0 ? (1 << slots.second) : 0)
+                               | (slots.third != 0 ? (1 << slots.third) : 0))
+                            : 0
+                        candidates.append(Candidate(slots: slots, mask: mask, score: evaluation.score,
                                                     archetype: scoring.archetype(at: evaluation.primary)))
                     }
                 }
@@ -106,13 +112,13 @@ public struct EndgameTeamAllocator: Sendable {
         let strictExists: Bool
         switch mode {
         case .ranked:
-            strict = Self.bestCombinations(lists, limit: limit)
+            strict = Self.bestCombinations(lists, limit: limit, useBitmask: canUseBitmask)
             strictExists = !strict.isEmpty
         case let .creative(scoreFloor):
-            if let best = Self.bestCombinations(lists, limit: 1).first {
+            if let best = Self.bestCombinations(lists, limit: 1, useBitmask: canUseBitmask).first {
                 strictExists = true
                 let floor = scoreFloor ?? best.score - 12 * encounters.count
-                strict = Self.creativeCombinations(lists, limit: limit, floor: floor)
+                strict = Self.creativeCombinations(lists, limit: limit, floor: floor, useBitmask: canUseBitmask)
             } else {
                 strictExists = false
                 strict = []
@@ -142,6 +148,7 @@ public struct EndgameTeamAllocator: Sendable {
 
     private struct Candidate {
         let slots: TeamSlots
+        let mask: UInt64
         let score: Int
         let archetype: AgentCombatProfile.Archetype?
 
@@ -160,16 +167,21 @@ public struct EndgameTeamAllocator: Sendable {
         }
     }
 
-    private static func bestCombinations(_ lists: [[Candidate]], limit: Int, floor: Int = Int.min) -> [Combination] {
+    private static func bestCombinations(_ lists: [[Candidate]], limit: Int, floor: Int = Int.min,
+                                         useBitmask: Bool = false) -> [Combination] {
         guard lists.allSatisfy({ !$0.isEmpty }) else { return [] }
         var best: [Combination] = []
+        best.reserveCapacity(limit + 1)
         var chosen: [Candidate] = []
+        chosen.reserveCapacity(lists.count)
         var remainingBest = Array(repeating: 0, count: lists.count + 1)
         for depth in lists.indices.reversed() {
             remainingBest[depth] = remainingBest[depth + 1] + lists[depth][0].score
         }
+        var visits = 0
+        var cancelled = false
 
-        func search(depth: Int, score: Int) {
+        func search(depth: Int, score: Int, usedMask: UInt64) {
             if depth == lists.count {
                 let combination = Combination(teams: chosen, score: score)
                 let position = best.firstIndex { combination.score > $0.score } ?? best.endIndex
@@ -177,22 +189,34 @@ public struct EndgameTeamAllocator: Sendable {
                 if best.count > limit { best.removeLast() }
                 return
             }
-            for candidate in lists[depth] {
-                if Task.isCancelled { return }
-                let upperBound = score + candidate.score + remainingBest[depth + 1]
-                if upperBound < floor || (best.count == limit && upperBound <= best[best.count - 1].score) { break }
-                if chosen.contains(where: { candidate.slots.overlaps($0.slots) }) { continue }
+            let remBest = remainingBest[depth &+ 1]
+            let list = lists[depth]
+            for candidate in list {
+                visits &+= 1
+                if (visits & 255) == 0 && Task.isCancelled {
+                    cancelled = true
+                    return
+                }
+                let upperBound = score &+ candidate.score &+ remBest
+                if upperBound < floor || (best.count == limit && upperBound <= best[best.count &- 1].score) { break }
+                if useBitmask {
+                    if (usedMask & candidate.mask) != 0 { continue }
+                } else {
+                    if chosen.contains(where: { candidate.slots.overlaps($0.slots) }) { continue }
+                }
                 chosen.append(candidate)
-                search(depth: depth + 1, score: score + candidate.score)
+                search(depth: depth &+ 1, score: score &+ candidate.score, usedMask: usedMask | candidate.mask)
                 chosen.removeLast()
+                if cancelled { return }
             }
         }
 
-        search(depth: 0, score: 0)
+        search(depth: 0, score: 0, usedMask: 0)
         return best
     }
 
-    private static func creativeCombinations(_ lists: [[Candidate]], limit: Int, floor: Int) -> [Combination] {
+    private static func creativeCombinations(_ lists: [[Candidate]], limit: Int, floor: Int,
+                                             useBitmask: Bool = false) -> [Combination] {
         let buckets = lists.map { list in
             Dictionary(grouping: list, by: \.archetype).values.sorted { Candidate.precedes($0[0], $1[0]) }
         }
@@ -202,7 +226,7 @@ public struct EndgameTeamAllocator: Sendable {
         func search(_ depth: Int, upperBound: Int) {
             if depth == buckets.count {
                 let cutoff = best.count == limit ? max(floor, best[best.count - 1].score) : floor
-                if let match = bestCombinations(chosen, limit: 1, floor: cutoff).first {
+                if let match = bestCombinations(chosen, limit: 1, floor: cutoff, useBitmask: useBitmask).first {
                     let position = best.firstIndex { Combination.precedes(match, $0) } ?? best.endIndex
                     best.insert(match, at: position)
                     if best.count > limit { best.removeLast() }
@@ -251,8 +275,14 @@ public struct EndgameTeamAllocator: Sendable {
         }
         func candidates(_ room: Int, size: Int) -> [Candidate] {
             var list: [Candidate] = []
+            let canUseBitmask = scoring.units.count < 64
             TeamSlots.forEach(pins: pins[room], available: available, size: size) { slots in
-                list.append(Candidate(slots: slots, score: scoring.evaluate(slots, against: stages[room]).score, archetype: nil))
+                let mask: UInt64 = canUseBitmask
+                    ? ((slots.first != 0 ? (1 << slots.first) : 0)
+                       | (slots.second != 0 ? (1 << slots.second) : 0)
+                       | (slots.third != 0 ? (1 << slots.third) : 0))
+                    : 0
+                list.append(Candidate(slots: slots, mask: mask, score: scoring.evaluate(slots, against: stages[room]).score, archetype: nil))
             }
             return list.sorted(by: Candidate.precedes)
         }

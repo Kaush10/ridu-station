@@ -19,7 +19,7 @@ struct TodayScreen: View {
             TodayBroadcastBattery(instrument: $0, dailies: board.bulbs,
                                   nextDailyReset: inputs.clock.nextDailyReset(after: inputs.now))
         }
-        let headReadout = TodayFormat().headReadout(board, mode: .battery, in: inputs)
+        let headReadout = TodayFormat().headReadout(board, mode: .battery, in: inputs, instrument: instrument)
         #if DEBUG || TESTFLIGHT
         // Read in the same pass as the board: readiness and the inputs it vouches for change together.
         let firstScreen = TodayFirstScreen(board: board, cards: cards, channels: channels, codes: codes,
