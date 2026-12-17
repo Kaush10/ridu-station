@@ -5,6 +5,8 @@ import StationCore
 /// account's last check-in read, kept beside the companion cache. With these and an archive from an earlier session,
 /// the first screen is complete at once, and later reads update it in place.
 nonisolated struct PublicLaunchCache: Sendable {
+    static let writeOptions: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+
     let folder: URL
 
     var events: URL { folder.appending(path: "events-feed.json") }
@@ -31,8 +33,21 @@ nonisolated struct PublicLaunchCache: Sendable {
                                totalDays: checkIn.totalDays, rewards: checkIn.rewards,
                                lastReachableDay: checkIn.lastReachableDay)
         guard let data = try? JSONEncoder().encode(kept) else { return }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: checkInFile, options: .atomic)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            Self.excludeFromBackup(folder)
+            try data.write(to: checkInFile, options: Self.writeOptions)
+            Self.excludeFromBackup(checkInFile)
+        } catch {
+            StationLog.record(.store(.fileWriteFailed))
+        }
+    }
+
+    private static func excludeFromBackup(_ url: URL) {
+        var target = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? target.setResourceValues(values)
     }
 
     private struct KeptCheckIn: Codable {
