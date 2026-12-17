@@ -23,4 +23,92 @@ struct StationLogTests {
     @Test func cancelledRequestsHaveNoFailureMessage() {
         #expect(StationLog.HoYoLABFailure(.cancelled) == nil)
     }
+
+    @Test func redactorStripsEveryCookieHeaderDSAuthAndAuthkeySecret() {
+        let fakeSecrets = [
+            "FAKE_LTOKEN_V2_VALUE_987654",
+            "FAKE_LTMID_V2_VALUE_543210",
+            "FAKE_COOKIE_TOKEN_V2_VALUE_111222",
+            "FAKE_ACCOUNT_MID_V2_VALUE_333444",
+            "FAKE_SET_COOKIE_VALUE_555666",
+            "1796395260,0a1b2c,b69ac2381695bc506210795a20d05bb0",
+            "FAKE_BEARER_TOKEN_777888999",
+            "FAKE_AUTHKEY_RAW_ABC%2B123%3D%3D",
+            "FAKE_AUTHKEY_ENCODED_XYZ",
+        ]
+
+        let rawInput = """
+        Request failed:
+        GET https://public-operation-nap-sg.hoyoverse.com/common/gacha_record/api/getGachaLog?authkey_ver=1&authkey=FAKE_AUTHKEY_RAW_ABC%2B123%3D%3D&lang=en
+        Secondary: https://example.test/log?authkey%3DFAKE_AUTHKEY_ENCODED_XYZ&page=1
+        Cookie: ltoken_v2=FAKE_LTOKEN_V2_VALUE_987654; ltmid_v2=FAKE_LTMID_V2_VALUE_543210; cookie_token_v2=FAKE_COOKIE_TOKEN_V2_VALUE_111222; account_mid_v2=FAKE_ACCOUNT_MID_V2_VALUE_333444
+        Set-Cookie: cookie_token_v2=FAKE_SET_COOKIE_VALUE_555666; Path=/; HttpOnly; Secure
+        DS: 1796395260,0a1b2c,b69ac2381695bc506210795a20d05bb0
+        Authorization: Bearer FAKE_BEARER_TOKEN_777888999
+        Detached: ltoken_v2=FAKE_LTOKEN_V2_VALUE_987654 ltmid_v2=FAKE_LTMID_V2_VALUE_543210 cookie_token_v2=FAKE_COOKIE_TOKEN_V2_VALUE_111222 account_mid_v2=FAKE_ACCOUNT_MID_V2_VALUE_333444
+        JSON: {"ltoken_v2":"FAKE_LTOKEN_V2_VALUE_987654","ltmid_v2":"FAKE_LTMID_V2_VALUE_543210","cookie_token_v2":"FAKE_COOKIE_TOKEN_V2_VALUE_111222","account_mid_v2":"FAKE_ACCOUNT_MID_V2_VALUE_333444","Cookie":"ltoken_v2=FAKE_LTOKEN_V2_VALUE_987654","Set-Cookie":"cookie_token_v2=FAKE_SET_COOKIE_VALUE_555666","DS":"1796395260,0a1b2c,b69ac2381695bc506210795a20d05bb0","Authorization":"Bearer FAKE_BEARER_TOKEN_777888999","authkey":"FAKE_AUTHKEY_RAW_ABC%2B123%3D%3D"}
+        """
+
+        let redacted = StationLog.redact(rawInput)
+        for secret in fakeSecrets {
+            #expect(!redacted.contains(secret), "Leaked secret: \(secret)\nOutput:\n\(redacted)")
+        }
+        let sensitiveTokens = [
+            "ltoken_v2", "ltmid_v2", "cookie_token_v2", "account_mid_v2",
+            "Set-Cookie:", "Cookie:", "DS:", "Authorization:", "authkey=", "authkey%3D",
+        ]
+        for token in sensitiveTokens {
+            #expect(!redacted.localizedCaseInsensitiveContains(token), "Leaked token: \(token)\nOutput:\n\(redacted)")
+        }
+        // Safe query parameters and non-secret text survive redaction.
+        #expect(redacted.contains("authkey_ver=1"))
+        #expect(redacted.contains("lang=en"))
+        #expect(redacted.contains(StationRedactor.placeholder))
+    }
+
+    @Test func urlRedactionStripsAuthkeyAndCredentialsWhileKeepingSafeQuery() throws {
+        let url = try #require(URL(string: "https://user:pass@public-operation-nap-sg.hoyoverse.com/common/gacha_record/api/getGachaLog?authkey_ver=1&authkey=SECRET_AUTHKEY_123&ltoken_v2=SECRET_LTOKEN&lang=en"))
+        let redacted = StationRedactor.redact(url: url)
+        #expect(!redacted.contains("SECRET_AUTHKEY_123"))
+        #expect(!redacted.contains("SECRET_LTOKEN"))
+        #expect(!redacted.contains("authkey="))
+        #expect(!redacted.contains("ltoken_v2"))
+        #expect(!redacted.contains("user:pass"))
+        #expect(redacted.contains("authkey_ver=1"))
+        #expect(redacted.contains("lang=en"))
+    }
+
+    @Test func hoYoLABAndEnkaErrorDescriptionsAreCleanAndNeverExposeSecrets() {
+        let hoYoErrors: [HoYoLABError] = [
+            .sessionExpired(retcode: 10001),
+            .chroniclePrivate(retcode: 10102),
+            .captchaRequired(retcode: 1034),
+            .maintenance(endsAt: Date(timeIntervalSince1970: 1_796_395_260)),
+            .offline,
+            .rateLimited,
+            .httpError(502),
+            .decodeError,
+            .cancelled,
+        ]
+        for error in hoYoErrors {
+            let texts = [String(describing: error), String(reflecting: error), error.localizedDescription]
+            for text in texts {
+                #expect(!text.isEmpty)
+                #expect(StationRedactor.redact(text) == text)
+            }
+        }
+
+        let enkaErrors: [EnkaError] = [
+            .invalidUID, .playerNotFound, .unavailable, .rateLimited,
+            .serverError(status: 503), .unexpectedStatus(418), .offline,
+            .network(.timedOut), .malformedResponse,
+        ]
+        for error in enkaErrors {
+            let texts = [String(describing: error), String(reflecting: error), error.localizedDescription]
+            for text in texts {
+                #expect(!text.isEmpty)
+                #expect(StationRedactor.redact(text) == text)
+            }
+        }
+    }
 }

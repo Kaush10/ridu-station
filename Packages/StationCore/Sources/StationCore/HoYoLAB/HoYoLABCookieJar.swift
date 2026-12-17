@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public struct HoYoLABAccountID: RawRepresentable, Hashable, Codable, Sendable, CustomStringConvertible {
@@ -109,6 +110,12 @@ public struct HoYoLABCookieJar: Equatable, Sendable {
     }
 
     var storedForm: Data { Data(headerValue.utf8) }
+
+    /// One-way digest of the session cookie values used to scope auth cooldowns without exposing raw tokens.
+    var sessionFingerprint: String {
+        let digest = SHA256.hash(data: Data(headerValue.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
 }
 
 extension HoYoLABCookieJar: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {

@@ -7,9 +7,39 @@ public struct HoYoLABPublicClient: Sendable {
 
     public init(session: URLSession, jar: HoYoLABCookieJar, now: @escaping @Sendable () -> Date = { Date() },
                 dynamicSecret: HoYoLABDynamicSecret? = nil,
-                buildRequestPause: Duration = .milliseconds(200)) {
-        transport = HoYoLABTransport(session: session, jar: jar,
-                                     dynamicSecret: dynamicSecret ?? HoYoLABDynamicSecret(now: now))
+                buildRequestPause: Duration = .milliseconds(200),
+                retryPolicy: HTTPRetryPolicy = .default,
+                circuitBreaker: HostCircuitBreaker<HoYoLABError>? = nil) {
+        self.init(
+            session: session,
+            jar: jar,
+            now: now,
+            dynamicSecret: dynamicSecret,
+            buildRequestPause: buildRequestPause,
+            retryPolicy: retryPolicy,
+            circuitBreaker: circuitBreaker,
+            sleep: { try await Task.sleep(for: $0) },
+            randomUnit: { Double.random(in: 0...1) }
+        )
+    }
+
+    init(session: URLSession, jar: HoYoLABCookieJar, now: @escaping @Sendable () -> Date = { Date() },
+         dynamicSecret: HoYoLABDynamicSecret? = nil,
+         buildRequestPause: Duration = .milliseconds(200),
+         retryPolicy: HTTPRetryPolicy = .default,
+         circuitBreaker: HostCircuitBreaker<HoYoLABError>? = nil,
+         sleep: @escaping @Sendable (Duration) async throws -> Void,
+         randomUnit: @escaping @Sendable () -> Double = { Double.random(in: 0...1) }) {
+        transport = HoYoLABTransport(
+            session: session,
+            jar: jar,
+            dynamicSecret: dynamicSecret ?? HoYoLABDynamicSecret(now: now),
+            now: now,
+            retryPolicy: retryPolicy,
+            circuitBreaker: circuitBreaker,
+            sleep: sleep,
+            randomUnit: randomUnit
+        )
         self.now = now
         self.buildRequestPause = buildRequestPause
     }

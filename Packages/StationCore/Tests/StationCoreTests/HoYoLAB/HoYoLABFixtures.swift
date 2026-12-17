@@ -18,10 +18,14 @@ enum HoYoLABFixtures {
     }
 
     static func client(_ server: StubServer, now: Date = fixtureNow,
-                       buildRequestPause: Duration = .zero) -> HoYoLABPublicClient {
+                       buildRequestPause: Duration = .zero,
+                       retryPolicy: HTTPRetryPolicy = .none,
+                       circuitBreaker: HostCircuitBreaker<HoYoLABError>? = nil) -> HoYoLABPublicClient {
         HoYoLABPublicClient(session: server.session, jar: jar, now: { now },
                             dynamicSecret: HoYoLABDynamicSecret(now: { now }, nonce: { 0x0A1B2C }),
-                            buildRequestPause: buildRequestPause)
+                            buildRequestPause: buildRequestPause,
+                            retryPolicy: retryPolicy,
+                            circuitBreaker: circuitBreaker)
     }
 
     static func endpoint(_ request: RecordedRequest) -> String {

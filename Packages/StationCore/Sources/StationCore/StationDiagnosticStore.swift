@@ -53,10 +53,12 @@ public actor StationDiagnosticStore {
         let report = try read()
         switch format {
         case .json:
-            return String(decoding: try StoreFiles.encoder().encode(report), as: UTF8.self)
+            let encoded = String(decoding: try StoreFiles.encoder().encode(report), as: UTF8.self)
+            return StationRedactor.redact(encoded)
         case .text:
-            return (["Ridu Station diagnostics (v\(report.schemaVersion))"] + report.payloads.map(\.text))
+            let rendered = (["Ridu Station diagnostics (v\(report.schemaVersion))"] + report.payloads.map(\.text))
                 .joined(separator: "\n")
+            return StationRedactor.redact(rendered)
         }
     }
 

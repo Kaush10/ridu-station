@@ -9,9 +9,36 @@ struct HoYoLABTransport: Sendable {
         "Origin": "https://act.hoyolab.com",
     ]
 
+    static let defaultCircuitRegistry = SessionCircuitRegistry<HoYoLABError>()
+
     let session: URLSession
     let jar: HoYoLABCookieJar
     let dynamicSecret: HoYoLABDynamicSecret
+    let now: @Sendable () -> Date
+    let retryPolicy: HTTPRetryPolicy
+    let circuitBreaker: HostCircuitBreaker<HoYoLABError>
+    let sleep: @Sendable (Duration) async throws -> Void
+    let randomUnit: @Sendable () -> Double
+
+    init(
+        session: URLSession,
+        jar: HoYoLABCookieJar,
+        dynamicSecret: HoYoLABDynamicSecret,
+        now: @escaping @Sendable () -> Date = { Date() },
+        retryPolicy: HTTPRetryPolicy = .default,
+        circuitBreaker: HostCircuitBreaker<HoYoLABError>? = nil,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        randomUnit: @escaping @Sendable () -> Double = { Double.random(in: 0...1) }
+    ) {
+        self.session = session
+        self.jar = jar
+        self.dynamicSecret = dynamicSecret
+        self.now = now
+        self.retryPolicy = retryPolicy
+        self.circuitBreaker = circuitBreaker ?? Self.defaultCircuitRegistry.breaker(for: session)
+        self.sleep = sleep
+        self.randomUnit = randomUnit
+    }
 
     func read(_ endpoint: HoYoLABEndpoint.Read, role: GameRole, extra: [URLQueryItem] = [])
         async throws(HoYoLABError) -> HoYoLABEnvelope {
@@ -28,6 +55,11 @@ struct HoYoLABTransport: Sendable {
         async throws(HoYoLABError) -> HoYoLABEnvelope {
         try await send(request(endpoint.url, query: query, headers: endpoint.headers, body: body),
                        operation: .action(endpoint))
+    }
+
+    func tripCircuit(for operation: HoYoLABEndpoint.Operation, error: HoYoLABError, retryAfter: TimeInterval? = nil) {
+        tripCircuit(forHost: operation.host, error: error, retryAfter: retryAfter)
+        StationLog.recordHoYoLABFailure(error, during: operation)
     }
 
     private func request(_ url: URL, query: [URLQueryItem], headers: [String: String], body: Data?) -> URLRequest {
@@ -49,35 +81,87 @@ struct HoYoLABTransport: Sendable {
 
     private func send(_ request: URLRequest, operation: HoYoLABEndpoint.Operation) async throws(HoYoLABError)
         -> HoYoLABEnvelope {
-        do {
+        if Task.isCancelled { throw .cancelled }
+        let host = request.url?.host()?.lowercased() ?? operation.host
+        if let host, let active = circuitBreaker.activeState(for: host, scope: jar.sessionFingerprint, at: now()) {
+            StationLog.record(.network(.hostCircuitShortCircuited))
+            StationLog.recordHoYoLABFailure(active.failure, during: operation)
+            throw active.failure
+        }
+        do throws(TransportFailure) {
             let envelope = try await receive(request, operation: operation)
             if let error = HoYoLABError.retcodes[envelope.retcode] {
+                tripCircuit(forHost: host, error: error, retryAfter: nil)
                 StationLog.recordHoYoLABFailure(error, during: operation)
+            } else if envelope.retcode == 0, let host {
+                circuitBreaker.recordSuccess(for: host, scope: jar.sessionFingerprint)
             }
             return envelope
         } catch {
-            StationLog.recordHoYoLABFailure(error, during: operation)
-            throw error
+            tripCircuit(forHost: host, error: error.error, retryAfter: error.retryAfter)
+            StationLog.recordHoYoLABFailure(error.error, during: operation)
+            throw error.error
         }
     }
 
-    private func receive(_ request: URLRequest, operation: HoYoLABEndpoint.Operation) async throws(HoYoLABError)
+    private func receive(_ request: URLRequest, operation: HoYoLABEndpoint.Operation) async throws(TransportFailure)
         -> HoYoLABEnvelope {
         let data: Data
         let response: HTTPURLResponse
+        let effectivePolicy = operation.isIdempotentRead ? retryPolicy : .none
         do {
             try Task.checkCancellation()
-            (data, response) = try await session.httpData(for: request, delegate: SessionRedirectGuard())
+            (data, response) = try await session.httpData(
+                for: request,
+                delegate: SessionRedirectGuard(),
+                retryPolicy: effectivePolicy,
+                allowRetry: operation.isIdempotentRead,
+                now: now,
+                sleep: sleep,
+                randomUnit: randomUnit
+            )
         } catch is CancellationError {
-            throw .cancelled
+            throw TransportFailure(error: .cancelled)
         } catch let error as URLError {
-            throw HoYoLABError(urlError: error)
+            throw TransportFailure(error: HoYoLABError(urlError: error))
         } catch {
-            throw Task.isCancelled ? .cancelled : .offline
+            throw TransportFailure(error: Task.isCancelled ? .cancelled : .offline)
         }
-        guard (200..<300).contains(response.statusCode) else { throw HoYoLABError(httpStatus: response.statusCode) }
-        guard let status = try? JSONDecoder().decode(WireStatus.self, from: data) else { throw .decodeError }
+        guard (200..<300).contains(response.statusCode) else {
+            let timestamp = now()
+            let retryAfter = response.retryAfterDelay(now: timestamp,
+                                                      maxDelay: HostCircuitBreaker<HoYoLABError>.defaultMaxCooldown)
+            let endsAt = response.statusCode == 503 ? retryAfter.map { timestamp.addingTimeInterval($0) } : nil
+            throw TransportFailure(error: HoYoLABError(httpStatus: response.statusCode, retryAfterEndsAt: endsAt),
+                                   retryAfter: retryAfter)
+        }
+        guard let status = try? JSONDecoder().decode(WireStatus.self, from: data) else {
+            throw TransportFailure(error: .decodeError)
+        }
         return HoYoLABEnvelope(retcode: status.retcode, body: data, operation: operation)
+    }
+
+    private func tripCircuit(forHost host: String?, error: HoYoLABError, retryAfter: TimeInterval?) {
+        guard let host, let cooldown = error.circuitCooldown else { return }
+        circuitBreaker.trip(
+            host: host,
+            scope: cooldown.sessionScoped ? jar.sessionFingerprint : nil,
+            failure: error,
+            baseCooldown: cooldown.baseSeconds,
+            retryAfter: retryAfter,
+            at: now()
+        )
+        StationLog.record(.network(.hostCircuitOpened))
+    }
+}
+
+private struct TransportFailure: Error, Sendable {
+    let error: HoYoLABError
+    let retryAfter: TimeInterval?
+
+    init(error: HoYoLABError, retryAfter: TimeInterval? = nil) {
+        self.error = error
+        self.retryAfter = retryAfter
     }
 }
 

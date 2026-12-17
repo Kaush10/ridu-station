@@ -14,6 +14,20 @@ enum HoYoLABEndpoint {
             case .action(let endpoint): endpoint.rawValue
             }
         }
+
+        var isIdempotentRead: Bool {
+            switch self {
+            case .read: true
+            case .action(let endpoint): endpoint.isIdempotentRead
+            }
+        }
+
+        var host: String? {
+            switch self {
+            case .read(let endpoint): endpoint.url.host()?.lowercased()
+            case .action(let endpoint): endpoint.url.host()?.lowercased()
+            }
+        }
     }
 
     enum Read: String, Sendable {
@@ -68,6 +82,13 @@ enum HoYoLABEndpoint {
             switch self {
             case .checkInStatus, .checkInRewards, .checkInHistory, .checkInSign: ["x-rpc-signgame": "zzz"]
             case .redeemCode, .ledgerMonth, .ledgerDetail: [:]
+            }
+        }
+
+        var isIdempotentRead: Bool {
+            switch self {
+            case .checkInStatus, .checkInRewards, .checkInHistory, .ledgerMonth, .ledgerDetail: true
+            case .checkInSign, .redeemCode: false
             }
         }
 
