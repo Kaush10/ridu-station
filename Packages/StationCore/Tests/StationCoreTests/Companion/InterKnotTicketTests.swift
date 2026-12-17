@@ -161,6 +161,12 @@ struct InterKnotTicketTests {
                                          preprocessedCutoutBaseURL: override)
         #expect(await client.cutout(at: december, clock: clock) == cutout)
         #expect(server.requests.map(\.url) == [artURL])
+
+        let cacheDir = folder.url.appending(path: "InterKnotTickets/v1", directoryHint: .isDirectory)
+        let cachedFile = cacheDir.appending(path: ticket.stem + ".png")
+        #expect(try cacheDir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        #expect(try cachedFile.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        #expect(await client.diskUsageBytes() == cutout.count)
     }
 
     private static func originalPNG(for ticket: InterKnotTicketCatalog.Ticket) throws -> Data {

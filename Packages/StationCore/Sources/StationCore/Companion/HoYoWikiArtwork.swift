@@ -58,13 +58,24 @@ struct HoYoWikiArtwork: Sendable {
 
     private static let api = URL(string: "https://sg-wiki-api-static.hoyolab.com/hoyowiki/zzz/wapi")!
     private let session: URLSession
+    private let retryPolicy: CompanionRetryPolicy
     private let engines: CompanionCache<[String: String]>
     private let discs: CompanionCache<Disc>
+    private let media: CompanionCache<CodexArtwork.Asset>
 
-    init(session: URLSession, directory: URL) {
+    init(session: URLSession, directory: URL,
+         retryPolicy: CompanionRetryPolicy = .default,
+         negativeCacheTTL: TimeInterval = CompanionCacheLimits.defaultNegativeCacheTTL,
+         now: @escaping @Sendable () -> Date = { Date() }) {
         self.session = session
-        engines = CompanionCache(directory: directory, namespace: "hoyowiki-engine-list", freshFor: 86_400, now: { Date() })
-        discs = CompanionCache(directory: directory, namespace: "hoyowiki-engine-discs", freshFor: 7 * 86_400, now: { Date() })
+        self.retryPolicy = retryPolicy
+        engines = CompanionCache(directory: directory, namespace: "hoyowiki-engine-list", freshFor: 86_400,
+                                 negativeCacheTTL: negativeCacheTTL, now: now)
+        discs = CompanionCache(directory: directory, namespace: "hoyowiki-engine-discs", freshFor: 7 * 86_400,
+                               negativeCacheTTL: negativeCacheTTL, now: now)
+        media = CompanionCache(directory: directory, namespace: "hoyowiki-media", freshFor: 30 * 86_400,
+                               maxMemoryEntries: 8, maxDiskBytes: CompanionCacheLimits.mediaMaxDiskBytes,
+                               negativeCacheTTL: negativeCacheTTL, now: now)
     }
 
     static func isCDN(_ url: URL) -> Bool {
@@ -124,6 +135,34 @@ struct HoYoWikiArtwork: Sendable {
         throw URLError(.cannotDecodeContentData)
     }
 
+    func loadAsset(_ url: URL, maxBytes: Int = CompanionMediaValidator.defaultMaxAssetBytes) async throws -> CodexArtwork.Asset {
+        guard Self.isCDN(url) else { throw URLError(.unsupportedURL) }
+        let session = session
+        let retryPolicy = retryPolicy
+        let asset = try await media.value(for: url.absoluteString, staleWhileRevalidate: true) {
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+            request.httpShouldHandleCookies = false
+            let (bytes, response) = try await CompanionHTTP.data(for: request, session: session, retryPolicy: retryPolicy)
+            guard response.url.map(Self.isCDN) == true else {
+                throw CompanionAssetError.unsupportedURL
+            }
+            let format = try CompanionMediaValidator.validateImage(bytes: bytes, response: response, maxBytes: maxBytes)
+            return CodexArtwork.Asset(url: url, bytes: bytes, format: format)
+        }
+        try Task.checkCancellation()
+        return asset
+    }
+
+    func purgeMemoryCache() async {
+        await engines.purgeMemoryCache()
+        await discs.purgeMemoryCache()
+        await media.purgeMemoryCache()
+    }
+
+    func diskUsageBytes() async -> Int {
+        await engines.diskUsageBytes() + discs.diskUsageBytes() + media.diskUsageBytes()
+    }
+
     private func fetch<Payload: Decodable>(_ input: URLRequest, language: String = "en-us") async throws -> Payload {
         var request = input
         request.httpShouldHandleCookies = false
@@ -131,9 +170,16 @@ struct HoYoWikiArtwork: Sendable {
         request.setValue("zzz", forHTTPHeaderField: "x-rpc-wiki_app")
         request.setValue("https://wiki.hoyolab.com", forHTTPHeaderField: "Origin")
         request.setValue("https://wiki.hoyolab.com", forHTTPHeaderField: "Referer")
-        let (data, response) = try await session.httpData(for: request)
+        let (data, response) = try await CompanionHTTP.data(for: request, session: session, retryPolicy: retryPolicy)
+        try Task.checkCancellation()
+        if response.statusCode == 404 || response.statusCode == 410 {
+            throw CompanionAssetError.httpStatus(response.statusCode)
+        }
         guard (200..<300).contains(response.statusCode), response.url?.host() == Self.api.host() else {
             throw URLError(.badServerResponse)
+        }
+        guard !CompanionMediaValidator.isHTMLContentType(response) else {
+            throw CompanionAssetError.invalidContentType(CompanionMediaValidator.mediaType(of: response) ?? "text/html")
         }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase

@@ -10,6 +10,13 @@ struct MediaWikiClient: Sendable {
 
     let session: URLSession
     let apiURL: URL
+    let retryPolicy: CompanionRetryPolicy
+
+    init(session: URLSession, apiURL: URL, retryPolicy: CompanionRetryPolicy = .default) {
+        self.session = session
+        self.apiURL = apiURL
+        self.retryPolicy = retryPolicy
+    }
 
     func article(_ title: String) async throws -> WikiArticle? {
         try await revisions(for: title)?.pages?.values.first?.article
@@ -117,8 +124,29 @@ struct MediaWikiClient: Sendable {
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("StationCore/1.0 (Zenless Zone Zero public data client)", forHTTPHeaderField: "User-Agent")
-        let data = try await CatalogHTTP.get(request, session: session)
-        guard let decoded = try? JSONDecoder().decode(Response.self, from: data), decoded.error == nil else {
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await CompanionHTTP.data(for: request, session: session, retryPolicy: retryPolicy)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError {
+            if error.code == .cancelled || Task.isCancelled {
+                throw CancellationError()
+            }
+            StationLog.record(.network(.catalogRequestFailed))
+            throw error.meansOffline ? CatalogError.offline : CatalogError.transport(error.code)
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            StationLog.record(.network(.catalogRequestFailed))
+            throw CatalogError.transport(.unknown)
+        }
+        guard (200..<300).contains(response.statusCode) else {
+            StationLog.record(.network(.catalogRequestFailed))
+            throw CatalogError.httpStatus(response.statusCode)
+        }
+        guard !CompanionMediaValidator.isHTMLContentType(response),
+              let decoded = try? JSONDecoder().decode(Response.self, from: data), decoded.error == nil else {
             throw CatalogError.malformed
         }
         return decoded

@@ -36,14 +36,36 @@ public enum EventArtwork {
 }
 
 public struct EventArtworkClient: Sendable {
+    private let session: URLSession
     private let wiki: MediaWikiClient
     private let cache: CompanionCache<URL?>
+    private let media: CompanionCache<CodexArtwork.Asset>
+    private let retryPolicy: CompanionRetryPolicy
 
     public init(cacheDirectory: URL, session: URLSession = .shared,
                 apiURL: URL = URL(string: "https://zenless-zone-zero.fandom.com/api.php")!,
                 now: @escaping @Sendable () -> Date = { Date() }) {
-        wiki = MediaWikiClient(session: session, apiURL: apiURL)
-        cache = CompanionCache(directory: cacheDirectory, namespace: "event-art-v1", freshFor: 21_600, now: now)
+        self.init(
+            cacheDirectory: cacheDirectory,
+            session: session,
+            apiURL: apiURL,
+            retryPolicy: .default,
+            negativeCacheTTL: CompanionCacheLimits.defaultNegativeCacheTTL,
+            now: now
+        )
+    }
+
+    init(cacheDirectory: URL, session: URLSession, apiURL: URL,
+         retryPolicy: CompanionRetryPolicy, negativeCacheTTL: TimeInterval,
+         now: @escaping @Sendable () -> Date) {
+        self.session = session
+        self.retryPolicy = retryPolicy
+        wiki = MediaWikiClient(session: session, apiURL: apiURL, retryPolicy: retryPolicy)
+        cache = CompanionCache(directory: cacheDirectory, namespace: "event-art-v1", freshFor: 21_600,
+                               negativeCacheTTL: negativeCacheTTL, now: now)
+        media = CompanionCache(directory: cacheDirectory, namespace: "event-art-media-v1", freshFor: 7 * 86_400,
+                               maxMemoryEntries: 8, maxDiskBytes: CompanionCacheLimits.mediaMaxDiskBytes,
+                               negativeCacheTTL: negativeCacheTTL, now: now)
     }
 
     public func candidates(for event: GameEvent, officialCovers: [URL] = [], fallback: URL? = nil) async -> [URL] {
@@ -59,5 +81,53 @@ public struct EventArtworkClient: Sendable {
             return url
         }
         return event.artworkCandidates(staticCovers: officialCovers + [wikiCover].compactMap { $0 }, fallback: fallback)
+    }
+
+    public func loadImage(_ url: URL) async throws -> CodexArtwork.Asset {
+        guard let https = CompanionURL.https(url) else { throw URLError(.unsupportedURL) }
+        let session = session
+        let retryPolicy = retryPolicy
+        let asset = try await media.value(for: https.absoluteString, staleWhileRevalidate: true) {
+            var request = URLRequest(url: https, cachePolicy: .reloadIgnoringLocalCacheData)
+            request.httpShouldHandleCookies = false
+            let (bytes, response) = try await CompanionHTTP.data(for: request, session: session, retryPolicy: retryPolicy)
+            guard response.url.flatMap(CompanionURL.https) != nil else {
+                throw CompanionAssetError.unsupportedURL
+            }
+            let format = try CompanionMediaValidator.validateImage(
+                bytes: bytes,
+                response: response,
+                maxBytes: CompanionMediaValidator.defaultMaxAssetBytes
+            )
+            return CodexArtwork.Asset(url: https, bytes: bytes, format: format)
+        }
+        try Task.checkCancellation()
+        return asset
+    }
+
+    public func loadCover(for event: GameEvent, officialCovers: [URL] = [], fallback: URL? = nil) async throws -> CodexArtwork.Asset {
+        let urls = await candidates(for: event, officialCovers: officialCovers, fallback: fallback)
+        guard !urls.isEmpty else { throw CompanionAssetError.unsupportedURL }
+        var lastError: any Error = CompanionAssetError.unsupportedURL
+        for url in urls {
+            try Task.checkCancellation()
+            do {
+                return try await loadImage(url)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
+    public func purgeMemoryCache() async {
+        await cache.purgeMemoryCache()
+        await media.purgeMemoryCache()
+    }
+
+    public func diskUsageBytes() async -> Int {
+        await cache.diskUsageBytes() + media.diskUsageBytes()
     }
 }

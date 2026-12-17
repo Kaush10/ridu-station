@@ -11,6 +11,130 @@ private struct CompanionCacheDiskItem {
 enum CompanionCacheLimits {
     static let defaultMaxMemoryEntries = 64
     static let defaultMaxDiskBytes = 8 * 1024 * 1024
+    static let mediaMaxDiskBytes = 64 * 1024 * 1024
+    static let defaultNegativeCacheTTL: TimeInterval = 90
+    static let defaultMaxConcurrentLoads = 6
+
+    static func defaultShouldNegativeCache(_ error: any Error) -> Bool {
+        if error is CancellationError { return false }
+        if let assetError = error as? CompanionAssetError {
+            switch assetError {
+            case .httpStatus(let code):
+                return code == 404 || code == 410
+            case .invalidPayload, .payloadTooLarge, .invalidContentType, .truncatedPayload, .unsupportedURL:
+                return true
+            }
+        }
+        if let catalogError = error as? CatalogError {
+            switch catalogError {
+            case .httpStatus(let code):
+                return code == 404 || code == 410
+            case .malformed:
+                return true
+            default:
+                return false
+            }
+        }
+        if let wikiError = error as? EncounterWikiError {
+            switch wikiError {
+            case .missingArticle, .malformedArticle:
+                return true
+            case .invalidCycleID:
+                return false
+            }
+        }
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .cannotDecodeContentData, .cannotDecodeRawData, .fileDoesNotExist,
+                 .resourceUnavailable, .zeroByteResource, .unsupportedURL:
+                return true
+            default:
+                return false
+            }
+        }
+        return false
+    }
+}
+
+final class CompanionLoadLimiter: Sendable {
+    private struct Waiter {
+        let id: UUID
+        let continuation: CheckedContinuation<Void, any Error>
+    }
+
+    private struct State {
+        let limit: Int
+        var active: Int = 0
+        var waiters: [Waiter] = []
+    }
+
+    private let state: Mutex<State>
+
+    init(limit: Int) {
+        state = Mutex(State(limit: max(1, limit)))
+    }
+
+    func withPermit<T: Sendable>(_ operation: @Sendable () async throws -> T) async throws -> T {
+        try await acquire()
+        defer { release() }
+        try Task.checkCancellation()
+        return try await operation()
+    }
+
+    private func acquire() async throws {
+        try Task.checkCancellation()
+        let acquiredImmediately = state.withLock { current -> Bool in
+            if current.active < current.limit {
+                current.active += 1
+                return true
+            }
+            return false
+        }
+        if acquiredImmediately { return }
+
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                enum Action { case resumeOK, resumeCancelled, queued }
+                let action = state.withLock { current -> Action in
+                    if Task.isCancelled {
+                        return .resumeCancelled
+                    }
+                    if current.active < current.limit {
+                        current.active += 1
+                        return .resumeOK
+                    }
+                    current.waiters.append(Waiter(id: id, continuation: continuation))
+                    return .queued
+                }
+                switch action {
+                case .resumeOK:
+                    continuation.resume()
+                case .resumeCancelled:
+                    continuation.resume(throwing: CancellationError())
+                case .queued:
+                    break
+                }
+            }
+        } onCancel: {
+            let cancelled = state.withLock { current -> CheckedContinuation<Void, any Error>? in
+                guard let index = current.waiters.firstIndex(where: { $0.id == id }) else { return nil }
+                return current.waiters.remove(at: index).continuation
+            }
+            cancelled?.resume(throwing: CancellationError())
+        }
+    }
+
+    private func release() {
+        let next = state.withLock { current -> CheckedContinuation<Void, any Error>? in
+            if !current.waiters.isEmpty {
+                return current.waiters.removeFirst().continuation
+            }
+            current.active = max(0, current.active - 1)
+            return nil
+        }
+        next?.resume()
+    }
 }
 
 private final class CompanionCacheInFlight<Entry: Sendable>: Sendable {
@@ -56,25 +180,42 @@ actor CompanionCache<Value: Codable & Sendable> {
         let revision: Int?
     }
 
+    private struct NegativeEntry {
+        let error: any Error
+        let failedAt: Date
+    }
+
     private let directory: URL
     private let revision: Int?
     private let freshFor: TimeInterval
     private let maxMemoryEntries: Int
     private let maxDiskBytes: Int
+    private let negativeCacheTTL: TimeInterval
+    private let maxNegativeEntries: Int
+    private let shouldNegativeCache: @Sendable (any Error) -> Bool
+    private let limiter: CompanionLoadLimiter
     private let now: @Sendable () -> Date
     private var entries: [String: Entry] = [:]
     private var accessOrder: [String] = []
+    private var negativeEntries: [String: NegativeEntry] = [:]
     private var refreshes: [String: CompanionCacheInFlight<Entry>] = [:]
 
     init(directory: URL, namespace: String, freshFor: TimeInterval, revision: Int? = nil,
          maxMemoryEntries: Int = CompanionCacheLimits.defaultMaxMemoryEntries,
          maxDiskBytes: Int = CompanionCacheLimits.defaultMaxDiskBytes,
+         negativeCacheTTL: TimeInterval = CompanionCacheLimits.defaultNegativeCacheTTL,
+         maxConcurrentLoads: Int = CompanionCacheLimits.defaultMaxConcurrentLoads,
+         shouldNegativeCache: @escaping @Sendable (any Error) -> Bool = CompanionCacheLimits.defaultShouldNegativeCache,
          now: @escaping @Sendable () -> Date) {
         self.directory = directory.appending(path: namespace, directoryHint: .isDirectory)
         self.revision = revision
         self.freshFor = freshFor
         self.maxMemoryEntries = max(1, maxMemoryEntries)
         self.maxDiskBytes = max(0, maxDiskBytes)
+        self.negativeCacheTTL = max(0, negativeCacheTTL)
+        self.maxNegativeEntries = max(256, max(1, maxMemoryEntries) * 4)
+        self.shouldNegativeCache = shouldNegativeCache
+        self.limiter = CompanionLoadLimiter(limit: maxConcurrentLoads)
         self.now = now
     }
 
@@ -90,6 +231,7 @@ actor CompanionCache<Value: Codable & Sendable> {
         if let resident = entries[key] {
             kept = resident
             recordInMemory(key, entry: resident)
+            touchDiskFileIfPresent(at: url)
         } else if let disk = read(from: url) {
             kept = disk
             recordInMemory(key, entry: disk)
@@ -99,6 +241,11 @@ actor CompanionCache<Value: Codable & Sendable> {
         let current = kept?.revision == revision
         if let kept, current, (0..<freshFor).contains(now().timeIntervalSince(kept.fetchedAt)) {
             return kept
+        }
+
+        if let negative = activeNegativeEntry(for: key) {
+            if let kept { return kept }
+            throw negative.error
         }
 
         let returnsStale = current && kept != nil && staleWhileRevalidate
@@ -128,24 +275,87 @@ actor CompanionCache<Value: Codable & Sendable> {
         }
     }
 
-    private func refresh(_ key: String, id: UUID, at url: URL, load: @Sendable () async throws -> Value) async throws -> Entry {
+    func purgeMemoryCache() {
+        entries.removeAll()
+        accessOrder.removeAll()
+        pruneExpiredNegativeEntries(asOf: now())
+    }
+
+    func diskUsageBytes() -> Int {
+        let keys: [URLResourceKey] = [.fileSizeKey, .isRegularFileKey]
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
+        ) else { return 0 }
+        var total = 0
+        for url in urls where url.pathExtension == "json" {
+            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
+            total += values.fileSize ?? 0
+        }
+        return total
+    }
+
+    var memoryEntryCount: Int { entries.count }
+
+    private func refresh(_ key: String, id: UUID, at url: URL,
+                         load: @escaping @Sendable () async throws -> Value) async throws -> Entry {
         defer {
             if refreshes[key]?.id == id {
                 refreshes[key] = nil
             }
         }
-        let value = try await load()
+        let value: Value
+        do {
+            value = try await limiter.withPermit {
+                try await load()
+            }
+        } catch {
+            if negativeCacheTTL > 0, !(error is CancellationError), !Task.isCancelled, shouldNegativeCache(error) {
+                recordNegative(key, error: error)
+            }
+            throw error
+        }
         try Task.checkCancellation()
+        negativeEntries.removeValue(forKey: key)
         let entry = Entry(value: value, fetchedAt: now(), revision: revision)
         recordInMemory(key, entry: entry)
-        if let data = try? JSONEncoder().encode(entry) {
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            if (try? data.write(to: url, options: .atomic)) != nil {
-                try? FileManager.default.setAttributes([.modificationDate: entry.fetchedAt], ofItemAtPath: url.path())
+        if maxDiskBytes > 0, let data = try? JSONEncoder().encode(entry) {
+            if CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: entry.fetchedAt) {
                 pruneDiskIfNeeded(keeping: url)
             }
         }
         return entry
+    }
+
+    private func activeNegativeEntry(for key: String) -> NegativeEntry? {
+        guard negativeCacheTTL > 0, let entry = negativeEntries[key] else { return nil }
+        let elapsed = now().timeIntervalSince(entry.failedAt)
+        if (0..<negativeCacheTTL).contains(elapsed) {
+            return entry
+        }
+        negativeEntries.removeValue(forKey: key)
+        return nil
+    }
+
+    private func recordNegative(_ key: String, error: any Error) {
+        let current = now()
+        negativeEntries[key] = NegativeEntry(error: error, failedAt: current)
+        if negativeEntries.count > maxNegativeEntries {
+            pruneExpiredNegativeEntries(asOf: current)
+            while negativeEntries.count > maxNegativeEntries,
+                  let oldest = negativeEntries.min(by: { $0.value.failedAt < $1.value.failedAt })?.key {
+                negativeEntries.removeValue(forKey: oldest)
+            }
+        }
+    }
+
+    private func pruneExpiredNegativeEntries(asOf date: Date) {
+        guard negativeCacheTTL > 0 else {
+            negativeEntries.removeAll()
+            return
+        }
+        negativeEntries = negativeEntries.filter { _, entry in
+            (0..<negativeCacheTTL).contains(date.timeIntervalSince(entry.failedAt))
+        }
     }
 
     private func recordInMemory(_ key: String, entry: Entry) {
@@ -177,28 +387,35 @@ actor CompanionCache<Value: Codable & Sendable> {
         }
 
         guard totalBytes > maxDiskBytes else { return }
-        let protectedPath = protectedURL.standardizedFileURL.path()
+        let protectedPath = protectedURL.standardizedFileURL.path(percentEncoded: false)
         let candidates = items.sorted { lhs, rhs in
             if lhs.modifiedAt != rhs.modifiedAt { return lhs.modifiedAt < rhs.modifiedAt }
             return lhs.url.lastPathComponent < rhs.url.lastPathComponent
         }
         for item in candidates where totalBytes > maxDiskBytes {
-            if item.url.standardizedFileURL.path() == protectedPath { continue }
+            if item.url.standardizedFileURL.path(percentEncoded: false) == protectedPath { continue }
             if (try? FileManager.default.removeItem(at: item.url)) != nil {
                 totalBytes -= item.size
             }
         }
-        if totalBytes > maxDiskBytes, let protected = items.first(where: { $0.url.standardizedFileURL.path() == protectedPath }),
+        if totalBytes > maxDiskBytes,
+           let protected = items.first(where: { $0.url.standardizedFileURL.path(percentEncoded: false) == protectedPath }),
            protected.size > maxDiskBytes {
             _ = try? FileManager.default.removeItem(at: protected.url)
         }
+    }
+
+    private func touchDiskFileIfPresent(at url: URL) {
+        let path = url.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: path) else { return }
+        try? FileManager.default.setAttributes([.modificationDate: now()], ofItemAtPath: path)
     }
 
     private func read(from url: URL) -> Entry? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let decoded = try? JSONDecoder().decode(Entry.self, from: data)
         if decoded != nil {
-            try? FileManager.default.setAttributes([.modificationDate: now()], ofItemAtPath: url.path())
+            try? FileManager.default.setAttributes([.modificationDate: now()], ofItemAtPath: url.path(percentEncoded: false))
         }
         return decoded
     }
