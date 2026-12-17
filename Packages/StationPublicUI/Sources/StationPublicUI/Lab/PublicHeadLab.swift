@@ -26,10 +26,10 @@ struct PublicHeadLab: View {
         }
         .navigationBarBackButtonHidden()
         .toolbar {
-            ToolbarItem(placement: .navigation) {
+            StationDrawerItem(placement: .navigation) {
                 Button("Back", systemImage: "sidebar.left") { dismiss() }
             }
-            ToolbarItem(placement: .primaryAction) {
+            StationDrawerItem {
                 Menu("Lip", systemImage: "bolt.fill") {
                     Picker("Lip", selection: $lip) {
                         ForEach(LipTone.allCases, id: \.self) { Text($0.accessibilityLabel).tag($0) }

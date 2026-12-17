@@ -54,8 +54,7 @@ struct TodayScreen: View {
         }
         #endif
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { TodayActions(board: board).stationToolbarGlass() }
-                .sharedBackgroundVisibility(.hidden)
+            StationDrawerItem { TodayActions(board: board) }
         }
         .sheet(item: navigation.sheet(of: .today, where: { !$0.isAccount })) { route in
             switch route {
@@ -133,6 +132,7 @@ struct TodayActions: View {
                 Label("Actions", systemImage: "bolt.fill")
             }
         }
+        .frame(width: PublicMetric.tap, height: PublicMetric.tap)
         .disabled(refreshing || station.checkInAction == .signing)
         .sensoryFeedback(PublicHaptics.success, trigger: completed)
         .sensoryFeedback(PublicHaptics.warning, trigger: interrupted)

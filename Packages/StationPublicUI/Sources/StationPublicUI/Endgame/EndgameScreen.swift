@@ -90,11 +90,9 @@ struct EndgameScreen: View {
         .stationShellEdgeSwipeBlocked(scanSpacePresented)
         .toolbar {
             if board.shareable != nil, !scanSpacePresented {
-                ToolbarItem(placement: .primaryAction) {
+                StationDrawerItem {
                     Button("Share this cycle", systemImage: "square.and.arrow.up") { present(.share(nil)) }
-                        .stationToolbarGlass()
                 }
-                .sharedBackgroundVisibility(.hidden)
             }
         }
         .sheet(item: presentedSheet, onDismiss: linkIfRequested) { sheet in

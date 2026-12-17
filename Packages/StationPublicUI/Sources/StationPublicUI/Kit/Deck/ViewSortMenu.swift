@@ -2,14 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-extension View {
-    func stationToolbarGlass() -> some View {
-        labelStyle(.iconOnly)
-            .frame(width: PublicMetric.tap, height: PublicMetric.tap)
-            .stationInteractiveGlass(in: Circle())
-    }
-}
-
 struct ViewSortMenu<Content: View>: View {
     @Binding var layout: CodexListLayout
     @ViewBuilder let content: Content

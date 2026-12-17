@@ -251,10 +251,9 @@ public struct StationShellNavigationPage<Destination: StationShellDestination>: 
                 .navigationTitle(selection.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        StationShellMenuButton().stationToolbarGlass()
+                    StationDrawerItem(placement: .topBarLeading) {
+                        StationShellMenuButton()
                     }
-                    .sharedBackgroundVisibility(.hidden)
                 }
         }
         .onOpenURL { url in

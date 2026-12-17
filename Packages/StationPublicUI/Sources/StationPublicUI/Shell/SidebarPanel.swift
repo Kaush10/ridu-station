@@ -57,6 +57,33 @@ public struct StationShellButtonStyle: ButtonStyle {
     }
 }
 
+struct StationDrawerItem<Content: View>: ToolbarContent {
+    var placement: ToolbarItemPlacement = .primaryAction
+    @ViewBuilder let content: Content
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: placement) {
+            // Host the control in SwiftUI so the navigation bar doesn't strip its glass.
+            content
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .buttonStyle(.plain)
+                .labelStyle(StationDrawerLabelStyle())
+                .stationInteractiveGlass(in: Circle())
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+}
+
+private struct StationDrawerLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Label(configuration)
+            .labelStyle(.iconOnly)
+            .frame(width: PublicMetric.tap, height: PublicMetric.tap)
+            .contentShape(.circle)
+    }
+}
+
 public struct StationShellMenuButton: View {
     private let accessibilityIdentifier: String
     @Environment(\.stationShell) private var shell

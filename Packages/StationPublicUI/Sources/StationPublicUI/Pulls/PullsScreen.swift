@@ -51,10 +51,7 @@ struct PullsScreen: View {
             EmptyView()
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                actions.stationToolbarGlass()
-            }
-            .sharedBackgroundVisibility(.hidden)
+            StationDrawerItem { actions }
         }
         .sheet(item: $panel, onDismiss: showCompletion) { panel in
             switch panel {
@@ -154,22 +151,18 @@ struct PullsScreen: View {
         if mode == .plan {
             Button {
                 panel = station.pullsBoard().plans.active == nil ? .library : .actions
-            } label: { more }
-                .accessibilityLabel("Manage plans")
+            } label: { more("Manage plans") }
         } else {
             Menu {
                 Button("Import history", systemImage: "square.and.arrow.down") { present(.importHistory) }
                 Button("Copy pity to Plan", systemImage: "arrow.right.circle") { panel = .transfer }
-            } label: { more }
-                .accessibilityLabel("History actions")
+            } label: { more("History actions") }
         }
     }
 
-    private var more: some View {
-        Image(systemName: "ellipsis")
+    private func more(_ title: LocalizedStringKey) -> some View {
+        Label(title, systemImage: "ellipsis")
             .fixedPublicFont(.symbol(19, .semibold))
-            .frame(width: PublicMetric.tap, height: PublicMetric.tap)
-            .contentShape(.circle)
     }
 
     private static func presentsSheet(_ route: PublicSheetRoute) -> Bool {

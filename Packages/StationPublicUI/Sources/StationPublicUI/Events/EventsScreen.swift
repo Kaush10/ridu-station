@@ -99,11 +99,9 @@ struct EventsScreen: View {
             Color.clear.frame(height: 40)
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            StationDrawerItem {
                 Button("Redemption codes", systemImage: "gift") { navigation.present(.codes, on: .events) }
-                    .stationToolbarGlass()
             }
-            .sharedBackgroundVisibility(.hidden)
         }
         .sheet(item: navigation.sheet(of: .events, where: { !$0.isAccount })) { route in
             switch route {
