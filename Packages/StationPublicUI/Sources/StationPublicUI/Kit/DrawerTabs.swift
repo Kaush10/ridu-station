@@ -1,6 +1,29 @@
 import StationDesignKit
 import SwiftUI
 
+nonisolated struct DrawerTabTrack {
+    let width: CGFloat
+    let count: Int
+    static let spacing: CGFloat = 2
+
+    var step: CGFloat { (width + Self.spacing) / CGFloat(count) }
+
+    func page(at x: CGFloat) -> CGFloat {
+        clamped((x + Self.spacing / 2) / step - 0.5)
+    }
+
+    func destination(at x: CGFloat, velocity: CGFloat) -> Int {
+        // Ignore slow corrections, then project a short coast in the release direction.
+        let speed = velocity / step
+        let coast = max(0, abs(speed) - 3) * 0.13
+        return Int(clamped(page(at: x) + (speed < 0 ? -coast : coast)).rounded())
+    }
+
+    private func clamped(_ page: CGFloat) -> CGFloat {
+        min(CGFloat(count - 1), max(0, page))
+    }
+}
+
 struct DrawerTabs<Item: Hashable>: View {
     let items: [Item]
     let selection: Item
@@ -17,7 +40,8 @@ struct DrawerTabs<Item: Hashable>: View {
 
     var body: some View {
         if full {
-            HStack(spacing: 2) {
+            let track = DrawerTabTrack(width: width, count: items.count)
+            HStack(spacing: DrawerTabTrack.spacing) {
                 ForEach(items, id: \.self) { item in
                     key(item)
                 }
@@ -25,9 +49,9 @@ struct DrawerTabs<Item: Hashable>: View {
             .background {
                 if let progress, !reduceMotion {
                     GeometryReader { box in
-                        let step = (box.size.width + 2) / CGFloat(items.count)
+                        let step = DrawerTabTrack(width: box.size.width, count: items.count).step
                         AgentSheetStyle.satin(PublicRadius.iconWell)
-                            .frame(width: step - 2)
+                            .frame(width: step - DrawerTabTrack.spacing)
                             .offset(x: step * progress)
                     }
                 }
@@ -36,15 +60,15 @@ struct DrawerTabs<Item: Hashable>: View {
                 if let progress, !reduceMotion {
                     // Reveal the dark ink only where the sliding satin key passes under each label.
                     GeometryReader { box in
-                        let step = (box.size.width + 2) / CGFloat(items.count)
-                        HStack(spacing: 2) {
+                        let step = DrawerTabTrack(width: box.size.width, count: items.count).step
+                        HStack(spacing: DrawerTabTrack.spacing) {
                             ForEach(items, id: \.self) { item in
                                 label(item, ink: PublicColor.chromeSatinInk)
                             }
                         }
                         .frame(width: box.size.width)
                         .offset(x: -step * progress)
-                        .frame(width: step - 2, alignment: .leading)
+                        .frame(width: step - DrawerTabTrack.spacing, alignment: .leading)
                         .clipShape(.rect(cornerRadius: PublicRadius.iconWell))
                         .offset(x: step * progress)
                     }
@@ -55,8 +79,10 @@ struct DrawerTabs<Item: Hashable>: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .contentShape(.rect)
             .highPriorityGesture(DragGesture(minimumDistance: 5)
-                .onChanged { value in scrub?(page(at: value.location.x)) }
-                .onEnded { value in select(items[Int(page(at: value.location.x).rounded())]) },
+                .onChanged { value in scrub?(track.page(at: value.location.x)) }
+                .onEnded { value in
+                    select(items[track.destination(at: value.location.x, velocity: value.velocity.width)])
+                },
                 isEnabled: scrub != nil)
             .padding(4)
             .background {
@@ -81,11 +107,6 @@ struct DrawerTabs<Item: Hashable>: View {
             .accessibilityIdentifier("\(identifier).tabs")
             .transition(.opacity.animation(PublicMotion.wellReduced))
         }
-    }
-
-    private func page(at x: CGFloat) -> CGFloat {
-        let step = (width + 2) / CGFloat(items.count)
-        return min(CGFloat(items.count - 1), max(0, (x + 1) / step - 0.5))
     }
 
     private func label(_ item: Item, ink: Color) -> some View {

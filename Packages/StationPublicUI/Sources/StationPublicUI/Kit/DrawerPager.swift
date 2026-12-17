@@ -53,27 +53,26 @@ struct DrawerPager<Item: Hashable, Screen: View, Page: View>: View {
                 let width = proxy.size.width
                 let heights = items.map { height($0, proxy.size.height) }
                 let current = paging.height(at: position, heights: heights)
-                let viewport = max(1, proxy.size.height - current - 12)
-                VStack(spacing: 12) {
+                // Give each page its own resting frame. The moving screen can cover its top edge in transit.
+                ZStack(alignment: .bottom) {
+                    ForEach(Array(items.enumerated()), id: \.element) { offset, item in
+                        let visible = item == selection
+                        let available = max(1, proxy.size.height - heights[offset] - 12)
+                        page(item, available)
+                            .padding(.horizontal, PublicMetric.gutter)
+                            .frame(width: width, height: available, alignment: .top)
+                            .offset(x: reduced ? 0 : (CGFloat(offset) - position) * width)
+                            .opacity(!reduced || visible ? 1 : 0)
+                            .allowsHitTesting(visible && drag == nil)
+                            .accessibilityHidden(!visible)
+                    }
+                }
+                .frame(width: width, height: proxy.size.height, alignment: .bottom)
+                .overlay(alignment: .top) {
                     screen(current)
                         .frame(height: current)
                         .padding(.horizontal, PublicMetric.gutter)
-                    ZStack(alignment: .top) {
-                        ForEach(Array(items.enumerated()), id: \.element) { offset, item in
-                            let visible = item == selection
-                            // Size the contents for their resting page, and move the outer edges with the screen.
-                            let available = max(1, proxy.size.height - heights[offset] - 12)
-                            page(item, available)
-                                .padding(.horizontal, PublicMetric.gutter)
-                                .frame(width: width, height: viewport, alignment: .top)
-                                .offset(x: reduced ? 0 : (CGFloat(offset) - position) * width)
-                                .opacity(!reduced || visible ? 1 : 0)
-                                .allowsHitTesting(visible && drag == nil)
-                                .accessibilityHidden(!visible)
-                        }
-                    }
                 }
-                .frame(width: width, height: proxy.size.height, alignment: .top)
                 .contentShape(.rect)
                 .drawerPan { translation in
                     drag = paging.position(translation: translation, width: width)

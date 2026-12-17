@@ -35,6 +35,18 @@ struct BuildBoardTests {
         #expect(last.clamped(trailing) == 3)
     }
 
+    @Test func tabFlickCanCoastPastTheFingerWhilePreciseScrubsStayPut() {
+        let track = DrawerTabTrack(width: 358, count: 4)
+        #expect(track.page(at: 89) == 0.5)
+        #expect(track.destination(at: 134, velocity: 0) == 1)
+        #expect(track.destination(at: 134, velocity: 200) == 1)
+        #expect(track.destination(at: 134, velocity: 950) == 2)
+        #expect(track.destination(at: 134, velocity: 1_800) == 3)
+        #expect(track.destination(at: 224, velocity: -1_800) == 0)
+        #expect(track.destination(at: 334, velocity: 4_000) == 3)
+        #expect(track.destination(at: -10, velocity: -4_000) == 0)
+    }
+
     @Test func discSocketsClearTheEngineAndEachOther() {
         for width: CGFloat in [256, 311, 338, 366] {
             let wheel = DiscWheel(width: width)
