@@ -210,4 +210,15 @@ struct WatchStationSnapshotTests {
                                      weeklyResetsAt: after(1)),
                      timers: rows, uid: WatchSamples.uid, revision: UInt64.max)
     }
+
+    @Test func withoutArtworkDropsCheckedInBytesWhilePreservingState() {
+        var snapshot = WatchSamples.snapshot()
+        snapshot.checkedInArt = Data(repeating: 0xAA, count: 1024)
+        let stripped = snapshot.withoutArtwork
+        #expect(stripped.checkedInArt == nil)
+        #expect(stripped.battery == snapshot.battery)
+        #expect(stripped.dailies == snapshot.dailies)
+        #expect(stripped.timers == snapshot.timers)
+        #expect(stripped.uid == snapshot.uid)
+    }
 }

@@ -3,10 +3,13 @@ import StationCore
 import SwiftUI
 
 struct WatchToday: View {
+    static let artMaxPixelSize = 320
+
     let snapshot: WatchStationSnapshot
     let date: Date
     let claim: WatchStationState.Claim
     let checkIn: () -> Void
+    @State private var decodedArt: (data: Data, image: CGImage?)?
     #if RIDU_PAID_PASS
     @AppStorage("station.watch.finish") private var picked = WatchFinish.stock
     @State private var showingFinishes = false
@@ -14,6 +17,12 @@ struct WatchToday: View {
     #else
     private let finish = WatchFinish.stock
     #endif
+
+    private var checkedInImage: CGImage? {
+        guard let data = snapshot.checkedInArt else { return nil }
+        if decodedArt?.data == data { return decodedArt?.image }
+        return Self.art(data)
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -28,7 +37,7 @@ struct WatchToday: View {
                     Text("Last sync \(snapshot.syncedAt.formatted(date: .omitted, time: .shortened))")
                     if let time = glance.fullTime { Text("Full at \(time)") }
                 } else if let today = snapshot.dailies, today.isCurrent(at: date), today.checkInSignedToday == true,
-                          finish == .stock, let data = snapshot.checkedInArt, let image = Self.art(data) {
+                          finish == .stock, let image = checkedInImage {
                     gauge(glance) {
                         ZStack(alignment: .leading) {
                             GeometryReader { proxy in
@@ -85,6 +94,9 @@ struct WatchToday: View {
                 }
             } else { Text("Open Ridu on iPhone") }
         }.font(WatchType.caption).lineLimit(1).minimumScaleFactor(0.7)
+            .onChange(of: snapshot.checkedInArt, initial: true) { _, data in
+                decodedArt = data.map { ($0, Self.art($0)) }
+            }
         #if RIDU_PAID_PASS
         .sheet(isPresented: $showingFinishes) {
             NavigationStack {
@@ -107,9 +119,17 @@ struct WatchToday: View {
         #endif
     }
 
-    private static func art(_ data: Data) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    static func art(_ data: Data, maxPixelSize: Int = artMaxPixelSize) -> CGImage? {
+        let limit = max(1, maxPixelSize)
+        let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else { return nil }
+        let thumbnailOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: limit,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary)
     }
 
     private func rituals(_ today: WatchStationSnapshot.Dailies) -> some View {

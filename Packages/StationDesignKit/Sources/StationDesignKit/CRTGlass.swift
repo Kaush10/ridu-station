@@ -293,11 +293,40 @@ public actor PublicImageCache {
     }
 
     nonisolated public static func downsample(_ data: Data, maxPixelSize: Int) -> CGImage? {
-        let limit = max(1, maxPixelSize)
         let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
             return nil
         }
+        return thumbnail(from: source, maxPixelSize: maxPixelSize)
+    }
+
+    nonisolated public static func downsample(at url: URL, maxPixelSize: Int) -> CGImage? {
+        let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions as CFDictionary) else {
+            return nil
+        }
+        return thumbnail(from: source, maxPixelSize: maxPixelSize)
+    }
+
+    nonisolated public static func downsample(_ image: CGImage, maxPixelSize: Int) -> CGImage? {
+        let limit = max(1, maxPixelSize)
+        let longest = max(image.width, image.height)
+        guard longest > limit else { return image }
+        let scale = CGFloat(limit) / CGFloat(longest)
+        let width = max(1, Int((CGFloat(image.width) * scale).rounded()))
+        let height = max(1, Int((CGFloat(image.height) * scale).rounded()))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return nil
+        }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
+    }
+
+    nonisolated private static func thumbnail(from source: CGImageSource, maxPixelSize: Int) -> CGImage? {
+        let limit = max(1, maxPixelSize)
         let thumbnailOptions: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceShouldCacheImmediately: true,

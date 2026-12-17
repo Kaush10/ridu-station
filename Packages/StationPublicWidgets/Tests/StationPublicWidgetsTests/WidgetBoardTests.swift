@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import StationCore
 import StationDesignKit
 import StationPublicUI
@@ -110,4 +112,54 @@ struct WidgetBoardTests {
         #expect(face.endgame.shiyu == .init(mode: .shiyuDefense(rating: nil), closes: america(12, 11, 3, 59, 59),
                                             isComplete: false))
     }
+
+    #if os(iOS)
+    @Test func widgetProviderSkipsArtworkForAccessoryFamiliesAndBoundsHomeScreenBitmaps() async throws {
+        let snapshot = try await fixtureSnapshot(.today)
+        let now = america(12, 4, 9, 41)
+        let uid = try #require(snapshot.selectedUID)
+        let folder = URL.temporaryDirectory.appending(path: "provider-budget-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        var preset = StationPreset(uid: uid, name: "Photo")
+        preset.kind = .station
+        preset.art = .photo
+        preset.frame = .bleed
+        try JSONEncoder().encode([preset]).write(to: folder.appending(path: "widget-presets.json"), options: .atomic)
+
+        let context = try #require(CGContext(data: nil, width: 4000, height: 3000, bitsPerComponent: 8,
+                                             bytesPerRow: 4000 * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(CGColor(srgbRed: 0.3, green: 0.4, blue: 0.5, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 4000, height: 3000))
+        let cg = try #require(context.makeImage())
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, cg, [kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
+        #expect(CGImageDestinationFinalize(destination))
+        try (data as Data).write(to: folder.appending(path: "widget-\(preset.id).jpg"), options: .atomic)
+
+        let library = WidgetLibrary(folder: folder)
+        let provider = PublicWidgetProvider(kind: .station)
+        let intent = PublicProxyIntent()
+        intent.proxy = PublicProxyEntity(id: uid.rawValue, nickname: "Proxy")
+        intent.preset = WidgetPresetEntity(id: preset.id, name: preset.name, kind: preset.kind.title)
+
+        let small = provider.entry(source(snapshot), intent: intent, family: .systemSmall, library: library, at: now)
+        let smallImage = try #require(small.image)
+        #expect(smallImage.width == 480 && smallImage.height == 360)
+        #expect(smallImage.bytesPerRow * smallImage.height <= 1024 * 1024)
+
+        let medium = provider.entry(source(snapshot), intent: intent, family: .systemMedium, library: library, at: now)
+        let mediumImage = try #require(medium.image)
+        #expect(mediumImage.width == 680 && mediumImage.height == 510)
+        #expect(mediumImage.bytesPerRow * mediumImage.height <= 2 * 1024 * 1024)
+
+        for accessory in [WidgetFamily.accessoryCircular, .accessoryRectangular, .accessoryInline] {
+            let entry = provider.entry(source(snapshot), intent: intent, family: accessory, library: library, at: now)
+            #expect(entry.image == nil)
+        }
+    }
+    #endif
 }

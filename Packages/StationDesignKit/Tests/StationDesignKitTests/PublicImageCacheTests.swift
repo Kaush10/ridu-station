@@ -18,6 +18,34 @@ struct PublicImageCacheTests {
         #expect(encoded.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
     }
 
+    @Test func twelveMegapixelImageDownsamplesWithinWidgetAndWatchMemoryBudgets() throws {
+        let source = try makeJPEG(width: 4000, height: 3000)
+        let dir = tempDir()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "custom-photo.jpg")
+        try source.write(to: file)
+
+        let medium = try #require(PublicImageCache.downsample(at: file, maxPixelSize: 680))
+        #expect(medium.width == 680)
+        #expect(medium.height == 510)
+        #expect(medium.bytesPerRow * medium.height <= 2 * 1024 * 1024)
+
+        let small = try #require(PublicImageCache.downsample(at: file, maxPixelSize: 480))
+        #expect(small.width == 480)
+        #expect(small.height == 360)
+        #expect(small.bytesPerRow * small.height <= 1024 * 1024)
+
+        let watch = try #require(PublicImageCache.downsample(source, maxPixelSize: 320))
+        #expect(watch.width == 320)
+        #expect(watch.height == 240)
+        #expect(watch.bytesPerRow * watch.height <= 512 * 1024)
+
+        let capped = try #require(PublicImageCache.downsample(medium, maxPixelSize: 320))
+        #expect(capped.width == 320)
+        #expect(capped.height == 240)
+    }
+
     @Test func evictsLeastRecentlyUsedMemoryImagesBeyondEntryCap() async throws {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -310,6 +338,20 @@ struct PublicImageCacheTests {
         let data = NSMutableData()
         let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
         CGImageDestinationAddImage(destination, cgImage, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+
+    private func makeJPEG(width: Int, height: Int) throws -> Data {
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                             bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(CGColor(srgbRed: 0.15, green: 0.35, blue: 0.65, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let cgImage = try #require(context.makeImage())
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, cgImage, [kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
         #expect(CGImageDestinationFinalize(destination))
         return data as Data
     }

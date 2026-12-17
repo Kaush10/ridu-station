@@ -74,17 +74,18 @@ nonisolated final class RiduStationColdLaunchUITests: XCTestCase {
         let app = launchCold(warmCache: true, launch: false)
         // Screenshots only, on their own thread from before the launch: `launch()` waits for the app to go idle, and
         // the display is read without the app's help, so neither can hold them back past the reveal.
-        let camera = ScreenRecorder(seconds: 8)
+        let camera = ScreenRecorder(maxSeconds: 30)
         camera.start()
         app.launch()
-        let shots = camera.finish()
-        let gaps = zip(shots, shots.dropFirst()).map { $1.at - $0.at }.sorted()
-        report(String(format: "screenshots: %d over 7 s, median gap %.3f s, worst %.3f s", shots.count,
-                      gaps[gaps.count / 2], gaps.last ?? 0))
         let record = app.descendants(matching: .any)["visor.report"]
         XCTAssertTrue(record.waitForExistence(timeout: 5), app.debugDescription)
         let value = record.value as? String ?? ""
         let gone = try XCTUnwrap(field("gone", in: value).flatMap(Double.init), value)
+        let shots = camera.finish(after: gone)
+        let gaps = zip(shots, shots.dropFirst()).map { $1.at - $0.at }.sorted()
+        let span = (shots.last?.at ?? 0) - (shots.first?.at ?? 0)
+        report(String(format: "screenshots: %d over %.1f s, median gap %.3f s, worst %.3f s", shots.count, span,
+                      gaps.isEmpty ? 0 : gaps[gaps.count / 2], gaps.last ?? 0))
         let atReveal = try layout(of: app)
         let revealShot = try XCTUnwrap(shots.first { $0.at >= gone }, "no screenshot after the reveal at \(gone)")
         let wait = gone + 3 - Date().timeIntervalSince1970
@@ -93,7 +94,11 @@ nonisolated final class RiduStationColdLaunchUITests: XCTestCase {
         let changed = Self.changedShare(revealShot.image, Self.thumbnail(settled.image))
         let later = try layout(of: app)
         let battery = atReveal.contains { $0.hasPrefix("button|Battery ") }
-        let broadcast = atReveal.contains { $0.hasPrefix("button|Version ") }
+        // Version broadcasts have no tap destination (`TodayBroadcastChannel.destination == nil`), so the viewport
+        // exposes a combined non-button accessibility element rather than a button.
+        let broadcast = atReveal.contains {
+            $0.hasPrefix("other|Version ") || $0.hasPrefix("staticText|Version ")
+        }
         let before = Set(atReveal.map(Self.shape)), after = Set(later.map(Self.shape))
         let added = later.filter { !before.contains(Self.shape($0)) }
         let removed = atReveal.filter { !after.contains(Self.shape($0)) }
@@ -174,7 +179,7 @@ nonisolated final class RiduStationColdLaunchUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-PublicFixture", "today", "-PublicFixtureRemoteArt", "0",
-                               "-PublicFixtureCheckInLatency", "1.5"]
+                               "-PublicFixtureCheckInLatency", "1.5", "-SidebarStaticBackdrop", "1"]
             + (warmCache ? ["-PublicFixtureWarmCache", "1"] : []) + ["-visorColdLaunch"]
         if launch { app.launch() }
         return app
@@ -253,28 +258,35 @@ nonisolated final class RiduStationColdLaunchUITests: XCTestCase {
 
 /// Screenshots on a background thread, each stamped in seconds since 1970 as it was taken.
 nonisolated final class ScreenRecorder: @unchecked Sendable {
-    private let seconds: Double
+    private let maxSeconds: Double
     private let lock = NSLock()
+    private var stopAfter: Double?
     private var shots: [(at: Double, image: [UInt8], screenshot: XCUIScreenshot)] = []
     private let done = DispatchSemaphore(value: 0)
 
-    init(seconds: Double) { self.seconds = seconds }
+    init(maxSeconds: Double) { self.maxSeconds = maxSeconds }
 
     func start() {
         let thread = Thread { [self] in
-            let deadline = Date().addingTimeInterval(seconds)
+            let deadline = Date().addingTimeInterval(maxSeconds)
             while Date() < deadline {
                 let at = Date().timeIntervalSince1970
                 let screenshot = XCUIScreen.main.screenshot()
                 let image = RiduStationColdLaunchUITests.thumbnail(screenshot.image)
-                lock.withLock { shots.append((at, image, screenshot)) }
+                let shouldStop = lock.withLock { () -> Bool in
+                    shots.append((at, image, screenshot))
+                    return stopAfter.map { at >= $0 } ?? false
+                }
+                if shouldStop { break }
             }
             done.signal()
         }
+        thread.qualityOfService = .userInteractive
         thread.start()
     }
 
-    func finish() -> [(at: Double, image: [UInt8], screenshot: XCUIScreenshot)] {
+    func finish(after timestamp: Double) -> [(at: Double, image: [UInt8], screenshot: XCUIScreenshot)] {
+        lock.withLock { stopAfter = timestamp }
         done.wait()
         return lock.withLock { shots }
     }

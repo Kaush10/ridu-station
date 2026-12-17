@@ -272,7 +272,7 @@ struct WidgetStudio: View {
             let result: CGImage?
             if art == .photo {
                 let bytes = try? await photo?.loadTransferable(type: Data.self)
-                result = await Task.detached { bytes.flatMap(WidgetLibrary.decode) }.value
+                result = await Task.detached { bytes.flatMap { WidgetLibrary.decode($0) } }.value
             } else {
                 let url: URL?
                 switch art {
@@ -288,7 +288,7 @@ struct WidgetStudio: View {
                 case .photo, .hardware: url = nil
                 }
                 if let url, !Task.isCancelled {
-                    result = await PublicImageCache.shared.image(for: url, maxPixelSize: 1560)
+                    result = await PublicImageCache.shared.image(for: url, maxPixelSize: WidgetLibrary.storageMaxPixelSize)
                 } else { result = nil }
             }
             guard !Task.isCancelled else { return }

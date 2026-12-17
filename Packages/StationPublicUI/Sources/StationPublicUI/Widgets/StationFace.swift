@@ -16,6 +16,15 @@ public enum PublicWidgetSize: String, CaseIterable, Sendable {
         case .inline: CGSize(width: 230, height: 24)
         }
     }
+
+    /// Bounded decoded pixel edge for WidgetKit's 30 MB jetsam budget (0 when the family draws no backdrop).
+    nonisolated public var backdropMaxPixelSize: Int {
+        switch self {
+        case .small: 480
+        case .medium, .large: 680
+        case .circular, .rectangular, .inline: 0
+        }
+    }
 }
 
 extension View {
@@ -77,7 +86,11 @@ public struct PublicWidgetFaceView: View {
     var small: Bool { size == .small }
     var large: Bool { size == .large }
     var hasArt: Bool {
-        guard let preset, preset.frame != .stock, preset.art != .hardware, image != nil else { return false }
+        image != nil && Self.showsArt(preset: preset, face: face)
+    }
+
+    nonisolated public static func showsArt(preset: StationPreset?, face: PublicWidgetFace) -> Bool {
+        guard let preset, preset.frame != .stock, preset.art != .hardware else { return false }
         if preset.art != .boss { return true }
         guard !preset.maskAll, let assault = face.results?.assault else { return false }
         guard let name = assault.runs?.first?.name else { return false }

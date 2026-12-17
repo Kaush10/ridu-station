@@ -62,7 +62,7 @@ nonisolated struct WatchFaceProvider: TimelineProvider {
     let plan: @Sendable (WatchStationSnapshot?, Date) -> WatchTimeline.Plan
 
     private var saved: WatchStationSnapshot? {
-        WatchSnapshotStore(appGroupIdentifier: StationPublicStore.appGroupIdentifier(in: .main))?.load()
+        WatchSnapshotStore(appGroupIdentifier: StationPublicStore.appGroupIdentifier(in: .main))?.load()?.withoutArtwork
     }
 
     func placeholder(in context: Context) -> WatchFaceEntry {

@@ -235,6 +235,13 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
         timers.filter { $0.closesAt > date }
     }
 
+    /// Strips checked-in artwork bytes for Watch complications that never render images across timeline entries.
+    public var withoutArtwork: Self {
+        var copy = self
+        copy.checkedInArt = nil
+        return copy
+    }
+
     /// Whether the Watch would show anything different, regardless of sync time or revision.
     public func hasSameContent(as other: WatchStationSnapshot) -> Bool {
         var other = other
