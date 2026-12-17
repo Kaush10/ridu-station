@@ -16,6 +16,8 @@ public struct CodexArtwork: Sendable {
         let specialties: [String: URL]
         let factions: [String: URL]
         let bangboos: [String: URL]
+        let bangbooIcons: [String: URL]
+        let materials: [String: URL]
     }
 
     private static let sources: Sources? = {
@@ -50,6 +52,16 @@ public struct CodexArtwork: Sendable {
 
     public static func bangbooPortrait(_ bangboo: CatalogBangboo) -> URL? {
         sources?.bangboos[bangboo.name]
+    }
+
+    /// The ZZZ Wiki's circular Bangboo icons are legible at inventory size.
+    public static func bangbooIcon(_ bangboo: CatalogBangboo) -> URL? {
+        sources?.bangbooIcons[bangboo.name]
+    }
+
+    /// HoYoWiki's ZZZ material index (menu 14). Only the URLs ship with the catalog.
+    public static func materialIcon(named name: String) -> URL? {
+        sources?.materials[name]
     }
 
     public static func discFace(for set: DiscSet, detail: DriveDiscCodexEntry? = nil,

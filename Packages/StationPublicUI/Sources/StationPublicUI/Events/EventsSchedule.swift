@@ -29,10 +29,7 @@ struct EventsDoubleDropsSection: View {
         let figure = PublicFigure(wait.value, unit: wait.unit, style: EventsStyle.rowFigure.colored(PublicColor.detail),
                                   unitStyle: EventsStyle.rowUnit)
         return HStack(spacing: 14) {
-            Text("2×")
-                .publicText(EventsStyle.secondaryDrop, color: EventsStyle.secondaryDropInk)
-                .frame(width: 40, height: 40)
-                .publicSurface(EventsStyle.secondarySocket)
+            DropBadge(drop: drop, secondary: true)
             VStack(alignment: .leading, spacing: 2) {
                 DropTitle(drop: drop, secondary: true)
                 HStack(spacing: 6) {
@@ -65,17 +62,35 @@ private extension EventsBoard.DoubleDrop {
     }
 }
 
-private struct DropTitle: View {
+private struct DropBadge: View {
     let drop: EventsBoard.DoubleDrop
     var secondary = false
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        HStack(spacing: 5) {
-            if station.inputs.remoteArt {
-                OfficialIcon(url: EventsArt.activityIcon(drop.drop), size: secondary ? 19 : 22)
-                    .accessibilityHidden(true)
-            }
+        let size: CGFloat = secondary ? 40 : 64
+        PublicRemoteImage(station.inputs.remoteArt ? EventsArt.activityIcon(drop.drop) : nil, fit: true) {
+            Image(systemName: drop.drop == .combatSimulation ? "scope" : "opticaldisc")
+                .fixedPublicFont(.symbol(secondary ? 20 : 30, .medium))
+                .foregroundStyle(PublicColor.detail)
+        }
+        .padding(secondary ? 5 : 8)
+        .frame(width: size, height: size)
+        .publicSurface(secondary ? EventsStyle.secondarySocket : EventsStyle.boosterSocket)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct DropTitle: View {
+    let drop: EventsBoard.DoubleDrop
+    var secondary = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text("2×")
+                .publicText(secondary ? EventsStyle.secondaryDrop : EventsStyle.boosterDrop,
+                            color: drop.isActive ? EventsStyle.activeDrop : PublicColor.muted)
+                .fixedSize()
             Text(drop.name)
                 .publicText(secondary ? PublicType.rowTitle : EventsStyle.boosterTitle,
                             color: secondary ? PublicColor.figureDim : PublicColor.text)
@@ -98,7 +113,7 @@ struct DoubleDropCard<Footer: View>: View {
             VStack(spacing: 0) {
                 VStack(spacing: 14) {
                     HStack(spacing: 14) {
-                        badge
+                        DropBadge(drop: drop)
                         ViewThatFits(in: .horizontal) {
                             row(parts, style: EventsStyle.boosterFigure)
                             row(parts, style: EventsStyle.railFigure)
@@ -140,13 +155,5 @@ struct DoubleDropCard<Footer: View>: View {
                 Text(drop.bounty).publicText(PublicType.detail).publicLineLimit()
             }
         }
-    }
-
-    private var badge: some View {
-        Text("2×")
-            .publicText(EventsStyle.boosterDrop, color: drop.isActive ? EventsStyle.activeDrop : EventsStyle.faint)
-            .publicGlow(drop.isActive ? Color(rgba: 0x39D35399) : .clear, radius: 4)
-            .frame(width: 64, height: 64)
-            .publicSurface(EventsStyle.boosterSocket)
     }
 }

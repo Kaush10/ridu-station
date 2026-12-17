@@ -37,7 +37,7 @@ enum EventsStyle {
     static let bundleFigure = PublicTextStyle(30, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
     static let bundleUnit = PublicTextStyle(13, .medium, color: PublicColor.detail, maxScale: 1.2)
     static let railFigure = PublicTextStyle(18, .bold, expanded: true, tabular: true, maxScale: 1.2)
-    static let boosterDrop = PublicTextStyle(26, .bold, expanded: true, tracking: -0.03, maxScale: 1.15)
+    static let boosterDrop = PublicTextStyle(17, .bold, expanded: true, tracking: -0.03, maxScale: 1.15)
     static let boosterTitle = PublicTextStyle(17, .semibold, maxScale: 1.3)
     static let boosterFigure = PublicTextStyle(24, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
     static let secondaryDrop = PublicTextStyle(15, .bold, expanded: true, tracking: -0.03, maxScale: 1.2)
@@ -69,8 +69,6 @@ enum EventsStyle {
     static let hairline = Color(rgba: 0xFFFFFF0A)
     static let separator = Color(rgba: 0xFFFFFF0D)
     static let foldTint = Color(rgba: 0xFFFFFF05)
-    static let secondaryDropInk = Color(hex: 0x5A5D63)
-    static let dropSocket = PublicSurface.metalKey(shape: .rounded(12))
 
     static let caughtUpSlab = PublicSurface.slab(shape: .continuous(26))
 

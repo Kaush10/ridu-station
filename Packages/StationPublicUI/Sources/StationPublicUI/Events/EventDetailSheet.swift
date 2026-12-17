@@ -221,7 +221,7 @@ struct EventRewards: View {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
                               alignment: .leading, spacing: 8) {
                         ForEach(Array(rewards.enumerated()), id: \.offset) { _, reward in
-                            EventRewardTile(tile: EventRewardTile.Tile(reward, catalog: catalog), remoteArt: remoteArt)
+                            EventRewardTile(tile: EventReward(reward, catalog: catalog), remoteArt: remoteArt)
                         }
                     }
                 }
@@ -231,42 +231,7 @@ struct EventRewards: View {
 }
 
 struct EventRewardTile: View {
-    struct Tile: Hashable {
-        let name: String
-        let kind: String
-        let art: EventsArt
-
-        init(_ reward: String, catalog: PublicCatalog) {
-            let titlePrefix = "event title "
-            if reward.lowercased().hasPrefix(titlePrefix) {
-                name = String(reward.dropFirst(titlePrefix.count))
-                kind = "Event title"
-                art = .none
-            } else if let bangboo = catalog.bangboos.first(where: { $0.name.caseInsensitiveCompare(reward) == .orderedSame }) {
-                name = bangboo.name
-                kind = "Bangboo"
-                art = bangboo.portrait.map(EventsArt.reward) ?? .none
-            } else if let agent = catalog.agent(named: reward) {
-                name = agent.name
-                kind = "Agent"
-                art = .reward(agent.portrait)
-            } else if let engine = catalog.wEngines.first(where: { $0.name.caseInsensitiveCompare(reward) == .orderedSame }) {
-                name = engine.name
-                kind = "W-Engine"
-                art = .reward(engine.icon)
-            } else if reward.hasSuffix(" Pass") {
-                name = String(reward.dropLast(" Pass".count))
-                kind = "Pass"
-                art = .none
-            } else {
-                name = reward
-                kind = "Missions"
-                art = reward.contains("Polychrome") ? .polychrome : .none
-            }
-        }
-    }
-
-    let tile: Tile
+    let tile: EventReward
     var remoteArt = true
 
     var body: some View {
@@ -274,11 +239,12 @@ struct EventRewardTile: View {
             EventsScreenArt(art: tile.art, radius: 10, remoteArt: remoteArt)
                 .frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 0) {
-                Text(tile.name).publicText(EventsStyle.rewardName).lineLimit(1).minimumScaleFactor(0.85)
-                Text(tile.kind).publicText(PublicTextStyle(12, color: PublicColor.muted)).lineLimit(1)
+                Text(tile.name).publicText(EventsStyle.rewardName).lineLimit(2).minimumScaleFactor(0.85)
+                Text(tile.kind).publicText(PublicTextStyle(12, color: PublicColor.muted)).lineLimit(1).minimumScaleFactor(0.85)
             }
             Spacer(minLength: 0)
         }
+        .frame(maxHeight: .infinity)
         .padding(8)
         .publicSurface(.drawerTile(radius: 14))
         .accessibilityElement(children: .combine)

@@ -52,10 +52,12 @@ struct EventsWordsTests {
         ])
         #expect(board.toClaim.map { EventsFormat.remaining($0.ends.timeIntervalSince(now)) }.map { $0.value + $0.unit }
             == ["4d", "34d", "34d", "34d"])
+        let currency = EventReward("Polychromes", catalog: .bundled).art
+        #expect(currency != .none)
         #expect(board.toClaim.map { EventsArt($0, catalog: PublicCatalog.bundled) } == [
             .cover(URL(string: "https://covers.stationpublic.invalid/all-new-program.png")!),
             .cover(URL(string: "https://covers.stationpublic.invalid/lost-in-a-theatrical-dream.png")!),
-            .polychrome, .polychrome,
+            currency, currency,
         ])
     }
 
@@ -173,9 +175,46 @@ struct EventsWordsTests {
         #expect(event.name == "Lost in a Theatrical Dream")
         #expect(countdown(event.ends.timeIntervalSince(now)) == "34d 17h")
         #expect(format.weekdayDay(event.ends) == "Fri Jan 8")
-        let tiles = event.rewards.map { EventRewardTile.Tile($0, catalog: PublicCatalog.bundled) }
+        let tiles = event.rewards.map { EventReward($0, catalog: PublicCatalog.bundled) }
         #expect(tiles.map(\.name) == ["Pom-Pom", "Hamster Cage", "Polychromes", "The Hunt Begins"])
-        #expect(tiles.map(\.kind) == ["Bangboo", "Pass", "Missions", "Event title"])
+        #expect(tiles.map(\.kind) == ["Bangboo", "Pass", "Currency", "Event title"])
+    }
+
+    @Test func resolvesTheActualActivityFeedRewards() throws {
+        let events = PublicEventsFeedClient.bundled.events
+        for label in Set(events.flatMap(\.rewards)) {
+            let reward = EventReward(label, catalog: .bundled)
+            #expect(reward.art != .none, "Missing reward art for \(label)")
+        }
+        let dream = try #require(events.first { $0.name == "Lost in a Theatrical Dream" })
+        let tiles = dream.rewards.map { EventReward($0, catalog: .bundled) }
+        #expect(tiles.map(\.name) == ["Pom-Pom", "Hamster Cage", "The Hunt Begins", "Polychromes", "Upgrade materials"])
+        #expect(Set(tiles.map(\.art)).count == tiles.count)
+        let pass = try #require(CodexArtwork.materialIcon(named: "Hamster Cage Pass"))
+        #expect(pass.host() == "act-webstatic.hoyoverse.com")
+        #expect(tiles[1].art == .reward(pass))
+    }
+
+    @Test func distinguishesAgentAndBangbooWithTheSameName() throws {
+        let robin = try #require(PublicCatalog.bundled.agent(named: "Robin"))
+        let agent = EventReward("limited S-Rank Agent Robin", catalog: .bundled)
+        let bangboo = EventReward("Bangboo Robin", catalog: .bundled)
+        #expect(agent.art == .reward(robin.circleIcon))
+        #expect(bangboo.kind == "Bangboo")
+        #expect(bangboo.art != .none && bangboo.art != agent.art)
+    }
+
+    @Test func quantitiesAndPluralsDoNotChangeTheItemIcon() {
+        for (name, counted) in [("Master Tape", "10 Master Tapes"), ("Polychrome", "Polychrome ×1,600"),
+                                ("Hi-Fi Master Copy", "Hi-Fi Master Copies"), ("Denny", "Dennies"),
+                                ("Senior Investigator Log", "Senior Investigator Logs")] {
+            let icon = EventReward(name, catalog: .bundled).art
+            #expect(icon != .none)
+            #expect(EventReward(counted, catalog: .bundled).art == icon)
+        }
+        #expect(EventReward("10 Master Tapes", catalog: .bundled).kind == "Signal Search ×10")
+        #expect(EventReward("two-piece set Drive Disc Yunkui Tales", catalog: .bundled).kind == "Drive Disc ×2")
+        #expect(EventReward("Unknown item", catalog: .bundled).art == .none)
     }
 
     @Test func countdownsKeepTwoUnitsRoundedDown() {

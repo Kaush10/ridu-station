@@ -6,7 +6,6 @@ import SwiftUI
 enum EventsArt: Hashable {
     case cover(URL)
     case reward(URL)
-    case polychrome
     case none
 
     init(_ event: PublicEventRow, catalog: PublicCatalog, companion: PublicCompanionState = PublicCompanionState(),
@@ -19,10 +18,12 @@ enum EventsArt: Hashable {
             self = .cover(cover)
             return
         }
-        let rewardArt = Self.reward(event.rewards, catalog: catalog)
-        if rewardArt != .none {
-            self = rewardArt
-            return
+        for reward in event.rewards {
+            let art = EventReward(reward, catalog: catalog, forCover: true).art
+            if art != .none {
+                self = art
+                return
+            }
         }
         if let fallbackCover, EventArtwork.isStatic(fallbackCover) {
             self = .cover(fallbackCover)
@@ -37,21 +38,11 @@ enum EventsArt: Hashable {
         case .areaPatrol, .routineCleanup: "9/98/Icon_Map_Routine_Cleanup.png"
         case .combatSimulation: "2/29/Icon_Map_Combat_Simulation.png"
         }
-        return URL(string: "https://static.wikia.nocookie.net/zenless-zone-zero/images/\(path)/revision/latest")
+        return wikiIcon(path)
     }
 
-    static func reward(_ rewards: [String], catalog: PublicCatalog) -> EventsArt {
-        for reward in rewards {
-            if let url = art(named: reward, catalog: catalog) { return .reward(url) }
-        }
-        return rewards.contains { $0.contains("Polychrome") } ? .polychrome : .none
-    }
-
-    static func art(named name: String, catalog: PublicCatalog) -> URL? {
-        let same = { (other: String) in other.caseInsensitiveCompare(name) == .orderedSame }
-        if let bangboo = catalog.bangboos.first(where: { same($0.name) }), let portrait = bangboo.portrait { return portrait }
-        if let agent = catalog.agent(named: name) { return agent.portrait }
-        return catalog.wEngines.first { same($0.name) }?.icon
+    static func wikiIcon(_ path: String) -> URL? {
+        URL(string: "https://static.wikia.nocookie.net/zenless-zone-zero/images/\(path)/revision/latest")
     }
 
     static func version(_ board: EventsBoard, companion: PublicCompanionState = PublicCompanionState()) -> URL? {
@@ -102,8 +93,6 @@ struct EventsScreenArt: View {
             fitted(share: 34 / 44) {
                 PublicRemoteImage(remoteArt ? url : nil, fit: true) { EventsArtMissingMarker() }
             }
-        case .polychrome:
-            fitted(share: 30 / 44) { PolychromeGlyph() }
         case .none:
             EventsArtMissingMarker()
         }
