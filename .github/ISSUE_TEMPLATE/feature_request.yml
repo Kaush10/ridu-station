@@ -1,19 +1,19 @@
 name: Feature request
-description: Suggest an idea that would make Ridu Station more useful.
+description: Suggest an idea for Ridu Station.
 labels: [enhancement]
 body:
   - type: textarea
     id: goal
     attributes:
       label: What are you trying to do?
-      description: Describe the moment in the game or app where you wished for this.
+      description: The moment in the game or app where you wanted this.
     validations:
       required: true
   - type: textarea
     id: idea
     attributes:
       label: What would help?
-      description: Your idea for how it could work. Sketches and screenshots are welcome.
+      description: How it could work. Sketches are welcome. Leave UIDs and account details out of screenshots.
     validations:
       required: true
   - type: textarea

@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0c0e" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Help with Ridu Station: guest mode, linking HoYoLAB, the Apple Watch app, and reporting a bug.">
+  <meta name="description" content="Help with Ridu Station: guest mode, HoYoLAB, widgets, Live Activities, the Apple Watch app, purchases and bug reports.">
   <meta name="referrer" content="no-referrer">
   <title>Support · Ridu Station</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0c0e'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%231fdc4a'/%3E%3C/svg%3E">
@@ -33,7 +33,7 @@
     <article class="wrap prose">
       <p class="eyebrow"><span>Support</span></p>
       <h1 class="page-title">How can we help?</h1>
-      <p class="lede">Answers to common questions about guest mode, HoYoLAB, and the Apple Watch. If something's still wrong, report it on GitHub.</p>
+      <p class="lede">Answers about guest mode, HoYoLAB, widgets, the Apple Watch and purchases. If something's still wrong, report it on GitHub.</p>
 
       <h2>What can I do as a guest?</h2>
       <p>Open the app and use <strong>Menu</strong> to browse Events, search the Codex, or create a plan in Pulls. You can copy available redemption codes as a guest. Redeeming a code in the app, claiming a daily check-in, and reading your live Battery Charge or personal endgame results require a linked HoYoLAB session.</p>
@@ -42,18 +42,31 @@
       <h2>How do I bring in my pulls?</h2>
       <p>On PC, export your Zenless Zone Zero records from a compatible tracker as <strong>UIGF v4 JSON</strong>. A HoYoLAB stats page or share image cannot be used as a history export.</p>
       <p>If you use <strong>Starward 0.19.5 on Windows</strong>, open <strong>Signal Search Records</strong>. Check that your latest pulls appear there. If needed, choose <strong>Update Records</strong> first. Then choose <strong>Setting → Import &amp; Export → UIGF v4.2</strong>. On the <strong>Export</strong> tab, select the row for your Zenless Zone Zero account and click <strong>Export</strong>. Skip the older generic JSON button, which saves a different format. Starward is a separate app with no affiliation to Ridu Station.</p>
-      <p>To check the file, open it in a text editor on your PC. The right one has a version starting with <code>v4.</code> and a section named <code>nap</code>, which holds Zenless Zone Zero pulls. If Ridu Station says the file can’t be read or isn’t in the UIGF v4 format, go back and export it as UIGF v4.</p>
-      <p>Save the file to iCloud Drive, or another private location you can open in <strong>Files</strong> on your iPhone. It contains your UID and pull history, so don’t post it or attach it to a bug report. Ridu Station reads it on your iPhone and does not upload it.</p>
+      <p>To check the file, open it in a text editor on your PC. The right one has a version starting with <code>v4.</code> and a section named <code>nap</code>, which holds Zenless Zone Zero pulls. If Ridu Station says the file can't be read or isn't in the UIGF v4 format, go back and export it as UIGF v4.</p>
+      <p>Save the file to iCloud Drive, or another private location you can open in <strong>Files</strong> on your iPhone. It contains your UID and pull history, so don't post it or attach it to a bug report. Ridu Station reads it on your iPhone and does not upload it.</p>
       <p>Open <strong>Pulls → History → Import history</strong> and tap <strong>Choose UIGF file</strong>. If you already have history, use the menu in the top corner. Check the UID ending and new pull counts before saving. Saving adds missing records to History and leaves Plan unchanged.</p>
-      <p>Files must include each pull’s ID, name, rank and time. The supported channels are Exclusive, W-Engine, Stable and Bangboo. The review shows how many rerun pulls are excluded because those channels track pity separately. Other unknown channels stop the import.</p>
+      <p>Files must include each pull's ID, name, rank and time. The supported channels are Exclusive, W-Engine, Stable and Bangboo. The review shows how many rerun pulls are excluded because those channels track pity separately. Other unknown channels stop the import.</p>
 
       <h2>How do I link or disconnect HoYoLAB?</h2>
       <p>Open Account from the profile header in <strong>Menu</strong>. On a fresh install, tap <strong>Sign in with HoYoLAB</strong>. If you already added a showcase, use the HoYoLAB row under <strong>Sources</strong>. Complete sign-in on HoYoLAB's page. If prompted, choose your Zenless Zone Zero profile.</p>
       <p>HoYoLAB handles your password and verification. Ridu Station saves the session cookies in the iPhone Keychain and uses them to request your records directly. To disconnect, open Account, tap <strong>Sign out of HoYoLAB</strong>, and confirm. Your saved records stay on the phone.</p>
 
+      <h2>How do I set up a widget?</h2>
+      <p>Hold the Home Screen, then tap <strong>Edit → Add Widget → Ridu Station</strong>. Choose <strong>Station</strong> for Battery Charge and daily rituals, or <strong>Endgame</strong> for Deadly Assault and Shiyu Defense. For the Lock Screen, hold it, tap <strong>Customize</strong>, then tap below the clock.</p>
+      <p>To add your own art, open <strong>Settings → Saved presets</strong> and tap <strong>New Preset</strong>. Then hold the widget, tap <strong>Edit Widget</strong>, and choose your Proxy and the preset.</p>
+      <p>If a widget from an older version went blank, remove it and add Station or Endgame.</p>
+
+      <h2>Why isn't my Live Activity showing?</h2>
+      <p>Live Activities need a linked profile. Battery appears within four hours of full. Endgame appears in the last 24 hours of a cycle you haven't finished. One shows at a time, and Battery goes first. If you swipe one away, it stays away until the next one is due.</p>
+      <p>Check that Battery and Endgame are on under <strong>Settings → Live Activities</strong>, and that iOS Settings allows Live Activities for Ridu Station.</p>
+
       <h2>Why is my Apple Watch missing a reading?</h2>
-      <p>Install the companion on your paired Watch. With both devices connected, open Ridu Station on iPhone, then open it on the Watch. The Watch uses the most recent snapshot it received. For a missing Battery Charge or daily task, check that the selected Proxy has a current reading on iPhone.</p>
-      <p>Use the Digital Crown to move between Today, Weeklies, and Timers. Add <strong>Battery</strong> to a compatible watch face or <strong>Station</strong> to the Smart Stack. If check-in asks for verification, complete it on iPhone.</p>
+      <p>Install the companion on your paired Watch. With both devices connected, open Ridu Station on iPhone, then open it on the Watch. You can also tap <strong>Sync</strong> under <strong>Settings → Apple Watch</strong>. The Watch shows the last snapshot it received, so check that the selected Proxy has a current reading on iPhone.</p>
+      <p>Turn the Digital Crown to move between Today, Weeklies and Endgame. Add <strong>Battery</strong> or <strong>Endgame</strong> to a compatible watch face, and <strong>Station</strong> to the Smart Stack. If check-in asks for verification, complete it on iPhone.</p>
+
+      <h2>What do purchases unlock?</h2>
+      <p>Only looks. Every feature is free. App Icons, Widget Frames, Share Card Skins and Watch Finishes are one-time purchases, and the Craft Pass unlocks all four. An earlier icon purchase counts toward the pass.</p>
+      <p>On a new iPhone, open <strong>Settings → Craft Pass</strong> and tap <strong>Restore Purchases</strong>. Use the Apple Account you bought with. Apple handles refunds at <a href="https://reportaproblem.apple.com">reportaproblem.apple.com</a>.</p>
 
       <h2>How do I report a bug?</h2>
       <p>Include the app version, your iOS or watchOS version, the steps you took, and what happened. Say whether you were browsing as a guest or using a linked profile. Reports are public. Remove UIDs and account details from screenshots. Keep passwords, cookies, backups, and Signal Search links out of the report. <a href="https://github.com/Kaush10/ridu-station/issues/new/choose">Report a Ridu Station issue</a>.</p>

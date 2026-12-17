@@ -1,16 +1,16 @@
 name: Bug report
-description: Something in Ridu Station doesn't work the way it should.
+description: Something in Ridu Station doesn't work.
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report this. Issues are public, so leave UIDs, account details, cookies, backups, and Signal Search links out of the text and screenshots.
+        Issues are public. Leave UIDs, account details, cookies, backups and Signal Search links out of the text and screenshots.
   - type: textarea
     id: what-happened
     attributes:
       label: What happened?
-      description: Tell us what you saw and what you expected instead.
+      description: What you saw, and what you expected instead.
     validations:
       required: true
   - type: textarea
@@ -35,8 +35,10 @@ body:
         - Codex
         - Pulls
         - Account and HoYoLAB sign-in
-        - Widgets or Live Activity
+        - Widgets or Widget Studio
+        - Live Activities
         - Apple Watch
+        - Ridu Store or purchases
         - Something else
     validations:
       required: true
