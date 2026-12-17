@@ -307,7 +307,7 @@ private struct CheckInSpine: View, Equatable {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
         .frame(height: 74)
-        .background { (selected ? Self.satin : Self.spine).direct }
+        .background(selected ? PublicColor.text : PublicColor.unlit, in: .rect(cornerRadius: 10))
         .padding(.horizontal, 2)
         .contentShape(.rect)
     }
@@ -323,13 +323,13 @@ private struct CheckInSpine: View, Equatable {
                 Image(systemName: "minus").fixedPublicFont(.symbol(12, .bold))
                     .foregroundStyle(selected ? PublicColor.onLit : PublicColor.muted)
             } else {
-                (day.isToday ? LipTone.amber : LipTone.unlit).lamp.direct.frame(width: 14, height: 3)
+                Capsule()
+                    .fill(day.isToday ? PublicColor.amber : PublicColor.ground.opacity(selected ? 0.22 : 0.75))
+                    .strokeBorder(PublicColor.black.opacity(0.65), lineWidth: 0.5)
+                    .frame(width: 14, height: 4)
             }
         }
         .frame(height: 13)
         .animation(reduceMotion ? PublicMotion.light : PublicMotion.checkMorph, value: day.isSigned)
     }
-
-    private static let satin = PublicSurface.litKey(shape: .rounded(10))
-    private static let spine = PublicSurface.metalKey(shape: .rounded(10))
 }

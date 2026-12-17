@@ -33,58 +33,102 @@ struct TodayBroadcastDeckTests {
         var inputs = PublicInputs(now: america(12, 4, 9, 0),
                                   events: CatalogFeed(content: feed, origin: .bundled(fallbackFrom: nil)))
         let cover = try #require(feed.versionCover)
-        let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: TodayBoard(inputs).activeNow)
-        #expect(channels.first?.id == .version)
-        #expect(channels.first?.artwork == [cover])
+        let channels = TodayBroadcastChannel.channels(in: inputs)
+        guard case .version(let art) = channels.first?.picture else { Issue.record("Missing version"); return }
+        #expect(art == cover)
+        #expect(channels.first?.destination == nil)
 
         inputs.remoteArt = false
-        let offlineChannels = TodayBroadcastChannel.channels(in: inputs, activeNow: TodayBoard(inputs).activeNow)
-        #expect(offlineChannels.first?.artwork == [])
+        guard case .version(let offline) = TodayBroadcastChannel.channels(in: inputs).first?.picture else {
+            Issue.record("Missing offline version")
+            return
+        }
+        #expect(offline == nil)
     }
 
-    @Test func fullDeckUsesTheVersionTheFeaturedEventAndBothLimitedPortraits() async throws {
+    @Test func deckShowsVersionBothScoresAndCurrentAgents() async throws {
         var inputs = try await openScene(.today).inputs
         #expect(TodayAccountCards(in: inputs).pass?.projection.claimToday == .claimed)
         inputs.remoteArt = true
-        let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: TodayBoard(inputs).activeNow)
-
-        #expect(channels.map(\.id) == [.version, .featured, .banners])
-        #expect(channels.map(\.title) == ["The Finality of the Day", "Lost in a Theatrical Dream", "Lighter · Miyabi"])
-        #expect(channels[0].destination == .events)
-        #expect(channels[0].artwork.isEmpty)
-        #expect(channels[1].destination == .event("Lost in a Theatrical Dream@2026-12-02 15:00:00"))
-        #expect(channels[1].artwork.count == 1)
+        let channels = TodayBroadcastChannel.channels(in: inputs)
+        try #require(channels.map(\.id) == [.version, .endgame, .banners])
+        #expect(channels.map(\.destination) == [nil, .endgame, .events])
+        #expect(channels[0].title == "The Finality of the Day")
+        guard case .endgame(let scores) = channels[1].picture else { Issue.record("Missing endgame"); return }
+        #expect(scores.shiyuValue == "21,300")
+        #expect(scores.stars == 6)
+        #expect(scores.limit == 9)
+        #expect(channels[1].ends == assaultDeadline.closes)
+        guard case .banners(let signals) = channels[2].picture else { Issue.record("Missing banners"); return }
         #expect(channels[2].ends == america(12, 11, 23, 59, 59))
-        #expect(channels[2].artwork == [
-            try #require(inputs.catalog.agent(named: "Lighter")?.portrait),
-            try #require(inputs.catalog.agent(named: "Miyabi")?.portrait),
-        ])
+        #expect(channels[2].title == "Lighter · Miyabi")
+        #expect(signals.map(\.art) == ["Lighter", "Miyabi"].map { inputs.catalog.agent(named: $0)?.portrait })
     }
 
-    @Test func partialDeckRetainsOnlyChannelsWithLiveData() async throws {
+    @Test func completedCyclesStillCountDownAndShowAdversity() async throws {
         var inputs = try await openScene(.today).inputs
-        inputs.events = nil
-        var channels = TodayBroadcastChannel.channels(in: inputs, activeNow: TodayBoard(inputs).activeNow)
-
-        #expect(channels.map(\.id) == [.banners])
-        #expect(channels[0].title == "Lighter · Miyabi")
-        #expect(channels[0].artwork.isEmpty)
-
-        inputs.now = america(12, 12, 12, 0)
-        channels = TodayBroadcastChannel.channels(in: inputs, activeNow: TodayBoard(inputs).activeNow)
-        #expect(channels.map(\.title) == ["Sunbringer · Robin"])
+        let uid = try #require(inputs.uid)
+        let earlier = america(12, 5, 4, 0)
+        let later = america(12, 11, 4, 0)
+        let open = america(12, 1, 4, 0)
+        let cycle = AssaultCycle(id: 1023, opens: open, closes: later, stars: 9, score: 20_000, runs: [],
+                                 hasHard: true, hardChallenges: [.init(boss: "Boss", stars: 1, score: 12_004)])
+        inputs.archive.endgame.recordAssaultRead([cycle], for: uid, readAt: inputs.now)
+        let shiyu = ShiyuCycle(id: 62031, opens: open, closes: earlier,
+                               outcome: .cleared(rating: .sPlus, frontier: 7, score: 100_426))
+        inputs.archive.endgame.recordShiyuRead([shiyu], for: uid, readAt: inputs.now)
+        let channel = try #require(TodayBroadcastChannel.channels(in: inputs).first { $0.id == .endgame })
+        guard case .endgame(let scores) = channel.picture else { Issue.record("Missing endgame"); return }
+        #expect(channel.ends == earlier)
+        #expect(scores.shiyuValue == "100,426")
+        #expect(scores.adversity)
+        #expect(scores.stars == 1)
+        #expect(scores.limit == 3)
     }
 
-    @Test func coldStartNeedsNoAccountAndNeverFillsMissingSlots() async throws {
-        var inputs = try await openScene(.todayColdStart).inputs
-        let available = TodayBroadcastChannel.channels(in: inputs, activeNow: TodayBoard(inputs).activeNow)
-        #expect(inputs.account == .none)
-        #expect(available.map(\.id) == [.version, .featured, .banners])
+    @Test func phaseTwoReplacesOverlappingPatchLongAgentsAtServerStart() throws {
+        // The 3.4 feed keeps Sunbringer and Robin live through the launch of Kafka and Alice.
+        let banners = PublicBannersFeedClient.bundled
+        let start = america(1, 1, 12, 0, year: 2027)
+        let firstEnd = america(1, 12, 14, 59, 59, year: 2027)
+        let lastEnd = america(1, 21, 14, 59, 59, year: 2027)
+        var inputs = PublicInputs(now: start.addingTimeInterval(-1),
+                                  banners: CatalogFeed(content: banners, origin: .bundled(fallbackFrom: nil)))
+        #expect(TodayBroadcastChannel.channels(in: inputs).last?.title == "Sunbringer · Robin")
+        inputs.now = start
+        let channels = TodayBroadcastChannel.channels(in: inputs)
+        #expect(channels.map(\.id) == [.endgame, .banners])
+        #expect(channels.last?.title == "Kafka · Alice")
+        #expect(channels.last?.ends == firstEnd)
+        inputs.now = firstEnd
+        #expect(TodayBroadcastChannel.channels(in: inputs).last?.title == "Kafka")
+        #expect(TodayBroadcastChannel.channels(in: inputs).last?.ends == lastEnd)
+        inputs.now = lastEnd
+        #expect(TodayBroadcastChannel.channels(in: inputs).map(\.id) == [.endgame])
+    }
 
+    @Test func offlineBannerUsesNamesWithoutRequestingPortraits() async throws {
+        var inputs = try await openScene(.today).inputs
+        inputs.remoteArt = false
+        inputs.events = nil
+        let channels = TodayBroadcastChannel.channels(in: inputs)
+        guard case .banners(let signals) = channels.last?.picture else { Issue.record("Missing banners"); return }
+        #expect(signals.map(\.name) == ["Lighter", "Miyabi"])
+        #expect(signals.allSatisfy { $0.art == nil })
+    }
+
+    @Test func coldStartUsesPublicScheduleWithoutInventingResults() async throws {
+        var inputs = try await openScene(.todayColdStart).inputs
+        #expect(inputs.account == .none)
+        #expect(TodayBroadcastChannel.channels(in: inputs).map(\.id) == [.version, .endgame, .banners])
         inputs.events = nil
         inputs.banners = nil
-        let waiting = TodayBroadcastChannel.channels(in: inputs, activeNow: TodayBoard(inputs).activeNow)
-        #expect(waiting.isEmpty)
+        let waiting = TodayBroadcastChannel.channels(in: inputs)
+        #expect(waiting.map(\.id) == [.endgame])
+        guard case .endgame(let scores) = waiting.first?.picture else { Issue.record("Missing endgame"); return }
+        #expect(scores.shiyuValue == "—")
+        #expect(scores.stars == nil)
+        #expect(!scores.remoteArt)
     }
 }
 

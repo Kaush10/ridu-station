@@ -2,72 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-struct TodayBroadcastChannel: Identifiable {
-    enum ID: String {
-        case version = "CH 01"
-        case featured = "CH 02"
-        case banners = "CH 03"
-    }
-
-    enum Destination: Equatable {
-        case event(String)
-        case events
-    }
-
-    let id: ID
-    let label: String
-    let kicker: String
-    let title: String
-    let ends: Date
-    let artwork: [URL]
-    let destination: Destination
-
-    static func channels(in inputs: PublicInputs, activeNow: TodayBoard.ActiveNow) -> [Self] {
-        var channels: [Self] = []
-        var primaryID: String?
-        if let feed = inputs.events?.content, feed.versionWindow.status(at: inputs.now, on: inputs.region) == .active {
-            channels.append(Self(id: .version, label: "Version", kicker: "Version \(feed.version)", title: feed.versionName,
-                                 ends: feed.versionWindow.interval(on: inputs.region).end,
-                                 artwork: inputs.remoteArt ? [feed.versionCover].compactMap(\.self) : [], destination: .events))
-        } else if let primary = activeNow.rail.first {
-            channels.append(event(primary, id: .version, label: "Version", kicker: "Active event", remoteArt: inputs.remoteArt))
-            primaryID = primary.id
-        }
-        if let featured = activeNow.rail.first(where: { $0.id != primaryID }) {
-            channels.append(event(featured, id: .featured, label: EventsFormat.capsuleName(featured.name),
-                                  kicker: "Featured event", remoteArt: inputs.remoteArt))
-        }
-        if let banners = bannerChannel(in: inputs) {
-            channels.append(banners)
-        }
-        return channels
-    }
-
-    private static func event(_ event: PublicEventRow, id: ID, label: String, kicker: String, remoteArt: Bool) -> Self {
-        Self(id: id, label: label, kicker: kicker, title: event.name, ends: event.ends,
-             artwork: remoteArt ? [event.cover].compactMap(\.self) : [], destination: .event(event.id))
-    }
-
-    private static func bannerChannel(in inputs: PublicInputs) -> Self? {
-        let active = (inputs.banners?.content ?? []).filter { $0.window.status(at: inputs.now, on: inputs.region) == .active }
-        let exclusive = active.filter { $0.channel == .exclusive }
-        let banners = exclusive.isEmpty ? active : exclusive
-        guard let ends = banners.map({ $0.window.interval(on: inputs.region).end }).min() else { return nil }
-        let names = banners.flatMap(\.featuredS)
-        let titles = names.map { inputs.catalog.agent(named: $0)?.name ?? $0 }
-        let title = (titles.isEmpty ? banners.map(\.name) : titles).joined(separator: " · ")
-        let portraits = inputs.remoteArt ? names.compactMap { name in
-            inputs.catalog.agent(named: name)?.portrait
-                ?? inputs.catalog.wEngines.first { $0.name == name }?.icon
-        } : []
-        let artwork = portraits.reduce(into: [URL]()) { urls, portrait in
-            if urls.count < 2, !urls.contains(portrait) { urls.append(portrait) }
-        }
-        return Self(id: .banners, label: "Banners", kicker: "Limited banners", title: title,
-                    ends: ends, artwork: artwork, destination: .events)
-    }
-}
-
 struct TodayBroadcastBattery {
     let instrument: TodayBatteryInstrument
     let dailies: [TodayBoard.Bulb]
@@ -283,19 +217,22 @@ struct TodayBroadcastDeck: View {
                                 exit: TodayDeckCues.passScreenOut)
             }
             if let channel {
-                Button {
-                    screenTaps += 1
-                    switch channel.destination {
-                    case .event(let id): navigation.present(.event(id), on: .today)
-                    case .events: openURL(PublicLink.url(to: .events, scheme: linkScheme))
+                Group {
+                    if let destination = channel.destination {
+                        Button {
+                            screenTaps += 1
+                            openURL(PublicLink.url(to: destination, scheme: linkScheme))
+                        } label: {
+                            viewport(channel)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens \(destination.title)")
+                    } else {
+                        viewport(channel).accessibilityElement(children: .ignore)
                     }
-                } label: {
-                    viewport(channel)
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel("\(channel.kicker), \(channel.title)")
                 .accessibilityValue("\(TodayFormat.span(channel.ends.timeIntervalSince(now))) left")
-                .accessibilityHint(channel.destination == .events ? "Opens Events" : "Opens the event")
                 .todayPower(showing(.battery), enter: TodayDeckCues.crtOn, exit: TodayDeckCues.crtDown)
             }
             if let pass {
@@ -516,24 +453,22 @@ struct TodayBroadcastDeck: View {
 
     private func viewport(_ channel: TodayBroadcastChannel) -> some View {
         PublicColor.artGround
-            .overlay { artwork(for: channel) }
+            .overlay { TodayBroadcastArt(channel: channel, preview: false) }
             .overlay { channelFlicker }
-            .overlay(alignment: .top) {
-                LinearGradient(colors: [PublicColor.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 54)
-            }
-            .overlay(alignment: .bottom) {
-                LinearGradient(stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: PublicColor.black.opacity(0.65), location: 0.55),
-                    .init(color: PublicColor.black.opacity(0.92), location: 1),
-                ], startPoint: .top, endPoint: .bottom)
-                .frame(height: 124)
-            }
             .crtGlass(radius: 10, depth: .hero)
-            // A channel change cuts the on-screen text over in one frame, as a set does; animated, each title would
-            // crossfade inside the other's frame and clip.
-            .overlay { crtText(channel).transaction(value: channel.id) { $0.animation = nil } }
+            .overlay {
+                if channel.id == .version {
+                    crtText(channel)
+                } else {
+                    HStack(alignment: .top) {
+                        lamp
+                        Spacer()
+                        deadlinePill(ends: channel.ends).padding(5)
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                }
+            }
+            .transaction(value: channel.id) { $0.animation = nil }
             .frame(maxHeight: .infinity)
             .clipShape(.rect(cornerRadius: 10))
             .contentShape(.rect(cornerRadius: 10))
@@ -543,13 +478,7 @@ struct TodayBroadcastDeck: View {
     private func crtText(_ channel: TodayBroadcastChannel) -> some View {
         let on = showing(.battery)
         return VStack(alignment: .leading) {
-            Circle()
-                .fill(PublicColor.up)
-                .frame(width: 7, height: 7)
-                .publicCastShadow(PublicColor.up.opacity(0.7), radius: 3, shape: .capsule)
-                .publicCastShadow(PublicColor.onAirGlow, radius: 3, shape: .capsule)
-                .padding(.top, 16)
-                .padding(.leading, 14)
+            lamp
                 .todayStage(on, away: TodayDeckCues.crtTextAway, enter: TodayDeckCues.crtTextIn, exit: TodayDeckCues.crtTextOut)
 
             Spacer(minLength: 0)
@@ -576,14 +505,14 @@ struct TodayBroadcastDeck: View {
         }
     }
 
-    private func artwork(for channel: TodayBroadcastChannel) -> some View {
-        HStack(spacing: 1) {
-            ForEach(channel.artwork, id: \.self) { url in
-                PublicRemoteImage(url, focus: channel.id == .banners ? .top : .center)
-                    .frame(maxWidth: .infinity)
-            }
-        }
-        .background(PublicColor.black.opacity(channel.artwork.count > 1 ? 0.7 : 0))
+    private var lamp: some View {
+        Circle()
+            .fill(PublicColor.up)
+            .frame(width: 7, height: 7)
+            .publicCastShadow(PublicColor.up.opacity(0.7), radius: 3, shape: .capsule)
+            .publicCastShadow(PublicColor.onAirGlow, radius: 3, shape: .capsule)
+            .padding(.top, 16)
+            .padding(.leading, 14)
     }
 
     /// The event's deadline as the game's clock mark, in the heading's shading: yellow once only a few days are left.
@@ -652,7 +581,7 @@ struct TodayBroadcastDeck: View {
             // Art and the deadline pill, no caption: the tile takes the rail's whole height to show more of the event.
             // The selected tile's lift is its own layer that fades, so the frame's shadow never changes size mid-switch.
             PublicColor.artGround
-                .overlay { artwork(for: channel) }
+                .overlay { TodayBroadcastArt(channel: channel, preview: true) }
                 .overlay(alignment: .bottomTrailing) { deadlinePill(ends: channel.ends) }
                 .frame(maxWidth: .infinity)
                 .frame(height: TodayDeckLayout.railHeight)

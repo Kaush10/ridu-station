@@ -120,30 +120,34 @@ extension PublicInputs {
         return candidates.filter { $0.startsAt > now && !$0.stages.isEmpty }.min { $0.startsAt < $1.startsAt }
     }
 
+    var activeAssaultCycles: [AssaultCycle] {
+        guard let uid else { return [] }
+        return archive.endgame.assaultCycles(of: uid).map(\.cycle).filter { $0.opens <= now && now < $0.closes }
+    }
+
+    var activeShiyuCycles: [ShiyuCycle] {
+        guard let uid else { return [] }
+        return archive.endgame.shiyuCycles(of: uid).map(\.cycle).filter { $0.opens <= now && now < $0.closes }
+    }
+
+    var scheduledAssault: CatalogEndgame.Window? {
+        if let brief = activeAssaultBrief { return .init(opens: brief.startsAt, closes: brief.endsAt) }
+        return activeAssaultLineup.map { .init(opens: $0.opens, closes: $0.closes) }
+    }
+
     var openEndgame: [PublicEndgameDeadline] {
-        var assault: [PublicEndgameDeadline] = uid.map { uid in
-            archive.endgame.assaultCycles(of: uid).map(\.cycle)
-                .filter { $0.opens <= now && now < $0.closes }
-                .map { PublicEndgameDeadline(mode: .deadlyAssault(stars: $0.stars, score: $0.score), opens: $0.opens,
-                                             closes: $0.closes, isComplete: $0.stars >= AssaultCycle.maxStars) }
-        } ?? []
-        var shiyu: [PublicEndgameDeadline] = uid.map { uid in
-            archive.endgame.shiyuCycles(of: uid).map(\.cycle)
-                .filter { $0.opens <= now && now < $0.closes }
-                .map { cycle in
-                    PublicEndgameDeadline(mode: .shiyuDefense(cycle.outcome), opens: cycle.opens, closes: cycle.closes,
-                                          isComplete: cycle.outcome.rating == .sPlus)
-                }
-        } ?? []
+        var assault = activeAssaultCycles.map {
+            PublicEndgameDeadline(mode: .deadlyAssault(stars: $0.stars, score: $0.score), opens: $0.opens,
+                                  closes: $0.closes, isComplete: $0.stars >= AssaultCycle.maxStars)
+        }
+        var shiyu = activeShiyuCycles.map {
+            PublicEndgameDeadline(mode: .shiyuDefense($0.outcome), opens: $0.opens, closes: $0.closes,
+                                  isComplete: $0.outcome.rating == .sPlus)
+        }
         if !account.isLinked {
-            if assault.isEmpty {
-                if let brief = activeAssaultBrief {
-                    assault = [PublicEndgameDeadline(mode: .deadlyAssault(stars: 0, score: 0), opens: brief.startsAt,
-                                                     closes: brief.endsAt, isComplete: false, isTracked: false)]
-                } else if let lineup = activeAssaultLineup {
-                    assault = [PublicEndgameDeadline(mode: .deadlyAssault(stars: 0, score: 0), opens: lineup.opens,
-                                                     closes: lineup.closes, isComplete: false, isTracked: false)]
-                }
+            if assault.isEmpty, let window = scheduledAssault {
+                assault = [PublicEndgameDeadline(mode: .deadlyAssault(stars: 0, score: 0), opens: window.opens,
+                                                 closes: window.closes, isComplete: false, isTracked: false)]
             }
             if shiyu.isEmpty {
                 let window = catalog.endgame.shiyuWindow(at: now, on: region)

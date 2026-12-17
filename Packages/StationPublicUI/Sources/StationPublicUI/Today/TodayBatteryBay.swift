@@ -89,17 +89,17 @@ struct TodayBatteryBay: View {
         .accessibilityValue(accessibilityValue)
     }
 
-    /// NEXT +1 and its ticker while charging, BACKUP and its estimate at cap.
+    /// NEXT and its ticker while charging, BACKUP and its estimate at cap.
     @ViewBuilder private func fact(_ tone: PublicLampTone) -> some View {
         HStack(spacing: 8) {
             switch battery.instrument.battery.state {
             case .charging(let next, let full):
                 TodayLCDText("NEXT", size: 10, tracking: 0.14, ink: tone.ink.opacity(PublicInkLevel.label))
-                TodayLCDText("+1", size: 12, weight: .regular, tracking: 0.04, ink: tone.ink)
                 VisibleClock(.periodic(from: .now, by: 1), enabled: charged) {
-                    TodayLCDText(TodayFormat.chargeTicker(next: next, full: full, now: station.now()), size: 10,
-                                 tracking: 0.1, ink: tone.ink.opacity(PublicInkLevel.lit))
+                    let text = TodayFormat.chargeTicker(next: next, full: full, now: station.now())
+                    TodayLCDText(text, size: 10, tracking: 0.1, ink: tone.ink.opacity(PublicInkLevel.lit))
                         .contentTransition(.numericText(countsDown: true))
+                        .animation(PublicMotion.unlessReduced(PublicMotion.number, reduceMotion), value: text)
                 }
             case .capped:
                 TodayLCDText("BACKUP", size: 10, tracking: 0.14, ink: tone.ink.opacity(PublicInkLevel.label))

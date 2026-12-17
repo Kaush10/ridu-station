@@ -12,7 +12,7 @@ struct TodayScreen: View {
         let inputs = station.inputs
         let board = station.todayBoard
         let cards = TodayAccountCards(in: inputs)
-        let channels = TodayBroadcastChannel.channels(in: inputs, activeNow: board.activeNow)
+        let channels = TodayBroadcastChannel.channels(in: inputs)
         let codes = TodayCodesCard.resolve(board: board, inputs: inputs)
         let instrument = TodayBatteryInstrument(board, in: inputs)
         let broadcastBattery = instrument.map {
@@ -175,7 +175,7 @@ struct TodayFirstScreen: Equatable {
 
     init(board: TodayBoard, cards: TodayAccountCards, inputs: PublicInputs, ready: Bool) {
         self.init(board: board, cards: cards,
-                  channels: TodayBroadcastChannel.channels(in: inputs, activeNow: board.activeNow),
+                  channels: TodayBroadcastChannel.channels(in: inputs),
                   codes: TodayCodesCard.resolve(board: board, inputs: inputs), inputs: inputs, ready: ready)
     }
 
