@@ -6,9 +6,14 @@ struct WatchToday: View {
     let snapshot: WatchStationSnapshot
     let date: Date
     let claim: WatchStationState.Claim
-    let finish: WatchFinish
-    let choose: () -> Void
     let checkIn: () -> Void
+    #if RIDU_PAID_PASS
+    @AppStorage("station.watch.finish") private var picked = WatchFinish.stock
+    @State private var showingFinishes = false
+    private var finish: WatchFinish { snapshot.finishesUnlocked == true ? picked : .stock }
+    #else
+    private let finish = WatchFinish.stock
+    #endif
 
     var body: some View {
         VStack(spacing: 6) {
@@ -24,7 +29,7 @@ struct WatchToday: View {
                     if let time = glance.fullTime { Text("Full at \(time)") }
                 } else if let today = snapshot.dailies, today.isCurrent(at: date), today.checkInSignedToday == true,
                           finish == .stock, let data = snapshot.checkedInArt, let image = Self.art(data) {
-                    Button(action: choose) {
+                    gauge(glance) {
                         ZStack(alignment: .leading) {
                             GeometryReader { proxy in
                                 Image(decorative: image, scale: 1).resizable().scaledToFill()
@@ -37,14 +42,13 @@ struct WatchToday: View {
                                 BayBars(fractions: glance.fractions, tint: glance.tone.color)
                             }.padding(10)
                         }.frame(height: 114).clipShape(.rect(cornerRadius: WatchRadius.well))
-                    }.buttonStyle(.plain).accessibilityLabel(glance.accessibilityLabel).accessibilityHint("Choose finish")
+                    }
                     Label("Checked In", systemImage: "checkmark.seal").foregroundStyle(WatchColor.phosphor)
                     if let bonus = snapshot.bonus(at: date) {
                         Text("2× " + bonus.title).foregroundStyle(WatchColor.lime)
                     } else if let days = today.interKnotDaysLeft { Text("Inter-Knot Pass · \(days)d") }
                 } else {
-                    Button(action: choose) { WatchGauge(glance: glance, finish: finish) }
-                        .buttonStyle(.plain).accessibilityLabel(glance.accessibilityLabel).accessibilityHint("Choose finish")
+                    gauge(glance) { WatchGauge(glance: glance, finish: finish) }
                     if let today = snapshot.dailies, today.isCurrent(at: date) {
                         rituals(today)
                         if let bonus = snapshot.bonus(at: date) {
@@ -81,6 +85,26 @@ struct WatchToday: View {
                 }
             } else { Text("Open Ridu on iPhone") }
         }.font(WatchType.caption).lineLimit(1).minimumScaleFactor(0.7)
+        #if RIDU_PAID_PASS
+        .sheet(isPresented: $showingFinishes) {
+            NavigationStack {
+                ScrollView {
+                    WatchFinishPicker(picked: $picked, unlocked: snapshot.finishesUnlocked == true)
+                }
+                .scrollIndicators(.hidden)
+                .navigationTitle("Finishes")
+            }
+        }
+        #endif
+    }
+
+    @ViewBuilder private func gauge(_ glance: BatteryGlance, @ViewBuilder content: () -> some View) -> some View {
+        #if RIDU_PAID_PASS
+        Button { showingFinishes = true } label: { content() }
+            .buttonStyle(.plain).accessibilityLabel(glance.accessibilityLabel).accessibilityHint("Choose finish")
+        #else
+        content().accessibilityElement(children: .ignore).accessibilityLabel(glance.accessibilityLabel)
+        #endif
     }
 
     private static func art(_ data: Data) -> CGImage? {
@@ -102,6 +126,7 @@ struct WatchToday: View {
     }
 }
 
+#if RIDU_PAID_PASS
 struct WatchFinishPicker: View {
     @Binding var picked: WatchFinish
     let unlocked: Bool
@@ -130,3 +155,4 @@ struct WatchFinishPicker: View {
         }
     }
 }
+#endif

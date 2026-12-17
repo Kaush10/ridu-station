@@ -3,6 +3,7 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+#if RIDU_PAID_PASS
 struct CraftRow<Trailing: View>: View {
     let symbol: String
     let title: String
@@ -98,6 +99,7 @@ nonisolated private struct TicketOutline: Shape {
         return path
     }
 }
+#endif
 
 struct CropSlider: View {
     @Binding var zoom: Double

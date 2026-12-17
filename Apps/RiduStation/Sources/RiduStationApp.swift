@@ -57,10 +57,12 @@ struct RiduStationApp: App {
         _ = StationMetricKitCollector.shared
         station = Self.launchStation
         Self.backgroundRefresh.register()
+        #if RIDU_PAID_PASS
         #if DEBUG && RIDU_LOCAL_ICONS
         StationIconStore.enableLocalIconPreview()
         #endif
         StationIconStore.start()
+        #endif
         #if DEBUG
         if let scene = Self.fixtureScene {
             let link = StationStateFixture.current?.link
@@ -108,9 +110,11 @@ struct RiduStationApp: App {
             #if DEBUG
             .overlay(alignment: .topTrailing) { perfHUD }
             #endif
+            #if RIDU_PAID_PASS
             .task(id: scenePhase) {
                 if scenePhase == .active { await StationIconStore.becameActive() }
             }
+            #endif
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
                 await Task { await station.start() }.value

@@ -154,7 +154,8 @@ public struct PublicBoundary: Sendable {
         condition.replace(/([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)/) { call in
             Self.conditionFunctions.contains(String(call.1)) ? "" : String(call.0)
         }
-        flags += condition.matches(of: /[A-Za-z_][A-Za-z0-9_]*/).map { String($0.output) }.filter { $0 != "DEBUG" }
+        flags += condition.matches(of: /[A-Za-z_][A-Za-z0-9_]*/).map { String($0.output) }
+            .filter { $0 != "DEBUG" && $0 != "RIDU_PAID_PASS" }
         return flags
     }
 

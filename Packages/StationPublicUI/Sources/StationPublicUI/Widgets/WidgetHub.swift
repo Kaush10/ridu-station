@@ -50,6 +50,16 @@ struct WatchSettings: View {
     }
 }
 
+private extension StationPreset {
+    @MainActor var forDisplay: StationPreset {
+        #if RIDU_PAID_PASS
+        resolved(for: StationIconStore.shared.craft)
+        #else
+        resolved(for: StationCraft(verified: []))
+        #endif
+    }
+}
+
 struct WidgetHub: View {
     @Environment(PublicStation.self) private var station
     @State private var presets: [StationPreset] = []
@@ -86,7 +96,7 @@ struct WidgetHub: View {
             ForEach(presets) { preset in
                 SettingsWell {
                     HStack(spacing: 14) {
-                        WidgetPreview(preset: preset.resolved(for: StationIconStore.shared.craft),
+                        WidgetPreview(preset: preset.forDisplay,
                                       image: library.image(for: preset)).frame(width: 112)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(preset.name).publicText(PublicType.rowTitle)
@@ -95,7 +105,7 @@ struct WidgetHub: View {
                         Spacer(minLength: 0)
                     }.padding(.vertical, 9)
                     HStack {
-                        Button { editor = preset } label: { Label("Edit", systemImage: "pencil") }
+                        Button { editor = preset.forDisplay } label: { Label("Edit", systemImage: "pencil") }
                         Spacer()
                         Button { duplicate(preset) } label: { Label("Duplicate", systemImage: "square.on.square") }
                         Spacer()
@@ -128,7 +138,7 @@ struct WidgetHub: View {
     private func reload() { presets = library.presets.filter { $0.uid == station.inputs.uid } }
 
     private func duplicate(_ preset: StationPreset) {
-        var copy = preset
+        var copy = preset.forDisplay
         copy.id = UUID()
         copy.name += " · Copy"
         do { try library.save(copy, image: library.image(for: preset)); reload() } catch { failed = true }
@@ -169,17 +179,19 @@ struct WidgetHandoff: View {
                 HStack(alignment: .top, spacing: 34) {
                     if let preset {
                         VStack {
-                            WidgetPreview(preset: preset.resolved(for: StationIconStore.shared.craft), image: library.image(for: preset),
+                            WidgetPreview(preset: preset.forDisplay, image: library.image(for: preset),
                                           size: home ? .small : .rectangular).frame(width: 170)
                             if home { Text("Ridu Station").dial(12) }
                         }
                     }
+                    #if RIDU_PAID_PASS
                     if home, let icon = StationIcon.collection.first(where: { $0.alternateName == UIApplication.shared.alternateIconName }) {
                         VStack {
                             StationIconArt(icon: icon, side: 62, dark: false)
                             Text("Ridu Station").dial(12)
                         }
                     }
+                    #endif
                 }
             }.frame(height: 250).clipShape(.rect(cornerRadius: PublicRadius.slab))
             if let preset {

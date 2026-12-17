@@ -253,13 +253,17 @@ def code(line):
     return line.split('//', 1)[0]
 
 
-def is_debug_only(condition):
-    """True when `DEBUG` is a required conjunct of a Swift `#if` / `#elseif` condition."""
+def requires_flag(condition, flag):
+    """Recognize a required flag in a Swift #if / #elseif conjunction."""
     expr = code(condition).strip()
-    if '||' in expr:
+    if '||' in expr or re.search(r'!\s*\(', expr):
         return False
     terms = [term.strip().strip('()') for term in expr.split('&&')]
-    return any(term == 'DEBUG' for term in terms)
+    return flag in terms
+
+
+def is_debug_only(condition):
+    return requires_flag(condition, 'DEBUG')
 
 
 def is_ceremony_lab_gate(filename, condition):
@@ -289,7 +293,7 @@ def closing_delimiter(source, start, delimiters):
     return None
 
 
-def scan_swift(text):
+def scan_swift(text, *, keep_strings=False):
     chunks = []
     style_comments = {}
     start = 0
@@ -302,7 +306,8 @@ def scan_swift(text):
             line = text.count("\n", 0, match.start()) + 1
             style_comments[line] = match[0]
         chunks.append(text[start:match.start()])
-        chunks.append(blank_noncode(text[match.start():end]))
+        token = text[match.start():end]
+        chunks.append(token if keep_strings and not token.startswith('/') else blank_noncode(token))
         start = end
     chunks.append(text[start:])
     return "".join(chunks), style_comments

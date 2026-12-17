@@ -91,8 +91,10 @@ extension WatchStationSnapshot {
             uid: inputs.uid)
         snapshot.results = inputs.uid.flatMap { PublicWidgetSnapshot.results(of: $0, in: inputs.archive) }
         if case .paused = inputs.gate { snapshot.isEstimate = true }
-        #if os(iOS)
+        #if RIDU_PAID_PASS && os(iOS)
         snapshot.finishesUnlocked = StationIconStore.shared.craft.collections.contains(.finishes)
+        #else
+        snapshot.finishesUnlocked = false
         #endif
         return snapshot
     }

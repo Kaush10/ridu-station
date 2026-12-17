@@ -35,7 +35,12 @@ struct CraftTabs: View {
 }
 
 struct WidgetStudio: View {
-    enum Step: Int { case art, data, frame, unlock }
+    enum Step: Int {
+        case art, data, frame
+        #if RIDU_PAID_PASS
+        case unlock
+        #endif
+    }
     @State var preset: StationPreset
     @State var step = Step.art
     @State private var size = PublicWidgetSize.medium
@@ -50,16 +55,21 @@ struct WidgetStudio: View {
     @Environment(PublicStation.self) private var station
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduced
-    var store = StationIconStore.shared
     var library = WidgetLibrary()
+    #if RIDU_PAID_PASS
+    private let store = StationIconStore.shared
+    private var purchasing: Bool { store.operation == .purchase }
     private var locked: Bool { preset.frame.paid && !store.craft.collections.contains(.frames) }
+    #else
+    private let purchasing = false
+    #endif
     private var agent: CatalogAgent? {
         let catalog = station.inputs.catalog
         return preset.agent.flatMap { catalog.agent($0) } ?? catalog.agents.first
     }
 
     var body: some View {
-        StationDrawer(.workspace, spacing: 10, dismissDisabled: store.operation == .purchase) {
+        StationDrawer(.workspace, spacing: 10, dismissDisabled: purchasing) {
             SettingsHeader(title: "Widget Studio")
             HStack {
                 Menu {
@@ -86,18 +96,21 @@ struct WidgetStudio: View {
             case .art: art
             case .data: data
             case .frame: frames
+            #if RIDU_PAID_PASS
             case .unlock:
                 CraftTicket(title: "Widget Frames", detail: "Four frame families / Lifetime", code: "WF")
                 Text("Keep this crop with Chamfer, Random Play, Smoked Acrylic or Contact Print.")
                     .publicText(PublicType.rowTitle)
                 SettingsFooter("Art and personal photos stay free.")
                 StoreFeedback(store: store)
+            #endif
             }
         } footer: {
             VStack(spacing: 10) {
                 switch step {
                 case .art: key("Data & Display") { step = .data }
                 case .data: key("Choose a frame") { step = .frame }
+                #if RIDU_PAID_PASS
                 case .frame:
                     key(locked ? priced("View Widget Frames", .collection(.frames)) : "Save Preset") {
                         if locked { step = .unlock } else { editingName = true }
@@ -109,8 +122,15 @@ struct WidgetStudio: View {
                         free
                         Button("Restore Purchases") { Task { await store.restore() } }.dial(15)
                     } else { key("Save Preset") { editingName = true } }
+                #else
+                case .frame: key("Save Preset") { editingName = true }
+                #endif
                 }
-            }.disabled(store.busy || loading).padding(.horizontal, 20).padding(.bottom, 12)
+            }
+            #if RIDU_PAID_PASS
+            .disabled(store.busy)
+            #endif
+            .disabled(loading).padding(.horizontal, 20).padding(.bottom, 12)
         }
         .scrollEdgeEffectHidden(true, for: .top)
         .onAppear {
@@ -118,7 +138,9 @@ struct WidgetStudio: View {
             if preset.agent == nil { preset.agent = agent?.id }
         }
         .onDisappear { artRequest?.cancel() }
+        #if RIDU_PAID_PASS
         .task { if store.displayPrice(for: .collection(.frames)) == nil { await store.load() } }
+        #endif
         .onChange(of: photo) { if photo != nil { choose(.photo) } }
         .sensoryFeedback(PublicHaptics.selection, trigger: preset.frame)
         .sensoryFeedback(PublicHaptics.detent, trigger: step)
@@ -130,12 +152,13 @@ struct WidgetStudio: View {
         }
     }
 
-    private func priced(_ action: String, _ offer: StationIconOffer) -> String {
-        action + (store.displayPrice(for: offer).map { " · " + $0 } ?? "")
-    }
-
     private func key(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action).buttonStyle(PublicKeyStyle(.lit, fillsWidth: true))
+    }
+
+    #if RIDU_PAID_PASS
+    private func priced(_ action: String, _ offer: StationIconOffer) -> String {
+        action + (store.displayPrice(for: offer).map { " · " + $0 } ?? "")
     }
 
     private var free: some View {
@@ -148,9 +171,13 @@ struct WidgetStudio: View {
             await store.purchase(offer)
         }
     }
+    #endif
 
     private func save() {
-        guard !locked, preset.uid == station.inputs.uid else { return }
+        #if RIDU_PAID_PASS
+        guard !locked else { return }
+        #endif
+        guard preset.uid == station.inputs.uid else { return }
         guard preset.art == .hardware || image != nil else {
             error = "Choose artwork or Hardware Only."
             step = .art
@@ -327,6 +354,7 @@ struct WidgetStudio: View {
                 } label: { CraftChoice(agent?.name ?? "—") }.menuIndicator(.hidden).buttonStyle(.plain)
             }
         }
+        #if RIDU_PAID_PASS
         FrameGrid(preset: $preset, image: image, owned: store.craft.collections.contains(.frames))
         if preset.frame == .chamfer {
             HStack {
@@ -336,25 +364,35 @@ struct WidgetStudio: View {
             }.buttonStyle(.plain)
             SettingsFooter("Switch between brushed aluminum and graphite.")
         }
+        #else
+        FrameGrid(preset: $preset, image: image)
+        #endif
     }
 }
 
 struct FrameGrid: View {
     @Binding var preset: StationPreset
     let image: CGImage?
+    #if RIDU_PAID_PASS
     let owned: Bool
+    static let frames = StationPreset.Frame.allCases
+    #else
+    static let frames = StationPreset.Frame.allCases.filter { !$0.paid }
+    #endif
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 18) {
-            ForEach(StationPreset.Frame.allCases, id: \.self) { frame in
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: min(Self.frames.count, 3)), spacing: 18) {
+            ForEach(Self.frames, id: \.self) { frame in
                 Button { preset.frame = frame } label: {
                     VStack(spacing: 4) {
                         WidgetPreview(preset: sample(frame), image: frame == .stock ? nil : image)
                             .padding(2).background(frame == preset.frame ? PublicColor.aluminum : Color.clear,
                                                    in: .rect(cornerRadius: 10))
                         Text(frame.rawValue).dial(13, .semibold)
+                        #if RIDU_PAID_PASS
                         Text(frame.paid ? (owned ? "Owned" : "In pack") : "Free")
                             .dial(12, .regular, frame.paid && !owned ? PublicColor.detail : PublicColor.lcdInk)
+                        #endif
                     }
                 }.buttonStyle(.plain)
             }

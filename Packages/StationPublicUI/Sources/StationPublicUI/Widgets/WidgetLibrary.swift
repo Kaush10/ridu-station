@@ -13,13 +13,15 @@ nonisolated public struct WidgetLibrary: Sendable {
     }
 
     private var index: URL { folder.appending(path: "widget-presets.json") }
-    private var grants: URL { folder.appending(path: "station-collections.json") }
     private func artwork(_ id: UUID) -> URL { folder.appending(path: "widget-\(id).jpg") }
 
     public var presets: [StationPreset] {
         guard let data = try? Data(contentsOf: index) else { return [] }
         return (try? JSONDecoder().decode([StationPreset].self, from: data)) ?? []
     }
+
+    #if RIDU_PAID_PASS
+    private var grants: URL { folder.appending(path: "station-collections.json") }
 
     public var verified: Set<String> {
         guard let data = try? Data(contentsOf: grants) else { return [] }
@@ -31,6 +33,11 @@ nonisolated public struct WidgetLibrary: Sendable {
         try write(JSONEncoder().encode(ids), to: grants)
         WidgetCenter.shared.reloadAllTimelines()
     }
+
+    #else
+    // An earlier installation may have cached access in the shared container.
+    private var verified: Set<String> { [] }
+    #endif
 
     public func resolve(id: UUID?, uid: GameUID?, kind: PublicWidgetKind) -> StationPreset? {
         guard let preset = presets.first(where: { $0.id == id && $0.uid == uid && $0.kind == kind }) else { return nil }
