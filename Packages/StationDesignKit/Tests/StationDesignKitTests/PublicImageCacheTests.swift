@@ -309,6 +309,379 @@ struct PublicImageCacheTests {
         #expect(PublicPixelSize(CGSize(width: 2000, height: 10), scale: 3) == nil)
     }
 
+    @Test func coalescesInFlightDownloadAcrossDifferentRequestedPixelSizes() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 512, height: 512)
+        let requestCount = Mutex(0)
+        let session = StubImageProtocol.session { _ in
+            requestCount.withLock { $0 += 1 }
+            Thread.sleep(forTimeInterval: 0.05)
+            return png
+        }
+        defer { session.invalidateAndCancel() }
+
+        let cache = PublicImageCache(directory: dir, session: session)
+        let url = URL(string: "https://images.example.invalid/multi-size.png")!
+
+        async let small = cache.image(for: url, maxPixelSize: 128)
+        async let large = cache.image(for: url, maxPixelSize: 256)
+        let smallImg = try #require(await small)
+        let largeImg = try #require(await large)
+
+        #expect(smallImg.width == 128 && smallImg.height == 128)
+        #expect(largeImg.width == 256 && largeImg.height == 256)
+        #expect(requestCount.withLock { $0 } == 1)
+    }
+
+    @Test func boundsConcurrentNetworkDownloadsToConfiguredLimit() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 128, height: 128)
+        let state = Mutex<(active: Int, peak: Int, total: Int)>((0, 0, 0))
+        let session = StubImageProtocol.session { _ in
+            state.withLock {
+                $0.active += 1
+                $0.total += 1
+                $0.peak = max($0.peak, $0.active)
+            }
+            Thread.sleep(forTimeInterval: 0.03)
+            state.withLock { $0.active -= 1 }
+            return png
+        }
+        defer { session.invalidateAndCancel() }
+
+        let limit = 4
+        let cache = PublicImageCache(
+            directory: dir,
+            session: session,
+            maxMemoryEntries: 64,
+            maxMemoryBytes: 32 * 1024 * 1024,
+            maxDiskBytes: 32 * 1024 * 1024,
+            maxConcurrentDownloads: limit
+        )
+        let urls = (0..<20).map { URL(string: "https://images.example.invalid/grid-\($0).png")! }
+
+        let count = await withTaskGroup(of: Bool.self) { group in
+            for url in urls {
+                group.addTask {
+                    await cache.image(for: url, maxPixelSize: 64) != nil
+                }
+            }
+            var loaded = 0
+            for await ok in group where ok { loaded += 1 }
+            return loaded
+        }
+
+        let metrics = state.withLock { $0 }
+        #expect(count == urls.count)
+        #expect(metrics.total == urls.count)
+        #expect(metrics.peak <= limit)
+        #expect(metrics.peak >= 2)
+    }
+
+    @Test func diskCacheEvictsLeastRecentlyReadFileAndExcludesFilesFromBackup() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 256, height: 256)
+        let budget = png.count * 2 + 64
+        let requests = Mutex<[URL]>([])
+        let session = StubImageProtocol.session { url in
+            requests.withLock { $0.append(url) }
+            return png
+        }
+        defer { session.invalidateAndCancel() }
+
+        let clock = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
+        let cache = PublicImageCache(
+            directory: dir,
+            session: session,
+            maxMemoryEntries: 8,
+            maxMemoryBytes: 16 * 1024 * 1024,
+            maxDiskBytes: budget,
+            now: { clock.withLock { $0 } }
+        )
+        let a = URL(string: "https://images.example.invalid/lru-a.png")!
+        let b = URL(string: "https://images.example.invalid/lru-b.png")!
+        let c = URL(string: "https://images.example.invalid/lru-c.png")!
+
+        _ = try #require(await cache.image(for: a, maxPixelSize: 128))
+        clock.withLock { $0 = $0.addingTimeInterval(10) }
+        _ = try #require(await cache.image(for: b, maxPixelSize: 128))
+
+        let dirValues = try dir.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(dirValues.isExcludedFromBackup == true)
+        let initialFiles = try FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.isExcludedFromBackupKey]
+        )
+        #expect(initialFiles.count == 2)
+        for file in initialFiles {
+            #expect(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        }
+
+        // Clear memory and touch A from disk so B becomes the least-recently-used file.
+        await cache.clearMemory()
+        clock.withLock { $0 = $0.addingTimeInterval(10) }
+        _ = try #require(await cache.image(for: a, maxPixelSize: 128))
+        #expect(requests.withLock { $0 } == [a, b])
+
+        clock.withLock { $0 = $0.addingTimeInterval(10) }
+        _ = try #require(await cache.image(for: c, maxPixelSize: 128))
+
+        let remainingFiles = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        #expect(remainingFiles.count == 2)
+
+        await cache.clearMemory()
+        _ = try #require(await cache.image(for: a, maxPixelSize: 128))
+        _ = try #require(await cache.image(for: c, maxPixelSize: 128))
+        #expect(requests.withLock { $0 } == [a, b, c])
+
+        // B was evicted from disk so fetching it hits the network again.
+        _ = try #require(await cache.image(for: b, maxPixelSize: 128))
+        #expect(requests.withLock { $0 } == [a, b, c, b])
+    }
+
+    @Test func evictsMemoryCacheOnMemoryWarningAndEnforcesDecodedByteBudget() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 256, height: 256)
+        let requests = Mutex<[URL]>([])
+        let session = StubImageProtocol.session { url in
+            requests.withLock { $0.append(url) }
+            return png
+        }
+        defer { session.invalidateAndCancel() }
+
+        // A 128x128 RGBA image costs 65,536 bytes; an 80 KB budget fits one image, not two.
+        let cache = PublicImageCache(
+            directory: dir,
+            session: session,
+            maxMemoryEntries: 16,
+            maxMemoryBytes: 80 * 1024,
+            maxDiskBytes: 16 * 1024 * 1024
+        )
+        let center = NotificationCenter()
+        let warningName = Notification.Name("PublicImageCacheTests.MemoryWarning")
+        await cache.installMemoryWarningObserver(center: center, name: warningName)
+
+        let first = URL(string: "https://images.example.invalid/mem-first.png")!
+        let second = URL(string: "https://images.example.invalid/mem-second.png")!
+
+        let img1 = try #require(await cache.image(for: first, maxPixelSize: 128))
+        #expect(img1.bytesPerRow * img1.height >= 65_536)
+        #expect(cache.cachedImage(for: first, maxPixelSize: 128) != nil)
+
+        _ = try #require(await cache.image(for: second, maxPixelSize: 128))
+        #expect(cache.cachedImage(for: first, maxPixelSize: 128) == nil)
+        #expect(cache.cachedImage(for: second, maxPixelSize: 128) != nil)
+
+        center.post(name: warningName, object: nil)
+        #expect(cache.cachedImage(for: second, maxPixelSize: 128) == nil)
+
+        // Allow the async actor clear to settle and confirm the actor dictionary was also evicted.
+        try await Task.sleep(for: .milliseconds(30))
+        for file in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+            try FileManager.default.removeItem(at: file)
+        }
+        _ = try #require(await cache.image(for: second, maxPixelSize: 128))
+        #expect(requests.withLock { $0 } == [first, second, second])
+    }
+
+    @Test func retriesTransientServerErrorsRateLimitsAndTimeouts() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 128, height: 128)
+        let attemptsByPath = Mutex<[String: Int]>([:])
+        let session = StubImageProtocol.customSession { url in
+            let attempt = attemptsByPath.withLock { counts -> Int in
+                let next = (counts[url.path] ?? 0) + 1
+                counts[url.path] = next
+                return next
+            }
+            switch url.path {
+            case "/flaky-503.png":
+                if attempt < 3 {
+                    return .http(status: 503, headers: ["Content-Type": "text/plain"], data: Data("busy".utf8))
+                }
+                return .http(status: 200, headers: ["Content-Type": "image/png"], data: png)
+            case "/rate-429.png":
+                if attempt == 1 {
+                    return .http(status: 429, headers: ["Retry-After": "0"], data: Data())
+                }
+                return .http(status: 200, headers: ["Content-Type": "image/png"], data: png)
+            case "/timeout.png":
+                if attempt == 1 {
+                    return .error(URLError(.timedOut))
+                }
+                return .http(status: 200, headers: ["Content-Type": "image/png"], data: png)
+            default:
+                return .http(status: 500, headers: ["Content-Type": "text/plain"], data: Data("err".utf8))
+            }
+        }
+        defer { session.invalidateAndCancel() }
+
+        let cache = PublicImageCache(
+            directory: dir,
+            session: session,
+            maxRetryAttempts: 2,
+            retryBaseDelay: 0.005,
+            negativeCacheTTL: 60
+        )
+
+        let flaky = URL(string: "https://images.example.invalid/flaky-503.png")!
+        let rateLimited = URL(string: "https://images.example.invalid/rate-429.png")!
+        let timedOut = URL(string: "https://images.example.invalid/timeout.png")!
+        let always500 = URL(string: "https://images.example.invalid/always-500.png")!
+
+        #expect(await cache.image(for: flaky, maxPixelSize: 128) != nil)
+        #expect(await cache.image(for: rateLimited, maxPixelSize: 128) != nil)
+        #expect(await cache.image(for: timedOut, maxPixelSize: 128) != nil)
+        #expect(await cache.image(for: always500, maxPixelSize: 128) == nil)
+
+        let counts = attemptsByPath.withLock { $0 }
+        #expect(counts["/flaky-503.png"] == 3)
+        #expect(counts["/rate-429.png"] == 2)
+        #expect(counts["/timeout.png"] == 2)
+        #expect(counts["/always-500.png"] == 3)
+    }
+
+    @Test func negativeCachesNotFoundUntilTTLExpires() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 128, height: 128)
+        let state = Mutex<(attempts: Int, shouldSucceed: Bool)>((0, false))
+        let session = StubImageProtocol.customSession { _ in
+            let succeed = state.withLock {
+                $0.attempts += 1
+                return $0.shouldSucceed
+            }
+            if succeed {
+                return .http(status: 200, headers: ["Content-Type": "image/png"], data: png)
+            }
+            return .http(status: 404, headers: ["Content-Type": "text/html"], data: Data("<html>Not Found</html>".utf8))
+        }
+        defer { session.invalidateAndCancel() }
+
+        let clock = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
+        let cache = PublicImageCache(
+            directory: dir,
+            session: session,
+            maxRetryAttempts: 2,
+            retryBaseDelay: 0.001,
+            negativeCacheTTL: 60,
+            now: { clock.withLock { $0 } }
+        )
+        let url = URL(string: "https://images.example.invalid/missing-404.png")!
+
+        #expect(await cache.image(for: url, maxPixelSize: 128) == nil)
+        #expect(state.withLock { $0.attempts } == 1)
+
+        // Within the 60s negative-cache window, repeated requests skip the network completely.
+        clock.withLock { $0 = $0.addingTimeInterval(30) }
+        #expect(await cache.image(for: url, maxPixelSize: 128) == nil)
+        #expect(state.withLock { $0.attempts } == 1)
+
+        // Once the TTL expires, the cache allows a fresh network fetch.
+        state.withLock { $0.shouldSucceed = true }
+        clock.withLock { $0 = $0.addingTimeInterval(31) }
+        let recovered = try #require(await cache.image(for: url, maxPixelSize: 128))
+        #expect(recovered.width == 128)
+        #expect(state.withLock { $0.attempts } == 2)
+    }
+
+    @Test func rejectsHTMLNonImageAndOversizePayloadsBeforeWritingToDisk() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 256, height: 256)
+        let html = Data("<!DOCTYPE html><html><body>Access Denied</body></html>".utf8)
+        let requests = Mutex<[String: Int]>([:])
+        let session = StubImageProtocol.customSession { url in
+            requests.withLock { $0[url.path, default: 0] += 1 }
+            switch url.path {
+            case "/html-mime.png":
+                return .http(status: 200, headers: ["Content-Type": "text/html; charset=utf-8"], data: html)
+            case "/spoofed-html.png":
+                return .http(status: 200, headers: ["Content-Type": "image/png"], data: html)
+            case "/oversize.png":
+                return .http(status: 200, headers: ["Content-Type": "image/png"], data: png)
+            case "/svg.svg":
+                return .http(status: 200, headers: ["Content-Type": "image/svg+xml"], data: Data("<svg></svg>".utf8))
+            default:
+                return .http(status: 404, headers: [:], data: Data())
+            }
+        }
+        defer { session.invalidateAndCancel() }
+
+        #expect(PublicImageCache.defaultMaxDownloadBytes == 16 * 1024 * 1024)
+        #expect(PublicImageCache.defaultMaxDiskBytes == 128 * 1024 * 1024)
+        #expect(!PublicImageCache.isValidImagePayload(html))
+        #expect(PublicImageCache.isValidImagePayload(png))
+        #expect(!PublicImageCache.isValidImagePayload(png, maxBytes: max(1, png.count - 1)))
+
+        let cache = PublicImageCache(
+            directory: dir,
+            session: session,
+            maxDownloadBytes: max(1, png.count - 1),
+            retryBaseDelay: 0.001,
+            negativeCacheTTL: 60
+        )
+
+        let htmlURL = URL(string: "https://images.example.invalid/html-mime.png")!
+        let spoofedURL = URL(string: "https://images.example.invalid/spoofed-html.png")!
+        let oversizeURL = URL(string: "https://images.example.invalid/oversize.png")!
+        let svgURL = URL(string: "https://images.example.invalid/svg.svg")!
+
+        #expect(await cache.image(for: htmlURL, maxPixelSize: 128) == nil)
+        #expect(await cache.image(for: spoofedURL, maxPixelSize: 128) == nil)
+        #expect(await cache.image(for: oversizeURL, maxPixelSize: 128) == nil)
+        #expect(await cache.image(for: svgURL, maxPixelSize: 128) == nil)
+
+        // All rejected payloads are negatively cached and none are written to disk.
+        #expect(await cache.image(for: htmlURL, maxPixelSize: 128) == nil)
+        #expect(await cache.image(for: spoofedURL, maxPixelSize: 128) == nil)
+        #expect(await cache.image(for: oversizeURL, maxPixelSize: 128) == nil)
+        let counts = requests.withLock { $0 }
+        #expect(counts["/html-mime.png"] == 1)
+        #expect(counts["/spoofed-html.png"] == 1)
+        #expect(counts["/oversize.png"] == 1)
+        #expect(counts["/svg.svg"] == 1)
+
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        #expect(files.isEmpty)
+    }
+
+    @Test func downsamplingRespectsExactPixelBoundsAndRunsOffMainActor() async throws {
+        let landscape = try makePNG(width: 800, height: 400)
+        let portrait = try makePNG(width: 300, height: 600)
+        let small = try makePNG(width: 64, height: 32)
+
+        let downLandscape = try #require(PublicImageCache.downsample(landscape, maxPixelSize: 200))
+        #expect(downLandscape.width == 200 && downLandscape.height == 100)
+
+        let downPortrait = try #require(PublicImageCache.downsample(portrait, maxPixelSize: 150))
+        #expect(downPortrait.width == 75 && downPortrait.height == 150)
+
+        let keptSmall = try #require(PublicImageCache.downsample(small, maxPixelSize: 256))
+        #expect(keptSmall.width <= 64 && keptSmall.height <= 32)
+
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let session = StubImageProtocol.session { _ in landscape }
+        defer { session.invalidateAndCancel() }
+        let cache = PublicImageCache(directory: dir, session: session)
+        let url = URL(string: "https://images.example.invalid/off-main.png")!
+        let canvas = try #require(PublicPixelSize(CGSize(width: 100, height: 50), scale: 1))
+        let ranOnMain = Mutex<Bool?>(nil)
+
+        let framed = try #require(await cache.framedImage(for: url, canvas: canvas, framing: "bg") { size in
+            ranOnMain.withLock { $0 = Thread.isMainThread }
+            return CGRect(x: 0, y: 0, width: 100, height: 100 * size.height / size.width)
+        })
+        #expect(framed.width == 100 && framed.height == 50)
+        #expect(ranOnMain.withLock { $0 } == false)
+    }
+
     private func tempDir() -> URL {
         FileManager.default.temporaryDirectory.appending(path: "image-cache-\(UUID())", directoryHint: .isDirectory)
     }
@@ -357,16 +730,30 @@ struct PublicImageCacheTests {
     }
 }
 
+nonisolated private enum StubResponse: Sendable {
+    case http(status: Int, headers: [String: String], data: Data)
+    case error(URLError)
+}
+
 nonisolated private final class StubImageProtocol: URLProtocol, @unchecked Sendable {
-    private static let handlers = Mutex<[String: @Sendable (URL) -> Data?]>([:])
+    private static let handlers = Mutex<[String: @Sendable (URL) -> StubResponse]>([:])
     private static let tokenHeader = "X-StubImage-Token"
+    private let stopped = Mutex(false)
 
     static func session(handler: @escaping @Sendable (URL) -> Data?) -> URLSession {
+        customSession { url in
+            guard let data = handler(url) else { return .error(URLError(.cannotFindHost)) }
+            return .http(status: 200, headers: ["Content-Type": "image/png"], data: data)
+        }
+    }
+
+    static func customSession(handler: @escaping @Sendable (URL) -> StubResponse) -> URLSession {
         let token = UUID().uuidString
         handlers.withLock { $0[token] = handler }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StubImageProtocol.self]
         config.httpAdditionalHeaders = [tokenHeader: token]
+        config.httpMaximumConnectionsPerHost = 16
         return URLSession(configuration: config)
     }
 
@@ -376,17 +763,29 @@ nonisolated private final class StubImageProtocol: URLProtocol, @unchecked Senda
     override func startLoading() {
         guard let url = request.url,
               let token = request.value(forHTTPHeaderField: Self.tokenHeader),
-              let handler = Self.handlers.withLock({ $0[token] }),
-              let data = handler(url)
+              let handler = Self.handlers.withLock({ $0[token] })
         else {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
             return
         }
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/png"])!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: data)
-        client?.urlProtocolDidFinishLoading(self)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let outcome = handler(url)
+            guard !self.stopped.withLock({ $0 }) else { return }
+            switch outcome {
+            case .error(let error):
+                self.client?.urlProtocol(self, didFailWithError: error)
+            case .http(let status, let headers, let data):
+                let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
+                self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                if !data.isEmpty {
+                    self.client?.urlProtocol(self, didLoad: data)
+                }
+                self.client?.urlProtocolDidFinishLoading(self)
+            }
+        }
     }
 
-    override func stopLoading() {}
+    override func stopLoading() {
+        stopped.withLock { $0 = true }
+    }
 }

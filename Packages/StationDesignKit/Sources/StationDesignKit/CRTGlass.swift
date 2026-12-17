@@ -3,6 +3,9 @@ import CryptoKit
 import Foundation
 import ImageIO
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 nonisolated public enum CRTDepth: Hashable, Sendable {
     case strip, tile, card, hero
@@ -204,9 +207,17 @@ public actor PublicImageCache {
 
     public static let defaultMaxMemoryEntries = 128
     public static let defaultMaxMemoryBytes = 32 * 1024 * 1024
-    public static let defaultMaxDiskBytes = 64 * 1024 * 1024
+    public static let defaultMaxDiskBytes = 128 * 1024 * 1024
+    public static let defaultMaxDownloadBytes = 16 * 1024 * 1024
+    public static let defaultMaxConcurrentDownloads = 6
+    public static let defaultMaxRetryAttempts = 2
+    public static let defaultRetryBaseDelay: TimeInterval = 0.15
+    public static let defaultNegativeCacheTTL: TimeInterval = 60
     public static let defaultDiskPruneWriteInterval = 16
     public static let defaultDiskPruneTimeInterval: TimeInterval = 30
+    private static let maxNegativeCacheEntries = 512
+    private static let maxRetryDelaySeconds: TimeInterval = 2.0
+    private static let requestTimeoutSeconds: TimeInterval = 20
 
     private struct MemoryKey: Hashable, Sendable {
         let url: URL
@@ -224,6 +235,101 @@ public actor PublicImageCache {
         let url: URL
         let size: Int
         let modifiedAt: Date
+    }
+
+    private enum FetchAttemptResult: Sendable {
+        case success(Data)
+        case retryable(retryAfter: TimeInterval?)
+        case permanentFailure
+        case nonRetryableNetworkError
+    }
+
+    private enum DownloadOutcome: Sendable {
+        case data(Data)
+        case cacheableFailure
+        case transientFailure
+    }
+
+    private actor ConcurrencyLimiter {
+        private let limit: Int
+        private var active = 0
+        private var waiters: [(id: UInt64, continuation: CheckedContinuation<Bool, Never>)] = []
+        private var nextID: UInt64 = 0
+
+        init(limit: Int) {
+            self.limit = max(1, limit)
+        }
+
+        func acquire() async -> Bool {
+            if Task.isCancelled { return false }
+            if active < limit {
+                active += 1
+                return true
+            }
+            let id = nextID
+            nextID &+= 1
+            return await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    if Task.isCancelled {
+                        continuation.resume(returning: false)
+                    } else if active < limit {
+                        active += 1
+                        continuation.resume(returning: true)
+                    } else {
+                        waiters.append((id: id, continuation: continuation))
+                    }
+                }
+            } onCancel: {
+                Task { await self.cancelWaiter(id: id) }
+            }
+        }
+
+        private func cancelWaiter(id: UInt64) {
+            guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
+            let waiter = waiters.remove(at: index)
+            waiter.continuation.resume(returning: false)
+        }
+
+        func release() {
+            if !waiters.isEmpty {
+                let next = waiters.removeFirst()
+                next.continuation.resume(returning: true)
+                return
+            }
+            active = max(0, active - 1)
+        }
+    }
+
+    nonisolated private final class MemoryWarningObserver: @unchecked Sendable {
+        private let lock = NSLock()
+        private var center: NotificationCenter?
+        private var token: NSObjectProtocol?
+
+        func observe(center: NotificationCenter, name: Notification.Name, onWarning: @escaping @Sendable () -> Void) {
+            lock.lock()
+            let previousCenter = self.center
+            let previousToken = self.token
+            self.center = center
+            self.token = center.addObserver(forName: name, object: nil, queue: nil) { _ in
+                onWarning()
+            }
+            lock.unlock()
+            if let previousCenter, let previousToken {
+                previousCenter.removeObserver(previousToken)
+            }
+        }
+
+        deinit {
+            lock.lock()
+            let currentCenter = center
+            let currentToken = token
+            center = nil
+            token = nil
+            lock.unlock()
+            if let currentCenter, let currentToken {
+                currentCenter.removeObserver(currentToken)
+            }
+        }
     }
 
     nonisolated private final class FastMemoryCache: @unchecked Sendable {
@@ -256,15 +362,29 @@ public actor PublicImageCache {
     private let maxMemoryEntries: Int
     private let maxMemoryBytes: Int
     private let maxDiskBytes: Int
+    private let maxDownloadBytes: Int
+    private let maxRetryAttempts: Int
+    private let retryBaseDelay: TimeInterval
+    private let negativeCacheTTL: TimeInterval
     private let now: @Sendable () -> Date
+    private let downloadLimiter: ConcurrencyLimiter
     nonisolated private let fastCache: FastMemoryCache
+    nonisolated private let memoryWarningObserver = MemoryWarningObserver()
     private var memory: [MemoryKey: MemoryEntry] = [:]
     private var memoryClock: UInt64 = 0
     private var memoryBytes = 0
     private var inFlight: [MemoryKey: Task<CGImage?, Never>] = [:]
+    private var inFlightDownloads: [URL: Task<DownloadOutcome, Never>] = [:]
+    private var negativeCache: [URL: Date] = [:]
     private var diskWritesSincePrune = 0
     private var diskBytesSincePrune = 0
     private var lastDiskPruneAt: Date?
+
+    #if canImport(UIKit)
+    private static let defaultMemoryWarningNotification: Notification.Name? = UIApplication.didReceiveMemoryWarningNotification
+    #else
+    private static let defaultMemoryWarningNotification: Notification.Name? = nil
+    #endif
 
     public init(
         directory: URL = PublicImageCache.defaultDirectory,
@@ -272,17 +392,46 @@ public actor PublicImageCache {
         maxMemoryEntries: Int = PublicImageCache.defaultMaxMemoryEntries,
         maxMemoryBytes: Int = PublicImageCache.defaultMaxMemoryBytes,
         maxDiskBytes: Int = PublicImageCache.defaultMaxDiskBytes,
+        maxDownloadBytes: Int = PublicImageCache.defaultMaxDownloadBytes,
+        maxConcurrentDownloads: Int = PublicImageCache.defaultMaxConcurrentDownloads,
+        maxRetryAttempts: Int = PublicImageCache.defaultMaxRetryAttempts,
+        retryBaseDelay: TimeInterval = PublicImageCache.defaultRetryBaseDelay,
+        negativeCacheTTL: TimeInterval = PublicImageCache.defaultNegativeCacheTTL,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         let entryLimit = max(1, maxMemoryEntries)
         let byteLimit = max(1, maxMemoryBytes)
+        let fast = FastMemoryCache(countLimit: entryLimit, totalCostLimit: byteLimit)
         self.directory = directory
         self.session = session
         self.maxMemoryEntries = entryLimit
         self.maxMemoryBytes = byteLimit
         self.maxDiskBytes = max(0, maxDiskBytes)
+        self.maxDownloadBytes = max(1, maxDownloadBytes)
+        self.maxRetryAttempts = max(0, maxRetryAttempts)
+        self.retryBaseDelay = max(0, retryBaseDelay)
+        self.negativeCacheTTL = max(0, negativeCacheTTL)
         self.now = now
-        self.fastCache = FastMemoryCache(countLimit: entryLimit, totalCostLimit: byteLimit)
+        self.downloadLimiter = ConcurrencyLimiter(limit: max(1, maxConcurrentDownloads))
+        self.fastCache = fast
+        if let warningName = Self.defaultMemoryWarningNotification {
+            memoryWarningObserver.observe(center: .default, name: warningName) { [weak self] in
+                fast.removeAll()
+                Task { [weak self] in
+                    await self?.clearMemory()
+                }
+            }
+        }
+    }
+
+    internal func installMemoryWarningObserver(center: NotificationCenter, name: Notification.Name) {
+        let fast = fastCache
+        memoryWarningObserver.observe(center: center, name: name) { [weak self] in
+            fast.removeAll()
+            Task { [weak self] in
+                await self?.clearMemory()
+            }
+        }
     }
 
     nonisolated public static func bucketedPixelSize(_ points: CGSize, scale: CGFloat) -> Int {
@@ -290,6 +439,58 @@ public actor PublicImageCache {
         let raw = Int(edge.rounded(.up))
         let bucket = ((max(raw, 64) + 63) / 64) * 64
         return min(1536, max(64, bucket))
+    }
+
+    nonisolated public static func isValidImagePayload(
+        _ data: Data,
+        maxBytes: Int = PublicImageCache.defaultMaxDownloadBytes
+    ) -> Bool {
+        guard !data.isEmpty, data.count <= max(1, maxBytes) else { return false }
+        if looksLikeMarkupOrJSON(data) { return false }
+        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, options as CFDictionary),
+              CGImageSourceGetType(source) != nil,
+              CGImageSourceGetCount(source) > 0,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options as CFDictionary) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0
+        else { return false }
+        return true
+    }
+
+    nonisolated private static func looksLikeMarkupOrJSON(_ data: Data) -> Bool {
+        var index = data.startIndex
+        let limit = data.index(data.startIndex, offsetBy: min(data.count, 64))
+        while index < limit {
+            let byte = data[index]
+            if byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D {
+                index = data.index(after: index)
+            } else {
+                break
+            }
+        }
+        guard index < limit else { return true }
+        let sampleEnd = data.index(index, offsetBy: min(data.distance(from: index, to: data.endIndex), 16))
+        let sample = String(decoding: data[index..<sampleEnd], as: UTF8.self).lowercased()
+        return sample.hasPrefix("<!")
+            || sample.hasPrefix("<html")
+            || sample.hasPrefix("<head")
+            || sample.hasPrefix("<body")
+            || sample.hasPrefix("<?xml")
+            || sample.hasPrefix("<svg")
+            || sample.hasPrefix("{")
+            || sample.hasPrefix("[")
+    }
+
+    nonisolated private static func isAcceptableMIME(_ mimeType: String?) -> Bool {
+        guard let raw = mimeType?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !raw.isEmpty else {
+            return true
+        }
+        let essence = raw.split(separator: ";", maxSplits: 1).first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? raw
+        if essence == "image/svg+xml" { return false }
+        if essence.hasPrefix("image/") { return true }
+        return essence == "application/octet-stream" || essence == "binary/octet-stream"
     }
 
     nonisolated public static func downsample(_ data: Data, maxPixelSize: Int) -> CGImage? {
@@ -411,8 +612,13 @@ public actor PublicImageCache {
             }
             await Self.removeIfUnchangedAsync(at: fileURL, matching: cached)
         }
-        guard !Task.isCancelled, let bytes = await fetchRemote(url: key.url),
-              let decoded = await render(bytes), !Task.isCancelled else { return nil }
+        guard !Task.isCancelled else { return nil }
+        let outcome = await fetchRemoteCoalesced(url: key.url)
+        guard case .data(let bytes) = outcome, !Task.isCancelled else { return nil }
+        guard let decoded = await render(bytes), !Task.isCancelled else {
+            recordNegativeCache(for: key.url)
+            return nil
+        }
         await writeDisk(bytes, to: fileURL)
         storeInMemory(decoded, for: key)
         return decoded
@@ -420,6 +626,10 @@ public actor PublicImageCache {
 
     @concurrent private static func decode(_ bytes: Data, maxPixelSize: Int) async -> CGImage? {
         Self.downsample(bytes, maxPixelSize: maxPixelSize)
+    }
+
+    @concurrent private static func validateImagePayloadAsync(_ bytes: Data, maxBytes: Int) async -> Bool {
+        Self.isValidImagePayload(bytes, maxBytes: maxBytes)
     }
 
     @concurrent private static func frame(_ bytes: Data, canvas: PublicPixelSize, fade: PublicEdgeFade?,
@@ -453,14 +663,137 @@ public actor PublicImageCache {
         return context.makeImage()
     }
 
-    private func fetchRemote(url: URL) async -> Data? {
+    private func fetchRemoteCoalesced(url: URL) async -> DownloadOutcome {
+        if let expiresAt = negativeCache[url] {
+            if now() < expiresAt {
+                return .cacheableFailure
+            }
+            negativeCache.removeValue(forKey: url)
+        }
+        if let running = inFlightDownloads[url] {
+            return await running.value
+        }
+        let session = self.session
+        let limiter = self.downloadLimiter
+        let maxBytes = self.maxDownloadBytes
+        let maxRetries = self.maxRetryAttempts
+        let baseDelay = self.retryBaseDelay
+        let task = Task<DownloadOutcome, Never> {
+            await Self.performDownloadWithRetry(
+                url: url,
+                session: session,
+                limiter: limiter,
+                maxDownloadBytes: maxBytes,
+                maxRetryAttempts: maxRetries,
+                retryBaseDelay: baseDelay
+            )
+        }
+        inFlightDownloads[url] = task
+        let outcome = await task.value
+        inFlightDownloads[url] = nil
+        if case .cacheableFailure = outcome {
+            recordNegativeCache(for: url)
+        }
+        return outcome
+    }
+
+    private func recordNegativeCache(for url: URL) {
+        guard negativeCacheTTL > 0 else { return }
+        let timestamp = now()
+        if negativeCache.count >= Self.maxNegativeCacheEntries {
+            negativeCache = negativeCache.filter { $0.value > timestamp }
+            if negativeCache.count >= Self.maxNegativeCacheEntries,
+               let oldest = negativeCache.min(by: { $0.value < $1.value })?.key {
+                negativeCache.removeValue(forKey: oldest)
+            }
+        }
+        negativeCache[url] = timestamp.addingTimeInterval(negativeCacheTTL)
+    }
+
+    @concurrent private static func performDownloadWithRetry(
+        url: URL,
+        session: URLSession,
+        limiter: ConcurrencyLimiter,
+        maxDownloadBytes: Int,
+        maxRetryAttempts: Int,
+        retryBaseDelay: TimeInterval
+    ) async -> DownloadOutcome {
+        for attempt in 0...maxRetryAttempts {
+            guard !Task.isCancelled else { return .transientFailure }
+            guard await limiter.acquire() else { return .transientFailure }
+            let result = await Self.fetchSingleAttempt(url: url, session: session, maxDownloadBytes: maxDownloadBytes)
+            await limiter.release()
+            switch result {
+            case .success(let data):
+                guard await Self.validateImagePayloadAsync(data, maxBytes: maxDownloadBytes) else {
+                    return .cacheableFailure
+                }
+                return .data(data)
+            case .permanentFailure:
+                return .cacheableFailure
+            case .nonRetryableNetworkError:
+                return .transientFailure
+            case .retryable(let retryAfter):
+                if attempt == maxRetryAttempts {
+                    return .transientFailure
+                }
+                let backoff = retryBaseDelay * Double(1 << min(attempt, 4))
+                let delay = min(max(backoff, retryAfter ?? 0), Self.maxRetryDelaySeconds)
+                if delay > 0 {
+                    try? await Task.sleep(for: .seconds(delay))
+                }
+            }
+        }
+        return .transientFailure
+    }
+
+    @concurrent private static func fetchSingleAttempt(
+        url: URL,
+        session: URLSession,
+        maxDownloadBytes: Int
+    ) async -> FetchAttemptResult {
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (data, response) = try? await session.data(for: request), !data.isEmpty else { return nil }
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            return nil
+        request.timeoutInterval = Self.requestTimeoutSeconds
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError {
+            switch error.code {
+            case .timedOut, .networkConnectionLost, .cannotConnectToHost:
+                return .retryable(retryAfter: nil)
+            default:
+                return .nonRetryableNetworkError
+            }
+        } catch {
+            return .nonRetryableNetworkError
         }
-        return data
+
+        if let http = response as? HTTPURLResponse {
+            let status = http.statusCode
+            if status == 408 || status == 429 || (500..<600).contains(status) {
+                let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
+                return .retryable(retryAfter: retryAfter)
+            }
+            if !(200..<300).contains(status) {
+                return .permanentFailure
+            }
+            if http.expectedContentLength > Int64(maxDownloadBytes) {
+                return .permanentFailure
+            }
+            let mime = http.value(forHTTPHeaderField: "Content-Type") ?? http.mimeType
+            if !Self.isAcceptableMIME(mime) {
+                return .permanentFailure
+            }
+        } else if !Self.isAcceptableMIME(response.mimeType) {
+            return .permanentFailure
+        }
+
+        guard !data.isEmpty, data.count <= maxDownloadBytes else {
+            return .permanentFailure
+        }
+        return .success(data)
     }
 
     private func storeInMemory(_ image: CGImage, for key: MemoryKey) {
@@ -505,7 +838,7 @@ public actor PublicImageCache {
     }
 
     private func writeDisk(_ data: Data, to url: URL) async {
-        guard maxDiskBytes > 0, data.count <= maxDiskBytes else { return }
+        guard maxDiskBytes > 0, data.count <= maxDiskBytes, data.count <= maxDownloadBytes else { return }
         let timestamp = now()
         guard await Self.writeDiskFileAsync(data, to: url, in: directory, timestamp: timestamp) else { return }
         diskWritesSincePrune += 1
@@ -539,9 +872,18 @@ public actor PublicImageCache {
 
     @concurrent private static func writeDiskFileAsync(_ data: Data, to url: URL, in directory: URL, timestamp: Date) async -> Bool {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        Self.excludeFromBackup(directory)
         guard (try? data.write(to: url, options: .atomic)) != nil else { return false }
+        Self.excludeFromBackup(url)
         try? FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: url.path())
         return true
+    }
+
+    nonisolated private static func excludeFromBackup(_ url: URL) {
+        var mutableURL = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? mutableURL.setResourceValues(values)
     }
 
     @concurrent private static func pruneDiskFilesAsync(in directory: URL, maxDiskBytes: Int, keeping protectedURL: URL?) async -> Int {
@@ -549,6 +891,9 @@ public actor PublicImageCache {
     }
 
     nonisolated private static func pruneDiskFiles(in directory: URL, maxDiskBytes: Int, keeping protectedURL: URL?) -> Int {
+        if FileManager.default.fileExists(atPath: directory.path()) {
+            Self.excludeFromBackup(directory)
+        }
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
