@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The ticks made on this screen, from the tap until their claim is saved.
 @Observable final class EventsClaimLanding {
-    /// Rows drawn checked ahead of their claim. The last one stays, so it keeps its check while the section fades out.
+    /// Keep the last check visible until its row has folded away.
     private(set) var rows: [String: Task<Void, Never>] = [:]
     /// The ticks under way leave nothing else to claim, so catching up animates.
     var isFinishing = false
@@ -62,7 +62,10 @@ struct EventsClaimSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            EventsSectionHeader(title: "To claim", count: total == 0 ? nil : "\(board.toClaim.count) of \(total)")
+            if !board.allClaimed {
+                EventsSectionHeader(title: "To claim", count: total == 0 ? nil : "\(board.toClaim.count) of \(total)")
+                    .transition(.opacity)
+            }
             if total == 0 {
                 PublicSlab(padding: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) {
                     HStack(spacing: 8) {
@@ -82,6 +85,9 @@ struct EventsClaimSection: View {
         }
         .padding(.horizontal, PublicMetric.gutter)
         .animation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion), value: board.toClaim.map(\.id))
+        .onChange(of: landing.hasFinished) { _, finished in
+            if finished && foldOpen { unfold(false) }
+        }
         .sensoryFeedback(PublicHaptics.selection, trigger: foldOpen)
     }
 
@@ -97,7 +103,8 @@ struct EventsClaimSection: View {
                     .transition(.opacity)
             }
             if !board.claimed.isEmpty {
-                EventsClaimedFold(rows: board.claimed, now: now, format: format, catalog: catalog,
+                if !board.allClaimed { EventsHairline(color: EventsStyle.separator) }
+                EventsClaimedFold(rows: board.claimed, allClaimed: board.allClaimed, now: now, format: format, catalog: catalog,
                                   companion: companion, remoteArt: remoteArt, open: foldOpen,
                                   onToggle: { unfold(!foldOpen) }, onOpen: onOpen,
                                   onUntick: { row in Task { await station.setClaimed(false, eventID: row.id) } })
@@ -186,6 +193,7 @@ struct EventsClaimRow: View {
 
 struct EventsClaimedFold: View {
     let rows: [PublicEventRow]
+    let allClaimed: Bool
     let now: Date
     let format: EventsFormat
     let catalog: PublicCatalog
@@ -198,26 +206,33 @@ struct EventsClaimedFold: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            EventsHairline(color: EventsStyle.separator)
             Button(action: onToggle) {
                 HStack(spacing: 10) {
-                    EventsCheckDot(size: 18)
-                    Text("\(rows.count) claimed")
-                        .publicText(PublicTextStyle(13, color: PublicColor.detail))
-                        .contentTransition(.numericText())
-                    Spacer(minLength: 8)
+                    EventsCheckDot(size: allClaimed ? 21 : 18)
+                    if allClaimed {
+                        Text("All events claimed").publicText(EventsStyle.groupTitle)
+                        Spacer(minLength: 8)
+                        Text("\(rows.count) of \(rows.count)").publicText(EventsStyle.groupCount)
+                    } else {
+                        Text("\(rows.count) claimed")
+                            .publicText(PublicTextStyle(13, color: PublicColor.detail))
+                            .contentTransition(.numericText())
+                        Spacer(minLength: 8)
+                    }
                     StationDisclosure(expanded: open).foregroundStyle(PublicColor.muted)
                 }
                 .padding(.leading, 16)
                 .padding(.trailing, 18)
                 .padding(.vertical, 8)
-                .frame(minHeight: 46)
+                .frame(minHeight: allClaimed ? 56 : 46)
                 .contentShape(Rectangle())
             }
             .buttonStyle(EventsRowStyle())
-            .accessibilityLabel("\(rows.count) claimed")
+            .accessibilityLabel(allClaimed ? "All \(rows.count) events claimed" : "\(rows.count) claimed")
             .accessibilityValue(open ? "Expanded" : "Collapsed")
+            .accessibilityHint(open ? "Hides claimed events" : "Shows events so you can undo a claim")
             if open {
+                if allClaimed { EventsHairline(color: EventsStyle.separator) }
                 LazyVStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         VStack(spacing: 0) {

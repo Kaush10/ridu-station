@@ -106,25 +106,3 @@ struct EventsScreenArt: View {
         }
     }
 }
-
-struct RiduStrollStickerView: View {
-    let role: RiduStrollRole
-    let size: CGFloat
-    let companion: PublicCompanionState
-    let remoteArt: Bool
-
-    var url: URL? {
-        guard remoteArt else { return nil }
-        return companion.stickerURL(for: role)
-    }
-
-    var body: some View {
-        if let url {
-            PublicRemoteImage(url, fit: true)
-                .frame(width: size, height: size)
-                .shadow(color: PublicColor.black.opacity(0.7), radius: 9, y: 10)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
-}

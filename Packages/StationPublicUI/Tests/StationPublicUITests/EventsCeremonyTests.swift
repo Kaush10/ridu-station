@@ -375,7 +375,8 @@ struct EventsCeremonyTests {
 
         let allClaimed = EventsBoard(try await openScene(.eventsAllClaimed).inputs)
         #expect(allClaimed.lip == .green)
-        #expect(!allClaimed.nextUp.isEmpty)
+        #expect(allClaimed.allClaimed)
+        #expect(!allClaimed.coming.days.isEmpty)
 
         let shopRow = PublicEventRow(
             id: "shop-test",

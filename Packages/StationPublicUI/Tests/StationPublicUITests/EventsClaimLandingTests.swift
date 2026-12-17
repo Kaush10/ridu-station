@@ -25,6 +25,22 @@ struct EventsClaimLandingTests {
         #expect(station.eventsBoard.allClaimed)
     }
 
+    @Test func aCompletedEventCanBeUndoneAndClaimedAgain() async throws {
+        let station = try await openScene(.eventsAllClaimed)
+        let completed = station.eventsBoard.claimed.map(\.id)
+        let id = try #require(completed.last)
+        await station.setClaimed(false, eventID: id)
+        #expect(station.eventsBoard.toClaim.map(\.id) == [id])
+        #expect(station.eventsBoard.claimed.map(\.id) == Array(completed.dropLast()))
+
+        let landing = EventsClaimLanding()
+        landing.tick(id, on: station, after: .zero)
+        await landing.rows[id]?.value
+        #expect(landing.hasFinished)
+        #expect(station.eventsBoard.allClaimed)
+        #expect(station.eventsBoard.claimed.map(\.id) == completed)
+    }
+
     @Test func rapidTicksDownTheListFinish() async throws {
         let station = try await openScene(.events)
         let landing = EventsClaimLanding()

@@ -32,20 +32,22 @@ struct HostAccessibilityTests {
     }
 
     @Test func adjacentEventActionsEachHaveAFullTouchTarget() async throws {
-        let inputs = try await openScene(.eventsAllClaimed).inputs
-        let board = EventsBoard(inputs)
+        let station = try await openScene(.eventsAllClaimed)
+        let inputs = station.inputs
+        let board = station.eventsBoard
         let format = EventsFormat(region: inputs.region)
-        let next = EventsAllCaughtUpSlab(board: board, now: inputs.now, format: format, companion: inputs.companion,
-                                         remoteArt: false, onSelectNextUp: { _ in }, onShowClaimed: {})
+        let claims = EventsClaimSection(board: board, now: inputs.now, format: format, catalog: inputs.catalog,
+                                        remoteArt: false, landing: EventsClaimLanding(), onOpen: { _ in })
+            .environment(station)
         let coming = EventsComingCardsSection(coming: board.coming, version: board.version, versionArt: nil,
                                               format: format, catalog: inputs.catalog, companion: inputs.companion,
                                               remoteArt: false, onOpen: { _ in })
         try withAccessibilityElements(of: VStack {
-            next
+            claims
             coming
         }) { elements in
             let buttons = elements.filter { $0.accessibilityRole?() == .button }
-            for title in [try #require(board.nextUp.first?.title), "Operation Maximum Decibels"] {
+            for title in ["All \(board.claimed.count) events claimed", "Operation Maximum Decibels"] {
                 let button = try #require(buttons.first { $0.accessibilityLabel?()?.contains(title) == true })
                 let frame = try #require(button.accessibilityFrame?())
                 #expect(frame.height >= 44)

@@ -129,21 +129,6 @@ public struct EventsBoard: Hashable, Sendable {
         public let events: [PublicEventRow]
     }
 
-    public struct NextUpItem: Hashable, Identifiable, Sendable {
-        public enum Kind: Hashable, Sendable {
-            case dailyReset(eventID: String)
-            case doubleDrop(DoubleDrop)
-            case event(PublicEventRow)
-            case banner(Banner)
-        }
-
-        public let id: String
-        public let title: String
-        public let at: Date
-        public let isTomorrowReset: Bool
-        public let kind: Kind
-    }
-
     public let version: Version?
     public let versionCover: URL?
     public let lip: LipTone
@@ -156,7 +141,6 @@ public struct EventsBoard: Hashable, Sendable {
     public let activeBanners: [Banner]
     public let codes: Codes
     public let coming: Coming
-    public let nextUp: [NextUpItem]
     public let deadlines: [Deadline]
     public let timeline: Timeline?
 
@@ -200,10 +184,7 @@ public struct EventsBoard: Hashable, Sendable {
             .map { Self.banner($0, inputs: inputs) }
 
         codes = Self.codes(inputs)
-        let builtComing = Self.coming(inputs, upcoming: upcoming, versionEnd: version?.window.end, versionNumber: version?.number)
-        coming = builtComing
-        nextUp = Self.nextUpItems(inputs: inputs, claimed: claimed, doubleDrops: doubleDrops,
-                                  upcoming: upcoming, comingBanners: builtComing.banners)
+        coming = Self.coming(inputs, upcoming: upcoming, versionEnd: version?.window.end, versionNumber: version?.number)
 
         let endgame = inputs.openEndgame
         var deadlines = endgame.map {
@@ -315,31 +296,5 @@ public struct EventsBoard: Hashable, Sendable {
         let parts = version.split(separator: ".")
         guard parts.count == 2, let major = Int(parts[0]), let minor = Int(parts[1]) else { return version }
         return "\(major).\(minor + 1)"
-    }
-
-    static func nextUpItems(inputs: PublicInputs, claimed: [PublicEventRow], doubleDrops: [DoubleDrop],
-                            upcoming: [PublicEventRow], comingBanners: [Banner]) -> [NextUpItem] {
-        var items: [NextUpItem] = []
-        let nextReset = inputs.clock.nextDailyReset(after: inputs.now)
-        if let login = claimed.first(where: { $0.kind == .login && $0.ends > nextReset }) {
-            items.append(NextUpItem(id: "reset:\(login.id)", title: "\(login.name) · next day", at: nextReset,
-                                    isTomorrowReset: true, kind: .dailyReset(eventID: login.id)))
-        }
-        for drop in doubleDrops where !drop.isActive {
-            items.append(NextUpItem(id: "drop:\(drop.id)", title: "\(drop.name) 2×", at: drop.window.start,
-                                    isTomorrowReset: false, kind: .doubleDrop(drop)))
-        }
-        for event in upcoming {
-            if case .doubleDrop = event.kind { continue }
-            items.append(NextUpItem(id: "event:\(event.id)", title: event.name, at: event.starts,
-                                    isTomorrowReset: false, kind: .event(event)))
-        }
-        if items.count < 3 {
-            for banner in comingBanners {
-                items.append(NextUpItem(id: "banner:\(banner.id)", title: banner.name, at: banner.window.start,
-                                        isTomorrowReset: false, kind: .banner(banner)))
-            }
-        }
-        return Array(items.sorted { ($0.at, $0.title) < ($1.at, $1.title) }.prefix(3))
     }
 }

@@ -18,7 +18,6 @@ nonisolated public enum RiduStrollRole: String, Hashable, CaseIterable, Sendable
     case codesWaiting
     case codesAlreadyUsed
     case codesAfterglow
-    case allCaughtUp
     case endgameAfterglow
     case endgameTrophyCorner
 
@@ -27,7 +26,6 @@ nonisolated public enum RiduStrollRole: String, Hashable, CaseIterable, Sendable
         case .codesWaiting: "3306"
         case .codesAlreadyUsed: "8891"
         case .codesAfterglow: "4983"
-        case .allCaughtUp: "3294"
         case .endgameAfterglow: "5071"
         case .endgameTrophyCorner: "5072"
         }
@@ -35,7 +33,7 @@ nonisolated public enum RiduStrollRole: String, Hashable, CaseIterable, Sendable
 
     public var packID: String {
         switch self {
-        case .codesWaiting, .allCaughtUp: "794"
+        case .codesWaiting: "794"
         case .codesAfterglow: "982"
         case .codesAlreadyUsed: "1965"
         case .endgameAfterglow, .endgameTrophyCorner: "1035"

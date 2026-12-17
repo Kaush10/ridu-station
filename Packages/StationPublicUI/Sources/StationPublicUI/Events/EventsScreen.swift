@@ -6,9 +6,7 @@ struct EventsScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var showAllClaimedList = false
     @State private var landing = EventsClaimLanding()
-    @State private var position = ScrollPosition()
 
     var body: some View {
         let inputs = station.inputs
@@ -48,42 +46,19 @@ struct EventsScreen: View {
                             .padding(.horizontal, PublicMetric.gutter)
                     }
 
-                    if board.allClaimed {
-                        EventsAllCaughtUpSlab(
-                            board: board,
-                            now: inputs.now,
-                            format: format,
-                            companion: station.inputs.companion,
-                            remoteArt: station.inputs.remoteArt,
-                            onSelectNextUp: openNextUp,
-                            onShowClaimed: {
-                                withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) {
-                                    showAllClaimedList.toggle()
-                                }
-                            }
-                        )
-                        .padding(.horizontal, PublicMetric.gutter)
-                        .padding(.top, 24)
-
-                        if showAllClaimedList, !board.claimed.isEmpty {
-                            claimedUnfold(board: board, now: inputs.now, format: format, catalog: inputs.catalog)
-                                .transition(.opacity)
-                        }
-                    } else {
-                        EventsClaimSection(
-                            board: board,
-                            now: inputs.now,
-                            format: format,
-                            catalog: inputs.catalog,
-                            companion: station.inputs.companion,
-                            remoteArt: station.inputs.remoteArt,
-                            feedPending: inputs.events == nil,
-                            landing: landing
-                        ) { row in
-                            navigation.present(.event(row.id), on: .events)
-                        }
-                        .zIndex(-1)
+                    EventsClaimSection(
+                        board: board,
+                        now: inputs.now,
+                        format: format,
+                        catalog: inputs.catalog,
+                        companion: station.inputs.companion,
+                        remoteArt: station.inputs.remoteArt,
+                        feedPending: inputs.events == nil,
+                        landing: landing
+                    ) { row in
+                        navigation.present(.event(row.id), on: .events)
                     }
+                    .zIndex(-1)
                 }
                 .padding(.top, 20)
 
@@ -123,14 +98,6 @@ struct EventsScreen: View {
             }
             Color.clear.frame(height: 40)
         }
-        .scrollPosition($position)
-        // Bring the caught-up slab back into view after the last tick.
-        .onChange(of: landing.hasFinished) { _, finished in
-            guard finished else { return }
-            withAnimation(PublicMotion.unlessReduced(PublicMotion.reveal, reduceMotion)) {
-                position.scrollTo(edge: .top)
-            }
-        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("Redemption codes", systemImage: "gift") { navigation.present(.codes, on: .events) }
@@ -146,39 +113,6 @@ struct EventsScreen: View {
                  .discDomains, .shareBuild, .pulls:
                 EmptyView()
             }
-        }
-        .sensoryFeedback(PublicHaptics.selection, trigger: showAllClaimedList)
-    }
-
-    private func claimedUnfold(board: EventsBoard, now: Date, format: EventsFormat, catalog: PublicCatalog) -> some View {
-        PublicSlab(padding: EdgeInsets()) {
-            VStack(spacing: 0) {
-                ForEach(Array(board.claimed.enumerated()), id: \.element.id) { index, row in
-                    if index > 0 { EventsHairline(leading: 66, color: EventsStyle.hairline) }
-                    EventsClaimRow(
-                        row: row,
-                        now: now,
-                        format: format,
-                        art: EventsArt(row, catalog: catalog, companion: station.inputs.companion),
-                        remoteArt: station.inputs.remoteArt,
-                        claimed: true,
-                        onOpen: { navigation.present(.event(row.id), on: .events) },
-                        onTick: { Task { await station.setClaimed(false, eventID: row.id) } }
-                    )
-                    .opacity(0.85)
-                }
-            }
-            .clipShape(.rect(cornerRadius: PublicRadius.slab, style: .continuous))
-        }
-        .padding(.horizontal, PublicMetric.gutter)
-    }
-
-    private func openNextUp(_ item: EventsBoard.NextUpItem) {
-        switch item.kind {
-        case .dailyReset(let eventID): navigation.present(.event(eventID), on: .events)
-        case .event(let row): navigation.present(.event(row.id), on: .events)
-        case .doubleDrop(let drop): navigation.present(.event(drop.id), on: .events)
-        case .banner: break
         }
     }
 

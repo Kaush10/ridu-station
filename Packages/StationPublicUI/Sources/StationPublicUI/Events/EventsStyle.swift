@@ -31,9 +31,6 @@ enum EventsStyle {
     static let ruler = PublicTextStyle(11, tabular: true, color: PublicColor.muted, maxScale: 1.2)
 
     static let posterKicker = PublicTextStyle(11, .bold, tracking: 0.14, color: PublicColor.text, maxScale: 1.2)
-    static let allClearTitle = PublicTextStyle(26, .bold, tracking: -0.01, maxScale: 1.25)
-    static let allClearSubtitle = PublicTextStyle(14, color: PublicColor.detail, maxScale: 1.3)
-    static let nextUpKicker = PublicTextStyle(11, .bold, tracking: 0.14, color: PublicColor.muted, maxScale: 1.2)
     static let bundleFigure = PublicTextStyle(30, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
     static let bundleUnit = PublicTextStyle(13, .medium, color: PublicColor.detail, maxScale: 1.2)
     static let railFigure = PublicTextStyle(18, .bold, expanded: true, tabular: true, maxScale: 1.2)
@@ -69,8 +66,6 @@ enum EventsStyle {
     static let hairline = Color(rgba: 0xFFFFFF0A)
     static let separator = Color(rgba: 0xFFFFFF0D)
     static let foldTint = Color(rgba: 0xFFFFFF05)
-
-    static let caughtUpSlab = PublicSurface.slab(shape: .continuous(26))
 
     static let railPosterCard = PublicSurface(
         shape: .continuous(22),
@@ -134,16 +129,6 @@ struct EventsLamp: View {
             .fill(PublicColor.up)
             .frame(width: 6, height: 6)
             .background { Circle().fill(Color(rgba: 0x39D3538C)).frame(width: 6, height: 6).blur(radius: 3) }
-            .accessibilityHidden(true)
-    }
-}
-
-struct EventsClaimedLamp: View {
-    var body: some View {
-        PublicSurface(shape: .rounded(5), paints: [.solid(PublicColor.lampGreen)],
-                      shadows: [.inset(0, 1, 0, 0, 0xFFFFFF59), .inset(0, -7, 8, 0, 0x0000002E)])
-            .equatable()
-            .frame(width: 16, height: 16)
             .accessibilityHidden(true)
     }
 }

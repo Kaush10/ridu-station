@@ -399,7 +399,9 @@ private struct SidebarDestinations<Destination: StationShellDestination>: View {
                 ) {
                     selection = destination
                 }
+                #if os(iOS)
                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PublicRadius.sidebarRow))
+                #endif
                 .contextMenu {
                     Button("Edit sidebar", systemImage: "arrow.up.arrow.down") {
                         editing.wrappedValue = true
