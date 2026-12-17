@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import ipaddress
 import json
 from pathlib import Path
 import tempfile
@@ -128,7 +129,7 @@ class AuditRemoteAssetsTests(unittest.TestCase):
             ("https://10.0.1.5/art.png", "disallowed_host"),
             ("https://192.168.1.42/art.png", "disallowed_host"),
             ("https://172.16.4.8/art.png", "disallowed_host"),
-            ("https://100.64.12.3/art.png", "disallowed_host"),
+            (f"https://{ipaddress.IPv4Address(0x64400C03)}/art.png", "disallowed_host"),
             ("https://[::1]/art.png", "disallowed_host"),
             ("https://dev.local/art.png", "disallowed_host"),
             ("https://user:secret@enka.network/ui/zzz/IconRole01.png", "embedded_credentials"),

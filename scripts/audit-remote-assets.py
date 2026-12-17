@@ -40,7 +40,7 @@ HOST_LIKE_RE = re.compile(r"^(?:localhost|127(?:\.\d+){3}|app\.paper\.design)(?:
 IMAGE_EXT_RE = re.compile(r"\.(?:png|jpe?g|webp|gif|avif|heic|bmp|tiff?)(?:$|[/?#])", re.IGNORECASE)
 CONTENT_RANGE_TOTAL_RE = re.compile(r"bytes\s+\d+-\d+/(\d+|\*)", re.IGNORECASE)
 
-CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+CGNAT_NETWORK = ipaddress.IPv4Network((0x64400000, 10))
 BLOCKED_EXACT_HOSTS = frozenset({"localhost", "app.paper.design"})
 BLOCKED_HOST_SUFFIXES = (
     ".paper.design",
