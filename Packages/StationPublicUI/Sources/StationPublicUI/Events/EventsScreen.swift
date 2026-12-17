@@ -107,7 +107,7 @@ struct EventsScreen: View {
             switch route {
             case .event(let query): EventDetailSheet(query: query)
             case .codes: EventsCodesSheet()
-            case .day, .account, .accountPage, .cycle, .season, .teams, .share, .build, .buildHistory, .compare, .bangboo,
+            case .day, .account, .accountPage, .cycle, .season, .teams, .share, .build, .bangboo,
                  .discDomains, .shareBuild, .pulls:
                 EmptyView()
             }

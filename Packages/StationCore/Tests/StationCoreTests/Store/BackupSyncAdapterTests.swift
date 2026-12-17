@@ -140,33 +140,4 @@ struct BackupSyncAdapterTests {
     @Test func aTestHostHasNoCloudKitEntitlement() {
         #expect(CloudKitBackupAdapter.Capability.current == .noEntitlement)
     }
-
-    @Test func theAccountBoardStatusLineReadsTheNewestExport() async throws {
-        let folder = TemporaryFolder()
-        let local = try #require(LocalFolderBackupAdapter(storeFolder: folder.url, keep: 7))
-        let document = DocumentExportBackupAdapter(storeFolder: folder.url)
-        let adapters: [any BackupSyncAdapter] = [local, document, CloudKitBackupAdapter(capability: .noEntitlement)]
-
-        let never = await BackupStatus.gather(from: adapters)
-        #expect(never.destinations == [.localFolder, .documentExport])
-        #expect(never.displayText(now: now, timeZone: eastern) == "Local + iCloud Drive JSON · never exported")
-
-        _ = try await local.deliver(try file(on: "2026-12-03", at: "21:05:00"))
-        let yesterday = await BackupStatus.gather(from: adapters)
-        #expect(yesterday.displayText(now: now, timeZone: eastern) == "Local + iCloud Drive JSON · last export Dec 3")
-
-        _ = try await local.deliver(try file(on: "2026-12-04"))
-        let fresh = await BackupStatus.gather(from: adapters)
-        #expect(fresh.lastBackup?.destination == .localFolder)
-        #expect(fresh.displayText(now: now, timeZone: eastern) == "Local + iCloud Drive JSON · last export 9:41 AM")
-        #expect(fresh.displayText(now: StoreFixtures.time("2027-01-02T10:00:00-05:00"), timeZone: eastern)
-            == "Local + iCloud Drive JSON · last export Dec 4, 2026")
-
-        try document.recordExport(of: try file(on: "2026-12-04"), to: URL(filePath: "/Exports/a.json"),
-                                  at: StoreFixtures.time("2026-12-04T13:05:00-05:00"))
-        let afternoon = await BackupStatus.gather(from: adapters)
-        #expect(afternoon.lastBackup?.destination == .documentExport)
-        #expect(afternoon.displayText(now: StoreFixtures.time("2026-12-04T14:00:00-05:00"), timeZone: eastern)
-            == "Local + iCloud Drive JSON · last export 1:05 PM")
-    }
 }

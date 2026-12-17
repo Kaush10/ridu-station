@@ -13,6 +13,9 @@ struct PerfGlassLab: View {
         let agents: [CatalogAgent]
     }
 
+    private static let hudStyle = PublicTextStyle(11, .medium, tabular: true, maxScale: 1)
+    private static let sectionStyle = PublicTextStyle(11, .semibold, tracking: 0.12, color: PublicColor.faint)
+
     @State private var staticPlate: Bool
     @State private var position = ScrollPosition(edge: .top)
     @State private var travel: CGFloat = 0
@@ -47,13 +50,13 @@ struct PerfGlassLab: View {
             }
             .padding(.horizontal, PublicMetric.gutter)
             Text(result?.summary ?? "\(sections.reduce(0) { $0 + $1.agents.count }) agents · probe not run")
-                .publicText(OverhangLabStyle.hud)
+                .publicText(Self.hudStyle)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, PublicMetric.gutter)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     ForEach(sections) { section in
-                        Text("\(section.id.uppercased()) · \(section.agents.count)").publicText(OverhangLabStyle.section)
+                        Text("\(section.id.uppercased()) · \(section.agents.count)").publicText(Self.sectionStyle)
                         GlassEffectContainer {
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 20) {
                                 ForEach(section.agents, id: \.id) { agent in

@@ -92,18 +92,6 @@ extension PublicStation {
         await write { $0.roster.setStarred(starred, agent: agent, for: uid) }
     }
 
-    public func pinBaseline(_ snapshot: BuildSnapshot) async {
-        guard let uid = inputs.uid else { return }
-        await write { (archive: inout PublicArchive) throws(PublicArchiveError) in
-            try archive.builds.pinBaseline(snapshot, for: uid)
-        }
-    }
-
-    public func unpinBaseline(of agent: AgentID) async {
-        guard let uid = inputs.uid else { return }
-        await write { $0.builds.unpinBaseline(of: agent, for: uid) }
-    }
-
     private func showcaseDue(at now: Date, force: Bool) -> Bool {
         if let showcase = inputs.roster?.showcase, showcase.readAt <= now, now < showcase.refreshesAt { return false }
         if !force, let tried = inputs.agentReads.showcaseTriedAt, inputs.agentReads.showcaseError != nil,

@@ -61,7 +61,7 @@ struct TodayScreen: View {
             case .day(let day): TodayDaySheet(day: day)
             case .event(let query): TodayEventSheet(query: query)
             case .codes: EventsCodesSheet()
-            case .account, .accountPage, .cycle, .season, .teams, .share, .build, .buildHistory, .compare, .bangboo,
+            case .account, .accountPage, .cycle, .season, .teams, .share, .build, .bangboo,
                  .discDomains, .shareBuild, .pulls:
                 EmptyView()
             }

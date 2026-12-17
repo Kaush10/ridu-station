@@ -34,7 +34,6 @@ display_heading = re.compile(r'\b(?:StationDisplayHeading|Tektur\s*\.\s*font)\s*
 display_heading_sites = {
     station_design + 'StationDisplayHeading.swift',
     broadcast_deck,
-    public_ui + 'Kit/AgentCards.swift',
     public_ui + 'Agents/AgentsOnDeckSlab.swift',
     public_ui + 'Codex/CodexBangbooSheet.swift',
     public_ui + 'Agents/BangbooSheet.swift',

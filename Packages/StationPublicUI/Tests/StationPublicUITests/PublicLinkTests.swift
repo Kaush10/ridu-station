@@ -89,7 +89,7 @@ struct PublicLinkTests {
         #expect(PublicLink(path: "agents?sheet=build&agent=1371&tab=discs")
             == PublicLink(root: .agents, sheet: .build(yixuan, .discs)))
         #expect(PublicLink(path: "agents?sheet=build&agent=1371") == PublicLink(root: .agents, sheet: .build(yixuan, .overview)))
-        #expect(PublicLink(path: "agents?sheet=history&agent=1371") == PublicLink(root: .agents, sheet: .buildHistory(yixuan)))
+        #expect(PublicLink(path: "agents?sheet=history&agent=1371") == nil)
         #expect(PublicLink(path: "agents?sheet=compare&agents=1371,1091") == nil)
         #expect(PublicLink(path: "agents?sheet=bangboo&bangboo=53001") == PublicLink(root: .agents, sheet: .bangboo(53001)))
         #expect(PublicLink(path: "agents?detent=expanded&sheet=domains")

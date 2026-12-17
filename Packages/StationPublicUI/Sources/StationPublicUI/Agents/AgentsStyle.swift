@@ -28,9 +28,6 @@ enum AgentsStyle {
 
     static let buildWellTop = Color(hex: 0x34363B)
     static let buildWellBottom = Color(hex: 0x232528)
-    static let gradeStrong = Color(hex: 0xC2C4C9)
-    static let gradeWeak = Color(hex: 0x8E9197)
-    static let historyArrow = Color(hex: 0x5A5E65)
     static let drawerAvatarRing = Color(hex: 0x25272B)
     static let lcdCellOff = Color(hex: 0x171B18)
     static let lcdCountOff = Color(hex: 0x3A3F3B)

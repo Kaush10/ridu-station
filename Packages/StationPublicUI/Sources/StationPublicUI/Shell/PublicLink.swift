@@ -19,9 +19,6 @@ public enum PublicSheetRoute: Hashable, Identifiable, Sendable {
     /// The share card for a cycle; nil shares the cycle the head shares.
     case share(EndgameCycleRef?)
     case build(AgentID, BuildTab)
-    case buildHistory(AgentID)
-    /// Up to four agents side by side.
-    case compare([AgentID])
     case bangboo(Int)
     case discDomains
     case shareBuild(AgentID)
@@ -39,8 +36,6 @@ public enum PublicSheetRoute: Hashable, Identifiable, Sendable {
         case .teams(let mode): "teams:\(mode?.rawValue ?? "")"
         case .share(let ref): "share:\(ref?.path ?? "")"
         case .build(let agent, let tab): "build:\(agent.rawValue):\(tab.rawValue)"
-        case .buildHistory(let agent): "history:\(agent.rawValue)"
-        case .compare(let agents): "compare:" + agents.map { String($0.rawValue) }.joined(separator: ",")
         case .bangboo(let id): "bangboo:\(id)"
         case .discDomains: "domains"
         case .shareBuild(let agent): "shareBuild:\(agent.rawValue)"
@@ -55,7 +50,7 @@ public enum PublicSheetRoute: Hashable, Identifiable, Sendable {
         case .event: root == .today || root == .events
         case .codes: root == .today || root == .events
         case .cycle, .season, .teams, .share: root == .endgame
-        case .build, .buildHistory, .compare, .bangboo, .discDomains, .shareBuild: root == .agents
+        case .build, .bangboo, .discDomains, .shareBuild: root == .agents
         case .pulls: root == .pulls
         }
     }
@@ -288,9 +283,6 @@ public struct PublicLink: Hashable, Sendable {
                 guard let agent = Self.agent(query["agent"]) else { return nil }
                 guard let tab = query["tab"].map(BuildTab.init) ?? .overview else { return nil }
                 sheet = .build(agent, tab)
-            case "history":
-                guard let agent = Self.agent(query["agent"]) else { return nil }
-                sheet = .buildHistory(agent)
             case "bangboo" where root == .codex:
                 guard let bangbooName = query["name"], !bangbooName.isEmpty else { return nil }
                 codexSheet = .bangboo(name: bangbooName)
@@ -389,10 +381,6 @@ public struct PublicLink: Hashable, Sendable {
             items.append(URLQueryItem(name: "sheet", value: "build"))
             items.append(URLQueryItem(name: "agent", value: String(agent.rawValue)))
             if tab != .overview { items.append(URLQueryItem(name: "tab", value: tab.rawValue)) }
-        case .buildHistory(let agent):
-            items.append(URLQueryItem(name: "sheet", value: "history"))
-            items.append(URLQueryItem(name: "agent", value: String(agent.rawValue)))
-        case .compare: break
         case .bangboo(let id):
             items.append(URLQueryItem(name: "sheet", value: "bangboo"))
             items.append(URLQueryItem(name: "bangboo", value: String(id)))

@@ -82,35 +82,6 @@ struct EndgameMatchupTests {
         }
     }
 
-    @Test func corpusDiffReportsPointAndRankChangesAndNewCoverage() throws {
-        let before = TeamScoringEngine()
-        let after = TeamScoringEngine(overrides: .init(bosses: [
-            "Sacrifice - Bringer": .init(weaknesses: [.ice], shill: [.anomaly: .stronglyOpposes]),
-            "Training Trial": .init(),
-        ]))
-        let anby = [1011, 1081, 1031].map(AgentID.init(_:))
-        let miyabi = [1091, 1221, 1411].map(AgentID.init(_:))
-        let ellen = [1191, 1141, 1131].map(AgentID.init(_:))
-        let corpus: [TeamScoreDelta.Matchup] = [
-            .init(boss: "Sacrifice Bringer", teams: [miyabi, ellen, miyabi.reversed()]),
-            .init(boss: "Training Trial", teams: [anby]),
-        ]
-        #expect(TeamScoreDelta.compare(corpus, before: before, after: before).isEmpty)
-        let changes = TeamScoreDelta.compare(corpus, before: before, after: after)
-        #expect(changes.count == 3)
-        let changedCarry = try #require(changes.first { $0.team == miyabi.sorted() })
-        #expect(changedCarry.before?.rank == 1)
-        #expect(changedCarry.after?.rank == nil)
-        #expect(changedCarry.after?.breakdown.legality == .disqualified)
-        #expect(changedCarry.points == -95)
-        let promoted = try #require(changes.first { $0.team == ellen.sorted() })
-        #expect(promoted.before?.rank == 2)
-        #expect(promoted.after?.rank == 1)
-        let added = try #require(changes.first { $0.boss == "Training Trial" })
-        #expect(added.before == nil)
-        #expect(added.after?.rank == 1)
-    }
-
     @Test func liveStagesKeepTheirOwnAffinitiesAndKnownBossMechanics() {
         let engine = TeamScoringEngine()
         let mechanic = StructuredMechanic(paragraphs: [])

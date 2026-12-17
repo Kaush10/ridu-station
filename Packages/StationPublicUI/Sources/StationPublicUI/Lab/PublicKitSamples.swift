@@ -9,12 +9,8 @@ nonisolated enum PublicKitSamples {
     }
 
     static let tileArt = paperAsset("4ADC0E2XQ7VGPG4RVRZ4Q3ZD05.png")
-    static let tileAttribute = paperAsset("0ZDVTT96RTP4R6FNGXNK1M46DR.png")
     static let bannerArt = paperAsset("3JZF43KSGZHKESMGWG4676FX25.jpg")
     static let heroArt = paperAsset("6RPQ7APX51F8VK1VD6GD61K4KF.png")
-    static let heroBadge = paperAsset("60AE9DA31F9SRJGPXTBNABFNMS.png")
-    static let heroTags = [AgentHeroTag(icon: paperAsset("548C90J02ZQR2NRYVAM7WFFDMX.png"), title: "Auric Ink"),
-                           AgentHeroTag(icon: paperAsset("7F5BWTRRRY3M8DFCH16G5MC1CR.png"), title: "Rupture")]
 
     static let bulbs = [PublicBulb("Engagement", lit: true), PublicBulb("Scratch", lit: true),
                         PublicBulb("Video Store", lit: false), PublicBulb("Check-in", lit: true)]
