@@ -383,7 +383,7 @@ private struct BuildDrawerContent: View {
             BuildOverview(board: board, region: station.inputs.region, morph: morph,
                           onStats: { tab = .stats }, onWeakest: inspect)
         case .stats:
-            BuildStats(board: board, available: height - 30).id(id)
+            BuildStats(board: board).id(id)
         case .discs:
             BuildDiscs(board: board, available: height - 30, inspectSet: inspectSet, picked: $picked) { engine in
                 detail = .engine(engine.id, engine.name)
