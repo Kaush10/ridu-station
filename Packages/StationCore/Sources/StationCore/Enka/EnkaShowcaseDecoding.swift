@@ -16,11 +16,18 @@ extension EnkaShowcase {
         let avatars = wire.playerInfo.showcaseDetail?.avatarList ?? []
         var builds: [AgentBuild] = []
         var unresolved: [AgentID] = []
-        for avatar in avatars {
-            if let build = avatar.build(calculator: calculator) {
-                builds.append(build)
-            } else {
-                unresolved.append(AgentID(avatar.id))
+        for entry in avatars {
+            switch entry {
+            case .avatar(let avatar):
+                if let build = avatar.build(calculator: calculator) {
+                    builds.append(build)
+                } else {
+                    unresolved.append(AgentID(avatar.id))
+                }
+            case .unresolvedID(let id):
+                unresolved.append(AgentID(id))
+            case .unreadable:
+                continue
             }
         }
         self.builds = builds
@@ -31,6 +38,14 @@ extension EnkaShowcase {
 
 private extension Optional<Int> {
     var nonZero: Int? { self == 0 ? nil : self }
+}
+
+private struct LossyDecodable<Value: Decodable>: Decodable {
+    let value: Value?
+
+    init(from decoder: Decoder) throws {
+        value = try? decoder.singleValueContainer().decode(Value.self)
+    }
 }
 
 private struct WireResponse: Decodable {
@@ -68,9 +83,31 @@ private struct WireProfileDetail: Decodable {
 }
 
 private struct WireShowcaseDetail: Decodable {
-    let avatarList: [WireAvatar]?
+    let avatarList: [WireAvatarEntry]?
 
     enum CodingKeys: String, CodingKey { case avatarList = "AvatarList" }
+}
+
+private enum WireAvatarEntry: Decodable {
+    case avatar(WireAvatar)
+    case unresolvedID(Int)
+    case unreadable
+
+    private struct IDOnly: Decodable {
+        let id: Int
+        enum CodingKeys: String, CodingKey { case id = "Id" }
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let avatar = try? container.decode(WireAvatar.self) {
+            self = .avatar(avatar)
+        } else if let stub = try? container.decode(IDOnly.self) {
+            self = .unresolvedID(stub.id)
+        } else {
+            self = .unreadable
+        }
+    }
 }
 
 private struct WireAvatar: Decodable {
@@ -79,14 +116,26 @@ private struct WireAvatar: Decodable {
     let promotionLevel: Int
     let talentLevel: Int
     let coreSkillEnhancement: Int
-    let skillLevelList: [WireSkill]?
-    let weapon: WireWeapon?
-    let equippedList: [WireEquipped]?
+    let skillLevelList: [LossyDecodable<WireSkill>]?
+    let weapon: LossyDecodable<WireWeapon>?
+    let equippedList: [LossyDecodable<WireEquipped>]?
 
     enum CodingKeys: String, CodingKey {
         case id = "Id", level = "Level", promotionLevel = "PromotionLevel", talentLevel = "TalentLevel"
         case coreSkillEnhancement = "CoreSkillEnhancement", skillLevelList = "SkillLevelList", weapon = "Weapon"
         case equippedList = "EquippedList"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(Int.self, forKey: .id)
+        level = try container.decode(Int.self, forKey: .level)
+        promotionLevel = try container.decodeIfPresent(Int.self, forKey: .promotionLevel) ?? 1
+        talentLevel = try container.decodeIfPresent(Int.self, forKey: .talentLevel) ?? 0
+        coreSkillEnhancement = try container.decodeIfPresent(Int.self, forKey: .coreSkillEnhancement) ?? 0
+        skillLevelList = try container.decodeIfPresent([LossyDecodable<WireSkill>].self, forKey: .skillLevelList)
+        weapon = try container.decodeIfPresent(LossyDecodable<WireWeapon>.self, forKey: .weapon)
+        equippedList = try container.decodeIfPresent([LossyDecodable<WireEquipped>].self, forKey: .equippedList)
     }
 
     func build(calculator: StatCalculator) -> AgentBuild? {
@@ -95,17 +144,27 @@ private struct WireAvatar: Decodable {
                                                            coreEnhancement: coreSkillEnhancement)
         else { return nil }
         var engine: EquippedEngine?
-        if let weapon {
-            guard let rarity = tables.engines[weapon.id]?.rarity else { return nil }
-            engine = EquippedEngine(id: weapon.id, rarity: rarity, level: weapon.level,
-                                    modification: weapon.breakLevel, refinement: weapon.upgradeLevel)
+        if let weapon = weapon?.value, let row = tables.engines[weapon.id] {
+            let candidate = EquippedEngine(id: weapon.id, rarity: row.rarity, level: weapon.level,
+                                           modification: weapon.breakLevel, refinement: weapon.upgradeLevel)
+            if tables.engineStats(candidate) != nil {
+                engine = candidate
+            }
         }
-        var discs: [DriveDisc] = []
-        guard (equippedList?.count ?? 0) <= DiscSlot.allCases.count else { return nil }
-        for equipped in equippedList ?? [] {
-            guard let disc = equipped.disc(tables: tables) else { return nil }
-            discs.append(disc)
+        var discsBySlot: [DiscSlot: DriveDisc] = [:]
+        for equipped in (equippedList ?? []).compactMap(\.value) {
+            switch equipped.disc(tables: tables) {
+            case .resolved(let disc):
+                if discsBySlot[disc.slot] == nil {
+                    discsBySlot[disc.slot] = disc
+                }
+            case .skipUnknown:
+                continue
+            case .corrupt:
+                return nil
+            }
         }
+        let discs = DiscSlot.allCases.compactMap { discsBySlot[$0] }
         guard let skills, let stats = try? calculator.stats(for: AgentID(id), progression: progression, engine: engine,
                                                 discs: discs)
         else { return nil }
@@ -117,7 +176,7 @@ private struct WireAvatar: Decodable {
         // Enka docs: Mindscape 3 adds 2 to skill levels and Mindscape 5 adds 4; Core Skill keeps its level.
         let bonus = talentLevel >= 5 ? 4 : talentLevel >= 3 ? 2 : 0
         var levels: [SkillKind: Int] = [:]
-        for skill in skillLevelList ?? [] {
+        for skill in (skillLevelList ?? []).compactMap(\.value) {
             guard let kind = skill.kind else { continue }
             let (level, overflow) = skill.level.addingReportingOverflow(kind == .core ? 0 : bonus)
             guard skill.level >= 0, !overflow else { return nil }
@@ -157,38 +216,55 @@ private struct WireWeapon: Decodable {
     }
 }
 
+private enum DiscDecodeOutcome {
+    case resolved(DriveDisc)
+    case skipUnknown
+    case corrupt
+}
+
 private struct WireEquipped: Decodable {
     let slot: Int
     let equipment: WireEquipment
 
     enum CodingKeys: String, CodingKey { case slot = "Slot", equipment = "Equipment" }
 
-    func disc(tables: EnkaTables) -> DriveDisc? {
+    func disc(tables: EnkaTables) -> DiscDecodeOutcome {
         guard let slot = DiscSlot(rawValue: slot),
               let row = tables.discs[equipment.id],
-              let main = equipment.mainProperties.first,
-              (0...EnkaTables.largestNumber).contains(main.propertyValue),
-              let mainStat = StatKind(propertyID: main.propertyID),
+              tables.discSets[row.setID] != nil,
+              let main = equipment.mainProperties.compactMap(\.value).first
+        else { return .skipUnknown }
+        guard (0...EnkaTables.largestNumber).contains(main.propertyValue) else { return .corrupt }
+        guard let mainStat = StatKind(propertyID: main.propertyID),
+              slot.allowedMainStats.contains(mainStat),
               let mainValue = tables.discMainValue(base: main.propertyValue, rarity: row.rarity,
                                                    level: equipment.level)
-        else { return nil }
+        else { return .skipUnknown }
         var subs: [DiscSubstat] = []
-        for sub in equipment.randomProperties {
-            guard (0...EnkaTables.largestNumber).contains(sub.propertyValue), (1...6).contains(sub.propertyLevel),
-                  let stat = StatKind(propertyID: sub.propertyID) else { return nil }
+        var seenStats: Set<StatKind> = [mainStat]
+        for sub in equipment.randomProperties.compactMap(\.value) {
+            guard (0...EnkaTables.largestNumber).contains(sub.propertyValue),
+                  (1...6).contains(sub.propertyLevel) else { return .corrupt }
+            guard let stat = StatKind(propertyID: sub.propertyID),
+                  DiscSlot.substatPool.contains(stat),
+                  seenStats.insert(stat).inserted,
+                  subs.count < 4 else { continue }
             subs.append(DiscSubstat(StatAmount(stat, stat.value(fromRaw: Double(sub.propertyValue * sub.propertyLevel))),
                                     rolls: .exact(sub.propertyLevel)))
         }
-        return DriveDisc(slot: slot, setID: row.setID, rarity: row.rarity, level: equipment.level,
-                         main: StatAmount(mainStat, mainStat.value(fromRaw: Double(mainValue))), subs: subs)
+        guard let disc = DriveDisc(slot: slot, setID: row.setID, rarity: row.rarity, level: equipment.level,
+                                   main: StatAmount(mainStat, mainStat.value(fromRaw: Double(mainValue))),
+                                   subs: subs)
+        else { return .skipUnknown }
+        return .resolved(disc)
     }
 }
 
 private struct WireEquipment: Decodable {
     let id: Int
     let level: Int
-    let mainProperties: [WireProperty]
-    let randomProperties: [WireProperty]
+    let mainProperties: [LossyDecodable<WireProperty>]
+    let randomProperties: [LossyDecodable<WireProperty>]
 
     enum CodingKeys: String, CodingKey {
         case id = "Id", level = "Level", randomProperties = "RandomPropertyList"
@@ -199,9 +275,11 @@ private struct WireEquipment: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(Int.self, forKey: .id)
         level = try container.decode(Int.self, forKey: .level)
-        mainProperties = try container.decodeIfPresent([WireProperty].self, forKey: .mainProperties)
-            ?? container.decode([WireProperty].self, forKey: .documentedMainProperties)
-        randomProperties = try container.decodeIfPresent([WireProperty].self, forKey: .randomProperties) ?? []
+        mainProperties = try container.decodeIfPresent([LossyDecodable<WireProperty>].self, forKey: .mainProperties)
+            ?? container.decodeIfPresent([LossyDecodable<WireProperty>].self, forKey: .documentedMainProperties)
+            ?? []
+        randomProperties = try container.decodeIfPresent([LossyDecodable<WireProperty>].self,
+                                                         forKey: .randomProperties) ?? []
     }
 }
 

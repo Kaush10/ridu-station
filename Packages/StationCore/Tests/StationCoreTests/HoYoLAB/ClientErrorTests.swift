@@ -13,6 +13,7 @@ struct ClientErrorTests {
         (10035, .captchaRequired(retcode: 10035)),
         (-110, .rateLimited),
         (10101, .rateLimited),
+        (10041, .rateLimited),
         (-1, .decodeError),
     ])
     func retcodesBecomeTypedErrors(retcode: Int, expected: HoYoLABError) async {

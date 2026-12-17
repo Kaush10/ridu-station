@@ -39,7 +39,9 @@ extension HoYoLABPublicClient {
         if envelope.retcode == Self.alreadySignedRetcode { return .alreadySigned }
         let sign = try envelope.payload(WireSign.self)
         if sign.riskCode != 0, sign.isRisk == true || !(sign.gt ?? "").isEmpty {
-            throw .captchaRequired(retcode: sign.riskCode)
+            let error = HoYoLABError.captchaRequired(retcode: sign.riskCode)
+            transport.tripCircuit(for: .action(.checkInSign), error: error)
+            throw error
         }
         return .signed
     }

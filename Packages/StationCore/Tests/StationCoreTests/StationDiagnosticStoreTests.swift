@@ -63,6 +63,45 @@ struct StationDiagnosticStoreTests {
         """)
     }
 
+    @Test func exportNeverLeaksInjectedCookiesDSAuthorizationOrAuthkey() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let contaminated = """
+        {
+            "schemaVersion": 1,
+            "payloads": [{
+                "metrics": {
+                    "cpuSeconds": 4.5,
+                    "ltoken_v2": "FAKE_DIAG_LTOKEN",
+                    "ltmid_v2": "FAKE_DIAG_LTMID",
+                    "cookie_token_v2": "FAKE_DIAG_COOKIE_TOKEN",
+                    "account_mid_v2": "FAKE_DIAG_ACCOUNT_MID",
+                    "Cookie": "ltoken_v2=FAKE_DIAG_LTOKEN; ltmid_v2=FAKE_DIAG_LTMID",
+                    "Set-Cookie": "cookie_token_v2=FAKE_DIAG_SET_COOKIE; HttpOnly",
+                    "DS": "1796395260,0a1b2c,b69ac2381695bc506210795a20d05bb0",
+                    "Authorization": "Bearer FAKE_DIAG_BEARER",
+                    "url": "https://example.test/api?authkey=FAKE_DIAG_AUTHKEY&lang=en"
+                }
+            }]
+        }
+        """
+        try Data(contaminated.utf8).write(to: directory.appending(path: "metric-kit-v1.json"))
+        let store = StationDiagnosticStore(directory: directory)
+
+        let outputs = [try await store.export(.json), try await store.export(.text)]
+        let forbidden = [
+            "FAKE_DIAG_LTOKEN", "FAKE_DIAG_LTMID", "FAKE_DIAG_COOKIE_TOKEN", "FAKE_DIAG_ACCOUNT_MID",
+            "FAKE_DIAG_SET_COOKIE", "b69ac2381695bc506210795a20d05bb0", "FAKE_DIAG_BEARER", "FAKE_DIAG_AUTHKEY",
+            "ltoken_v2", "ltmid_v2", "cookie_token_v2", "account_mid_v2", "Set-Cookie", "Authorization", "authkey",
+        ]
+        for output in outputs {
+            for secret in forbidden {
+                #expect(!output.localizedCaseInsensitiveContains(secret), "Leaked \(secret) in diagnostic export: \(output)")
+            }
+        }
+    }
+
     private struct Report: Decodable {
         let schemaVersion: Int
         let payloads: [StationDiagnosticPayload]

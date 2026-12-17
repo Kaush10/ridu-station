@@ -30,16 +30,28 @@ public enum HoYoLABError: Error, Hashable, Codable, Sendable {
         10035: .captchaRequired(retcode: 10035),
         -110: .rateLimited,
         10101: .rateLimited,
+        10041: .rateLimited,
     ]
+
+    var circuitCooldown: (baseSeconds: TimeInterval, sessionScoped: Bool)? {
+        switch self {
+        case .captchaRequired, .sessionExpired, .chroniclePrivate:
+            (120, true)
+        case .rateLimited, .maintenance:
+            (60, false)
+        case .offline, .httpError, .decodeError, .cancelled:
+            nil
+        }
+    }
 
     init(retcode: Int) {
         self = Self.retcodes[retcode] ?? .decodeError
     }
 
-    init(httpStatus: Int) {
+    init(httpStatus: Int, retryAfterEndsAt: Date? = nil) {
         switch httpStatus {
         case 429: self = .rateLimited
-        case 503: self = .maintenance(endsAt: nil)
+        case 503: self = .maintenance(endsAt: retryAfterEndsAt)
         default: self = .httpError(httpStatus)
         }
     }
@@ -51,4 +63,24 @@ public enum HoYoLABError: Error, Hashable, Codable, Sendable {
             self = urlError.meansOffline ? .offline : .httpError(urlError.code.rawValue)
         }
     }
+}
+
+extension HoYoLABError: CustomStringConvertible, CustomDebugStringConvertible, LocalizedError {
+    public var description: String {
+        let summary: String = switch self {
+        case .sessionExpired(let retcode): "HoYoLAB session expired (retcode \(retcode))"
+        case .chroniclePrivate(let retcode): "HoYoLAB chronicle is private (retcode \(retcode))"
+        case .captchaRequired(let retcode): "HoYoLAB verification required (retcode \(retcode))"
+        case .maintenance: "HoYoLAB service unavailable for maintenance"
+        case .offline: "HoYoLAB request failed (offline)"
+        case .rateLimited: "HoYoLAB request rate limited"
+        case .httpError(let status): "HoYoLAB HTTP error (\(status))"
+        case .decodeError: "HoYoLAB response could not be decoded"
+        case .cancelled: "HoYoLAB request cancelled"
+        }
+        return StationRedactor.redact(summary)
+    }
+
+    public var debugDescription: String { description }
+    public var errorDescription: String? { description }
 }
