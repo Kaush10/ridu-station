@@ -1,2 +1,9 @@
+// The optional primary is in the shared iPhone and Watch catalog.
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
-#include? "build/Icons.xcconfig"
+#include? "build/PreparedIcons.xcconfig"
+
+// Exclude the entire collection, including previews and metadata.
+RIDU_PAID_PASS = NO
+RIDU_EXCLUDED_ICONS_NO = AlternateIcons.xcassets
+EXCLUDED_SOURCE_FILE_NAMES = $(inherited) $(RIDU_EXCLUDED_ICONS_$(RIDU_PAID_PASS))
+ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES[sdk=iphone*] = $(RIDU_ALTERNATES_$(RIDU_PAID_PASS))

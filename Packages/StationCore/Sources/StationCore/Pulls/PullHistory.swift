@@ -1,24 +1,75 @@
 import Foundation
 
 public struct PullHistory: Hashable, Sendable {
-    public let records: [PullRecord]
-    private let ids: Set<PullID>
+    private final class Storage: Sendable {
+        let records: [PullRecord]
+
+        init(records: [PullRecord]) {
+            self.records = records
+        }
+    }
+
+    private static let emptyStorage = Storage(records: [])
+    private let storage: Storage
+
+    public var records: [PullRecord] { storage.records }
 
     public init(records: [PullRecord] = []) {
+        if records.isEmpty {
+            storage = Self.emptyStorage
+            return
+        }
+        // Saved archives are already strictly ascending and unique by PullID; verify in one O(N) pass.
+        var strictlyAscending = true
+        for index in 1..<records.count {
+            if records[index - 1].id >= records[index].id {
+                strictlyAscending = false
+                break
+            }
+        }
+        if strictlyAscending {
+            storage = Storage(records: records)
+            return
+        }
         var byID: [PullID: PullRecord] = [:]
+        byID.reserveCapacity(records.count)
         for record in records where byID[record.id] == nil {
             byID[record.id] = record
         }
-        self.records = byID.values.sorted { $0.id < $1.id }
-        ids = Set(byID.keys)
+        storage = Storage(records: byID.values.sorted { $0.id < $1.id })
     }
 
-    public var isEmpty: Bool { records.isEmpty }
+    init(validatedSortedUnique records: [PullRecord]) {
+        storage = records.isEmpty ? Self.emptyStorage : Storage(records: records)
+    }
 
-    public func contains(_ id: PullID) -> Bool { ids.contains(id) }
+    public static func == (lhs: PullHistory, rhs: PullHistory) -> Bool {
+        lhs.storage === rhs.storage || lhs.storage.records == rhs.storage.records
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(storage.records)
+    }
+
+    public var isEmpty: Bool { storage.records.isEmpty }
+
+    public func contains(_ id: PullID) -> Bool {
+        let records = storage.records
+        var lo = 0
+        var hi = records.count
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            let current = records[mid].id
+            if current == id { return true }
+            if current < id { lo = mid + 1 } else { hi = mid }
+        }
+        return false
+    }
 
     public func merging(_ imported: [PullRecord]) -> PullHistory {
-        PullHistory(records: records + imported)
+        guard !imported.isEmpty else { return self }
+        if storage.records.isEmpty { return PullHistory(records: imported) }
+        return PullHistory(records: storage.records + imported)
     }
 
     public func records(on channel: SignalChannel) -> [PullRecord] {

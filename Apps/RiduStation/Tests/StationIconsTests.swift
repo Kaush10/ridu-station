@@ -1,4 +1,4 @@
-#if os(iOS)
+#if RIDU_PAID_PASS && os(iOS)
 import Foundation
 @testable import StationPublicUI
 import StoreKit

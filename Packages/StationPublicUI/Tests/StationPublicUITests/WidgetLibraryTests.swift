@@ -36,6 +36,12 @@ struct WidgetLibraryTests {
     }
 
 
+    #if os(iOS) && !RIDU_PAID_PASS
+    @Test func studioOnlyOffersFreeFrames() {
+        #expect(FrameGrid.frames == [.stock, .bleed])
+    }
+    #endif
+
     @Test func editsFollowThePresetButNeverCrossKindsOrProxies() throws {
         let library = WidgetLibrary(folder: URL.temporaryDirectory.appending(path: UUID().uuidString))
         let uid = try #require(GameUID(rawValue: "1000000042"))
@@ -52,8 +58,14 @@ struct WidgetLibraryTests {
         #expect(library.resolve(id: preset.id, uid: other, kind: .station) == nil)
         #expect(library.resolve(id: preset.id, uid: uid, kind: .endgame) == nil)
         #expect(library.resolve(id: preset.id, uid: uid, kind: .station)?.frame == .bleed)
+        #if RIDU_PAID_PASS
         try library.publish([StationCraft.pass])
         #expect(library.resolve(id: preset.id, uid: uid, kind: .station) == preset)
+        #else
+        let grants = library.folder.appending(path: "station-collections.json")
+        try JSONEncoder().encode([StationCraft.pass]).write(to: grants)
+        #expect(library.resolve(id: preset.id, uid: uid, kind: .station)?.frame == .bleed)
+        #endif
         var copy = preset
         copy.id = UUID()
         try library.save(copy, image: library.image(for: preset))
@@ -65,7 +77,9 @@ struct WidgetLibraryTests {
         try library.save(preset, image: image)
         #expect(library.watchArt(for: uid) != nil)
         #expect(library.watchArt(for: other) == nil)
+        #if RIDU_PAID_PASS
         try library.publish([])
+        #endif
         let free = library.resolve(id: copy.id, uid: uid, kind: .station)
         #expect(free?.frame == .bleed)
         #expect(free?.zoom == 1.5)

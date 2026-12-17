@@ -92,7 +92,9 @@ python3 scripts/generate-project.py --check
 
 `scripts/generate-project.py` writes the Xcode project. Change the generator, not the project file.
 
-A fresh checkout builds with the bundled app icon. `scripts/prepare-icons.py` is an optional local step that prepares alternate icons from artwork kept outside this repository. Its output is gitignored.
+iPhone and Watch use the same bundled icon by default. Run `python3 scripts/prepare-icons.py <artwork-folder>` with Pillow installed to prepare a local primary icon for both. Rerun it if you prepared icons before v1.0. The generated files stay out of Git.
+
+Standard builds exclude alternate icons, their previews and the StoreKit UI. For development, pass `-xcconfig scripts/PaidPass.xcconfig` to `xcodebuild` to enable `RIDU_PAID_PASS` across targets and Swift packages. Omit it for v1.0 archives and run `python3 scripts/check-release-hygiene.py --archive <path>` on the result.
 
 </details>
 

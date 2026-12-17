@@ -144,7 +144,7 @@ public final class PublicStation {
     public init(services: PublicServices) {
         self.services = services
         opening = Self.openArchive(services)
-        catalogStore = Task.detached(priority: .utility) {
+        catalogStore = Task.detached(priority: .userInitiated) {
             PublicCatalogStore(cacheURL: services.catalogCacheURL, now: services.now)
         }
         inputs = PublicInputs(now: services.now(), isReading: true,
@@ -219,7 +219,7 @@ public final class PublicStation {
         inputs.notify = services.loadNotify()
         if case .failure(.fileSystem)? = await opening?.value { opening = Self.openArchive(services) }
         await openArchiveIfNeeded()
-        restoreLaunchCache()
+        await restoreLaunchCacheAsync()
         launchProgress.cache = true
         launchProgress.linked = inputs.account.isLinked
         if holdsFirstScreen { launchReadiness = .cachedReady }
@@ -244,18 +244,32 @@ public final class PublicStation {
         PublicLaunchCache(folder: services.companionCacheDirectory.appending(path: "Launch", directoryHint: .isDirectory))
     }
 
-    /// The feeds and check-in from the last session, until this launch's reads land.
-    private func restoreLaunchCache() {
+    /// The feeds and check-in from the last session, decoded off the main actor until this launch's reads land.
+    private func restoreLaunchCacheAsync() async {
         #if DEBUG
         // Measures the launch as 1af46c5 gated it: no cache, so readiness waits on the reads.
         if UserDefaults.standard.bool(forKey: "PublicLaunchCacheOff") { return }
         #endif
         let cache = launchCache
-        if inputs.events == nil { inputs.events = PublicEventsFeedClient.cached(at: cache.events) }
-        if inputs.banners == nil {
-            inputs.banners = PublicBannersFeedClient.cached(at: cache.banners, now: inputs.now, on: inputs.region)
+        let needEvents = inputs.events == nil
+        let needBanners = inputs.banners == nil
+        let account: HoYoLABAccountID? = if inputs.checkIn == nil, case .hoyolab(_, let id) = inputs.account { id } else { nil }
+        guard needEvents || needBanners || account != nil else { return }
+        let now = inputs.now
+        let region = inputs.region
+        let day = inputs.clock.day(containing: now)
+        let loaded = await Task.detached(priority: .userInitiated) {
+            let events = needEvents ? PublicEventsFeedClient.cached(at: cache.events) : nil
+            let banners = needBanners ? PublicBannersFeedClient.cached(at: cache.banners, now: now, on: region) : nil
+            let checkIn = account.flatMap { cache.checkIn(for: $0, on: day) }
+            return (events: events, banners: banners, checkIn: checkIn)
+        }.value
+        if inputs.events == nil, let events = loaded.events { inputs.events = events }
+        if inputs.banners == nil, let banners = loaded.banners { inputs.banners = banners }
+        if inputs.checkIn == nil, case .hoyolab(_, let currentAccount) = inputs.account, currentAccount == account,
+           let checkIn = loaded.checkIn {
+            inputs.checkIn = checkIn
         }
-        restoreCachedCheckIn()
     }
 
     func restoreCachedCheckIn() {
@@ -265,7 +279,7 @@ public final class PublicStation {
 
     /// An earlier session's archive and launch cache draw every card Today's first screen shows.
     private var holdsFirstScreen: Bool {
-        store != nil && inputs.archive != PublicArchive() && inputs.events != nil && inputs.banners != nil
+        store != nil && !inputs.archive.isEmpty && inputs.events != nil && inputs.banners != nil
             && (!inputs.account.isLinked || inputs.checkIn != nil)
     }
 
@@ -346,7 +360,7 @@ public final class PublicStation {
     private func settleWelcome() {
         let decision = services.welcome.load()
         let isLinked = inputs.archive.profiles.all.contains { $0.linkedAccount != nil }
-        let isReturning = quarantinedArchive != nil || inputs.archive != PublicArchive()
+        let isReturning = quarantinedArchive != nil || !inputs.archive.isEmpty
         if isLinked || decision == .admitted || (decision == nil && isReturning) {
             admit()
         } else {

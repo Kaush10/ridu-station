@@ -4,20 +4,159 @@ public struct PublicCatalog: Hashable, Sendable {
     public static let schemaVersion = 1
     public static let defaultOTAURL = URL(string: "https://raw.githubusercontent.com/Kaush10/ridu-station/catalog-data/catalog-v1.json")!
 
-    public let patchVersion: String?
-    public let buildOverrides: [AgentID: CatalogBuildOverride]?
-    public let generatedAt: Date
-    public let agents: [CatalogAgent]
-    public let wEngines: [CatalogWEngine]
-    public let bangboos: [CatalogBangboo]
-    public let discSets: [DiscSet]
-    public let coming: [ComingAgent]
-    public let codes: [RedemptionCodeEntry]
-    public let endgame: CatalogEndgame
+    private final class Storage: Sendable {
+        let patchVersion: String?
+        let buildOverrides: [AgentID: CatalogBuildOverride]?
+        let generatedAt: Date
+        let agents: [CatalogAgent]
+        let wEngines: [CatalogWEngine]
+        let bangboos: [CatalogBangboo]
+        let discSets: [DiscSet]
+        let coming: [ComingAgent]
+        let codes: [RedemptionCodeEntry]
+        let endgame: CatalogEndgame
+        let standardPool: StandardPool
+        let teamCombat: TeamCombatCatalog
+        let buildProfileOverrides: [AgentID: AgentBuildProfileOverride]
+
+        // Pre-built O(1) lookup indexes.
+        let agentsByID: [AgentID: CatalogAgent]
+        let agentsByNameKey: [String: CatalogAgent]
+        let wEnginesByID: [Int: CatalogWEngine]
+        let signatureWEngineByAgent: [AgentID: CatalogWEngine]
+        let bangboosByID: [Int: CatalogBangboo]
+        let discSetsByID: [Int: DiscSet]
+        let discSetsByDomain: [DiscSet.CleanupDomain: [DiscSet]]
+
+        init(generatedAt: Date, agents: [CatalogAgent], wEngines: [CatalogWEngine], bangboos: [CatalogBangboo],
+             discSets: [DiscSet], coming: [ComingAgent], codes: [RedemptionCodeEntry],
+             endgame: CatalogEndgame, standardPool: StandardPool, teamCombat: TeamCombatCatalog,
+             patchVersion: String?, buildOverrides: [AgentID: CatalogBuildOverride]?,
+             buildProfileOverrides: [AgentID: AgentBuildProfileOverride]) {
+            self.patchVersion = patchVersion
+            self.buildOverrides = buildOverrides
+            self.generatedAt = generatedAt
+            self.agents = agents
+            self.wEngines = wEngines
+            self.bangboos = bangboos
+            self.discSets = discSets
+            self.coming = coming
+            self.codes = codes
+            self.endgame = endgame
+            self.standardPool = standardPool
+            self.teamCombat = teamCombat
+            self.buildProfileOverrides = buildProfileOverrides
+
+            var byAgentID: [AgentID: CatalogAgent] = [:]
+            byAgentID.reserveCapacity(agents.count)
+            var byName: [String: CatalogAgent] = [:]
+            byName.reserveCapacity(agents.count * 2)
+            // fullName fallback first, then name overrides (first match wins, matching linear scan semantics).
+            for agent in agents {
+                byAgentID[agent.id] = agent
+                let fullKey = agent.fullName.lowercased()
+                if byName[fullKey] == nil { byName[fullKey] = agent }
+            }
+            var seenNames: Set<String> = []
+            seenNames.reserveCapacity(agents.count)
+            for agent in agents {
+                let nameKey = agent.name.lowercased()
+                if seenNames.insert(nameKey).inserted {
+                    byName[nameKey] = agent
+                }
+            }
+            agentsByID = byAgentID
+            agentsByNameKey = byName
+
+            var byEngineID: [Int: CatalogWEngine] = [:]
+            byEngineID.reserveCapacity(wEngines.count)
+            var sigByAgent: [AgentID: CatalogWEngine] = [:]
+            sigByAgent.reserveCapacity(wEngines.count)
+            for engine in wEngines {
+                byEngineID[engine.id] = engine
+                if let owner = engine.signatureAgent {
+                    if let existing = sigByAgent[owner] {
+                        if existing.rarity != .s && engine.rarity == .s {
+                            sigByAgent[owner] = engine
+                        }
+                    } else {
+                        sigByAgent[owner] = engine
+                    }
+                }
+            }
+            wEnginesByID = byEngineID
+            signatureWEngineByAgent = sigByAgent
+
+            var byBangbooID: [Int: CatalogBangboo] = [:]
+            byBangbooID.reserveCapacity(bangboos.count)
+            for bangboo in bangboos {
+                if let id = bangboo.id { byBangbooID[id] = bangboo }
+            }
+            bangboosByID = byBangbooID
+
+            var bySetID: [Int: DiscSet] = [:]
+            bySetID.reserveCapacity(discSets.count)
+            var byDomain: [DiscSet.CleanupDomain: [DiscSet]] = [:]
+            for set in discSets {
+                bySetID[set.id] = set
+                byDomain[set.routineCleanup, default: []].append(set)
+            }
+            discSetsByID = bySetID
+            discSetsByDomain = byDomain
+        }
+    }
+
+    private let storage: Storage
+
+    public var patchVersion: String? { storage.patchVersion }
+    public var buildOverrides: [AgentID: CatalogBuildOverride]? { storage.buildOverrides }
+    public var generatedAt: Date { storage.generatedAt }
+    public var agents: [CatalogAgent] { storage.agents }
+    public var wEngines: [CatalogWEngine] { storage.wEngines }
+    public var bangboos: [CatalogBangboo] { storage.bangboos }
+    public var discSets: [DiscSet] { storage.discSets }
+    public var coming: [ComingAgent] { storage.coming }
+    public var codes: [RedemptionCodeEntry] { storage.codes }
+    public var endgame: CatalogEndgame { storage.endgame }
     /// The S-ranks a limited channel gives when its 50/50 is lost.
-    public let standardPool: StandardPool
-    public let teamCombat: TeamCombatCatalog
-    public let buildProfileOverrides: [AgentID: AgentBuildProfileOverride]
+    public var standardPool: StandardPool { storage.standardPool }
+    public var teamCombat: TeamCombatCatalog { storage.teamCombat }
+    public var buildProfileOverrides: [AgentID: AgentBuildProfileOverride] { storage.buildProfileOverrides }
+
+    public static func == (lhs: PublicCatalog, rhs: PublicCatalog) -> Bool {
+        if lhs.storage === rhs.storage { return true }
+        let a = lhs.storage, b = rhs.storage
+        return a.patchVersion == b.patchVersion
+            && a.buildOverrides == b.buildOverrides
+            && a.generatedAt == b.generatedAt
+            && a.agents == b.agents
+            && a.wEngines == b.wEngines
+            && a.bangboos == b.bangboos
+            && a.discSets == b.discSets
+            && a.coming == b.coming
+            && a.codes == b.codes
+            && a.endgame == b.endgame
+            && a.standardPool == b.standardPool
+            && a.teamCombat == b.teamCombat
+            && a.buildProfileOverrides == b.buildProfileOverrides
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        let s = storage
+        hasher.combine(s.patchVersion)
+        hasher.combine(s.buildOverrides)
+        hasher.combine(s.generatedAt)
+        hasher.combine(s.agents)
+        hasher.combine(s.wEngines)
+        hasher.combine(s.bangboos)
+        hasher.combine(s.discSets)
+        hasher.combine(s.coming)
+        hasher.combine(s.codes)
+        hasher.combine(s.endgame)
+        hasher.combine(s.standardPool)
+        hasher.combine(s.teamCombat)
+        hasher.combine(s.buildProfileOverrides)
+    }
 
     public init(generatedAt: Date, agents: [CatalogAgent], wEngines: [CatalogWEngine], bangboos: [CatalogBangboo],
                 discSets: [DiscSet], coming: [ComingAgent], codes: [RedemptionCodeEntry],
@@ -67,19 +206,10 @@ public struct PublicCatalog: Hashable, Sendable {
                 }
             }
         }
-        self.patchVersion = patchVersion
-        self.buildOverrides = buildOverrides
-        self.generatedAt = generatedAt
-        self.agents = agents
-        self.wEngines = wEngines
-        self.bangboos = bangboos
-        self.discSets = discSets
-        self.coming = coming
-        self.codes = codes
-        self.endgame = endgame
-        self.standardPool = standardPool
-        self.teamCombat = teamCombat
-        self.buildProfileOverrides = buildProfileOverrides
+        storage = Storage(generatedAt: generatedAt, agents: agents, wEngines: wEngines, bangboos: bangboos,
+                          discSets: discSets, coming: coming, codes: codes, endgame: endgame,
+                          standardPool: standardPool, teamCombat: teamCombat, patchVersion: patchVersion,
+                          buildOverrides: buildOverrides, buildProfileOverrides: buildProfileOverrides)
     }
 
     public static let bundled: PublicCatalog = {
@@ -101,12 +231,17 @@ public struct PublicCatalog: Hashable, Sendable {
     }
 
     public func agent(_ id: AgentID) -> CatalogAgent? {
-        agents.first { $0.id == id }
+        storage.agentsByID[id]
     }
 
     public func agent(named name: String) -> CatalogAgent? {
-        agents.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
-            ?? agents.first { $0.fullName.caseInsensitiveCompare(name) == .orderedSame }
+        storage.agentsByNameKey[name.lowercased()]
+            ?? storage.agents.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+            ?? storage.agents.first { $0.fullName.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    public func bangboo(_ id: Int) -> CatalogBangboo? {
+        storage.bangboosByID[id]
     }
 
     public var codexAgents: (released: [CatalogAgent], coming: [ComingAgent]) {
@@ -122,25 +257,24 @@ public struct PublicCatalog: Hashable, Sendable {
     }
 
     public func wEngine(_ id: Int) -> CatalogWEngine? {
-        wEngines.first { $0.id == id }
+        storage.wEnginesByID[id]
     }
 
     public func signatureWEngine(of agent: AgentID) -> CatalogWEngine? {
-        wEngines.first { $0.rarity == .s && $0.signatureAgent == agent }
-            ?? wEngines.first { $0.signatureAgent == agent }
+        storage.signatureWEngineByAgent[agent]
     }
 
     public func discSet(_ id: Int) -> DiscSet? {
-        discSets.first { $0.id == id }
+        storage.discSetsByID[id]
     }
 
     public func discSets(in domain: DiscSet.CleanupDomain) -> [DiscSet] {
-        discSets.filter { $0.routineCleanup == domain }
+        storage.discSetsByDomain[domain] ?? []
     }
 
     public func partner(of setID: Int) -> DiscSet? {
-        guard let set = discSet(setID) else { return nil }
-        return discSets.first { $0.routineCleanup == set.routineCleanup && $0.id != setID }
+        guard let set = storage.discSetsByID[setID] else { return nil }
+        return storage.discSetsByDomain[set.routineCleanup]?.first { $0.id != setID }
     }
 
     public func redeemableCodes(on region: ServerRegion, at now: Date) -> [RedemptionCodeEntry] {

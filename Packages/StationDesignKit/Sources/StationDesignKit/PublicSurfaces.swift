@@ -380,6 +380,8 @@ final class PublicSurfaceRasterCache {
     private let byteLimit = 24 * 1_024 * 1_024
     private let imageLimit = 4 * 1_024 * 1_024
     private var usages: [Key: Usage] = [:]
+    private var fastKeys: [FastKey: Key] = [:]
+    private var fastKeysByKey: [Key: [FastKey]] = [:]
     private var totalBytes = 0
     private var clock: UInt64 = 0
     private(set) var counts = StationPerf.SurfaceCacheCounts()
@@ -397,6 +399,18 @@ final class PublicSurfaceRasterCache {
         guard rowBytes * ceil(size.height * scale) <= CGFloat(imageLimit) else {
             counts.oversizedFallbacks += 1
             return nil
+        }
+
+        let fastKey = FastKey(size: size, scale: scale, colorScheme: environment.colorScheme,
+                              contrast: environment.colorSchemeContrast, shape: surface.shape,
+                              paints: surface.paints, shadows: surface.shadows)
+        clock += 1
+        if let resolvedKey = fastKeys[fastKey], var usage = usages[resolvedKey],
+           let image = images.object(forKey: usage.box) {
+            counts.hits += 1
+            usage.lastUse = clock
+            usages[resolvedKey] = usage
+            return image
         }
 
         let paints = surface.paints.map { paint -> PublicPaint in
@@ -419,8 +433,17 @@ final class PublicSurfaceRasterCache {
             return resolved
         }
         let key = Key(size: size, scale: scale, shape: surface.shape, paints: paints, shadows: shadows)
+        if var usage = usages[key], let image = images.object(forKey: usage.box) {
+            counts.hits += 1
+            usage.lastUse = clock
+            usages[key] = usage
+            if fastKeys[fastKey] != key {
+                fastKeys[fastKey] = key
+                fastKeysByKey[key, default: []].append(fastKey)
+            }
+            return image
+        }
         let box = KeyBox(key)
-        clock += 1
         if let image = images.object(forKey: box) {
             counts.hits += 1
             usages[key]?.lastUse = clock
@@ -441,17 +464,37 @@ final class PublicSurfaceRasterCache {
             return nil
         }
 
-        if let evicted = usages.removeValue(forKey: key) { totalBytes -= evicted.bytes }
+        if let evicted = usages.removeValue(forKey: key) {
+            totalBytes -= evicted.bytes
+            if let aliases = fastKeysByKey.removeValue(forKey: key) {
+                for alias in aliases { fastKeys.removeValue(forKey: alias) }
+            }
+        }
         while usages.count >= countLimit || totalBytes + bytes > byteLimit {
             guard let oldest = usages.min(by: { $0.value.lastUse < $1.value.lastUse }) else { break }
             usages.removeValue(forKey: oldest.key)
             totalBytes -= oldest.value.bytes
-            images.removeObject(forKey: KeyBox(oldest.key))
+            images.removeObject(forKey: oldest.value.box)
+            if let aliases = fastKeysByKey.removeValue(forKey: oldest.key) {
+                for alias in aliases { fastKeys.removeValue(forKey: alias) }
+            }
         }
-        usages[key] = Usage(bytes: bytes, lastUse: clock)
+        usages[key] = Usage(box: box, bytes: bytes, lastUse: clock)
+        fastKeys[fastKey] = key
+        fastKeysByKey[key] = [fastKey]
         totalBytes += bytes
         images.setObject(image, forKey: box, cost: bytes)
         return image
+    }
+
+    private nonisolated struct FastKey: Hashable {
+        let size: CGSize
+        let scale: CGFloat
+        let colorScheme: ColorScheme
+        let contrast: ColorSchemeContrast
+        let shape: PublicShape
+        let paints: [PublicPaint]
+        let shadows: [PublicShadow]
     }
 
     private nonisolated struct Key: Hashable {
@@ -463,6 +506,7 @@ final class PublicSurfaceRasterCache {
     }
 
     private struct Usage {
+        let box: KeyBox
         let bytes: Int
         var lastUse: UInt64
     }

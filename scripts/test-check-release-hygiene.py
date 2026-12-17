@@ -4,12 +4,55 @@ import runpy
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 GUARD = runpy.run_path(str(Path(__file__).with_name("check-release-hygiene.py")))
 LAB = Path("Packages/StationPublicUI/Sources/StationPublicUI/Lab/CeremonyLab.swift")
 
 
 class ReleaseHygieneTests(unittest.TestCase):
+    def test_paid_surfaces_require_a_positive_compilation_gate(self):
+        check = GUARD["swift_problems"]
+        path = Path("Settings.swift")
+        for source in (
+            'Text("Craft Pass")', 'Text("INCLUDED WITH CRAFT PASS")', 'Button("Restore Purchases") {}',
+            'import StoreKit', 'await product.purchase()', 'try await AppStore.sync()',
+            'for await update in Transaction.updates {}', 'SKPaymentQueue.default().restoreCompletedTransactions()',
+            'StoreView(ids: ids)', 'RiduStore()', 'StationIconStore.start()', 'WatchFinishPicker()',
+            'UIApplication.shared.setAlternateIconName(name)',
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(list(check(path, source)), [
+                    "Settings.swift:1: paid UI or purchase entry point requires #if RIDU_PAID_PASS",
+                ])
+                gated = f"#if RIDU_PAID_PASS && os(iOS)\n#if canImport(StoreKit)\n{source}\n#endif\n#endif"
+                self.assertEqual(list(check(path, gated)), [])
+        for gate in ("!RIDU_PAID_PASS", "RIDU_PAID_PASS || os(iOS)", "RIDU_PAID_PASS_TEST",
+                     "!(os(iOS) && RIDU_PAID_PASS)", "DEBUG"):
+            with self.subTest(gate=gate):
+                self.assertTrue(list(check(path, f"#if {gate}\nimport StoreKit\n#endif")))
+        branches = """\
+#if DEBUG
+#elseif RIDU_PAID_PASS
+RiduStore()
+#else
+StationIconRow()
+#endif
+"""
+        self.assertEqual(list(check(path, branches)), [
+            "Settings.swift:5: paid UI or purchase entry point requires #if RIDU_PAID_PASS",
+        ])
+        self.assertEqual(list(check(path, '// Craft Pass\nlet purchase = schedule.nextMembershipPurchase')), [])
+
+    def test_rejects_external_top_up_links_even_in_an_opt_in_build(self):
+        url = 'let url = URL(string: "https://sdk.hoyoverse.com/payment/zenless/index.html#/")'
+        for prefix in ("", "#if RIDU_PAID_PASS\n"):
+            source = prefix + url + ("\n#endif" if prefix else "")
+            self.assertIn("external top-up link", next(GUARD["swift_problems"](Path("Today.swift"), source)))
+
+    def test_shipped_sources_pass_with_the_gate_closed(self):
+        self.assertEqual(list(GUARD["source_problems"]()), [])
+
     def test_rejects_debug_code_in_a_release_branch(self):
         source = """\
 #if DEBUG
@@ -121,6 +164,33 @@ logger.error("\\(token)")
             list(GUARD["project_problems"](project)),
         )
 
+    def test_rejects_paid_pass_in_release_build_settings(self):
+        project = GUARD["load_project"]()
+        objects = project["objects"]
+        root = objects[project["rootObject"]]
+        configs = objects[root["buildConfigurationList"]]["buildConfigurations"]
+        release = next(objects[key]["buildSettings"] for key in configs if objects[key]["name"] == "Release")
+        release["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "$(inherited) RIDU_PAID_PASS"
+        self.assertIn(
+            "RiduStationWatch: SWIFT_ACTIVE_COMPILATION_CONDITIONS enables paid features in Release",
+            list(GUARD["project_problems"](project)),
+        )
+
+    def test_rejects_storekit_linkage_even_without_paid_strings(self):
+        dependencies = b"/System/Library/Frameworks/StoreKit.framework/StoreKit"
+        with patch("subprocess.check_output", side_effect=[b"Production", dependencies]):
+            self.assertEqual(list(GUARD["binary_problems"]("App", "App")), ["App: StoreKit linked in Release"])
+
+    def test_allows_the_primary_but_rejects_private_catalog_contents(self):
+        check = GUARD["catalog_problems"]
+        primary = [{"Name": "Station01", "RenditionName": "01-light.png"}]
+        self.assertEqual(list(check("Assets.car", primary)), [])
+        for asset in ("Station04", "Station110", "Station01Tile", "Station04Preview", "IconStateOff", "StationIcons"):
+            with self.subTest(asset=asset):
+                self.assertEqual(list(check("Assets.car", [*primary, {"Name": asset}])), [
+                    "Assets.car: compiled alternate icon artwork or metadata",
+                ])
+
     def test_flags_bad_contents_of_an_archive(self):
         with tempfile.TemporaryDirectory() as temp:
             archive = Path(temp) / "Station.xcarchive"
@@ -138,6 +208,19 @@ logger.error("\\(token)")
             (app / "THIRD_PARTY_NOTICES.md").touch()
             check = GUARD["archive_problems"]
             self.assertEqual(list(check(archive)), [])
+
+            host = app / "Info.plist"
+            original = host.read_bytes()
+            info = plistlib.loads(original)
+            info["CFBundleIcons"] = {"CFBundleAlternateIcons": {"Station04": {}}}
+            host.write_bytes(plistlib.dumps(info))
+            (app / "RiduStation").write_text("CraftTicket\n")
+            self.assertEqual(list(check(archive)), [
+                f"{app}: alternate icons in Release",
+                f"{app}: paid UI or top-up link in the binary",
+            ])
+            host.write_bytes(original)
+            (app / "RiduStation").write_text("Production\n")
 
             widget = app / "PlugIns/RiduStationWidgets.appex"
             path = widget / "Info.plist"

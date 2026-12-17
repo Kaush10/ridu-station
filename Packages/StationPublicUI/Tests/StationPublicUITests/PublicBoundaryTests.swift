@@ -57,6 +57,9 @@ struct PublicBoundaryTests {
         Probe(rule: "Ceremony Lab compile branch", file: "Probe.swift",
               bad: "#if TESTFLIGHT\n#endif", caught: ["Probe.swift:1 compiles on TESTFLIGHT"],
               legal: "#if DEBUG || TESTFLIGHT\n#endif"),
+        Probe(rule: "paid UI compile branch", file: "Probe.swift",
+              bad: "#if RIDU_PAID_PASS && PRIVATE\n#endif", caught: ["Probe.swift:1 compiles on PRIVATE"],
+              legal: "#if RIDU_PAID_PASS && os(iOS)\n#endif"),
     ]
 
     @Test(arguments: probes) func eachRuleCatchesTheBadCaseAndPassesTheLegalOne(_ probe: Probe) {

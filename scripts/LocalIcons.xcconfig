@@ -1,3 +1,5 @@
-// Opt in only on a local Debug build. Pass -xcconfig to include Swift packages.
-RIDU_LOCAL_CONDITIONS_Debug = DEBUG RIDU_LOCAL_ICONS
-SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(RIDU_LOCAL_CONDITIONS_$(CONFIGURATION))
+// Allow local icon switching only in the development app.
+#include "PaidPass.xcconfig"
+RIDU_PAID_PASS = NO
+RIDU_PAID_PASS[config=Debug] = YES
+RIDU_PAID_CONDITIONS_YES = DEBUG RIDU_PAID_PASS RIDU_LOCAL_ICONS

@@ -1,4 +1,4 @@
-"""Build the optional iPhone icon collection from the private 1024px artwork folder."""
+"""Prepare the shared primary and the opt-in iPhone collection from the private 1024px artwork folder."""
 import argparse
 import json
 from pathlib import Path
@@ -7,8 +7,9 @@ from shutil import copyfile
 from PIL import Image
 
 APP = Path(__file__).resolve().parents[1] / "Apps/RiduStation"
-ASSETS = APP / "Icons.xcassets/build"
-CONFIG = APP / "build/Icons.xcconfig"
+PRIMARY = APP / "Assets.xcassets/build"
+ASSETS = APP / "AlternateIcons.xcassets/build"
+CONFIG = APP / "build/PreparedIcons.xcconfig"
 INFO = {"author": "xcode", "version": 1}
 
 
@@ -33,7 +34,7 @@ def prepare(folder):
         key = record["id"]
         images = []
         previews = []
-        group = ASSETS / f"{key}.appiconset"
+        group = (PRIMARY if key == keys[0] else ASSETS) / f"{key}.appiconset"
         sizes = {"Tile": 180, "Strip": 354, "Preview": 888}
         group.mkdir(exist_ok=True, parents=True)
         for suffix in sizes:
@@ -53,6 +54,8 @@ def prepare(folder):
                     img.resize((size, size), Image.Resampling.LANCZOS).save(dest, quality=91, subsampling=0)
             copyfile(path, group / path.name)
             images.append(dict(traits, platform="ios", size="1024x1024", filename=path.name))
+            if key == keys[0] and mode == "light":
+                images.append(dict(traits, platform="watchos", size="1024x1024", filename=path.name))
             previews.append(dict(traits, filename=f"{mode}.jpg"))
         save(group, images=images)
         for suffix in sizes:
@@ -71,7 +74,7 @@ def prepare(folder):
     (catalog / "icons.json").write_text(json.dumps(records))
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
     CONFIG.write_text(f"ASSETCATALOG_COMPILER_APPICON_NAME = {keys[0]}\n"
-                      f"ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = {' '.join(keys[1:])}\n")
+                      f"RIDU_ALTERNATES_YES = {' '.join(keys[1:])}\n")
     print(f"Prepared {len(keys)} icon pairs with {len(keys) - 1} alternates.")
 
 

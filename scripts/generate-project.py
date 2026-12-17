@@ -63,7 +63,7 @@ class Project:
         for mode, settings in configurations.items():
             settings = common | settings
             build_settings = " ".join(f"{k} = {v};" for k, v in settings.items())
-            base = {"baseConfigurationReference": self.icon_config} if key == NAME else {}
+            base = {"baseConfigurationReference": self.icon_config} if key in (NAME, WATCH) else {}
             ids.append(self.object(key + mode, "XCBuildConfiguration", name=mode, **base,
                                    buildSettings=f"{{ {build_settings} }}"))
         return self.object(key + "-configs", "XCConfigurationList", buildConfigurations=array(ids),
@@ -154,14 +154,17 @@ class Project:
                 "CODE_SIGN_ENTITLEMENTS": f"{WATCH_EXTENSION}/{WATCH_WIDGET}.entitlements",
                 "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
             }, packages=("StationCore",), resources=(watch_widget_privacy,), shared=(watch_shared, marks, gauges))
-        # The iPhone catalog's AppIcon also lists the watchOS size.
+        config = f"{APP}/Icons.xcconfig"
+        self.icon_config = self.object(config, "PBXFileReference", lastKnownFileType="text.xcconfig",
+                                       path=config, sourceTree='"<group>"')
+        self.groups.append(self.icon_config)
+        # The two apps share the same primary icon catalog and setting.
         watch_assets = self.object("watch-assets-build", "PBXBuildFile", fileRef=ident(f"{APP}/Assets.xcassets"))
         watch_privacy = self.file(f"{WATCH_APP}/PrivacyInfo.xcprivacy", "text.xml")
         watch = self.target(
             WATCH, f"{WATCH_APP}/Sources", f"{WATCH}.app", "wrapper.application", "application", {
                 **watchos, "PRODUCT_BUNDLE_IDENTIFIER": WATCH_BUNDLE, "INFOPLIST_FILE": f"{WATCH_APP}/Info.plist",
                 "CODE_SIGN_ENTITLEMENTS": f"{WATCH_APP}/{WATCH}.entitlements",
-                "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
                 "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks"',
             }, packages=("StationCore",), resources=(watch_assets, watch_privacy),
             extra_phases=(self.embed("embed-watch-extensions", f"{WATCH_WIDGET}.appex", "Embed App Extensions", 13),),
@@ -169,11 +172,7 @@ class Project:
         watch_phase = self.embed("embed-watch", f"{WATCH}.app", "Embed Watch Content", 16,
                                  '"$(CONTENTS_FOLDER_PATH)/Watch"')
         assets = self.file(f"{APP}/Assets.xcassets", "folder.assetcatalog")
-        icons = self.file(f"{APP}/Icons.xcassets", "folder.assetcatalog")
-        config = f"{APP}/Icons.xcconfig"
-        self.icon_config = self.object(config, "PBXFileReference", lastKnownFileType="text.xcconfig",
-                                       path=config, sourceTree='"<group>"')
-        self.groups.append(self.icon_config)
+        icons = self.file(f"{APP}/AlternateIcons.xcassets", "folder.assetcatalog")
         fixtures = self.file("Packages/StationPublicUI/TestSupport/StationPublicFixtureData/Fixture", "folder")
         app_privacy = self.file(f"{APP}/PrivacyInfo.xcprivacy", "text.xml")
         notices = self.file("THIRD_PARTY_NOTICES.md", "net.daringfireball.markdown")
@@ -184,7 +183,7 @@ class Project:
         }, packages=PACKAGES,
             resources=(assets, icons, fixtures, app_privacy, notices), extra_phases=(phase, watch_phase),
             dependencies=(self.dependency("extension", WIDGET), self.dependency("watch", WATCH)),
-            release={"EXCLUDED_SOURCE_FILE_NAMES": "Fixture"})
+            release={"EXCLUDED_SOURCE_FILE_NAMES": '"$(inherited) Fixture"'})
         tests = self.target(f"{NAME}Tests", f"{APP}/Tests", f"{NAME}Tests.xctest", "wrapper.cfbundle",
                             "bundle.unit-test", {
                                 **signing, "PRODUCT_BUNDLE_IDENTIFIER": f"{BUNDLE}.tests",

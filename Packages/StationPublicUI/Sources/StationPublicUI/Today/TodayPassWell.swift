@@ -132,8 +132,6 @@ struct TodayPassWell: View {
                     .buttonStyle(PublicChromePressStyle(haptic: PublicHaptics.selection))
                     .accessibilityHidden(true)
                     Spacer(minLength: 0)
-                    TodayArrowLink(title: "Store", destination: TodayPass.storeURL)
-                        .accessibilityHint("Opens the top-up store")
                 }
                 .frame(height: 12)
 

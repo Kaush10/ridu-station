@@ -134,9 +134,18 @@ private extension ScoringRoster {
         return best
     }
 
-    func bestScore(against stage: Stage, owned: [Int], adding candidate: Int? = nil) -> Int? {
+    func bestScore(against stage: Stage, owned: [Int], adding candidate: Int? = nil,
+                   stopAt: Int = TeamScoreBreakdown.Grade.excellentMinimum) -> Int? {
         var best: Int?
-        forEachLegalTeam(against: stage, owned: owned, adding: candidate) { best = max(best ?? $0.graded, $0.graded) }
+        TeamSlots.forEachUntil(pins: candidate.map { [$0] } ?? [], available: owned, size: 3) { slots in
+            let result = evaluate(slots, against: stage, strictOnly: true)
+            if result.violations == 0 {
+                let next = max(best ?? result.graded, result.graded)
+                best = next
+                if next >= stopAt { return true }
+            }
+            return false
+        }
         return best
     }
 

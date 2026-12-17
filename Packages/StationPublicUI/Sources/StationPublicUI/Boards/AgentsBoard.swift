@@ -296,7 +296,7 @@ public struct AgentsBoard: Hashable, Sendable {
     /// An S-rank agent's own W-Engine shares their number: agent 1371 wears engine 14137.
     static func signatureEngine(of agent: AgentID, in catalog: PublicCatalog) -> Int? {
         let id = 14_000 + agent.rawValue / 10
-        return catalog.wEngines.contains { $0.id == id && $0.rarity == .s } ? id : nil
+        return catalog.wEngine(id)?.rarity == .s ? id : nil
     }
 
     private static func signatureEngines(_ agents: [Agent], catalog: PublicCatalog) -> Share {
@@ -402,7 +402,7 @@ public struct AgentsQuery: Hashable, Sendable {
 extension PublicCatalog {
     // New Bangboos can have official art before the catalog has their HoYoLAB ID.
     func rosterBangboo(id: Int, name: String) -> CatalogBangboo? {
-        bangboos.first { $0.id == id }
+        bangboo(id)
             ?? bangboos.first { $0.id == nil && $0.name.caseInsensitiveCompare(name) == .orderedSame }
     }
 }

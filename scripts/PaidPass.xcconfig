@@ -1,0 +1,4 @@
+// Explicit opt-in. Pass -xcconfig so Swift packages and app targets agree.
+RIDU_PAID_PASS = YES
+RIDU_PAID_CONDITIONS_YES = RIDU_PAID_PASS
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(RIDU_PAID_CONDITIONS_$(RIDU_PAID_PASS))

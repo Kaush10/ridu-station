@@ -32,13 +32,19 @@ struct TodayBatteryInstrument: Equatable {
 struct TodayFormat {
     private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     private static let weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    private static var calendarsByZone: [TimeZone: Calendar] = [:]
 
     private let calendar: Calendar
 
     init(zone: TimeZone = NSTimeZone.default) {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        self.calendar = calendar
+        if let cached = Self.calendarsByZone[zone] {
+            self.calendar = cached
+        } else {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = zone
+            Self.calendarsByZone[zone] = calendar
+            self.calendar = calendar
+        }
     }
 
     func time(_ date: Date) -> String {
@@ -122,8 +128,9 @@ struct TodayFormat {
         return ("\(minutes / 60)", "\(minutes % 60)")
     }
 
-    func headReadout(_ board: TodayBoard, mode: PublicHeadTodayStatus.Mode, in inputs: PublicInputs) -> PublicHeadReadout {
-        let instrument = TodayBatteryInstrument(board, in: inputs)
+    func headReadout(_ board: TodayBoard, mode: PublicHeadTodayStatus.Mode, in inputs: PublicInputs,
+                     instrument precomputed: TodayBatteryInstrument? = nil) -> PublicHeadReadout {
+        let instrument = precomputed ?? TodayBatteryInstrument(board, in: inputs)
         let lip = LipVerdict.resolve(battery: instrument?.reading.state, closingSoon: board.headClosingSoon)
         guard let instrument else {
             return .battery(PublicHeadBatteryStatus(reading: nil, quantity: nil, detail: "BATTERY UNAVAILABLE", lip: lip))
@@ -236,7 +243,7 @@ struct TodayFormat {
     static func endgameDetail(_ deadline: PublicEndgameDeadline) -> String {
         switch deadline.mode {
         case .deadlyAssault(let stars, let score):
-            return "\(stars) of \(AssaultCycle.maxStars) stars · \(score.formatted(.number.locale(Locale(identifier: "en_US"))))"
+            return "\(stars) of \(AssaultCycle.maxStars) stars · \(Self.number(score))"
         case .shiyuDefense(let outcome):
             if let rating = outcome.rating { return "Best \(rating.rawValue)" }
             return "Not cleared yet"
@@ -251,7 +258,24 @@ struct TodayFormat {
     }
 
     static func number(_ value: Int) -> String {
-        value.formatted(.number.locale(Locale(identifier: "en_US")))
+        if value >= 0 && value < 1_000 { return String(value) }
+        let negative = value < 0
+        var n = value.magnitude
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(16)
+        var group = 0
+        repeat {
+            if group == 3 {
+                bytes.append(0x2C) // ','
+                group = 0
+            }
+            bytes.append(UInt8(n % 10) &+ 0x30)
+            n /= 10
+            group &+= 1
+        } while n > 0
+        if negative { bytes.append(0x2D) } // '-'
+        bytes.reverse()
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     static func months(_ days: [PublicActivity.Day], style: ActivityGrid.Style) -> [ActivityMonth] {

@@ -28,7 +28,7 @@ SOURCE_ROOTS = (
     Path("Apps/RiduStationWatch/Shared"),
     *(Path("Packages") / package / "Sources" for package in PACKAGES),
     Path("Apps/RiduStation/Assets.xcassets"),
-    Path("Apps/RiduStation/Icons.xcassets"),
+    Path("Apps/RiduStation/AlternateIcons.xcassets"),
 )
 STATION_LOGGER = Path("Packages/StationCore/Sources/StationCore/StationLog.swift")
 STYLE = runpy.run_path(str(ROOT / "scripts/check-style.py"))
@@ -46,6 +46,18 @@ OTHER_DEBUG_SYMBOL = re.compile(rf"\b(?:{OTHER_DEBUG_NAMES})\b")
 OTHER_DEBUG_LITERAL = re.compile(rf'"(?:{OTHER_DEBUG_NAMES})"')
 LAB_SYMBOL = re.compile(CEREMONY_LAB_NAMES)
 DEBUG_SETTING = re.compile(r"(?<!\w)(?:-D\s*)?(?:DEBUG|TESTFLIGHT|RIDU_WATCH_FIXTURE|PublicFixture)(?!\w)")
+PAID_FLAG = "RIDU_PAID_PASS"
+PAID_SETTING = re.compile(rf"(?<!\w)(?:-D\s*)?{PAID_FLAG}(?!\w)")
+PAID_TYPES = r"RiduStore|StationIcon(?:Store|Sheet|Row|Offer)|CraftTicket|WatchFinishPicker|CollectionFitting|StoreCard"
+PAID_CODE = re.compile(
+    rf"\b(?:{PAID_TYPES}|StoreKit|SKPayment\w*|StoreView|ProductView|SubscriptionStoreView|"
+    r"setAlternateIconName|supportsAlternateIcons|alternateIconName|restoreCompletedTransactions|"
+    r"currentEntitlements|canMakePayments)\b|\bpurchase\s*\(|\.\s*purchase\b|"
+    r"\b(?:AppStore\s*\.\s*sync|Transaction\s*\.\s*updates|Product\s*\.\s*products)\b|\.\s*restore\s*\(\s*\)"
+)
+PAID_COPY = re.compile(r"craft\s*pass|ridu store|restore purchases|unlock widget frames|choose finish", re.I)
+TOP_UP = re.compile(r"(?:hoyoverse\.com/(?:payment|top[-_]?up)|top[-_]?up\.hoyoverse\.com)", re.I)
+PAID_ASSET = re.compile(r"^(?:StationIcons|IconState|Station\d+(?:Tile|Strip|Preview)|Station(?!01)\d+)")
 RAW_OUTPUT = re.compile(r"\b(?:print|debugPrint|dump|NSLog|NSLogv|os_log(?:_with_type)?|"
                         r"fputs|fprintf|puts|standardOutput|standardError)\b")
 TICKET = re.compile(r"ticket|inter[-_ ]?knot[-_ ]?membership", re.IGNORECASE)
@@ -86,9 +98,12 @@ def project_problems(project):
             yield f"{name}: Release CURRENT_PROJECT_VERSION must match RiduStation"
         for config in (project_settings, release):
             for key, value in sorted(config.items()):
-                if key.startswith(("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "OTHER_SWIFT_FLAGS",
-                                   "GCC_PREPROCESSOR_DEFINITIONS")) and DEBUG_SETTING.search(flag_text(value)):
+                flags = key.startswith(("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "OTHER_SWIFT_FLAGS",
+                                        "GCC_PREPROCESSOR_DEFINITIONS"))
+                if flags and DEBUG_SETTING.search(flag_text(value)):
                     yield f"{name}: {key} enables Debug or fixture code in Release"
+                if (flags and PAID_SETTING.search(flag_text(value))) or (key == PAID_FLAG and value == "YES"):
+                    yield f"{name}: {key} enables paid features in Release"
 
         resources = {
             objects[objects[key]["fileRef"]].get("path", "")
@@ -128,12 +143,17 @@ def package_problems():
                 if (setting.get("condition") or {}).get("config") == "debug":
                     continue
                 for kind, value in setting["kind"].items():
-                    if kind in ("define", "unsafeFlags") and DEBUG_SETTING.search(flag_text(value["_0"])):
-                        yield f"{name}/{target['name']}: SwiftPM {kind} enables Debug or fixture code in Release"
+                    if kind in ("define", "unsafeFlags"):
+                        flags = flag_text(value["_0"])
+                        if DEBUG_SETTING.search(flags):
+                            yield f"{name}/{target['name']}: SwiftPM {kind} enables Debug or fixture code in Release"
+                        if PAID_SETTING.search(flags):
+                            yield f"{name}/{target['name']}: SwiftPM {kind} enables paid features in Release"
 
 
 def swift_problems(path, source):
     code, _ = STYLE["scan_swift"](source)
+    uncommented, _ = STYLE["scan_swift"](source, keep_strings=True)
     for match in RAW_OUTPUT.finditer(code):
         line = code.count("\n", 0, match.start()) + 1
         yield f"{path}:{line}: use a typed StationLog event for diagnostics"
@@ -143,27 +163,32 @@ def swift_problems(path, source):
             yield f"{path}:{line}: only StationLog may use Logger"
 
     gates = []
-    for line, (raw, cleaned) in enumerate(zip(source.splitlines(), code.splitlines()), 1):
+    for line, (raw, cleaned) in enumerate(zip(uncommented.splitlines(), code.splitlines()), 1):
         directive = STYLE["cond_directive"].match(cleaned)
         if directive:
             kind, condition = directive.groups()
             debug_only = STYLE["is_debug_only"](condition)
             ceremony_lab = STYLE["is_ceremony_lab_gate"](path.as_posix(), condition)
+            paid_only = STYLE["requires_flag"](condition, PAID_FLAG)
             if STYLE["testflight_condition"].search(condition) and not ceremony_lab:
                 yield f"{path}:{line}: {STYLE['testflight_gate_error']}"
             if kind == "if":
-                gates.append((debug_only, ceremony_lab))
+                gates.append((debug_only, ceremony_lab, paid_only))
             elif kind == "endif":
                 gates.pop()
             elif kind == "elseif":
-                gates[-1] = (debug_only, ceremony_lab)
+                gates[-1] = (debug_only, ceremony_lab, paid_only)
             else:
-                gates[-1] = (False, False)
+                gates[-1] = (False, False, False)
             continue
-        if any(debug_only for debug_only, _ in gates):
+        if TOP_UP.search(raw):
+            yield f"{path}:{line}: external top-up link"
+        if not any(paid_only for _, _, paid_only in gates) and (PAID_CODE.search(cleaned) or PAID_COPY.search(raw)):
+            yield f"{path}:{line}: paid UI or purchase entry point requires #if {PAID_FLAG}"
+        if any(debug_only for debug_only, _, _ in gates):
             continue
         other_debug = OTHER_DEBUG_SYMBOL.search(cleaned) or OTHER_DEBUG_LITERAL.search(raw)
-        if any(ceremony_lab for _, ceremony_lab in gates):
+        if any(ceremony_lab for _, ceremony_lab, _ in gates):
             if other_debug:
                 yield f"{path}:{line}: Debug fixture or unrelated Lab code is reachable in TestFlight"
                 break
@@ -174,18 +199,42 @@ def swift_problems(path, source):
 
 
 def source_problems():
+    icons = Path("Apps/RiduStation/Icons.xcconfig")
+    for line, raw in enumerate((ROOT / icons).read_text().splitlines(), 1):
+        setting = STYLE["code"](raw).strip()
+        if (re.match(r"RIDU_PAID_PASS\b.*=\s*YES\b", setting)
+                or setting.startswith(("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "OTHER_SWIFT_FLAGS"))
+                and PAID_SETTING.search(setting)):
+            yield f"{icons}:{line}: paid features enabled by default"
     for folder in SOURCE_ROOTS:
         for path in sorted((ROOT / folder).rglob("*")):
             relative = path.relative_to(ROOT)
             if path.suffix == ".swift":
                 yield from swift_problems(relative, path.read_text())
+            elif path.suffix in (".strings", ".stringsdict", ".xcstrings"):
+                content = path.read_text()
+                if PAID_COPY.search(content) or TOP_UP.search(content):
+                    yield f"{relative}: paid copy or external top-up link"
             elif path.suffix.lower() == ".png" and TICKET.search(str(path.relative_to(ROOT / folder))):
                 yield f"{relative}: bundled Inter-Knot ticket PNG (Q13)"
 
 
-def has_debug_symbols(executable):
-    symbols_and_strings = subprocess.check_output(["strings", "-a", executable])
-    return re.search(DEBUG_NAMES.encode(), symbols_and_strings) is not None
+def binary_problems(executable, label):
+    symbols = subprocess.check_output(["strings", "-a", executable]).decode(errors="replace")
+    if re.search(DEBUG_NAMES, symbols):
+        yield f"{label}: Debug fixture or Lab symbol in the binary"
+    if re.search(PAID_TYPES, symbols) or PAID_COPY.search(symbols) or TOP_UP.search(symbols):
+        yield f"{label}: paid UI or top-up link in the binary"
+    if b"StoreKit.framework/" in subprocess.check_output(["otool", "-L", executable]):
+        yield f"{label}: StoreKit linked in Release"
+
+
+def catalog_problems(relative, assets):
+    names = [asset.get(key, "") for asset in assets for key in ("Name", "RenditionName")]
+    if any(TICKET.search(name) for name in names):
+        yield f"{relative}: compiled Inter-Knot ticket artwork (Q13)"
+    if any(PAID_ASSET.search(name) for name in names):
+        yield f"{relative}: compiled alternate icon artwork or metadata"
 
 
 def archive_problems(path):
@@ -203,6 +252,9 @@ def archive_problems(path):
             yield f"{bundle}: missing target bundle or Info.plist"
             continue
         info = plistlib.loads(info_path.read_bytes())
+        for key, icons in info.items():
+            if key == "CFBundleAlternateIcons" or (key.startswith("CFBundleIcons") and "CFBundleAlternateIcons" in icons):
+                yield f"{bundle}: alternate icons in Release"
         if info.get("CFBundleShortVersionString") != VERSION:
             yield f"{bundle}: CFBundleShortVersionString must be {VERSION}"
         build = info.get("CFBundleVersion")
@@ -218,23 +270,23 @@ def archive_problems(path):
         if not executable.is_file():
             yield f"{bundle}: missing target executable"
             continue
-        if has_debug_symbols(executable):
-            yield f"{bundle}: Debug fixture or Lab symbol in the binary"
+        yield from binary_problems(executable, bundle)
 
     for resource in sorted(app.rglob("*")):
         relative = resource.relative_to(app)
         if resource.name in ("Fixture", "StationPublicFixtureData"):
             yield f"{relative}: bundled Debug fixture data"
+        if resource.suffix == ".storekit":
+            yield f"{relative}: bundled StoreKit test configuration"
         if resource.suffix.lower() == ".png" and TICKET.search(str(relative)):
             yield f"{relative}: bundled Inter-Knot ticket PNG (Q13)"
         if resource.suffix in (".dylib", ".framework"):
             binary = resource / resource.stem if resource.suffix == ".framework" else resource
-            if binary.is_file() and has_debug_symbols(binary):
-                yield f"{relative}: Debug fixture or Lab symbol in the binary"
+            if binary.is_file():
+                yield from binary_problems(binary, relative)
         if resource.suffix == ".car":
             assets = json.loads(subprocess.check_output(["xcrun", "assetutil", "--info", resource]))
-            if any(TICKET.search(asset.get(key, "")) for asset in assets for key in ("Name", "RenditionName")):
-                yield f"{relative}: compiled Inter-Knot ticket artwork (Q13)"
+            yield from catalog_problems(relative, assets)
 
 
 def main():

@@ -204,7 +204,15 @@ actor CompanionCache<Value: Codable & Sendable> {
     }
 
     private func file(for key: String) -> URL {
-        let name = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-        return directory.appending(path: name + ".json")
+        let digest = SHA256.hash(data: Data(key.utf8))
+        var hex = [UInt8]()
+        hex.reserveCapacity(64)
+        let digits: StaticString = "0123456789abcdef"
+        let table = digits.utf8Start
+        for byte in digest {
+            hex.append(table[Int(byte >> 4)])
+            hex.append(table[Int(byte & 0x0F)])
+        }
+        return directory.appending(path: String(decoding: hex, as: UTF8.self) + ".json")
     }
 }
