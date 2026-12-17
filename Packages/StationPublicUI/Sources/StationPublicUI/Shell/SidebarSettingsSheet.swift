@@ -16,6 +16,7 @@ struct SidebarSettingsSheet: View {
     @State private var exporting = false
     @State private var importing = false
     @State private var regionPicks = 0
+    @State private var showingActivities = false
     @State private var showingData = false
     @State private var showingAbout = false
     #if os(iOS)
@@ -47,8 +48,14 @@ struct SidebarSettingsSheet: View {
                 .padding(.top, 16)
                 #endif
                 if let region = board.guestRegion { guestRegion(region) }
-                LiveActivitySettings(board: board)
-                    .padding(.top, 18)
+                SettingsWell {
+                    let row = SettingsBoard.Notification.liveActivity
+                    SettingsDestination(symbol: row.symbol, title: row.title,
+                                        value: board.isEnabled(row) ? "On" : "Off") {
+                        showingActivities = true
+                    }
+                }
+                .padding(.top, 18)
                 notifications(board)
                 SettingsSection("Data & support")
                 SettingsWell {
@@ -63,6 +70,7 @@ struct SidebarSettingsSheet: View {
             }
         }
         .scrollEdgeEffectHidden(true, for: .top)
+        .sheet(isPresented: $showingActivities) { LiveActivitySettings() }
         .sheet(isPresented: $showingData) {
             StationDrawer(.workspace, spacing: 0) {
                 SettingsHeader(title: "Backup & storage")
@@ -270,7 +278,6 @@ struct SidebarSettingsSheet: View {
 }
 
 private struct LiveActivitySettings: View {
-    let board: SettingsBoard
     @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("station.live.battery") private var battery = true
@@ -278,54 +285,44 @@ private struct LiveActivitySettings: View {
     @AppStorage("station.live.bonus") private var bonus = true
 
     var body: some View {
-        let enabled = board.isEnabled(.liveActivity)
         let row = SettingsBoard.Notification.liveActivity
-        SettingsWell {
-            Toggle(isOn: Binding(get: { enabled }, set: setEnabled)) {
-                SettingsLabel(symbol: row.symbol, title: row.title)
-            }
-            .disabled(!board.liveActivitiesAllowed)
-            .accessibilityIdentifier("public.settings.liveActivities")
-            .accessibilityHint(row.detail)
-            if enabled {
-                VStack(spacing: 0) {
-                    option("Battery", timing: "Last 4h", isOn: $battery)
-                    if battery {
-                        StationHairline()
-                        option("Include 2× bonus", isOn: $bonus)
-                    }
-                    StationHairline()
-                    option("Endgame", timing: "Last 24h", isOn: $endgame)
+        let board = station.settingsBoard
+        let enabled = board.isEnabled(row)
+        StationDrawer(.workspace, spacing: 0) {
+            SettingsHeader(title: row.title)
+            SettingsWell {
+                Toggle(isOn: Binding(get: { enabled }, set: { value in
+                    Task { await station.setNotification(row, enabled: value) }
+                })) {
+                    SettingsLabel(symbol: row.symbol, title: "Allow Live Activities")
                 }
-                .padding(.leading, 48)
+                .disabled(!board.canChange(row))
+                .accessibilityIdentifier("public.settings.liveActivities")
+                .accessibilityHint(row.detail)
+                #if os(iOS)
+                if !board.liveActivitiesAllowed, let url = URL(string: UIApplication.openSettingsURLString) {
+                    SettingsLinkRow(title: "Allow Live Activities in Settings", destination: url)
+                }
+                #endif
             }
-            #if os(iOS)
-            if !board.liveActivitiesAllowed, let url = URL(string: UIApplication.openSettingsURLString) {
-                SettingsLinkRow(title: "Allow Live Activities in Settings", destination: url)
+            .padding(.top, 16)
+
+            SettingsSection("Options")
+            SettingsWell {
+                Toggle(isOn: $battery) {
+                    SettingsLabel(symbol: "bolt.fill", title: "Battery", detail: "Up to 4h before full")
+                }
+                Toggle(isOn: $bonus) {
+                    SettingsLabel(symbol: "gift", title: "Include 2× bonus", detail: "On the battery timer")
+                }
+                Toggle(isOn: $endgame) {
+                    SettingsLabel(symbol: "shield", title: "Endgame", detail: "Last 24h of a cycle")
+                }
             }
-            #endif
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.5)
+            .animation(PublicMotion.unlessReduced(PublicMotion.headFade, reduceMotion), value: enabled)
         }
         .tint(PublicColor.actionGreen)
-        .animation(PublicMotion.unlessReduced(PublicMotion.headFade, reduceMotion), value: enabled)
-        .animation(PublicMotion.unlessReduced(PublicMotion.headFade, reduceMotion), value: battery)
-    }
-
-    private func setEnabled(_ enabled: Bool) {
-        // Older builds could leave both sources off when turning off the last timer.
-        if enabled && !battery && !endgame { battery = true }
-        Task { await station.setNotification(.liveActivity, enabled: enabled) }
-    }
-
-    private func option(_ title: String, timing: String? = nil, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: Binding(get: { isOn.wrappedValue }, set: { value in
-            isOn.wrappedValue = value
-            if !battery && !endgame { setEnabled(false) }
-        })) {
-            HStack(spacing: 8) {
-                Text(title).publicText(PublicTextStyle(15, .medium))
-                if let timing { Text(timing).publicText(PublicType.detail) }
-            }
-        }
-        .frame(minHeight: 48)
     }
 }
