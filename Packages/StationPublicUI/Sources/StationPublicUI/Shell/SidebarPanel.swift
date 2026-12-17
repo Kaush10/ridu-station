@@ -32,7 +32,6 @@ struct SidebarPanel<Header: View, Rows: View, Footer: View>: View {
             footer
                 .padding(.horizontal, 30)
         }
-        .animation(PublicMotion.headFade, value: editing)
         .environment(\.editingSidebar, $editing)
         .onChange(of: shell.isOpen) { _, open in
             if !open { editing = false }
@@ -249,6 +248,7 @@ public struct StationShellAccountHeader: View {
                     .fixedPublicFont(.symbol(18, isEditing ? .semibold : .medium))
                     .foregroundStyle(isEditing ? PublicColor.white : PublicColor.text)
                     .contentTransition(.symbolEffect(.replace))
+                    .animation(PublicMotion.headFade, value: isEditing)
                     .frame(width: 34, height: 34)
                     .stationInteractiveGlass(in: Circle())
                     .frame(width: 44, height: 44)
