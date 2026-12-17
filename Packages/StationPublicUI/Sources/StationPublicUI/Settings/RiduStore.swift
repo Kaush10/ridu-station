@@ -43,6 +43,9 @@ struct RiduStore: View {
     var store = StationIconStore.shared
     @State private var hub = false
     @State private var icons = false
+    @State private var agentID: AgentID?
+    @State var skin = StoreCard.Skin.standard
+    @Environment(PublicStation.self) private var station
     @State private var active = UIApplication.shared.alternateIconName
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -56,6 +59,7 @@ struct RiduStore: View {
     }
 
     var body: some View {
+        let build = collection == .skins ? StoreCard.build(station.inputs, agentID: agentID) : nil
         StationDrawer(.workspace, spacing: 16, dismissDisabled: store.operation == .purchase) {
             if collection != nil {
                 HStack {
@@ -68,15 +72,17 @@ struct RiduStore: View {
                 CraftTabs(items: ["Icons", "Widgets", "Share Cards", "Watch"], index: Binding(get: {
                     StationCollection.allCases.firstIndex(of: collection) ?? 0
                 }, set: { self.collection = StationCollection.allCases[$0] }))
-                CollectionFitting(collection: collection, store: store)
+                CollectionFitting(collection: collection, store: store, agentID: $agentID, skin: $skin, build: build)
             } else {
                 CraftTicket(detail: access.hasPass ? "Active · Lifetime access" : "All four collections / Lifetime",
                             active: access.hasPass)
                 if access.hasPass {
                     SettingsWell {
-                        CraftRow(symbol: "square.grid.2x2", title: "All collections unlocked", detail: "Four collections · Lifetime") {
-                            Image(systemName: "checkmark").foregroundStyle(PublicColor.lcdInk)
-                        }
+                        Button { self.collection = .icons } label: {
+                            CraftRow(symbol: "square.grid.2x2", title: "All collections unlocked", detail: "Four collections · Lifetime") {
+                                Image(systemName: "checkmark").foregroundStyle(PublicColor.lcdInk)
+                            }
+                        }.buttonStyle(PublicChromePressStyle(haptic: PublicHaptics.selection))
                         Button { hub = true } label: {
                             CraftRow(symbol: "viewfinder", title: "Apply a widget frame", detail: "Open Widget Studio") {
                                 Image(systemName: "chevron.right")
@@ -107,7 +113,10 @@ struct RiduStore: View {
         } footer: {
             VStack(spacing: 14) {
                 if let collection {
-                    if access.collections.contains(collection) {
+                    if let build, store.shareSkinsUnlocked {
+                        share(build, skin: skin, title: "Share " + skin.rawValue)
+                            .buttonStyle(PublicKeyStyle(.lit, fillsWidth: true))
+                    } else if access.collections.contains(collection) {
                         Button(collection == .icons ? "Choose App Icon" : collection == .frames ? "Open Widget Studio" : "Done") {
                             switch collection {
                             case .icons: icons = true
@@ -117,7 +126,9 @@ struct RiduStore: View {
                         }.buttonStyle(PublicKeyStyle(.lit, fillsWidth: true))
                     } else {
                         purchase(.collection(collection), title: "Buy " + collection.rawValue)
-                        Button(freeOption(collection)) { dismiss() }.dial(15)
+                        if let build {
+                            share(build, skin: .standard, title: freeOption(collection)).dial(15)
+                        } else { Button(freeOption(collection)) { dismiss() }.dial(15) }
                     }
                 } else if access.hasPass {
                     Button("Done") { dismiss() }.buttonStyle(PublicKeyStyle(.lit, fillsWidth: true))
@@ -142,7 +153,13 @@ struct RiduStore: View {
             if let first = StationIcon.collection.first { StationIconSheet(preview: first, active: $active, stage: .packs) }
         }
         .animation(reduced ? nil : PublicMotion.headFade, value: collection)
+        .sensoryFeedback(PublicHaptics.selection, trigger: skin)
         .sensoryFeedback(trigger: access.collections) { before, after in after.count > before.count ? PublicHaptics.success : nil }
+    }
+
+    private func share(_ board: BuildBoard, skin: StoreCard.Skin, title: String) -> some View {
+        ShareLink(item: StoreCard(board: board, skin: skin).export(using: store),
+                  preview: SharePreview(board.agent.fullName)) { Text(title) }
     }
 
     private var subtitle: String {

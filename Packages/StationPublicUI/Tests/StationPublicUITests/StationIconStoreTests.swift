@@ -25,6 +25,21 @@ struct StationIconStoreTests {
     private let wake = StationIcon(id: "Station01", name: "Wake", light: 0, dark: 0)
     private let alleyCat = StationIcon(id: "Station04", name: "Alley Cat", light: 0, dark: 0)
 
+    @Test func cardExportsKeepStandardFreeAndVerifyTheFinishAtTransferTime() async throws {
+        let station = try await openScene(.agents)
+        await station.readAgents()
+        let board = try #require(StoreCard.build(station.inputs, agentID: nil))
+        let locked = StationIconStore(ceremonyLab: CeremonyLabIconState.buy.script)
+        let owner = StationIconStore(ceremonyLab: CeremonyLabIconState.unlocked.script)
+        for skin in StoreCard.Skin.allCases {
+            let card = StoreCard(board: board, skin: skin)
+            let free = await card.export(using: locked).render()
+            #expect((free != nil) == (skin == .standard))
+            let image = try #require(await card.export(using: owner).render())
+            #expect(image.width == 1092 && image.height == 630)
+        }
+    }
+
     @Test func theStoreEnforcesPaymentAndIconAccessEvenForLateActions() async {
         let blocked = StationIconStore(ceremonyLab: CeremonyLabIconState.purchasesOff.script)
         await blocked.purchase(.pack(.orbit))
