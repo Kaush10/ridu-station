@@ -292,6 +292,26 @@ struct StationOverhangTests {
         #expect(ground(state) == .solid)
     }
 
+    @Test func presentingAnotherSheetCannotMoveTheFullStop() {
+        var state = landedAtHalf()
+        state.select(.large)
+        _ = state.report(CGRect(x: 0.8, y: 110, width: 400.3, height: 729.3))
+        state.completeSettle()
+        _ = state.report(large)
+
+        // The presenting sheet scales back as the child expands, then returns to full size.
+        let frames = [CGRect(x: 7.2, y: 61.2, width: 387.5, height: 750),
+                      CGRect(x: 16, y: 62, width: 370, height: 716.1),
+                      CGRect(x: 3.4, y: 61.5, width: 395.3, height: 765), large]
+        for frame in frames {
+            _ = state.report(frame)
+            #expect(state.largeRest == large)
+            #expect(state.restsOnLarge)
+        }
+        _ = state.report(CGRect(x: 0, y: 63, width: 402, height: 777))
+        #expect(!state.restsOnLarge)
+    }
+
     @Test func accessibilitySizesOpenOverhangDrawersAtLarge() {
         #expect(StationDrawerKind.overhang.detents(accessibility: true, measured: 226, bottomSafeArea: 34) == [.large])
         #expect(StationDrawerKind.overhang.preferredDetent(accessibility: true, measured: 226) == .large)

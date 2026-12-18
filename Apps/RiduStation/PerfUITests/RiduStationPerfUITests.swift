@@ -732,6 +732,22 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertEqual(trace.frame.minY, half, accuracy: 3)
     }
 
+    @MainActor func testFullBuildStaysSolidAfterExpandingAndDismissingGradeDetails() {
+        open("agents", route: Self.build, extra: ["-StationDrawerTrace", "-AgentDrawerBoard", "04.2"])
+        let help = app.buttons["build.grade.help"]
+        XCTAssertTrue(help.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        help.tap()
+        let chart = text("Effective rolls")
+        let initial = chart.frame.midY
+        drag(from: initial, by: -300, speed: .fast)
+        XCTAssertLessThan(chart.frame.midY, initial - 100)
+        drag(from: chart.frame.midY, by: 300, speed: .slow, hold: 0.3)
+        if chart.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap() }
+        XCTAssertTrue(help.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let log = events(drawerTrace())
+        XCTAssertEqual(log.last { $0.hasPrefix("ground.") }, "ground.solid", "\(log)")
+    }
+
     /// A drawer that opens straight at full is solid from its first frame.
     @MainActor func testFullBuildOpensSolid() {
         open("agents", route: Self.build, extra: ["-StationDrawerTrace", "-AgentDrawerBoard", "04.6"])
