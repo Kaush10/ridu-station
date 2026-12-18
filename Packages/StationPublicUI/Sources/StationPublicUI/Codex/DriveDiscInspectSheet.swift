@@ -2,6 +2,15 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+private extension CodexSheetStyle {
+    static func discCard(radius: CGFloat) -> PublicSurface {
+        var card = PublicSurface.slab(shape: .continuous(radius))
+        card.shadows.removeAll { !$0.inset && $0.blur > 0 }
+        card.shadows.append(.outer(0, 4, 8, -3, PublicColor.black.opacity(0.32)))
+        return card
+    }
+}
+
 struct DriveDiscInspectSheet: View {
     let discID: Int?
     let discName: String
@@ -27,13 +36,17 @@ struct DriveDiscInspectSheet: View {
 
         ScrollViewReader { scroll in
             StationDrawer(.heroPeek, spacing: 14, prefersFull: CodexDrawerFixture.opensFull) {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 20) {
                     if loading {
                         CodexDiscLoading(name: board.name)
                     } else {
                         hero(board, deck: deck).id("disc.top")
-                        if hasTwo { twoPiece(board) }
-                        if hasFour { fourPiece(board) }
+                        if hasTwo || hasFour {
+                            VStack(spacing: 8) {
+                                if hasTwo { twoPiece(board) }
+                                if hasFour { fourPiece(board) }
+                            }
+                        }
                         if failed && !hasTwo && !hasFour { retryRow }
                     }
                 }
@@ -46,15 +59,15 @@ struct DriveDiscInspectSheet: View {
                     } else if failed && (hasTwo || hasFour) {
                         retryRow
                     }
+                    if board.flavor != nil || !board.partitions.isEmpty {
+                        DiscPartitionCard(flavor: board.flavor, partitions: board.partitions)
+                            .id(board.id)
+                    }
                     if let partner = board.partner {
                         partnerRow(partner, inputs: inputs) {
                             select(partner, in: deck.including(partner, in: inputs))
                             scroll.scrollTo("disc.top", anchor: .top)
                         }
-                    }
-                    if board.flavor != nil || !board.partitions.isEmpty {
-                        DiscPartitionCard(flavor: board.flavor, partitions: board.partitions)
-                            .id(board.id)
                     }
                     if !board.wearers.isEmpty { equipped(board) }
                 }
@@ -137,28 +150,21 @@ struct DriveDiscInspectSheet: View {
             Text(deck.wornOnly ? "MOST WORN" : "DRIVE DISC CATALOG")
                 .publicText(PublicTextStyle(10, tracking: 0.10, color: PublicColor.detail))
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 14)
-        .padding(.bottom, 14)
-        .publicSurface(.slab(shape: .continuous(28), contact: true))
+        .padding(14)
+        .publicSurface(CodexSheetStyle.discCard(radius: 28))
     }
 
     private func twoPiece(_ board: DriveDiscInspectBoard) -> some View {
-        HStack(spacing: 8) {
-            Text("2-PIECE").publicText(PublicTextStyle(10, tracking: 0.12, color: PublicColor.a1Green.opacity(0.56)))
+        HStack(spacing: 12) {
+            Text("2-PIECE").publicText(CodexSheetStyle.kicker).fixedSize()
             Spacer(minLength: 0)
-            if let stat = board.twoPieceStat {
-                Text(BuildFormat.mainName(stat.stat))
-                    .publicText(PublicTextStyle(13, color: PublicColor.a1Green.opacity(0.7)))
-                let value = stat.value.formatted(.number.precision(.fractionLength(0...2)).locale(CodexFormat.locale))
-                Text("+\(value)\(stat.stat.isPercent ? "%" : "")")
-                    .publicText(PublicTextStyle(24, .bold, tabular: true, color: PublicColor.a1Green))
-            } else {
-                Text(board.twoPiece.text.isEmpty ? "–" : board.twoPiece.text)
-                    .publicText(PublicTextStyle(14, .semibold, color: PublicColor.a1Green))
-            }
+            Text(board.twoPieceStat.map(BuildFormat.bonus) ?? board.twoPiece.text)
+                .publicText(PublicType.rowTitleLarge, color: CodexSheetStyle.litGreen)
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .frame(minHeight: 52)
         .publicSurface(CodexSheetStyle.readout)
     }
@@ -183,7 +189,7 @@ struct DriveDiscInspectSheet: View {
                 }
             }
         }
-        .codexCard()
+        .codexCard(CodexSheetStyle.readout)
     }
 
     private func stackValues(in text: String) -> (count: Int, crit: Double, sheer: Double)? {
@@ -283,6 +289,7 @@ private struct DiscPartitionCard: View {
     let flavor: WikiLore?
     let partitions: [DriveDiscCodexEntry.Partition]
     @State private var expanded = false
+    @Environment(\.stationSheetSurface) private var surface
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -290,35 +297,55 @@ private struct DiscPartitionCard: View {
             HStack {
                 Text("FLAVOUR").publicText(CodexSheetStyle.kicker)
                 Spacer()
-                if !partitions.isEmpty { Text("\(partitions.count) PARTITIONS").publicText(CodexSheetStyle.kicker, color: PublicColor.faint) }
+                if !partitions.isEmpty {
+                    Text("\(partitions.count) \(partitions.count == 1 ? "PARTITION" : "PARTITIONS")")
+                        .publicText(CodexSheetStyle.kicker, color: PublicColor.faint)
+                }
             }
             if let flavor {
                 Text(flavor.pullQuote.text)
                     .publicText(PublicTextStyle(17, .semibold, tracking: -0.01))
                     .lineSpacing(3)
             }
-            if let first = partitions.first { partition(first) }
-            if partitions.count > 1 {
-                Button {
-                    withAnimation(PublicMotion.unlessReduced(PublicMotion.unfold, reduceMotion)) { expanded.toggle() }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(expanded ? "Show less" : "\(partitions.count - 1) more partitions")
-                            .publicText(PublicTextStyle(15, .semibold, color: PublicColor.detail))
-                        StationDisclosure(expanded: expanded)
-                            .publicText(CodexStyle.muted)
+            if !partitions.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    EndgameHairline()
+                    Button {
+                        withAnimation(PublicMotion.unlessReduced(PublicMotion.drawerSettle.speed(0.6), reduceMotion)) {
+                            expanded.toggle()
+                        }
+                    } label: {
+                        HStack {
+                            Text(expanded ? "Hide partitions" : "See partitions")
+                                .publicText(PublicType.rowTitle, color: PublicColor.figureDim)
+                            Spacer()
+                            StationDisclosure(expanded: expanded).foregroundStyle(PublicColor.figureDim)
+                        }
+                        .frame(minHeight: PublicMetric.tap)
+                        .contentShape(.rect)
                     }
-                    .frame(minHeight: PublicMetric.tap)
-                    .contentShape(.rect)
+                    .buttonStyle(AgentsPressStyle())
+                    .sensoryFeedback(PublicHaptics.selection, trigger: expanded)
+                    .accessibilityIdentifier("driveDisc.partitions")
+
+                    VStack(alignment: .leading, spacing: 18) {
+                        ForEach(Array(partitions.enumerated()), id: \.offset) { _, verse in partition(verse) }
+                    }
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(height: expanded ? nil : 0, alignment: .top)
+                    .clipped()
+                    .opacity(expanded ? 1 : 0)
+                    .accessibilityHidden(!expanded)
                 }
-                .buttonStyle(AgentsPressStyle())
-                .sensoryFeedback(PublicHaptics.selection, trigger: expanded)
-            }
-            if expanded {
-                ForEach(Array(partitions.dropFirst().enumerated()), id: \.offset) { _, verse in partition(verse) }
             }
         }
-        .codexCard()
+        .padding([.horizontal, .top], 16)
+        .padding(.bottom, partitions.isEmpty ? 16 : 6)
+        .background {
+            PublicMorphSurface(CodexSheetStyle.discCard(radius: CodexSheetStyle.cardRadius).resolved(for: surface))
+        }
     }
 
     private func partition(_ verse: DriveDiscCodexEntry.Partition) -> some View {
@@ -326,6 +353,5 @@ private struct DiscPartitionCard: View {
             Text(verse.title.uppercased()).publicText(PublicTextStyle(9, tracking: 0.1, color: PublicColor.faint))
             CodexProse(paragraphs: verse.text.paragraphs, style: PublicTextStyle(15, color: PublicColor.detail))
         }
-        .padding(.leading, 14)
     }
 }

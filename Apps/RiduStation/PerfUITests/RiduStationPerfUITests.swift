@@ -610,6 +610,27 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertFalse(skillGoals.exists)
     }
 
+    @MainActor func testDriveDiscPartitionsOpenAndCloseTogether() {
+        open("codex", route: "codex?sheet=driveDisc&id=32700", board: "06.3")
+        let toggle = app.buttons["driveDisc.partitions"]
+        let partner = app.buttons["driveDisc.partner"]
+        let headings = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'PARTITION '"))
+        XCTAssertTrue(toggle.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        XCTAssertEqual(toggle.label, "See partitions")
+        XCTAssertEqual(headings.count, 0)
+        XCTAssertTrue(partner.exists)
+        XCTAssertGreaterThan(partner.frame.minY, toggle.frame.maxY)
+        let top = toggle.frame.minY
+        toggle.tap()
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Hide partitions", timeout: 3))
+        XCTAssertEqual(headings.count, 6)
+        XCTAssertEqual(toggle.frame.minY, top, accuracy: 2)
+        toggle.tap()
+        XCTAssertTrue(toggle.wait(for: \.label, toEqual: "See partitions", timeout: 3))
+        XCTAssertEqual(headings.count, 0)
+        XCTAssertEqual(toggle.frame.minY, top, accuracy: 2)
+    }
+
     @MainActor func testGradeBreakdownOpensFromOverview() {
         open("agents", route: Self.build, extra: ["-AgentDrawerBoard", "04.1"])
         let meter = app.buttons["build.grade.expand"]

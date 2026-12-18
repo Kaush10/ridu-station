@@ -566,6 +566,19 @@ extension PublicFixture {
         |4pcBonus=When Anomaly Mastery is 115 or higher, the equipper's CRIT DMG increases by {{Color|Green|30%}}. When any squad member applies Freeze or triggers Shatter, the equipper's CRIT Rate increases by {{Color|Green|12%}} for 15s.
         |source1=[[Monster Duet|Monster Duet]]
         }}
+        {{Description|A song in six movements, recorded in the quiet after the last train left the station.}}
+        ==Partition One==
+        A single note carries down the platform.
+        ==Partition Two==
+        The strings pick up the rhythm of the wheels.
+        ==Partition Three==
+        A second voice answers from the next carriage.
+        ==Partition Four==
+        The melody disappears into the tunnel.
+        ==Partition Five==
+        Daylight returns with the chorus.
+        ==Partition Six==
+        The last note fades as the doors open.
         """,
         "Astral Voice": """
         {{Drive Disc Infobox
