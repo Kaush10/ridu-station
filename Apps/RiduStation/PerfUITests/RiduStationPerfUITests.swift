@@ -661,6 +661,16 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertTrue(cycle.wait(for: \.isSelected, toEqual: true, timeout: 5))
     }
 
+    @MainActor func testDiscDetailFollowsTheSelectedRollGrade() {
+        open("agents", route: Self.build + "&tab=discs", extra: ["-AgentDrawerBoard", "04.2"])
+        let grade = app.staticTexts["build.discs.grade"]
+        XCTAssertTrue(grade.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        for (slot, tier) in [(3, "GOD"), (2, "SS"), (5, "S")] {
+            app.buttons["build.discs.slot.\(slot)"].tap()
+            XCTAssertTrue(grade.wait(for: \.label, toEqual: "Disc grade \(tier)", timeout: 4))
+        }
+    }
+
     @MainActor func testBuildPagesFollowScreenSwipeAndTabScrub() {
         open("agents", route: Self.build, extra: ["-AgentDrawerBoard", "04.2"])
         let overview = app.buttons["build.tab.overview"]

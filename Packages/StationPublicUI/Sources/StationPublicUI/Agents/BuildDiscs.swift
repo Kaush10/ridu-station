@@ -264,17 +264,32 @@ private struct DiscSocket: View {
 private struct BuildSlotDetail: View {
     let slot: BuildBoard.Slot
     let headroom: Double?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var replacement: AnyTransition {
+        if reduceMotion { return .opacity }
+        return .asymmetric(insertion: .opacity.animation(PublicMotion.light.delay(0.06)),
+                           removal: .opacity.animation(PublicMotion.headDrumFade.speed(2)))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("SLOT \(slot.slot.rawValue)\(slot.setName.map { " · \($0.uppercased())" } ?? "") · +\(slot.level)")
                     .publicText(PublicType.kicker)
+                    .lineLimit(typeSize.publicStacks ? nil : 1)
+                    .minimumScaleFactor(0.8)
+                    .allowsTightening(true)
                 Spacer(minLength: 6)
-                if let rank = slot.rarity {
-                    Text(rank.rawValue).publicText(PublicTextStyle(11, .black, color: PublicColor.onLit))
-                        .frame(width: 18, height: 18)
-                        .background(rank == .s ? PublicColor.rankS : PublicColor.rankA, in: .rect(cornerRadius: 4))
+                if let tier = slot.grade?.tier {
+                    GradeLetters(text: tier.rawValue, size: 20, lift: 1)
+                        .fixedSize()
+                        .frame(height: 18)
+                        .id(tier)
+                        .transition(replacement)
+                        .accessibilityLabel("Disc grade \(tier.rawValue)")
+                        .accessibilityIdentifier("build.discs.grade")
                 }
             }
             HStack(alignment: .bottom) {
@@ -286,7 +301,10 @@ private struct BuildSlotDetail: View {
                 Spacer(minLength: 6)
                 if let grade = slot.grade {
                     VStack(alignment: .trailing, spacing: 3) {
-                        AgentSheetLCDFigure(text: "\(BuildFormat.rolls(grade.discEffectiveRolls)) / \(BuildFormat.rolls(grade.theoreticalMaxWeightedRolls))")
+                        Text("\(BuildFormat.rolls(grade.discEffectiveRolls)) / \(BuildFormat.rolls(grade.theoreticalMaxWeightedRolls))")
+                            .fixedPublicFont(.text(14, .bold, tabular: true))
+                            .foregroundStyle(PublicColor.lcdInk)
+                            .lineLimit(1)
                         Text("EFF. ROLLS").publicText(PublicType.kicker)
                     }
                 }
@@ -294,7 +312,9 @@ private struct BuildSlotDetail: View {
             StationHairline()
             VStack(spacing: 4) {
                 if slot.lines.isEmpty { Text("NO SUBSTATS").publicText(PublicType.kicker) }
-                ForEach(slot.lines.sorted { ($0.useful ? 1 : 0, $0.rolls ?? 0) > ($1.useful ? 1 : 0, $1.rolls ?? 0) }, id: \.stat) { line in
+                let lines = slot.lines.sorted { ($0.useful ? 1 : 0, $0.rolls ?? 0) > ($1.useful ? 1 : 0, $1.rolls ?? 0) }
+                // Keep each row in place when a shared stat has a different roll count on the next disc.
+                ForEach(lines.enumerated(), id: \.offset) { _, line in
                     HStack(spacing: 4) {
                         BuildStatSymbol(stat: line.stat)
                         Text(BuildFormat.statName(line.stat))
@@ -309,6 +329,8 @@ private struct BuildSlotDetail: View {
                     }
                     .frame(minHeight: 22)
                     .accessibilityElement(children: .combine)
+                    .id(line.stat)
+                    .transition(replacement)
                 }
             }
             if slot.grade != nil {
