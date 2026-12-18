@@ -6,6 +6,7 @@ struct AgentsOnDeckAnchor: View {
     let faces: AgentsDeckFaces
     let list: AgentsList
     var lit = true
+    var tucked = false
     var pace: Double = 1
     var menu: AgentsDeckMenu?
     @State private var pressing = false
@@ -19,9 +20,9 @@ struct AgentsOnDeckAnchor: View {
                 if hasTab {
                     ZStack {
                         if let tab = faces.bangbooTab {
-                            AgentsTuckedTab(tab: tab, visible: list == .agents, onSwap: onSwap)
+                            AgentsTuckedTab(tab: tab, visible: !tucked && list == .agents, onSwap: onSwap)
                         }
-                        AgentsTuckedTab(tab: faces.agentTab, visible: list == .bangboos, onSwap: onSwap)
+                        AgentsTuckedTab(tab: faces.agentTab, visible: !tucked && list == .bangboos, onSwap: onSwap)
                     }
                     .offset(y: AgentsOnDeckLayout.slabHeight - AgentsOnDeckLayout.tuck)
                 }

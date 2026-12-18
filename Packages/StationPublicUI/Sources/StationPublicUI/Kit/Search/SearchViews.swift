@@ -382,13 +382,14 @@ extension EnvironmentValues {
     @Entry var stationSearchSuggestions: AnyView?
 }
 
-struct StationSearch<Query: StationSearchQuery, SortMenu: View>: ViewModifier {
+struct StationSearch<Query: StationSearchQuery, SortMenu: View, Accessory: View>: ViewModifier {
     @Binding var query: Query
     let surface: StationSearchFace<Query>
     /// Whether the field is editing. A caller sets it to open the keyboard, as a search link does.
     @Binding var focused: Bool
     let open: (String) -> Void
     let sortMenu: SortMenu
+    let accessory: Accessory
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selected: Query.Token?
     @State private var edits = 0
@@ -402,9 +403,13 @@ struct StationSearch<Query: StationSearchQuery, SortMenu: View>: ViewModifier {
             })
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             .modifier(PublicHeadBottomBar(onOpen: { focused = false }) {
-                StationSearchBar(prompt: surface.prompt, text: text, tokens: query.tokens, selected: selected,
-                                 focused: $focused, sortMenu: sortMenu, title: surface.title, icon: surface.icon,
-                                 edit: edit, backspace: backspace)
+                VStack(spacing: 0) {
+                    StationSearchBar(prompt: surface.prompt, text: text, tokens: query.tokens, selected: selected,
+                                     focused: $focused, sortMenu: sortMenu, title: surface.title, icon: surface.icon,
+                                     edit: edit, backspace: backspace)
+                    if !focused { accessory }
+                }
+                .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: focused)
             })
             .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: query.tokens)
             .sensoryFeedback(PublicHaptics.selection, trigger: edits)
@@ -470,11 +475,13 @@ private struct StationSearchResults: ViewModifier {
 }
 
 extension View {
-    func stationSearch<Query: StationSearchQuery, SortMenu: View>(
+    func stationSearch<Query: StationSearchQuery, SortMenu: View, Accessory: View>(
         _ query: Binding<Query>, in face: StationSearchFace<Query>, isPresented: Binding<Bool>,
-        open: @escaping (String) -> Void = { _ in }, @ViewBuilder sortMenu: () -> SortMenu = { EmptyView() }
+        open: @escaping (String) -> Void = { _ in }, accessory: Accessory = EmptyView(),
+        @ViewBuilder sortMenu: () -> SortMenu = { EmptyView() }
     ) -> some View {
-        modifier(StationSearch(query: query, surface: face, focused: isPresented, open: open, sortMenu: sortMenu()))
+        modifier(StationSearch(query: query, surface: face, focused: isPresented, open: open,
+                               sortMenu: sortMenu(), accessory: accessory))
     }
 
     /// The page's results, which give way to the field's suggestions while it edits.

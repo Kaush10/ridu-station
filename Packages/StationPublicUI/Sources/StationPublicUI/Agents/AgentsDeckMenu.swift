@@ -6,6 +6,7 @@ struct AgentsDeckMenu: View {
     let list: AgentsList
     let board: AgentsBoard
     @Binding var choice: AgentsDeckChoice
+    let collapse: () -> Void
 
     var body: some View {
         Menu {
@@ -33,6 +34,8 @@ struct AgentsDeckMenu: View {
             } label: {
                 Label(list == .agents ? "Select agent" : "Select Bangboo", systemImage: "person.crop.circle")
             }
+            Divider()
+            Button("Collapse", systemImage: "rectangle.compress.vertical", action: collapse)
         } label: {
             Image(systemName: "ellipsis")
                 .fixedPublicFont(.symbol(15, .semibold))

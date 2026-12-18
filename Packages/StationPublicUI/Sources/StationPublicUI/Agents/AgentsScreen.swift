@@ -14,6 +14,9 @@ struct AgentsScreen: View {
     @State private var starredFirst = true
     @State private var searching = false
     @State private var opened: [String: String] = [:]
+    @AppStorage("agents.onDeck.collapsed") private var collapsed = false
+    @State private var tucked = false
+    @State private var revealedDuringSearch = false
     @State private var crtLit = false
     @State private var position = ScrollPosition()
     private var highlights = DeckHighlights()
@@ -35,7 +38,8 @@ struct AgentsScreen: View {
         let deck = deck(board, query: query)
         let searched = isSearched
         let choices = highlights.deckChoices(for: inputs.uid)
-        let onDeck = searched ? nil : AgentsDeckFaces(board, inputs: inputs, choices: choices)
+        let onDeck = collapsed || (searched && !revealedDuringSearch) ? nil
+            : AgentsDeckFaces(board, inputs: inputs, choices: choices)
         let wordmark = BrushWordmark.Name.agents
         let reading = list == .bangboos ? inputs.readingBangboos : inputs.readingRoster
         let readout = list == .agents && !reading && inputs.showcaseFailure != nil
@@ -63,8 +67,12 @@ struct AgentsScreen: View {
                                  selected: [], chrome: chrome(board, searched: searched),
                                  marks: marks, onOpen: { open(deck.targets[$0.id], from: deck) },
                                  menu: { menu(deck.targets[$0.id], board: board) }) {
-                            if let onDeck {
-                                anchor(onDeck, board: board, choices: choices)
+                            // Keep one stable first row in the lazy stack as the TV slides under the drawer.
+                            VStack(spacing: 0) {
+                                if let onDeck {
+                                    anchor(onDeck, board: board, choices: choices)
+                                        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                                }
                             }
                             if !searched, list == .agents, !inputs.readingRoster, inputs.showcaseFailure == nil,
                                [.coldStart, .unread, .emptyShowcase, .emptyRoster].contains(state) {
@@ -93,13 +101,26 @@ struct AgentsScreen: View {
             }
         }
         .stationSearch(list == .agents ? $agentSearch : $bangbooSearch, in: searchFace(board),
-                       isPresented: $searching, open: { open(deck.searchTarget($0, in: board), from: deck) }) {
+                       isPresented: $searching, open: { open(deck.searchTarget($0, in: board), from: deck) },
+                       accessory: listSwitcher) {
             ViewSortMenu(layout: layout) {
                 AgentsViewMenu(list: list, owned: board.source == .hoyolab, sort: list == .agents ? $agentsSort : $bangboosSort,
                                tokens: tokens, starredFirst: $starredFirst)
             }
         }
+        .animation(PublicMotion.unlessReduced(PublicMotion.channelSwitch, reduceMotion), value: collapsed)
+        .toolbar {
+            if collapsed && !searching {
+                StationDrawerItem {
+                    Menu("Roster options", systemImage: "ellipsis") {
+                        Button("Show main card", systemImage: "tv", action: restoreCard)
+                    }
+                    .accessibilityIdentifier("agents.onDeck.options")
+                }
+            }
+        }
         .modifier(DeckTabHaptics(feedback: tabFeedback))
+        .sensoryFeedback(PublicHaptics.passTuck, trigger: collapsed)
         .sensoryFeedback(PublicHaptics.selection, trigger: choices)
         .sensoryFeedback(PublicHaptics.selection, trigger: opens)
         .sensoryFeedback(trigger: rosterFailures, Self.failureHaptic)
@@ -134,6 +155,9 @@ struct AgentsScreen: View {
             position.scrollTo(y: 262)
         }
         #endif
+        .onChange(of: searching) { _, active in
+            if active { revealedDuringSearch = false }
+        }
         .onChange(of: agentSearch) { _, query in save(query, in: .agents) }
         .onChange(of: bangbooSearch) { _, query in save(query, in: .bangboos) }
         .task(id: inputs.uid) {
@@ -166,10 +190,14 @@ struct AgentsScreen: View {
     private func anchor(_ faces: AgentsDeckFaces, board: AgentsBoard, choices: AgentsDeckChoices) -> some View {
         Group {
             if let deck = faces[list] {
-                AgentsOnDeckAnchor(faces: faces, list: list, lit: reduceMotion || crtLit || navigation.hasEntered(.agents),
+                AgentsOnDeckAnchor(faces: faces, list: list,
+                                   lit: !tucked && (reduceMotion || crtLit || navigation.hasEntered(.agents)), tucked: tucked,
                                    menu: AgentsDeckMenu(list: list, board: board,
-                                                        choice: highlights.selection(for: list, uid: station.inputs.uid, choices: choices)),
+                                                        choice: highlights.selection(for: list, uid: station.inputs.uid, choices: choices),
+                                                        collapse: collapseCard),
                                    onOpen: { openOnDeck(deck) }, onSwap: swap)
+                    .scaleEffect(tucked ? 0.97 : 1, anchor: .top)
+                    .allowsHitTesting(!tucked)
                     .onAppear(perform: powerOn)
             } else if let tab = faces.tab(under: list) {
                 AgentsTuckedTab(tab: tab, onSwap: swap)
@@ -181,7 +209,40 @@ struct AgentsScreen: View {
         .padding(.top, AgentsOnDeckLayout.slabTop)
     }
 
+    @ViewBuilder private var listSwitcher: some View {
+        if collapsed {
+            AgentsListSwitcher(list: list, swap: swap)
+                .padding(.top, 10)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    private func collapseCard() {
+        guard !tucked else { return }
+        if reduceMotion {
+            collapsed = true
+            return
+        }
+        // Finish the CRT beam and pull the tab inside the bezel before moving the roster.
+        withAnimation(TodayMotion.pace(PublicMotion.todayScreenOut)) { tucked = true }
+        Task {
+            try await TodayMotion.sleep(0.15)
+            collapsed = true
+        }
+    }
+
+    private func restoreCard() {
+        navigation.setDetent(.compact, of: .agents)
+        tucked = !reduceMotion
+        revealedDuringSearch = isSearched
+        withAnimation(PublicMotion.unlessReduced(PublicMotion.channelSwitch, reduceMotion)) {
+            collapsed = false
+            position.scrollTo(edge: .top)
+        }
+    }
+
     private func powerOn() {
+        if tucked { withAnimation(PublicMotion.land) { tucked = false } }
         guard !navigation.hasEntered(.agents) else { return }
         navigation.markEntered(.agents)
         crtLit = true

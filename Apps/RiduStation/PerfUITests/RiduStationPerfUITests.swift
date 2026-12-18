@@ -363,6 +363,44 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertFalse(update.isEnabled)
     }
 
+    @MainActor func testAgentsCollapseSwitchSearchAndRestore() {
+        open("agents", route: "agents?list=agents", extra: ["-agents.layout.agents", "gallery"])
+        let menu = app.buttons["agents.onDeck.menu"]
+        let tabs = app.buttons.matching(identifier: "agents.onDeck.tab")
+        let agents = app.buttons["agents.switch.agents"]
+        let bangboos = app.buttons["agents.switch.bangboos"]
+        let options = app.buttons["agents.onDeck.options"]
+        // A previous run may have left the saved layout collapsed.
+        if options.waitForExistence(timeout: 2) {
+            options.tap()
+            app.buttons["Show main card"].tap()
+        }
+        XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        menu.tap()
+        app.buttons["Collapse"].tap()
+        XCTAssertTrue(bangboos.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(tabs.count, 0)
+        XCTAssertFalse(menu.exists)
+        XCTAssertTrue(agents.isSelected)
+        let search = app.descendants(matching: .any)["Find an agent"].firstMatch
+        search.tap()
+        XCTAssertTrue(bangboos.waitForNonExistence(timeout: 4))
+        app.buttons["Close search"].tap()
+        XCTAssertTrue(bangboos.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        bangboos.tap()
+        XCTAssertTrue(bangboos.wait(for: \.isSelected, toEqual: true, timeout: 4))
+        XCTAssertTrue(app.descendants(matching: .any)["Find a Bangboo"].firstMatch.exists)
+        options.tap()
+        XCTAssertTrue(agents.exists)
+        app.buttons["Show main card"].tap()
+        XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let returnTab = tabs.matching(NSPredicate(format: "label == 'Agents'")).firstMatch
+        XCTAssertTrue(returnTab.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(menu.label, "Choose featured Bangboo")
+        XCTAssertFalse(agents.exists)
+        XCTAssertFalse(options.exists)
+    }
+
     @MainActor func testAgentsTopDrawerHidesAndRestoresSearchAndSort() {
         open("agents", route: "agents?list=agents")
         let drawer = app.descendants(matching: .any)["publicHead.drum"]
