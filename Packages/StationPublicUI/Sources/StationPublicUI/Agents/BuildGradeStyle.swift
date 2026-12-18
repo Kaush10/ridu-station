@@ -49,22 +49,47 @@ private struct GradeGleam<ShapeContent: View>: View {
 }
 
 struct GradeMeter: View {
-    let report: BuildGrade.Report
-    var compact = false
+    private let tier: BuildGrade.Tier?
+    private let score: Double
+    private let compact: Bool
+
+    init(report: BuildGrade.Report, compact: Bool = false) {
+        tier = report.tier
+        score = report.score
+        self.compact = compact
+    }
+
+    init(support: SupportProgress, compact: Bool = false) {
+        tier = nil
+        score = support.fraction
+        self.compact = compact
+    }
 
     var body: some View {
         VStack(spacing: 7) {
             HStack(alignment: .firstTextBaseline) {
-                if compact {
-                    GradeLetters(text: report.tier.rawValue, size: 20, lift: 1)
-                    Spacer(minLength: 4)
+                if tier == nil {
+                    if compact {
+                        SupportMark(complete: score == 1, size: 19)
+                        Text("Support").publicText(BuildStyle.labelStrong)
+                        Spacer(minLength: 4)
+                    }
+                    Text(score, format: .percent.precision(.fractionLength(0)))
+                        .fixedPublicFont(.text(15, .bold, tabular: true))
+                        .foregroundStyle(PublicColor.figureDim)
+                } else if let tier {
+                    if compact {
+                        GradeLetters(text: tier.rawValue, size: 20, lift: 1)
+                        Spacer(minLength: 4)
+                    }
+                    Text(score, format: .percent.precision(.fractionLength(1)).rounded(rule: .down))
+                        .fixedPublicFont(.text(15, .bold, tabular: true))
+                        .foregroundStyle(tier.ink)
                 }
-                Text(report.score, format: .percent.precision(.fractionLength(1)).rounded(rule: .down))
-                    .fixedPublicFont(.text(15, .bold, tabular: true))
-                    .foregroundStyle(report.tier.ink)
                 if !compact {
                     Spacer(minLength: 4)
-                    Text("BUILD SCORE").publicText(PublicTextStyle(9, .semibold, tracking: 0.08, color: PublicColor.muted))
+                    Text(tier != nil ? "BUILD SCORE" : "GOALS MET")
+                        .publicText(PublicTextStyle(9, .semibold, tracking: 0.08, color: PublicColor.muted))
                 }
             }
             GeometryReader { box in
@@ -73,12 +98,12 @@ struct GradeMeter: View {
                     Capsule().fill(LinearGradient(colors: [PublicColor.crtInk, PublicColor.ground],
                                                   startPoint: .top, endPoint: .bottom))
                         .overlay { Capsule().strokeBorder(PublicColor.white.opacity(0.045), lineWidth: 0.5) }
-                    Capsule().fill(report.tier.meterFill)
+                    Capsule().fill(tier?.meterFill ?? AnyShapeStyle(PublicColor.inactiveMetal))
                         .overlay {
-                            if report.tier >= .god { GradeGleam { Capsule() } }
+                            if let tier, tier >= .god { GradeGleam { Capsule() } }
                         }
-                        .frame(width: width * report.score)
-                    ForEach([BuildGrade.Tier.sss, .god, .zero], id: \.self) { tier in
+                        .frame(width: width * score)
+                    ForEach(tier == nil ? [] : [BuildGrade.Tier.sss, .god, .zero], id: \.self) { tier in
                         Capsule().fill(tier == .sss ? AnyShapeStyle(PublicColor.white) : AnyShapeStyle(tier.ink))
                             .frame(width: tier == .zero ? 3 : 2, height: 12)
                             .background { Capsule().fill(PublicColor.black.opacity(0.64)).padding(-1) }

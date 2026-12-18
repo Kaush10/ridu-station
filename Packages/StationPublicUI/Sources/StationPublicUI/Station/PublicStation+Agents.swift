@@ -87,6 +87,11 @@ extension PublicStation {
         }
     }
 
+    func setSupportSkills(_ skills: Set<SkillKind>?, agent: AgentID) async {
+        guard let uid = inputs.uid, agentsBoard.agent(agent)?.canMarkSupport == true else { return }
+        await write { $0.roster.setSupportSkills(skills, agent: agent, for: uid) }
+    }
+
     public func setStarred(_ starred: Bool, agent: AgentID) async {
         guard let uid = inputs.uid else { return }
         await write { $0.roster.setStarred(starred, agent: agent, for: uid) }

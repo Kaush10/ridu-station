@@ -32,15 +32,14 @@ extension AgentSheetKicker where Trailing == EmptyView {
 
 struct AgentSheetLCDFigure: View {
     let text: String
-    var amber = false
     var size: CGFloat = 14
 
     var body: some View {
         Text(text)
             .fixedPublicFont(.text(size, .bold))
             .monospacedDigit()
-            .foregroundStyle(amber ? PublicColor.amber : PublicColor.lcdInk)
-            .publicGlow(amber ? PublicColor.lcdAmberGlow : PublicColor.lcdGlow, radius: 3)
+            .foregroundStyle(PublicColor.lcdInk)
+            .publicGlow(PublicColor.lcdGlow, radius: 3)
             .lineLimit(1)
     }
 }

@@ -120,13 +120,17 @@ struct CodexAgentKitSheet: View {
                         .clipShape(Circle())
                     VStack(alignment: .leading, spacing: 3) {
                         Text("ON YOUR SHELF").publicText(PublicTextStyle(9, tracking: 0.1, color: PublicColor.a1Green))
-                        let tier = station.agentsBoard.agents.first { $0.id == agent.id }?.tier?.rawValue
+                        let entry = station.agentsBoard.agent(agent.id)
                         let core = build?.skills[.core].map { "Core \(BuildFormat.core($0))" }
                         let pieces = [(build?.level ?? owned?.level).map { "Lv \($0)" },
                                       (build?.mindscape ?? owned?.mindscape).map { "M\($0)" }, core]
                         HStack(spacing: 5) {
                             Text(pieces.compactMap(\.self).joined(separator: " · ")).publicText(PublicType.rowTitle)
-                            if let tier { GradeLetters(text: tier, size: 13) }
+                            if let support = entry?.support {
+                                SupportMark(complete: support.complete, size: 13)
+                            } else if let tier = entry?.tier {
+                                GradeLetters(text: tier.rawValue, size: 13)
+                            }
                         }
                     }
                     Spacer(minLength: 0)

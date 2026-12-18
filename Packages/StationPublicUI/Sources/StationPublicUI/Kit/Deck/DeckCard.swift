@@ -62,6 +62,7 @@ struct DeckTileText: Hashable, Sendable {
     let nameLines: Int
     let meta: DeckMeta
     let grade: String?
+    var supportComplete: Bool?
     var detail: String?
     var plate: DeckPlate?
 
@@ -113,6 +114,7 @@ enum DeckLaneValue: Hashable, Sendable {
     case word(String)
     case pips(filled: Int, of: Int)
     case grade(String?)
+    case support(complete: Bool)
     case stat(String, String)
     case chip(DeckRank)
     case yours(String?)

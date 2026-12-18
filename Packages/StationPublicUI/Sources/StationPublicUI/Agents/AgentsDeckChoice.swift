@@ -124,7 +124,7 @@ struct HighlightAgentButton: View {
         let choices = highlights.deckChoices(for: uid)
         let highlighted = choices.agents == .specific(id.rawValue)
         if uid != nil {
-            Button(highlighted ? "Highlighted on TV" : "Highlight on TV", systemImage: highlighted ? "checkmark" : "tv") {
+            Button(highlighted ? "Highlighted" : "Highlight", systemImage: highlighted ? "checkmark" : "tv") {
                 highlights.selection(for: .agents, uid: uid, choices: choices).wrappedValue = .specific(id.rawValue)
             }
             .disabled(highlighted)

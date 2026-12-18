@@ -19,6 +19,9 @@ public struct AgentsBoard: Hashable, Sendable {
         public let isStarred: Bool
         public let changedAt: Date?
         let preferredFourPiece: Set<Int>
+        var support: SupportProgress? = nil
+
+        var canMarkSupport: Bool { build != nil && SupportProgress.eligible(specialty) }
 
         public var report: BuildGrade.Report? { grade?.report }
         public var tier: BuildGrade.Tier? { report?.tier }
@@ -143,18 +146,22 @@ public struct AgentsBoard: Hashable, Sendable {
         func entry(_ id: AgentID, name: String?, level: Int?, mindscape: Int?, rarity: Rarity?, attribute: Attribute?,
                    specialty: Specialty?) -> Agent {
             let known = catalog.agent(id)
-            let build = roster.build(of: id)
             let specialty = specialty ?? known?.specialty
+            let goals = SupportProgress.eligible(specialty) ? roster.supportSkills[id] : nil
+            let build = goals == nil ? roster.build(of: id) : roster.supportBuild(of: id)
             let attribute = known?.attribute ?? attribute
             let profile = profiles.profile(for: id, specialty: specialty, attribute: attribute)
+            let support = goals.flatMap { skills in
+                build.map { SupportProgress(build: $0.value, skills: skills, profile: profile) }
+            }
             return Agent(id: id, name: name ?? known?.name ?? "Agent \(id.rawValue)",
                          fullName: known?.fullName ?? name ?? "", rarity: rarity ?? known?.rarity, attribute: attribute,
                          subAttribute: known?.subAttribute, specialty: specialty,
                          level: level ?? build?.value.level ?? 0, mindscape: mindscape ?? build?.value.mindscape ?? 0,
                          art: art ? known?.portrait : nil, face: art ? catalog.artFace(for: id) : nil, build: build,
-                         grade: build.map { DiscGradingEngine.grade($0.value, profile: profile) },
+                         grade: support == nil ? build.map { DiscGradingEngine.grade($0.value, profile: profile) } : nil,
                          isStarred: roster.isStarred(id), changedAt: input.changed[id],
-                         preferredFourPiece: profile?.preferredFourPiece ?? [])
+                         preferredFourPiece: profile?.preferredFourPiece ?? [], support: support)
         }
 
         if let summaries = roster.agents?.value {

@@ -155,7 +155,7 @@ struct BuildDiscs: View {
                     .minimumScaleFactor(0.65)
                 if let grade = disc.grade {
                     HStack(spacing: 4) {
-                        if weakest { Circle().fill(PublicColor.amber).frame(width: 5, height: 5) }
+                        if weakest { Circle().fill(PublicColor.figureDim).frame(width: 5, height: 5) }
                         GradeLetters(text: grade.tier.rawValue, size: 11)
                     }
                 } else {
@@ -281,8 +281,7 @@ private struct BuildSlotDetail: View {
                 Spacer(minLength: 6)
                 if let grade = slot.grade {
                     VStack(alignment: .trailing, spacing: 3) {
-                        AgentSheetLCDFigure(text: "\(BuildFormat.rolls(grade.discEffectiveRolls)) / \(BuildFormat.rolls(grade.theoreticalMaxWeightedRolls))",
-                                            amber: headroom != nil)
+                        AgentSheetLCDFigure(text: "\(BuildFormat.rolls(grade.discEffectiveRolls)) / \(BuildFormat.rolls(grade.theoreticalMaxWeightedRolls))")
                         Text("EFF. ROLLS").publicText(PublicType.kicker)
                     }
                 }
@@ -315,7 +314,7 @@ private struct BuildSlotDetail: View {
                     Spacer(minLength: 2)
                     if let headroom {
                         Text("Weakest · +\(BuildFormat.rolls(headroom)) headroom")
-                            .publicText(BuildStyle.small, color: PublicColor.amber)
+                            .publicText(BuildStyle.small, color: PublicColor.figureDim)
                     }
                 }
                 .lineLimit(1)

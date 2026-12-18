@@ -7,19 +7,22 @@ extension DeckCard {
     init(agent: AgentsBoard.Agent) {
         let level = DeckFormat.level(agent.level)
         let grade = agent.tier?.rawValue
+        let support = agent.support
+        let status = support.map { "Support \($0.label.lowercased())" } ?? "grade \(grade ?? "none")"
         let attribute = agent.attribute.flatMap { CodexArtwork.icon(for: $0, subAttribute: agent.subAttribute) }
         let specialty = agent.specialty.flatMap(CodexArtwork.icon(for:))
         self.init(
             id: "agent-\(agent.id.rawValue)", name: agent.name, art: .portrait(agent.art, agent.face), mark: attribute,
             edge: Attribute.tint(agent.attribute, sub: agent.subAttribute),
             rarity: DeckRank(agent.rarity).map(DeckRarity.edge) ?? .none,
-            tile: DeckTileText(nameLines: 1, meta: .plain("\(level) · M\(agent.mindscape)"), grade: grade ?? DeckFormat.ungraded),
+            tile: DeckTileText(nameLines: 1, meta: .plain("\(level) · M\(agent.mindscape)"), grade: support == nil ? grade ?? DeckFormat.ungraded : nil,
+                               supportComplete: support?.complete),
             row: DeckRowText(sub: .icons([attribute, specialty], agent.specialty?.rawValue ?? ""),
                              lanes: [.figure(level), .unit("M\(agent.mindscape)"),
                                      .pips(filled: agent.build?.value.discs.count ?? 0, of: DiscSlot.allCases.count),
-                                     .grade(grade)]),
+                                     support.map { .support(complete: $0.complete) } ?? .grade(grade)]),
             isComing: false,
-            accessibilityLabel: "\(agent.name), level \(level), M\(agent.mindscape), grade \(grade ?? "none")")
+            accessibilityLabel: "\(agent.name), level \(level), M\(agent.mindscape), \(status)")
     }
 
     init(kit agent: AgentsBoard.Agent) {

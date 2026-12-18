@@ -90,6 +90,7 @@ private struct BuildDrawerContent: View {
         .padding(.top, 22)
         .animation(PublicMotion.reducedToFade(PublicMotion.drawerSettle, reduceMotion), value: full)
         .sensoryFeedback(PublicHaptics.segment, trigger: tab) { _, next in full || next != .overview }
+        .sensoryFeedback(PublicHaptics.selection, trigger: board.agent.support != nil)
         .sensoryFeedback(PublicHaptics.selection, trigger: detail) { _, next in next != nil }
         .sensoryFeedback(PublicHaptics.segment, trigger: id)
         .sensoryFeedback(trigger: failureFeedback, BuildFailureFeedback.haptic)
@@ -117,7 +118,8 @@ private struct BuildDrawerContent: View {
     }
 
     private var loadState: AgentsLoadState.Build {
-        .init(grade: board.agent.grade, engine: board.build?.engine,
+        if board.agent.support != nil { return .kit }
+        return .init(grade: board.agent.grade, engine: board.build?.engine,
               error: station.inputs.agentReads.agentBuildErrors[id], reading: isReading)
     }
 
@@ -147,10 +149,16 @@ private struct BuildDrawerContent: View {
             BuildProgressLine(board: board, discs: discs, inspectSet: inspectSet)
         case .ungraded(let count):
             BuildUngradedLine(board: board, count: count, pick: inspect)
-        case .graded(let report):
+        case .graded, .support:
             Button { expandRequested = true } label: {
-                GradeMeter(report: report, compact: true)
-                    .contentShape(.rect)
+                Group {
+                    if let support = board.agent.support {
+                        GradeMeter(support: support, compact: true)
+                    } else if let report = board.report {
+                        GradeMeter(report: report, compact: true)
+                    }
+                }
+                .contentShape(.rect)
             }
             .buttonStyle(AgentsPressStyle(haptic: PublicHaptics.selection))
             .accessibilityHint("Expands build overview")
@@ -185,6 +193,13 @@ private struct BuildDrawerContent: View {
     private var menu: some View {
         Menu {
             HighlightAgentButton(id: id)
+            if board.agent.canMarkSupport, station.inputs.uid != nil {
+                let marked = board.agent.support != nil
+                Button(marked ? "Unmark Support" : "Mark Support", systemImage: marked ? "checkmark" : "person.2") {
+                    let agent = id
+                    Task { await station.setSupportSkills(marked ? nil : SupportProgress.defaults, agent: agent) }
+                }
+            }
             Button("Share Build", systemImage: "square.and.arrow.up") { detail = .share }
         } label: {
             Image(systemName: "ellipsis")
@@ -294,7 +309,7 @@ private struct BuildDrawerContent: View {
     }
 
     private var gradeTransition: AnyTransition {
-        guard !reduceMotion, case .graded = board.state else { return .opacity }
+        guard !reduceMotion, board.report != nil || board.agent.support != nil else { return .opacity }
         // Let the outgoing rank clear before the new labels occupy the same space.
         return .asymmetric(insertion: .opacity.animation(PublicMotion.wellInkBeat.delay(0.06)),
                            removal: .opacity.animation(PublicMotion.crtTextOut))

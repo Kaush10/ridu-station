@@ -26,6 +26,7 @@ struct AgentsOnDeck: Hashable, Sendable {
         let lead: String?
         let tone: Tone
         let note: String?
+        var supportComplete: Bool?
     }
 
     struct Engine: Hashable, Sendable {
@@ -122,6 +123,9 @@ extension AgentsOnDeck {
     private static func level(_ level: Int) -> String { level > 0 ? "\(level)" : "–" }
 
     private static func grade(_ agent: AgentsBoard.Agent, inputs: PublicInputs) -> Grade {
+        if let support = agent.support {
+            return Grade(tier: "—", lead: support.label, tone: .source, note: "SUPPORT", supportComplete: support.complete)
+        }
         let tier = agent.tier?.rawValue ?? "—"
         if inputs.roster?.agents != nil, let since = BuildBoard.sinceBaseline(of: agent.id, in: inputs), since.delta.magnitude >= 0.05 {
             return Grade(tier: tier, lead: BuildFormat.delta(since.delta), tone: since.delta > 0 ? .up : .down,

@@ -590,6 +590,26 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertEqual(kit.frame.midY, y, accuracy: 2)
     }
 
+    @MainActor func testMarkSupportReplacesGradeAndCanBeUndone() {
+        open("agents", route: "agents?sheet=build&agent=1311", extra: ["-AgentDrawerBoard", "04.2"])
+        let menu = app.buttons["Build actions"]
+        let help = app.buttons["build.grade.help"]
+        XCTAssertTrue(help.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        menu.tap()
+        XCTAssertTrue(app.buttons["Highlight"].waitForExistence(timeout: 4))
+        app.buttons["Mark Support"].tap()
+        let skillGoals = app.buttons["build.support.skills"]
+        XCTAssertTrue(skillGoals.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertFalse(help.exists)
+        skillGoals.tap()
+        app.buttons["Chain 12"].tap()
+        XCTAssertTrue(skillGoals.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        menu.tap()
+        app.buttons["Unmark Support"].tap()
+        XCTAssertTrue(help.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertFalse(skillGoals.exists)
+    }
+
     @MainActor func testGradeBreakdownOpensFromOverview() {
         open("agents", route: Self.build, extra: ["-AgentDrawerBoard", "04.1"])
         let meter = app.buttons["build.grade.expand"]

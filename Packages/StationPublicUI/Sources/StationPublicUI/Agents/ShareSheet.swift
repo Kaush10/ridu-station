@@ -230,8 +230,8 @@ struct ShareCard: View {
                             let weakest = slot.slot == report.weakestSlot.slot
                             VStack(spacing: 2) {
                                 Text("\(slot.slot.rawValue)")
-                                    .publicText(ShareStyle.slot.colored(weakest ? PublicColor.amber : PublicColor.muted))
-                                AgentSheetLCDFigure(text: BuildFormat.rolls(slot.effectiveRolls), amber: weakest, size: 13)
+                                    .publicText(ShareStyle.slot.colored(weakest ? PublicColor.figureDim : PublicColor.muted))
+                                AgentSheetLCDFigure(text: BuildFormat.rolls(slot.effectiveRolls), size: 13)
                             }
                             .frame(maxWidth: .infinity)
                         }
@@ -239,6 +239,12 @@ struct ShareCard: View {
                     .padding(EdgeInsets(top: 8, leading: 12, bottom: 9, trailing: 12))
                     .publicSurface(AgentSheetStyle.lcd(14))
                 }
+            } else if let support = board.agent.support {
+                HStack {
+                    SupportMark(complete: support.complete, size: 18)
+                    Text("Support · \(support.label)").publicText(ShareStyle.precision)
+                }
+                .padding(.horizontal, 6)
             } else {
                 Text(ShareWords.ungraded(board.state)).publicText(ShareStyle.precision).padding(.horizontal, 6)
             }

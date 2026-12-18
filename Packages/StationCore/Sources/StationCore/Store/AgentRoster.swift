@@ -67,6 +67,7 @@ public struct AgentRoster: Hashable, Codable, Sendable {
     /// When HoYoLAB `avatar/info` last answered for this account.
     public private(set) var buildsReadAt: Date?
     public private(set) var starred: [AgentID]
+    public fileprivate(set) var supportSkills: [AgentID: Set<SkillKind>] = [:]
     private var builds: [AgentID: Builds]
 
     public init() {
@@ -81,6 +82,13 @@ public struct AgentRoster: Hashable, Codable, Sendable {
 
     /// The build to grade: Enka's exact rolls when they still match HoYoLAB, else HoYoLAB's read.
     public func build(of agent: AgentID) -> Read<AgentBuild>? { builds[agent]?.preferred }
+
+    /// A skill upgrade can leave the discs unchanged. Prefer the latest reading for support goals.
+    public func supportBuild(of agent: AgentID) -> Read<AgentBuild>? {
+        guard let data = builds[agent], let hoyo = data.hoyolab else { return build(of: agent) }
+        if let enka = data.enka, enka.readAt > hoyo.readAt { return enka }
+        return hoyo
+    }
 
     var ownedIDs: Set<AgentID> { Set(agents?.value.map(\.id) ?? builtAgents) }
 
@@ -142,12 +150,13 @@ public struct AgentRoster: Hashable, Codable, Sendable {
         if let incoming = other.buildsReadAt { merged.recordBuildsRead(at: incoming) }
         merged.builds.merge(other.builds) { $0.merging($1) }
         merged.starred += other.starred.filter { !starred.contains($0) }
+        merged.supportSkills.merge(other.supportSkills) { current, _ in current }
         return merged
     }
 }
 
 extension AgentRoster {
-    private enum CodingKeys: String, CodingKey { case agents, bangboos, stats, showcase, buildsReadAt, starred, builds }
+    private enum CodingKeys: String, CodingKey { case agents, bangboos, stats, showcase, buildsReadAt, starred, builds, supportSkills }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -160,6 +169,7 @@ extension AgentRoster {
         starred = (try c.decodeIfPresent([AgentID].self, forKey: .starred) ?? []).filter {
             seenStarred.insert($0).inserted
         }
+        supportSkills = try c.decodeIfPresent([AgentID: Set<SkillKind>].self, forKey: .supportSkills) ?? [:]
         builds = try c.decodeIfPresent([AgentID: Builds].self, forKey: .builds) ?? [:]
     }
 
@@ -171,6 +181,7 @@ extension AgentRoster {
         try c.encodeIfPresent(showcase, forKey: .showcase)
         try c.encodeIfPresent(buildsReadAt, forKey: .buildsReadAt)
         try c.encode(starred, forKey: .starred)
+        if !supportSkills.isEmpty { try c.encode(supportSkills, forKey: .supportSkills) }
         try c.encode(builds, forKey: .builds)
     }
 }
@@ -197,6 +208,11 @@ public struct RosterArchive: Hashable, Codable, Sendable {
     public mutating func recordStats(_ stats: HoYoLABAccountStats, for uid: GameUID, readAt: Date,
                                      now: Date = .distantFuture) {
         byUID[uid, default: AgentRoster()].recordStats(stats, readAt: readAt, now: now)
+    }
+
+    public mutating func setSupportSkills(_ skills: Set<SkillKind>?, agent: AgentID, for uid: GameUID) {
+        guard skills?.isEmpty != true else { return }
+        byUID[uid, default: AgentRoster()].supportSkills[agent] = skills
     }
 
     public mutating func setStarred(_ isStarred: Bool, agent: AgentID, for uid: GameUID) {

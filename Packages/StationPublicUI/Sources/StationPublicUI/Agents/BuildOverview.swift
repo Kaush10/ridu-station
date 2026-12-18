@@ -13,15 +13,19 @@ struct BuildOverview: View {
 
     var body: some View {
         switch board.state {
-        case .graded(let report):
+        case .graded, .support:
             VStack(alignment: .leading, spacing: 6) {
-                BuildGradeCard(board: board, report: report, region: region)
+                if let support = board.agent.support {
+                    SupportHeader(progress: support)
+                } else if let report = board.report {
+                    BuildGradeCard(board: board, report: report, region: region)
+                }
                 BuildReadinessRow(board: board, engine: onEngine, skills: onSkills)
                     .padding(.top, 2)
-                if board.weakest != nil || !report.kitTargets.isEmpty || board.critRecommendation != nil {
+                if board.weakest != nil || board.agent.support != nil || hasStatGoals {
                     StationHairline().padding(.vertical, 2)
                 }
-                actions(report)
+                actions
             }
             .frame(minHeight: max(0, height - 30), alignment: .topLeading)
         case .unbuilt(let discs):
@@ -37,14 +41,21 @@ struct BuildOverview: View {
         }
     }
 
-    @ViewBuilder private func actions(_ report: BuildGrade.Report) -> some View {
+    private var hasStatGoals: Bool {
+        !board.kitTargets.isEmpty || board.critRecommendation != nil || board.agent.support?.missingStats.isEmpty == false
+    }
+
+    @ViewBuilder private var actions: some View {
+        if let support = board.agent.support {
+            SupportSkillMenu(agent: board.agent.id, progress: support, mindscape: board.build?.mindscape ?? 0)
+        }
         if let weakest = board.weakest {
             Button { onWeakest(weakest.slot) } label: {
                 BuildWeakestCard(weakest: weakest)
             }
             .buttonStyle(AgentsPressStyle())
         }
-        if !report.kitTargets.isEmpty || board.critRecommendation != nil {
+        if hasStatGoals {
             Button(action: onStats) {
                 HStack(spacing: 10) {
                     let missing = board.stats.filter { stat in
@@ -54,17 +65,19 @@ struct BuildOverview: View {
                         default: false
                         }
                     }
-                    let met = missing.isEmpty
+                    let unavailable = board.agent.support?.missingStats ?? []
+                    let met = missing.isEmpty && unavailable.isEmpty
                     Image(systemName: met ? "checkmark.circle.fill" : "scope")
-                        .foregroundStyle(met ? PublicColor.up : PublicColor.amber)
+                        .foregroundStyle(met ? PublicColor.up : PublicColor.figureDim)
                         .frame(width: 30)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(met ? "Stat goals met" : "Stat goals")
                             .publicText(PublicTextStyle(14, .semibold))
                         if !met {
-                            Text(missing.map { BuildFormat.mainName($0.id) }.joined(separator: " · "))
-                                .publicText(BuildStyle.small, color: PublicColor.amber)
+                            Text(unavailable.isEmpty ? missing.map { BuildFormat.mainName($0.id) }.joined(separator: " · ")
+                                 : "Missing stat data")
+                                .publicText(BuildStyle.small, color: PublicColor.figureDim)
                         }
                     }
                     Spacer(minLength: 4)
@@ -145,10 +158,10 @@ struct BuildWeakestCard: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("\(weakest.slot.rawValue)").accessibilityLabel("Slot \(weakest.slot.rawValue)").publicText(AgentSheetStyle.tier(14), color: PublicColor.amber)
+            Text("\(weakest.slot.rawValue)").accessibilityLabel("Slot \(weakest.slot.rawValue)").publicText(AgentSheetStyle.tier(14), color: PublicColor.figureDim)
                 .frame(width: 30, height: 30)
                 .publicSurface(AgentSheetStyle.slot(15))
-                .overlay { Circle().strokeBorder(PublicColor.amber, lineWidth: 1.5) }
+                .overlay { Circle().strokeBorder(PublicColor.figureDim, lineWidth: 1.5) }
             VStack(alignment: .leading, spacing: 3) {
                 Text("Weakest · \(BuildFormat.mainName(weakest.main))").publicText(PublicTextStyle(14, .semibold))
                 Text(BuildOverviewWords.weakestTitle(weakest)).publicText(BuildStyle.small)
@@ -157,7 +170,7 @@ struct BuildWeakestCard: View {
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 2)
             VStack(alignment: .trailing, spacing: 2) {
-                Text("+\(BuildFormat.rolls(weakest.headroom))").publicText(AgentSheetStyle.tier(15), color: PublicColor.amber)
+                Text("+\(BuildFormat.rolls(weakest.headroom))").publicText(AgentSheetStyle.tier(15), color: PublicColor.figureDim)
                 Text("HEADROOM").publicText(PublicTextStyle(9, .semibold, tracking: 0.06, color: PublicColor.muted))
             }
         }

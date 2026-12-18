@@ -4,6 +4,7 @@ import StationCore
 public struct BuildBoard: Hashable, Sendable {
     public enum State: Hashable, Sendable {
         case graded(BuildGrade.Report)
+        case support
         /// No discs, or fewer than six: the suggested build stands in for the grade.
         case unbuilt(discs: Int)
         /// Six discs whose rolls can't be counted.
@@ -174,7 +175,7 @@ public struct BuildBoard: Hashable, Sendable {
         case .unbuilt(let discs, _)?: state = .unbuilt(discs: discs)
         case .ungraded(let readings)?: state = .ungraded(offStep: readings.values.filter { $0.precision == .ungradedHoYoLABOnly }.count)
         case .noProfile?: state = .noProfile
-        case nil: state = .kit
+        case nil: state = agent.support == nil ? .kit : .support
         }
 
         coreStats = report?.coreStats ?? profile?.coreStats ?? []
@@ -256,6 +257,7 @@ public struct BuildBoard: Hashable, Sendable {
                 return report.tier.rawValue + (delta ?? "")
             case .unbuilt(let discs): return "\(discs) OF 6"
             case .ungraded, .noProfile: return "UNGRADED"
+            case .support: return agent.support?.complete == true ? "COMPLETE" : "IN PROGRESS"
             case .kit: return "—"
             }
         case .discs:
@@ -311,8 +313,10 @@ public struct BuildBoard: Hashable, Sendable {
         }
     }
 
+    var kitTargets: [BuildGrade.KitTarget] { agent.support?.targets ?? report?.kitTargets ?? [] }
+
     var stats: [Stat] {
-        Stat.ordered(build?.stats ?? [:], agent: agent.id, core: coreStats, targets: report?.kitTargets ?? [])
+        Stat.ordered(build?.stats ?? [:], agent: agent.id, core: coreStats, targets: kitTargets)
     }
 
     var critRecommendation: Double? {

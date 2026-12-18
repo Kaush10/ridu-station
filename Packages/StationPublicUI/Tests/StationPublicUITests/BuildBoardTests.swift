@@ -5,6 +5,53 @@ import Testing
 @testable import StationPublicUI
 
 struct BuildBoardTests {
+    @Test func supportTracksSelectedSkillsAndApplicableKitGoalsWithoutDiscScores() throws {
+        let lucy = AgentID(1151)
+        func progress(core: Int, special: Int, attack: Double?, mindscape: Int = 0) throws -> SupportProgress {
+            let build = try #require(AgentBuild(agentID: lucy, source: .hoyolab, level: 60, mindscape: mindscape,
+                                                engine: nil, discs: [], skills: [.core: core, .special: special],
+                                                stats: attack.map { [.atk: $0] } ?? [:]))
+            return SupportProgress(build: build, skills: SupportProgress.defaults, profile: AgentBuildProfiles.standard[lucy])
+        }
+        let capped = try progress(core: 7, special: 12, attack: 2266)
+        #expect(capped.complete && capped.goalCount == 3)
+        #expect(try !progress(core: 6, special: 12, attack: 2266).complete)
+        #expect(try !progress(core: 7, special: 12, attack: 2265).complete)
+        #expect(try !progress(core: 7, special: 12, attack: nil).complete)
+        #expect(try !progress(core: 7, special: 12, attack: 2266, mindscape: 3).complete)
+        #expect(try progress(core: 7, special: 14, attack: 2266, mindscape: 3).complete)
+        #expect(try progress(core: 7, special: 16, attack: 2266, mindscape: 5).complete)
+    }
+
+    @Test func markingSupportRemovesTheGradeAcrossSurfacesAndUndoRestoresIt() async throws {
+        let station = try await openScene(.agents)
+        await station.readAgents()
+        let astra = AgentID(1311)
+        let original = try #require(station.agentsBoard.agent(astra)?.report)
+        for agent in station.agentsBoard.agents {
+            let eligible = agent.specialty == .support || agent.specialty == .defense || agent.specialty == .stun
+            #expect(agent.canMarkSupport == eligible)
+        }
+        await station.setSupportSkills(SupportProgress.defaults, agent: AgentID(1371))
+        #expect(station.inputs.roster?.supportSkills.isEmpty == true)
+        await station.setSupportSkills(SupportProgress.defaults, agent: astra)
+        let board = try #require(BuildBoard(station.inputs, agent: astra))
+        let progress = try #require(board.agent.support)
+        #expect(board.state == .support)
+        #expect(board.agent.grade == nil && board.report == nil && board.weakest == nil)
+        #expect(board.kitTargets == original.kitTargets)
+        #expect(board.slots.allSatisfy { $0.grade == nil })
+        #expect(station.agentsBoard.gradeOverview.upgradeNext.allSatisfy { $0.agentID != astra })
+        #expect(DeckCard(agent: board.agent).tile.supportComplete == progress.complete)
+        let deck = AgentsOnDeck(agent: board.agent, inputs: station.inputs)
+        guard case .agent(let grade, _, _) = deck.cells else { Issue.record("Expected an agent"); return }
+        #expect(grade.supportComplete == progress.complete)
+        await station.setSupportSkills([.core], agent: astra)
+        #expect(station.agentsBoard.agent(astra)?.support?.skills == [.core])
+        await station.setSupportSkills(nil, agent: astra)
+        #expect(station.agentsBoard.agent(astra)?.report == original)
+    }
+
     @Test func gradeTicksStartExactlyAtTheirScoringThresholds() {
         for tier in BuildGrade.Tier.allCases {
             #expect(BuildGrade.Tier(score: tier.minimumScore) == tier)

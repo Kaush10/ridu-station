@@ -263,12 +263,17 @@ struct DriveDiscInspectSheet: View {
 
     private func wearerLine(_ wearer: DriveDiscInspectBoard.Wearer) -> some View {
         let slots = wearer.slots.map { String($0.rawValue) }.joined(separator: " ")
-        let grade = station.agentsBoard.agents.first(where: { $0.id == wearer.id })?.tier?.rawValue
+        let entry = station.agentsBoard.agent(wearer.id)
+        let grade = entry?.tier?.rawValue
         let parts = ["\(wearer.pieces)pc", slots.isEmpty ? nil : "slots \(slots)", grade != nil ? nil : wearer.level.map { "Lv \($0)" },
                 grade == nil ? wearer.mindscape.map { "M\($0)" } : nil].compactMap(\.self).joined(separator: " · ")
         return HStack(spacing: 6) {
             Text(parts).publicText(CodexStyle.detail)
-            if let grade { GradeLetters(text: grade, size: 12) }
+            if let support = entry?.support {
+                SupportMark(complete: support.complete, size: 12)
+            } else if let grade {
+                GradeLetters(text: grade, size: 12)
+            }
         }
     }
 

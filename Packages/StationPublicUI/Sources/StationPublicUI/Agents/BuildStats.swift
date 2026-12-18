@@ -125,7 +125,7 @@ struct BuildStats: View {
 
     private func goal(_ label: String, value: Double, stat: BuildBoard.Stat, status: String,
                       met: Bool, reason: String? = nil) -> some View {
-        let color = met ? PublicColor.liveGreen : PublicColor.amber
+        let color = met ? PublicColor.liveGreen : PublicColor.figureDim
         return VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(label).publicText(BuildStyle.body, color: PublicColor.figureDim)

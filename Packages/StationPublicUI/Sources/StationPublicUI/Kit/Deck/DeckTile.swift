@@ -66,7 +66,10 @@ struct DeckTile: View {
             case .icon(let url): OfficialIcon(url: url, size: 14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
             }
             Text(meta.text).publicText(style, color: ink).lineLimit(1).allowsTightening(true)
-            if let grade = card.tile.grade {
+            if let complete = card.tile.supportComplete {
+                Spacer(minLength: 4)
+                SupportMark(complete: complete, size: DeckStyle.grade.size)
+            } else if let grade = card.tile.grade {
                 Spacer(minLength: 4)
                 GradeLetters(text: grade, size: DeckStyle.grade.size, selected: isSelected)
                     .lineLimit(1).fixedSize()

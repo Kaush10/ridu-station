@@ -313,12 +313,16 @@ struct AgentsOnDeckStateRow: View {
 
     private func gradeCell(_ grade: AgentsOnDeck.Grade) -> some View {
         HStack(spacing: 6) {
-            GradeLetters(text: grade.tier, size: 22, lift: 2)
+            if let complete = grade.supportComplete {
+                SupportMark(complete: complete, size: 22)
+            } else {
+                GradeLetters(text: grade.tier, size: 22, lift: 2)
+            }
             if let lead = grade.lead {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(lead)
                         .fixedPublicFont(.text(13, .semibold, tabular: true))
-                        .foregroundStyle(grade.tone == .down ? PublicColor.down : PublicColor.up)
+                        .foregroundStyle(grade.supportComplete == false ? PublicColor.figureDim : grade.tone == .down ? PublicColor.down : PublicColor.up)
                         .lineLimit(1)
                         .frame(height: 15)
                     if let note = grade.note {
@@ -557,7 +561,7 @@ enum AgentsOnDeckWords {
         var parts = [deck.kicker.capitalized]
         switch deck.cells {
         case .agent(let grade, let mind, let engine):
-            parts.append("grade \(grade.tier)")
+            if grade.supportComplete == nil { parts.append("grade \(grade.tier)") }
             if let lead = grade.lead { parts.append([lead, grade.note?.lowercased()].compactMap(\.self).joined(separator: " ")) }
             parts += ["level \(deck.level)", mind, engine.isSignature ? "signature engine \(engine.value)" : "engine \(engine.value)"]
         case .bangboo(let rank, let partners):

@@ -36,6 +36,7 @@ struct AgentRosterTests {
         #expect(archive.roster[uid].build(of: yixuanID)?.value.source == .enka)
         #expect(archive.builds.snapshots(of: yixuanID, for: uid).map(\.takenAt) == [monday])
 
+        #expect(archive.roster[uid].supportBuild(of: yixuanID)?.value.source == .hoyolab)
         let weaker = try #require(GradingFixtures.withoutRollCounts(try StoreFixtures.weakerYixuan()))
         archive.recordBuilds([weaker], for: uid, readAt: friday)
         #expect(archive.roster[uid].build(of: yixuanID)?.value.source == .hoyolab)
@@ -55,6 +56,20 @@ struct AgentRosterTests {
         #expect(archive.roster[uid].builtAgents.count == 6)
         #expect(archive.builds.agents(for: uid).count == 6)
         #expect(archive.builds.snapshots(of: yixuanID, for: uid).last?.numbers?.tier == .sss)
+    }
+
+    @Test func supportGoalsRoundTripPerAccountAndCanBeRemoved() throws {
+        let agent = AgentID(1311)
+        var archive = RosterArchive()
+        archive.setSupportSkills([.core, .special], agent: agent, for: uid)
+        let saved = try JSONEncoder().encode(archive)
+        var restored = try JSONDecoder().decode(RosterArchive.self, from: saved)
+        #expect(restored[uid].supportSkills[agent] == [.core, .special])
+        #expect(restored[StoreFixtures.otherUID].supportSkills.isEmpty)
+        restored.setSupportSkills([], agent: agent, for: uid)
+        #expect(restored == archive)
+        restored.setSupportSkills(nil, agent: agent, for: uid)
+        #expect(restored[uid].supportSkills.isEmpty)
     }
 
     @Test func starsKeepTheirOrderAndMergeAsAUnion() {

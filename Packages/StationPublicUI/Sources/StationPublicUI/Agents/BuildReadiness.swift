@@ -14,7 +14,7 @@ enum BuildReadiness: Equatable {
     }
 
     static func skills(_ levels: [SkillKind: Int], mindscape: Int) -> Self {
-        let bonus = mindscape >= 5 ? 4 : mindscape >= 3 ? 2 : 0
+        let bonus = SupportProgress.moveCap(mindscape: mindscape) - 12
         let moves = SkillKind.allCases.filter { $0 != .core }.compactMap { levels[$0] }
         guard let core = levels[.core], moves.count == SkillKind.allCases.count - 1 else { return .unknown }
         guard core >= 7 else { return .training }
@@ -58,7 +58,9 @@ struct BuildReadinessRow: View {
         HStack(spacing: 8) {
             tile("W-Engine", status: .weapon(board.engine, matches: match), action: engine)
                 .disabled(board.engine == nil)
-            tile("Skills", status: .skills(board.build?.skills ?? [:], mindscape: board.agent.mindscape), action: skills)
+            let status = board.agent.support.map { $0.skillsMet ? BuildReadiness.built : .training }
+                ?? .skills(board.build?.skills ?? [:], mindscape: board.agent.mindscape)
+            tile("Skills", status: status, action: skills)
         }
     }
 

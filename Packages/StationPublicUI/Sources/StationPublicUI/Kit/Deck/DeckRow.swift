@@ -120,6 +120,8 @@ struct DeckLaneView: View {
                 .frame(width: DeckStyle.pip.width, height: DeckStyle.pip.height)
             }
             .accessibilityLabel("\(filled) of \(total) discs")
+        case .support(let complete):
+            SupportMark(complete: complete, size: DeckStyle.laneGrade.size)
         case .grade(let grade):
             if let grade {
                 GradeLetters(text: grade, size: DeckStyle.laneGrade.size).lineLimit(1).fixedSize()
