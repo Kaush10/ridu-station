@@ -143,7 +143,8 @@ private struct ArtworkEditor: View {
 
     private var key: String { group ? slot.group : slot.key }
     private var crop: ArtworkCrop {
-        draft ?? (group ? store.settings.crops[slot.group] ?? ArtworkCrop() : store.settings.crop(for: slot))
+        draft ?? (group ? store.settings.groupDefault(for: slot, defaults: .bundled)
+                        : store.settings.crop(for: slot, defaults: .bundled))
     }
 
     var body: some View {
@@ -201,7 +202,7 @@ private struct ArtworkEditor: View {
                     }), in: 0.25...4, step: 0.01, onEditingChanged: { if !$0 { commit() } })
                     Text(percent(crop.scale)).monospacedDigit().frame(width: 54, alignment: .trailing)
                 }
-                Button(group ? "Reset group default" : "Use group default") { save(nil) }
+                Button(group ? "Reset group default" : "Reset image") { save(nil) }
                     .buttonStyle(.publicKey(.metal, fillsWidth: true))
                     .disabled(store.settings.crops[key] == nil)
             }

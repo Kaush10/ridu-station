@@ -56,10 +56,25 @@ nonisolated struct ArtworkCrop: Codable, Equatable, Sendable {
 nonisolated struct ArtworkSettings: Codable, Equatable {
     var crops: [String: ArtworkCrop] = [:]
 
-    func crop(for slot: ArtworkSlot, progress: Double = 0) -> ArtworkCrop {
-        let start = crops[slot.key] ?? crops[slot.group] ?? ArtworkCrop()
+    static let bundled: ArtworkSettings = {
+        guard let url = Bundle.module.url(forResource: "ArtworkFraming", withExtension: "json", subdirectory: "Bundled"),
+              let data = try? Data(contentsOf: url),
+              let settings = try? JSONDecoder().decode(ArtworkSettings.self, from: data) else {
+            assertionFailure("Missing or invalid bundled artwork framing")
+            return ArtworkSettings()
+        }
+        return settings
+    }()
+
+    func groupDefault(for slot: ArtworkSlot, defaults: ArtworkSettings = ArtworkSettings()) -> ArtworkCrop {
+        crops[slot.group] ?? defaults.crops[slot.group] ?? ArtworkCrop()
+    }
+
+    func crop(for slot: ArtworkSlot, progress: Double = 0, defaults: ArtworkSettings = ArtworkSettings()) -> ArtworkCrop {
+        // The Lab exports absolute adjustments to the automatic crop. Never apply one on top of another.
+        let start = crops[slot.key] ?? defaults.crops[slot.key] ?? groupDefault(for: slot, defaults: defaults)
         guard slot.surface == .gallery, progress > 0 else { return start }
-        let end = crop(for: ArtworkSlot(slot.kind, .list, slot.id))
+        let end = crop(for: ArtworkSlot(slot.kind, .list, slot.id), defaults: defaults)
         return progress >= 1 ? end : start.blended(to: end, progress: progress)
     }
 }
@@ -71,13 +86,21 @@ nonisolated struct ArtworkSettings: Codable, Equatable {
     private(set) var settings: ArtworkSettings
 
     private init() {
-        settings = UserDefaults.standard.data(forKey: key)
+        let saved = UserDefaults.standard.data(forKey: key)
             .flatMap { try? JSONDecoder().decode(ArtworkSettings.self, from: $0) } ?? ArtworkSettings()
+        // Leave only unpublished changes in Copy edits, including work on other kinds of art.
+        settings = ArtworkSettings(crops: saved.crops.filter { ArtworkSettings.bundled.crops[$0.key] != $0.value })
+        if settings != saved { persist() }
     }
 
     func save(_ crop: ArtworkCrop?, for key: String) {
         settings.crops[key] = crop
-        UserDefaults.standard.set(try? JSONEncoder().encode(settings), forKey: self.key)
+        persist()
+    }
+
+    private func persist() {
+        guard let data = try? JSONEncoder().encode(settings) else { return }
+        UserDefaults.standard.set(data, forKey: key)
     }
 }
 
@@ -102,10 +125,10 @@ struct FramedArtwork<Placeholder: View>: View {
 
     var body: some View {
         #if DEBUG
-        let crop = preview ?? ArtworkLabStore.shared.settings.crop(for: slot, progress: progress)
+        let crop = preview ?? ArtworkLabStore.shared.settings.crop(for: slot, progress: progress, defaults: .bundled)
         let live = adjusting || (progress > 0 && progress < 1)
         #else
-        let crop = ArtworkCrop()
+        let crop = ArtworkSettings.bundled.crop(for: slot, progress: progress)
         let live = progress > 0 && progress < 1
         #endif
         let key = live || crop == ArtworkCrop() ? framing : "\(framing):\(crop.scale),\(crop.x),\(crop.y)"

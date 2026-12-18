@@ -197,7 +197,6 @@ struct AgentsOnDeckScreen: View {
                 .todayStage(on, away: TodayDeckCues.crtTextAway, enter: TodayDeckCues.crtTextIn, exit: TodayDeckCues.crtTextOut)
             let titleSize: CGFloat = deck.isBangboo && deck.name.count > 11 ? 30 : 38
             StationDisplayHeading(deck.name, size: titleSize, width: 75)
-                .publicGlow(.black.opacity(0.82), radius: 4, y: 1)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(height: 38)
                 .todayHeadingSink(on, enter: TodayDeckCues.headingIn, exit: TodayDeckCues.crtTextOut)
