@@ -51,7 +51,8 @@ struct BuildGradeExplanation: View {
             HStack(spacing: 4) {
                 ForEach(BuildGrade.Tier.allCases, id: \.self) { tier in
                     VStack(spacing: 4) {
-                        GradeLetters(text: tier.rawValue, size: 12, earned: false)
+                        GradeLetters(text: tier.rawValue, size: 14, lift: 1)
+                            .environment(\.gradeLightVisible, false)
                         Text("\(tier.minimumScore, format: .percent)+")
                             .publicText(BuildStyle.small)
                             .accessibilityLabel("\(tier.minimumScore, format: .percent) or higher")
@@ -61,9 +62,12 @@ struct BuildGradeExplanation: View {
                 }
             }
             .lineLimit(1).minimumScaleFactor(0.72)
-            Text("Your grade shows how well your Drive Disc stats and set bonuses suit \(board.agent.name).")
-                .publicText(BuildStyle.body)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Your grade shows how well your Drive Disc stats and set bonuses suit \(board.agent.name).")
+                Text("W-Engines and skills don’t directly affect your grade.")
+            }
+            .publicText(BuildStyle.body)
+            .fixedSize(horizontal: false, vertical: true)
             if let dock = board.dock {
                 Text(BuildOverviewWords.dock(dock)).publicText(BuildStyle.body)
             }

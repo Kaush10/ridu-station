@@ -642,6 +642,7 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         button.tap()
         XCTAssertTrue(text("Effective rolls").isHittable)
         XCTAssertTrue(text("Grade thresholds").isHittable)
+        XCTAssertTrue(text("W-Engines and skills don’t directly affect your grade.").isHittable)
         XCTAssertTrue(app.descendants(matching: .any).matching(
             NSPredicate(format: "label BEGINSWITH 'Disc 1,'")).firstMatch.exists)
     }
