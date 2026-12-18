@@ -7,43 +7,39 @@ struct GradeLetters: View {
     let size: CGFloat
     var lift: CGFloat = 0
     var selected = false
+    var earned = true
 
     var body: some View {
+        let font = StationFontSpec.text(size, .heavy, expanded: true)
         let letters = Text(text)
-            .fixedPublicFont(.text(size, .heavy, expanded: true))
+            .fixedPublicFont(font)
             .tracking(-0.025 * size)
             .lineLimit(1)
         if let tier = BuildGrade.Tier(rawValue: text), !selected {
-            letters.foregroundStyle(tier.ink)
-                .overlay {
-                    if lift > 0 && tier >= .god { GradeGleam { letters } }
+            let rare = earned && tier >= .god
+            Group {
+                if lift > 0 {
+                    letters.publicChromeText(tier.metal, font: font, lift: lift)
+                } else {
+                    letters.foregroundStyle(tier.ink)
                 }
-                .background {
-                    if lift > 0 {
-                        letters.foregroundStyle(tier.ink).brightness(-0.36).offset(y: lift).accessibilityHidden(true)
-                    }
+            }
+            .background {
+                if rare && lift > 0 {
+                    EllipticalGradient(colors: [tier.lightColor.opacity(0.16), .clear],
+                                       center: .center, startRadiusFraction: 0.12, endRadiusFraction: 0.5)
+                        .padding(.horizontal, -size * 0.36)
+                        .padding(.vertical, -size * 0.18)
+                        .allowsHitTesting(false)
                 }
+            }
+            .overlay {
+                if rare {
+                    GradeLight(tier: tier, surface: .letters(raised: lift > 0)) { letters }
+                }
+            }
         } else {
             letters.foregroundStyle(selected ? PublicColor.ground : PublicColor.inactiveMetal)
-        }
-    }
-}
-
-private struct GradeGleam<ShapeContent: View>: View {
-    @ViewBuilder let shape: () -> ShapeContent
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var swept = false
-
-    var body: some View {
-        if !reduced {
-            let edge: CGFloat = swept ? 1.15 : -0.6
-            shape()
-                .foregroundStyle(LinearGradient(colors: [.clear, PublicColor.white.opacity(0.8), .clear],
-                                                startPoint: UnitPoint(x: edge, y: 0.45),
-                                                endPoint: UnitPoint(x: edge + 0.45, y: 0.55)))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                .onAppear { withAnimation(PublicMotion.glossSweep.delay(0.22)) { swept = true } }
         }
     }
 }
@@ -100,7 +96,7 @@ struct GradeMeter: View {
                         .overlay { Capsule().strokeBorder(PublicColor.white.opacity(0.045), lineWidth: 0.5) }
                     Capsule().fill(tier?.meterFill ?? AnyShapeStyle(PublicColor.inactiveMetal))
                         .overlay {
-                            if let tier, tier >= .god { GradeGleam { Capsule() } }
+                            if let tier, tier >= .god { GradeLight(tier: tier, surface: .bar) { Capsule() } }
                         }
                         .frame(width: width * score)
                     ForEach(tier == nil ? [] : [BuildGrade.Tier.sss, .god, .zero], id: \.self) { tier in

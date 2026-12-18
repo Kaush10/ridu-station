@@ -210,7 +210,7 @@ struct ShareCard: View {
             .padding(.horizontal, 6)
             if let report = board.report {
                 HStack(alignment: .bottom, spacing: 10) {
-                    GradeLetters(text: report.tier.rawValue, size: ShareStyle.tier.size)
+                    GradeLetters(text: report.tier.rawValue, size: ShareStyle.tier.size, earned: false)
                     VStack(alignment: .leading, spacing: 0) {
                         Text("\(BuildFormat.rolls(report.effectiveRolls)) / \(GradingFormat.oneDecimal(report.calibratedCeiling))")
                             .publicText(ShareStyle.rolls)

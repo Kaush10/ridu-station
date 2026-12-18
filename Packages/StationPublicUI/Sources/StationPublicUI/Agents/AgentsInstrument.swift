@@ -93,7 +93,7 @@ private struct AgentsGradeFigures: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("BUILD GRADES").publicText(DrawerStyle.kicker)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    GradeLetters(text: grades.averageTier?.rawValue ?? "–", size: DrawerStyle.average.size)
+                    GradeLetters(text: grades.averageTier?.rawValue ?? "–", size: DrawerStyle.average.size, earned: false)
                     Text("average").publicText(DrawerStyle.averageUnit)
                 }
             }
@@ -191,7 +191,7 @@ private struct AgentsUpgradeNext: View {
                 HStack(spacing: 3) {
                     GradeLetters(text: upgrade.currentTier.rawValue, size: DrawerStyle.step.size)
                     Text("→").publicText(BuildStyle.small)
-                    if let next { GradeLetters(text: next.rawValue, size: DrawerStyle.step.size) }
+                    if let next { GradeLetters(text: next.rawValue, size: DrawerStyle.step.size, earned: false) }
                 }
                 .minimumScaleFactor(0.7)
                 .frame(width: 86, alignment: .leading)

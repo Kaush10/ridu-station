@@ -305,6 +305,7 @@ private struct BuildDrawerContent: View {
                 halfGrade.transition(gradeTransition)
             }
         }
+        .environment(\.gradeLightVisible, !full || tab == item)
         .animation(PublicMotion.headFade, value: loadState)
     }
 

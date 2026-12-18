@@ -238,6 +238,11 @@ private struct DiscSocket: View {
                     .strokeBorder(PublicColor.inactiveMetal, style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
                     .padding(5)
             }
+            if let tier = disc?.grade?.tier, tier >= .god {
+                GradeLight(tier: tier, surface: .disc(slot.rawValue)) {
+                    Circle().inset(by: 3).strokeBorder(lineWidth: 1.5)
+                }
+            }
             Circle().strokeBorder(PublicColor.liveGreen, lineWidth: 2)
                 .opacity(selected ? 1 : 0)
         }

@@ -138,23 +138,48 @@ public struct PublicChromeSlot: View {
     }
 }
 
+/// Custom metals share the Today lettering's rim, cap-height split and sidewall.
+nonisolated public struct PublicChromeTones: Sendable {
+    let rim: Color
+    let lit: Color
+    let shade: Color
+    let wall: Color
+    let step: CGFloat
+
+    public init(rim: Color, lit: Color, shade: Color, wall: Color, step: CGFloat) {
+        self.rim = rim
+        self.lit = lit
+        self.shade = shade
+        self.wall = wall
+        self.step = step
+    }
+}
+
 public extension View {
+    func publicChromeText(_ tones: PublicChromeTones, font: StationFontSpec, lift: CGFloat) -> some View {
+        modifier(PublicChromeText(tones: tones, spec: font, parkedGlyph: nil, keyline: 0, lift: lift))
+    }
+
     /// chrome.<finish> on the Text inside, set in `font`: keyline stamps `keyline` pt out (0 in the sunk well, 2 on a
     /// hero figure), the wall a copy `lift` down (1 under 24 pt), the rim a copy 1 pt up, the face lit over shade
     /// stepped at 70% of the cap height, and on polished the glint parked on `figure`'s glyph from
     /// `PublicChromeFinish.parkedGlyph`.
     func publicChromeText(_ finish: PublicChromeFinish, font: StationFontSpec, figure: String, keyline: CGFloat = 1,
                           lift: CGFloat? = nil) -> some View {
-        modifier(PublicChromeText(finish: finish, spec: font, figure: figure, keyline: keyline, lift: lift))
+        let tones = PublicChromeTones(rim: finish.rim, lit: finish.lit, shade: finish.shade, wall: finish.wall,
+                                      step: PublicChromeFinish.step)
+        return modifier(PublicChromeText(tones: tones, spec: font,
+                                         parkedGlyph: finish.shines ? PublicChromeFinish.parkedGlyph(in: figure) : nil,
+                                         keyline: keyline, lift: lift ?? finish.lift))
     }
 }
 
 private struct PublicChromeText: ViewModifier {
-    let finish: PublicChromeFinish
+    let tones: PublicChromeTones
     let spec: StationFontSpec
-    let figure: String
+    let parkedGlyph: Int?
     let keyline: CGFloat
-    let lift: CGFloat?
+    let lift: CGFloat
     @Environment(\.stationTypography) private var typography
     @Environment(\.fontResolutionContext) private var fontContext
     @Environment(\.publicChromePressed) private var held
@@ -168,9 +193,8 @@ private struct PublicChromeText: ViewModifier {
             .font(font)
             .foregroundStyle(PublicColor.white)
             .textRenderer(PublicChromeTextRenderer(
-                finish: finish, unit: spec.size, capHeight: CTFontGetCapHeight(font.resolve(in: fontContext).ctFont),
-                keyline: keyline, lift: spec.size < 24 ? 1 : lift ?? finish.lift,
-                parkedGlyph: finish.shines ? PublicChromeFinish.parkedGlyph(in: figure) : nil,
+                tones: tones, unit: spec.size, capHeight: CTFontGetCapHeight(font.resolve(in: fontContext).ctFont),
+                keyline: keyline, lift: spec.size < 24 ? 1 : lift, parkedGlyph: parkedGlyph,
                 press: pressed ? 1 : 0, travels: !reduceMotion))
             .animation(reduceMotion ? PublicMotion.chromePressReduced
                                     : pressed ? PublicMotion.chromePress : PublicMotion.chromeRelease,
@@ -179,7 +203,7 @@ private struct PublicChromeText: ViewModifier {
 }
 
 struct PublicChromeTextRenderer: TextRenderer {
-    let finish: PublicChromeFinish
+    let tones: PublicChromeTones
     /// The glint's band unit: the font size.
     let unit: CGFloat
     let capHeight: CGFloat
@@ -227,8 +251,8 @@ struct PublicChromeTextRenderer: TextRenderer {
                   PublicColor.chromeKeyline)
         }
         let sink = travels ? press * max(0, lift - PublicChromeFinish.pressedWall) : 0
-        plate([CGSize(width: 0, height: lift)], finish.wall)
-        plate([CGSize(width: 0, height: -1 + sink)], finish.rim.opacity(1 - press))
+        plate([CGSize(width: 0, height: lift)], tones.wall)
+        plate([CGSize(width: 0, height: -1 + sink)], tones.rim.opacity(1 - press))
 
         var face = context
         face.clipToLayer { mask in
@@ -238,11 +262,11 @@ struct PublicChromeTextRenderer: TextRenderer {
         if !travels { face.opacity = 1 - 0.05 * press }
         for line in lines {
             let box = line.typographicBounds.rect.insetBy(dx: -reach, dy: -reach)
-            let step = line.typographicBounds.origin.y - (1 - PublicChromeFinish.step) * capHeight
+            let step = line.typographicBounds.origin.y - (1 - tones.step) * capHeight
             face.fill(Path(CGRect(x: box.minX, y: box.minY, width: box.width, height: step - box.minY)),
-                      with: .color(finish.lit))
+                      with: .color(tones.lit))
             face.fill(Path(CGRect(x: box.minX, y: step, width: box.width, height: box.maxY - step)),
-                      with: .color(finish.shade))
+                      with: .color(tones.shade))
         }
 
         guard let parkedGlyph else { return }

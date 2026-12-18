@@ -7,20 +7,40 @@ extension BuildGrade.Tier {
         switch self {
         case .b: [Color(hex: 0xBFC4CB), Color(hex: 0x9399A2)]
         case .a: [PublicColor.white, Color(hex: 0xE0E4EC)]
-        case .s: [Color(hex: 0xE4B362), Color(hex: 0xC89347)]
-        case .ss: [Color(hex: 0xFFCA58), Color(hex: 0xEA9E29)]
+        case .s: [Color(hex: 0xF0BC94), Color(hex: 0xC78357)]
+        case .ss: [Color(hex: 0xE8F1FF), Color(hex: 0xAFBFD7)]
         case .sss: [Color(hex: 0xFFE27C), Color(hex: 0xFFBE07), Color(hex: 0xFFAB00)]
         case .god: [Color(hex: 0x87D6FF), Color(hex: 0xD2F6FF), PublicColor.white, Color(hex: 0x8CD7FF), Color(hex: 0xC5EFFF)]
         case .zero: [0x9AF7FF, 0x99B6FF, 0xD5A2FF, 0xFFBCD9, 0xFFF0BE, 0x8CF4E2, 0xAEBAFF].map { Color(hex: $0) }
         }
     }
 
+    static let ice = [0x61BCFF, 0xA2F1FF, 0xFFFFFF, 0x65C5FF, 0xBEEDFF, 0xF4FDFF].map { Color(hex: $0) }
+    static let spectrum = [0x92EFFF, 0x8297FF, 0xCF8DFF, 0xFF97CB, 0xFFE198, 0x63F6DF, 0x8AB8FF, 0xD4AEFF].map { Color(hex: $0) }
+
+    var lightColor: Color { self == .zero ? Self.spectrum[2] : Self.ice[0] }
+    var foilColors: [Color] { self == .zero ? Self.spectrum : Self.ice }
+
+    var metal: PublicChromeTones {
+        let colors: (rim: Color, lit: Color, shade: Color, wall: Color) = switch self {
+        case .b: (PublicColor.chromeSatinRim, Color(hex: 0xA9AEB6), Color(hex: 0x898F9B), Color(hex: 0x494F5A))
+        case .a: (PublicColor.white, PublicColor.white, PublicColor.chromeSatinLit, PublicColor.chromeSatinWall)
+        case .s: (Color(hex: 0xFFE2BF), Color(hex: 0xE9AA78), Color(hex: 0xC07B50), Color(hex: 0x743F2C))
+        case .ss: (PublicColor.chromePolishedRim, PublicColor.chromePolishedLit,
+                   PublicColor.chromePolishedShade, PublicColor.chromePolishedWall)
+        case .sss: (Color(hex: 0xFFF2AD), Color(hex: 0xFFCB36), PublicColor.amber, Color(hex: 0xA55B00))
+        case .god: (PublicColor.white, Color(hex: 0xDDF7FF), Color(hex: 0x84C9FF), Color(hex: 0x376A97))
+        case .zero: (PublicColor.white, Color(hex: 0xFBF5FF), Color(hex: 0xC0ACED), Color(hex: 0x645092))
+        }
+        return PublicChromeTones(rim: colors.rim, lit: colors.lit, shade: colors.shade, wall: colors.wall, step: 0.60)
+    }
+
     var meterFill: AnyShapeStyle {
         switch self {
         case .b: AnyShapeStyle(Color(hex: 0xA9AEB6))
         case .a: AnyShapeStyle(PublicColor.white)
-        case .s: AnyShapeStyle(Color(hex: 0xD7A452))
-        case .ss: AnyShapeStyle(Color(hex: 0xF4AD35))
+        case .s: AnyShapeStyle(Color(hex: 0xD99766))
+        case .ss: AnyShapeStyle(Color(hex: 0xC9D6EB))
         case .sss: AnyShapeStyle(PublicColor.amber)
         case .god, .zero: AnyShapeStyle(ink)
         }

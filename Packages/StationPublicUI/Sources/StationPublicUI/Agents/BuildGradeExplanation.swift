@@ -51,7 +51,7 @@ struct BuildGradeExplanation: View {
             HStack(spacing: 4) {
                 ForEach(BuildGrade.Tier.allCases, id: \.self) { tier in
                     VStack(spacing: 4) {
-                        GradeLetters(text: tier.rawValue, size: 12)
+                        GradeLetters(text: tier.rawValue, size: 12, earned: false)
                         Text("\(tier.minimumScore, format: .percent)+")
                             .publicText(BuildStyle.small)
                             .accessibilityLabel("\(tier.minimumScore, format: .percent) or higher")

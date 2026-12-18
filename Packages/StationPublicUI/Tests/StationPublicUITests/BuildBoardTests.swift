@@ -52,6 +52,21 @@ struct BuildBoardTests {
         #expect(station.agentsBoard.agent(astra)?.report == original)
     }
 
+    @Test func rareGradeLightLoopsCleanlyAndTheBarFollowsTheLetters() {
+        for (tier, period) in [(BuildGrade.Tier.god, 5.2), (.zero, 4.2)] {
+            let letters = GradeLightPose(tier: tier, elapsed: 0.58)
+            let next = GradeLightPose(tier: tier, elapsed: period + 0.58)
+            let bar = GradeLightPose(tier: tier, elapsed: 0.58, delay: 0.28)
+            #expect(abs(letters.drift - next.drift) < 0.0001)
+            #expect(abs(letters.reflection - next.reflection) < 0.0001)
+            #expect(bar.reflection < letters.reflection)
+            #expect(letters.glint(at: 0.58) == 1)
+            #expect(letters.glint(at: 1.23) == 0)
+            #expect(GradeLightPose(tier: tier, elapsed: period).reflection < 0)
+            #expect(GradeLightPose(tier: tier, elapsed: period.nextDown).reflection > 1)
+        }
+    }
+
     @Test func gradeTicksStartExactlyAtTheirScoringThresholds() {
         for tier in BuildGrade.Tier.allCases {
             #expect(BuildGrade.Tier(score: tier.minimumScore) == tier)
