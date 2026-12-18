@@ -68,62 +68,9 @@ private struct OwnedBangbooDrawer: View {
     }
 
     private var hero: some View {
-        GeometryReader { box in
-            ZStack(alignment: .trailing) {
-                let framing = DrawerArtFraming.bangboo
-                PublicFramedImage(board.portrait, framing: framing.cacheName, place: framing.place) { EmptyView() }
-                    .accessibilityHidden(true)
-                LinearGradient(colors: [.black.opacity(0.72), .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .deckFace(board.bangboo.id)
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        if let rarity = board.rarity {
-                            Text(rarity.rawValue).publicText(PublicTextStyle(13, .black, italic: true, color: PublicColor.onLit))
-                                .frame(width: 20, height: 20)
-                                .background(rarity == .s ? PublicColor.rankS : PublicColor.rankA, in: .rect(cornerRadius: 4))
-                        }
-                        if let faction = board.faction {
-                            OfficialIcon(faction: faction, size: 16)
-                            Text(faction.uppercased())
-                                .publicText(PublicTextStyle(9, .medium, tracking: 0.04, color: PublicColor.figureDim))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.76)
-                                .allowsTightening(true)
-                        }
-                    }
-                    StationDisplayHeading(DeckFormat.bangbooTitle(board.bangboo.name), size: 40, lineLimit: 2)
-                        .accessibilityLabel(board.bangboo.name)
-                    HStack(spacing: 5) {
-                        if let attribute = board.attribute {
-                            OfficialIcon(attribute, size: 14)
-                            Text("\(attribute.rawValue) · Bangboo")
-                        } else {
-                            Text("Bangboo")
-                        }
-                    }
-                    .publicText(AgentSheetStyle.identity)
-                }
-                .frame(maxWidth: box.size.width * 0.52, alignment: .leading)
-                .padding(16)
-                .deckFace(board.bangboo.id)
-            }
-            .accessibilityElement(children: .combine)
-            .contentShape(.rect)
-            .accessibilityValue(board.pager)
-            .deckPager(enabled: board.order.count > 1, page: page)
-            .background {
-                RadialGradient(colors: [Attribute.tint(board.attribute).opacity(0.38), PublicColor.artGround],
-                               center: UnitPoint(x: 0.74, y: 0.36), startRadius: 12, endRadius: 210)
-                    .opacity(surface == .glass ? 0.68 : 1)
-            }
-            .crtGlass(radius: 12, depth: .hero)
-        }
-        .clipShape(.rect(cornerRadius: 12))
-        .drawerFrame()
-        .frame(height: 232)
+        BangbooScreen(id: board.artID, name: board.bangboo.name, portrait: board.portrait,
+                      rarity: board.rarity, faction: board.faction, attribute: board.attribute,
+                      pager: board.pager, canPage: board.order.count > 1, page: page)
     }
 
     private func page(_ step: Int) {
@@ -384,5 +331,78 @@ private struct OwnedBangbooSkill: View {
         }
         Text("LV \(levels.lowerBound) → \(levels.upperBound)")
             .publicText(PublicTextStyle(10, tabular: true, color: PublicColor.faint))
+    }
+}
+
+struct BangbooScreen: View {
+    let id: String
+    let name: String
+    let portrait: URL?
+    let rarity: Rarity?
+    let faction: String?
+    let attribute: Attribute?
+    var pager = ""
+    var canPage = false
+    var page: (Int) -> Void = { _ in }
+    @Environment(\.stationSheetSurface) private var surface
+
+    var body: some View {
+        GeometryReader { box in
+            ZStack(alignment: .trailing) {
+                let framing = DrawerArtFraming.bangboo
+                FramedArtwork(url: portrait, slot: ArtworkSlot(.bangboo, .drawer, id),
+                              framing: framing.cacheName, place: framing.place) { EmptyView() }
+                    .accessibilityHidden(true)
+                LinearGradient(colors: [.black.opacity(0.72), .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .deckFace(id)
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        if let rarity {
+                            Text(rarity.rawValue).publicText(PublicTextStyle(13, .black, italic: true, color: PublicColor.onLit))
+                                .frame(width: 20, height: 20)
+                                .background(rarity == .s ? PublicColor.rankS : PublicColor.rankA, in: .rect(cornerRadius: 4))
+                        }
+                        if let faction {
+                            OfficialIcon(faction: faction, size: 16)
+                            Text(faction.uppercased())
+                                .publicText(PublicTextStyle(9, .medium, tracking: 0.04, color: PublicColor.figureDim))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.76)
+                                .allowsTightening(true)
+                        }
+                    }
+                    StationDisplayHeading(DeckFormat.bangbooTitle(name), size: 40, lineLimit: 2)
+                        .accessibilityLabel(name)
+                    HStack(spacing: 5) {
+                        if let attribute {
+                            OfficialIcon(attribute, size: 14)
+                            Text("\(attribute.rawValue) · Bangboo")
+                        } else {
+                            Text("Bangboo")
+                        }
+                    }
+                    .publicText(AgentSheetStyle.identity)
+                }
+                .frame(maxWidth: box.size.width * 0.52, alignment: .leading)
+                .padding(16)
+                .deckFace(id)
+            }
+            .accessibilityElement(children: .combine)
+            .contentShape(.rect)
+            .accessibilityValue(pager)
+            .deckPager(enabled: canPage, page: page)
+            .background {
+                RadialGradient(colors: [Attribute.tint(attribute).opacity(0.38), PublicColor.artGround],
+                               center: UnitPoint(x: 0.74, y: 0.36), startRadius: 12, endRadius: 210)
+                    .opacity(surface == .glass ? 0.68 : 1)
+            }
+            .crtGlass(radius: 12, depth: .hero)
+        }
+        .clipShape(.rect(cornerRadius: 12))
+        .drawerFrame()
+        .frame(height: 232)
     }
 }

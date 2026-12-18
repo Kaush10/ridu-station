@@ -23,7 +23,8 @@ struct CodexBangbooSheet: View {
         StationDrawer(.heroPeek, spacing: 14, prefersFull: CodexDrawerFixture.opensFull) {
             VStack(alignment: .leading, spacing: 14) {
                 CodexCatalogHero(art: inputs.remoteArt ? catalog.flatMap(CodexArtwork.bangbooPortrait) ?? catalog?.portrait : nil,
-                                 framing: .bangboo, position: pager.index, count: pager.pages.count) { direction in
+                                 framing: .bangboo, artID: catalog?.id.map(String.init) ?? CodexKey.normalize(activeName),
+                                 position: pager.index, count: pager.pages.count) { direction in
                     guard let next = pager.step(direction) else { return }
                     withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {
                         pagedName = next.name

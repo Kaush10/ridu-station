@@ -35,6 +35,7 @@ public struct BangbooBoard: Hashable, Sendable {
     public let rarity: Rarity?
     /// HoYoWiki art only: a Fandom URL never reaches this drawer.
     public let portrait: URL?
+    let artID: String
     public let factionPartners: Partners?
     public let attributePartners: Partners?
 
@@ -43,6 +44,7 @@ public struct BangbooBoard: Hashable, Sendable {
         guard let bangboo = roster.bangboos.first(where: { $0.id == id }) else { return nil }
         let known = inputs.catalog.rosterBangboo(id: id, name: bangboo.name)
         self.bangboo = bangboo
+        artID = known?.id.map(String.init) ?? CodexKey.normalize(bangboo.name)
         let everyone = AgentsOnDeck.bangboos(roster).map(\.id)
         let listed = order.filter(everyone.contains)
         self.order = listed.contains(id) ? listed : everyone

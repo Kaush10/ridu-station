@@ -96,7 +96,7 @@ private struct BuildAgentTrack: View {
     }
 }
 
-private struct BuildAgentFace: View {
+struct BuildAgentFace: View {
     let agent: AgentsBoard.Agent
     let faction: String?
     let height: CGFloat
@@ -170,7 +170,8 @@ private struct BuildAgentFace: View {
                                center: center, startRadius: 0, endRadius: reach)
                     .opacity(surface == .glass ? 0.68 : 1)
                 // Keep one decoded crop as the bezel moves. Only the visible portion of the portrait changes.
-                PublicFramedImage(agent.art, framing: framing.cacheName, place: framing.place) { EmptyView() }
+                FramedArtwork(url: agent.art, slot: ArtworkSlot(.agent, .drawer, String(agent.id.rawValue)),
+                              framing: framing.cacheName, place: framing.place) { EmptyView() }
                     .frame(height: max(208, height - 8))
                     .offset(y: -compression * 27)
                 LinearGradient(colors: [PublicColor.crtInk.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)

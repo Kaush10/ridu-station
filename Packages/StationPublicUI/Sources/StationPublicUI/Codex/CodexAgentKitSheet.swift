@@ -64,6 +64,7 @@ struct CodexAgentKitSheet: View {
     private func hero(_ agent: CatalogAgent?, name: String, pager: CodexPager, remoteArt: Bool) -> some View {
         let face = agent.flatMap { station.inputs.catalog.artFace(for: $0.id) }
         return CodexCatalogHero(art: remoteArt ? agent?.portrait : nil, framing: .agent(face),
+                                artID: agent.map { String($0.id.rawValue) } ?? CodexKey.normalize(name),
                                 position: pager.index, count: pager.pages.count) { direction in
             guard let next = pager.step(direction) else { return }
             withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) {

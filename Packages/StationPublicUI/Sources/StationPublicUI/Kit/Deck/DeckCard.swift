@@ -6,6 +6,7 @@ struct DeckCard: Hashable, Identifiable, Sendable {
     let id: String
     let name: String
     let art: DeckArt
+    var artID: String? = nil
     let mark: URL?
     let edge: Color
     let rarity: DeckRarity

@@ -8,6 +8,9 @@ struct CeremonyLab: View {
     @State private var replay: Replay?
     @State private var alreadyUsed = false
     @State private var showsVisorHatch = false
+    #if DEBUG && os(iOS)
+    @State private var showsArtworkLab = false
+    #endif
     @State private var showsOfficialArt = false
     @State private var showsOverhangLab = false
     @AppStorage(TodayClaimStage.replayKey) private var replaysPassClaim = false
@@ -30,6 +33,10 @@ struct CeremonyLab: View {
             StationDrawerHeader("Ceremony Lab")
             Text("Replay ceremonies with sample data. Your account stays untouched.")
                 .publicText(PublicType.detail)
+            #if DEBUG && os(iOS)
+            Button("Art Framing") { showsArtworkLab = true }
+                .buttonStyle(.publicKey(.metal, fillsWidth: true))
+            #endif
             CeremonyLabPreviews()
             VStack(spacing: 10) {
                 Toggle("Already used (−2017)", isOn: $alreadyUsed)
@@ -97,6 +104,7 @@ struct CeremonyLab: View {
             VisorHatchLab { showsVisorHatch = false }
         }
         #if DEBUG
+        .fullScreenCover(isPresented: $showsArtworkLab) { ArtworkLab() }
         .fullScreenCover(isPresented: $showsOfficialArt) {
             OfficialArtLab { showsOfficialArt = false }
         }

@@ -26,6 +26,7 @@ public struct BossDossierBoard: Equatable, Sendable {
     }
 
     public let bossName: String
+    let artID: String
     let shortName: String
     let hasCatalogEntry: Bool
     public let art: URL?
@@ -85,6 +86,7 @@ public struct BossDossierBoard: Equatable, Sendable {
         self.loadingCycle = companion.isLoadingCycle
         let catalogBoss = CodexDrawerFixture.matches("06.6b") ? nil : inputs.catalog.endgame.boss(named: bossName)
         self.hasCatalogEntry = catalogBoss != nil
+        self.artID = key
         let lineups = EndgameLineups(inputs)
         let archiveCycles = inputs.uid.map { inputs.archive.endgame.assaultCycles(of: $0).map(\.cycle) } ?? []
 

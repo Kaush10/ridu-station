@@ -119,10 +119,8 @@ private struct BossDossierFront<Panel: View>: View {
     let expand: (BossDossierTab) -> Void
     @ViewBuilder let panel: (BossDossierTab) -> Panel
     @Environment(\.stationDrawerLandedLarge) private var large
-    @Environment(\.stationSheetSurface) private var surface
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let radius: CGFloat = 28
     private var canPage: Bool { board.cycleBossNames.count > 1 && board.cycleIndex != nil }
 
     var body: some View {
@@ -205,12 +203,64 @@ private struct BossDossierFront<Panel: View>: View {
     }
 
     private func crt(_ height: CGFloat) -> some View {
+        BossDossierScreen(board: board, height: height, large: large, tab: tab, phaseIndex: phaseIndex,
+                          canPage: canPage, onPage: onPage, expand: expand)
+    }
+
+    private func detail(_ item: BossDossierTab) -> String {
+        switch item {
+        case .thisCycle:
+            switch board.cycleState {
+            case .loading: return "Loading"
+            case .unavailable: return "Unavailable"
+            case .outsideRotation: return "Outside this cycle"
+            case .listed: break
+            }
+            guard let cycle = board.cycleBrief else { return "" }
+            let hours = max(0, Int(cycle.endsAt.timeIntervalSince(now) / 3_600))
+            if hours >= 24 { return "\(hours / 24)D \(hours % 24)H LEFT" }
+            return "\(hours)H LEFT"
+        case .bossIntel:
+            let count = board.phases.count
+            if count == 0 { return "VIEW" }
+            return count == 1 ? "1 PHASE" : "\(count) PHASES"
+        case .yourRuns:
+            if readingRuns { return "Loading" }
+            let count = board.runs.count
+            return count == 0 ? "NO RUNS" : count == 1 ? "1 RUN" : "\(count) RUNS"
+        }
+    }
+}
+
+private extension BossDossierTab {
+    var symbol: String {
+        switch self {
+        case .thisCycle: "calendar"
+        case .bossIntel: "scope"
+        case .yourRuns: "list.bullet.rectangle"
+        }
+    }
+}
+
+struct BossDossierScreen: View {
+    let board: BossDossierBoard
+    let height: CGFloat
+    var large = false
+    var tab = BossDossierTab.thisCycle
+    var phaseIndex = 0
+    var canPage = false
+    var onPage: (Int) -> Void = { _ in }
+    var expand: (BossDossierTab) -> Void = { _ in }
+    @Environment(\.stationSheetSurface) private var surface
+    private let radius: CGFloat = 28
+
+    var body: some View {
         ZStack(alignment: .bottomLeading) {
             PublicColor.sidebarChamber.opacity(surface == .glass ? 0.65 : 1)
             ZStack(alignment: .bottomLeading) {
                 let framing = DrawerArtFraming.boss
-                PublicFramedImage(board.art, framing: framing.cacheName,
-                                  fade: PublicEdgeFade(top: 0.06, sides: 0.12, bottomFrom: 0.82), place: framing.place) {
+                FramedArtwork(url: board.art, slot: ArtworkSlot(.boss, .drawer, board.artID), framing: framing.cacheName,
+                              fade: PublicEdgeFade(top: 0.06, sides: 0.12, bottomFrom: 0.82), place: framing.place) {
                     Text(EndgameArt.initials(of: board.bossName))
                         .publicText(PublicTextStyle(100, .black, expanded: true, tracking: -0.02, color: PublicColor.machined))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -315,39 +365,5 @@ private struct BossDossierFront<Panel: View>: View {
         return StationDisplayHeading(name, size: large ? (name.count > 22 ? 24 : 30) : (name.count > 22 ? 30 : 40), lineLimit: 3)
             .accessibilityLabel(board.bossName)
             .accessibilityAddTraits(.isHeader)
-    }
-
-    private func detail(_ item: BossDossierTab) -> String {
-        switch item {
-        case .thisCycle:
-            switch board.cycleState {
-            case .loading: return "Loading"
-            case .unavailable: return "Unavailable"
-            case .outsideRotation: return "Outside this cycle"
-            case .listed: break
-            }
-            guard let cycle = board.cycleBrief else { return "" }
-            let hours = max(0, Int(cycle.endsAt.timeIntervalSince(now) / 3_600))
-            if hours >= 24 { return "\(hours / 24)D \(hours % 24)H LEFT" }
-            return "\(hours)H LEFT"
-        case .bossIntel:
-            let count = board.phases.count
-            if count == 0 { return "VIEW" }
-            return count == 1 ? "1 PHASE" : "\(count) PHASES"
-        case .yourRuns:
-            if readingRuns { return "Loading" }
-            let count = board.runs.count
-            return count == 0 ? "NO RUNS" : count == 1 ? "1 RUN" : "\(count) RUNS"
-        }
-    }
-}
-
-private extension BossDossierTab {
-    var symbol: String {
-        switch self {
-        case .thisCycle: "calendar"
-        case .bossIntel: "scope"
-        case .yourRuns: "list.bullet.rectangle"
-        }
     }
 }

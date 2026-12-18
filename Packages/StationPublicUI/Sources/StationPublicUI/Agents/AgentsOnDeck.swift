@@ -52,6 +52,7 @@ struct AgentsOnDeck: Hashable, Sendable {
     }
 
     let subject: Subject
+    var bangbooArtID: String? = nil
     let kicker: String
     let name: String
     let tags: [Tag]
@@ -94,6 +95,7 @@ extension AgentsOnDeck {
         let attribute = known?.attribute
         let partners = attribute.map { attribute in agents.filter { $0.attribute == attribute } }
         self.init(subject: .bangboo(bangboo.id),
+                  bangbooArtID: known?.id.map(String.init) ?? CodexKey.normalize(bangboo.name),
                   kicker: "\(bangboo.rarity.map { "\($0.rawValue)-rank " } ?? "")Bangboo".uppercased(),
                   name: bangboo.name,
                   tags: (attribute.map { [Tag(icon: CodexArtwork.icon(for: $0), text: $0.rawValue)] } ?? [])

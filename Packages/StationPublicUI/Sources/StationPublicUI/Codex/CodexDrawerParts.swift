@@ -203,6 +203,7 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
     let art: URL?
     @Environment(\.stationSheetSurface) private var surface
     let framing: DrawerArtFraming
+    let artID: String
     let position: Int?
     let count: Int
     let page: (Int) -> Void
@@ -213,7 +214,8 @@ struct CodexCatalogHero<Identity: View, Action: View>: View {
         Color.clear
         .frame(height: 232)
         .overlay(alignment: .topLeading) {
-            PublicFramedImage(art, framing: framing.cacheName, place: framing.place) { EmptyView() }
+            FramedArtwork(url: art, slot: ArtworkSlot(framing.kind, .drawer, artID),
+                          framing: framing.cacheName, place: framing.place) { EmptyView() }
                 .deckFace(position)
                 .accessibilityHidden(true)
         }

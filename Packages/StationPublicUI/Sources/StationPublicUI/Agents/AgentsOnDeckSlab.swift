@@ -137,7 +137,7 @@ struct AgentsOnDeckScreen: View {
                                    .init(color: PublicColor.crtInk.opacity(0.6), location: 0.6),
                                    .init(color: PublicColor.crtInk.opacity(0), location: 1)],
                            startPoint: .leading, endPoint: .trailing)
-                .frame(width: 200)
+                .frame(width: deck.isBangboo ? 252 : 200)
         }
         .frame(width: AgentsOnDeckLayout.screenWidth, height: AgentsOnDeckLayout.screenHeight, alignment: .topLeading)
         .clipped()
@@ -164,18 +164,25 @@ struct AgentsOnDeckScreen: View {
     }
 
     @ViewBuilder private var art: some View {
-        if let framing = deck.face.flatMap({ AgentsOnDeckArtFraming(face: $0) }), deck.art != nil {
-            PublicFramedImage(deck.art, framing: framing.cacheName) { framing.place(image: $0, frame: $1) } placeholder: {
-                EmptyView()
-            }
-        } else if deck.isBangboo {
-            PublicRemoteImage(deck.art, fit: true)
-                .frame(width: 200, height: 200)
-                .offset(x: 142, y: -2)
-        } else {
-            PublicRemoteImage(deck.art, focus: .top)
-                .frame(width: 254, height: 350)
-                .offset(x: 108, y: -6)
+        switch deck.subject {
+        case .agent(let id):
+            let framing = deck.face.flatMap { AgentsOnDeckArtFraming(face: $0) }
+            FramedArtwork(url: deck.art, slot: ArtworkSlot(.agent, .tv, String(id.rawValue)),
+                          framing: framing?.cacheName ?? "ondeck:agent", place: { image, frame in
+                if let framing { return framing.place(image: image, frame: frame) }
+                guard image.width > 0, image.height > 0 else { return nil }
+                let scale = max(254 / image.width, 350 / image.height)
+                return CGRect(x: 235 - image.width * scale / 2, y: -6,
+                              width: image.width * scale, height: image.height * scale)
+            }) { EmptyView() }
+        case .bangboo(let id):
+            FramedArtwork(url: deck.art, slot: ArtworkSlot(.bangboo, .tv, deck.bangbooArtID ?? String(id)),
+                          framing: "ondeck:bangboo", place: { image, _ in
+                guard image.width > 0, image.height > 0 else { return nil }
+                let scale = 200 / max(image.width, image.height)
+                return CGRect(x: 242 - image.width * scale / 2, y: 98 - image.height * scale / 2,
+                              width: image.width * scale, height: image.height * scale)
+            }) { EmptyView() }
         }
     }
 
@@ -188,30 +195,19 @@ struct AgentsOnDeckScreen: View {
                 .lineLimit(1)
                 .frame(height: 12)
                 .todayStage(on, away: TodayDeckCues.crtTextAway, enter: TodayDeckCues.crtTextIn, exit: TodayDeckCues.crtTextOut)
-            if deck.isBangboo {
-                Text(deck.name)
-                    .fixedPublicFont(.text(26, .black, expanded: true))
-                    .tracking(26 * -0.02)
-                    .foregroundStyle(PublicColor.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(height: 30)
-                    .todayHeadingSink(on, enter: TodayDeckCues.headingIn, exit: TodayDeckCues.crtTextOut)
-            } else {
-                // Its natural line is taller than Paper's 38 pt line box; fixed, it keeps its size and overhangs.
-                StationDisplayHeading(deck.name, size: 38, width: 75)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(height: 38)
-                    .todayHeadingSink(on, enter: TodayDeckCues.headingIn, exit: TodayDeckCues.crtTextOut)
-            }
+            let titleSize: CGFloat = deck.isBangboo && deck.name.count > 11 ? 30 : 38
+            StationDisplayHeading(deck.name, size: titleSize, width: 75)
+                .publicGlow(.black.opacity(0.82), radius: 4, y: 1)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(height: 38)
+                .todayHeadingSink(on, enter: TodayDeckCues.headingIn, exit: TodayDeckCues.crtTextOut)
             HStack(spacing: 6) {
                 ForEach(Array(deck.tags.enumerated()), id: \.offset) { index, tag in
                     if index > 0 {
                         Text("·").fixedPublicFont(.text(12)).foregroundStyle(PublicColor.white.opacity(0.4))
                     }
                     if let icon = tag.icon {
-                        OfficialIcon(url: icon, size: deck.isBangboo ? 14 : 15)
+                        OfficialIcon(url: icon, size: 15)
                     }
                     Text(tag.text)
                         .fixedPublicFont(.text(12, .semibold))

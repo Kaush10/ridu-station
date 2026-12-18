@@ -12,7 +12,8 @@ extension DeckCard {
         let attribute = agent.attribute.flatMap { CodexArtwork.icon(for: $0, subAttribute: agent.subAttribute) }
         let specialty = agent.specialty.flatMap(CodexArtwork.icon(for:))
         self.init(
-            id: "agent-\(agent.id.rawValue)", name: agent.name, art: .portrait(agent.art, agent.face), mark: attribute,
+            id: "agent-\(agent.id.rawValue)", name: agent.name, art: .portrait(agent.art, agent.face),
+            artID: String(agent.id.rawValue), mark: attribute,
             edge: Attribute.tint(agent.attribute, sub: agent.subAttribute),
             rarity: DeckRank(agent.rarity).map(DeckRarity.edge) ?? .none,
             tile: DeckTileText(nameLines: 1, meta: .plain("\(level) · M\(agent.mindscape)"), grade: support == nil ? grade ?? DeckFormat.ungraded : nil,
@@ -30,7 +31,8 @@ extension DeckCard {
         let attribute = agent.attribute.flatMap { CodexArtwork.icon(for: $0, subAttribute: agent.subAttribute) }
         let specialty = agent.specialty.flatMap(CodexArtwork.icon(for:))
         self.init(
-            id: "kit-\(agent.id.rawValue)", name: agent.name, art: .portrait(agent.art, agent.face), mark: attribute,
+            id: "kit-\(agent.id.rawValue)", name: agent.name, art: .portrait(agent.art, agent.face),
+            artID: String(agent.id.rawValue), mark: attribute,
             edge: Attribute.tint(agent.attribute, sub: agent.subAttribute),
             rarity: DeckRank(agent.rarity).map(DeckRarity.edge) ?? .none,
             tile: DeckTileText(nameLines: 1, meta: .catalog(note), grade: nil),
@@ -58,7 +60,8 @@ extension DeckCard {
         let attribute = catalog?.attribute.flatMap { CodexArtwork.icon(for: $0) }
         let faction = catalog?.faction
         self.init(
-            id: "bangboo-\(bangboo.id)", name: bangboo.name, art: .bangboo(bangboo.art), mark: attribute,
+            id: "bangboo-\(bangboo.id)", name: bangboo.name, art: .bangboo(bangboo.art),
+            artID: catalog?.id.map(String.init) ?? CodexKey.normalize(bangboo.name), mark: attribute,
             edge: Attribute.tint(catalog?.attribute), rarity: DeckRank(bangboo.rarity).map(DeckRarity.edge) ?? .none,
             tile: DeckTileText(nameLines: 1, meta: .plain("\(level) · R\(bangboo.rank)"), grade: nil),
             row: DeckRowText(sub: .icons([attribute] + (faction.map { [CodexArtwork.icon(forFaction: $0)] } ?? []),
@@ -87,6 +90,7 @@ extension DeckCard {
         self.init(
             id: "boss-\(boss.id)", name: name,
             art: boss.art == nil ? .monogram(AgentsPortrait.monogram(name), label: "NO ART PUBLISHED") : .cutout(boss.art),
+            artID: boss.id,
             mark: weakness.flatMap { CodexArtwork.icon(for: $0) },
             edge: weakness.map { Attribute.tint($0) } ?? PublicColor.inactiveMetal, rarity: .none,
             tile: DeckTileText(nameLines: boss.isInCurrentCycle ? 2 : 3,
@@ -146,7 +150,7 @@ extension DeckCard {
         let owned = codexBangboo.ownedLevel.map { "Lv \($0) · R\(codexBangboo.ownedRank ?? 0)" }
         let glyph = faction ?? codexBangboo.attribute?.rawValue
         self.init(
-            id: "codex-bangboo-\(codexBangboo.id)", name: codexBangboo.name, art: .bangboo(codexBangboo.art),
+            id: "codex-bangboo-\(codexBangboo.id)", name: codexBangboo.name, art: .bangboo(codexBangboo.art), artID: codexBangboo.id,
             mark: attribute, edge: Attribute.tint(codexBangboo.attribute), rarity: rank.map(DeckRarity.wellChip) ?? .none,
             tile: DeckTileText(nameLines: 2, meta: owned.map(DeckMeta.yours) ?? .catalog(faction ?? "", icon: factionIcon),
                                grade: nil),
@@ -174,7 +178,7 @@ extension DeckCard {
         let yours = codexAgent.owned.map { "Lv \(DeckFormat.level($0.level)) · M\($0.mindscape)" }
         self.init(
             id: "codex-agent-\(codexAgent.id.rawValue)", name: codexAgent.name,
-            art: .portrait(codexAgent.portrait, codexAgent.face),
+            art: .portrait(codexAgent.portrait, codexAgent.face), artID: String(codexAgent.id.rawValue),
             mark: attribute, edge: Attribute.tint(codexAgent.attribute, sub: codexAgent.subAttribute),
             rarity: rank.map(DeckRarity.edge) ?? .none,
             tile: DeckTileText(nameLines: 1, meta: yours.map(DeckMeta.yours) ?? .catalog(faction ?? "", icon: factionIcon),
@@ -193,6 +197,7 @@ extension DeckCard {
             id: "codex-coming-\(coming.name)", name: coming.name,
             art: coming.portrait == nil ? .monogram(AgentsPortrait.monogram(coming.name), label: "NO ART YET")
                 : .portrait(coming.portrait, coming.face),
+            artID: coming.agentID.map { String($0.rawValue) },
             mark: attribute, edge: Attribute.tint(coming.attribute), rarity: rank.map(DeckRarity.edge) ?? .none,
             tile: DeckTileText(nameLines: 1, meta: .catalog(DeckFormat.coming), grade: nil, plate: .compact),
             row: DeckRowText(sub: .icons([attribute] + (factionIcon == nil ? [] : [factionIcon]),

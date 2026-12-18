@@ -95,32 +95,24 @@ struct DeckArtView: View {
     }
 
     @ViewBuilder private func art(_ p: Double, size: CGSize) -> some View {
+        let id = card.artID ?? card.id
         switch card.art {
         case .portrait(let url, let face):
-            if url != nil, let framing = AgentArtFraming(face, role: .morph(p)) {
-                PublicFramedImage(url, framing: framing.cacheName, live: framing.isMorphing) {
-                    framing.place(image: $0, frame: $1)
-                } placeholder: {
-                    initials(p, size: size)
-                }
-            } else {
-                PublicRemoteImage(url, focus: UnitPoint(x: 0.5, y: 0.2)) {
-                    initials(p, size: size)
-                }
-            }
+            let framing = AgentArtFraming(face, role: .morph(p))
+            FramedArtwork(url: url, slot: ArtworkSlot(.agent, .gallery, id),
+                          framing: framing?.cacheName ?? "agent.top", progress: p, place: { image, frame in
+                framing?.place(image: image, frame: frame) ?? Self.topAligned(image, in: frame)
+            }) { initials(p, size: size) }
         case .bangboo(let url):
-            PublicFramedImage(url, framing: p == 0 ? "bangboo.tile" : "bangboo.avatar", live: p > 0 && p < 1) {
+            FramedArtwork(url: url, slot: ArtworkSlot(.bangboo, .gallery, id),
+                          framing: p == 0 ? "bangboo.tile" : "bangboo.avatar", progress: p, place: {
                 BangbooCardFraming.place(image: $0, frame: $1, progress: p)
-            } placeholder: {
-                initials(p, size: size)
-            }
+            }) { initials(p, size: size) }
         case .cutout(let url):
-            let zoom = 1 + 0.4 * p
-            let anchor = UnitPoint(x: 0.5, y: 0.22)
-            PublicRemoteImage(url, focus: UnitPoint(x: 0.4, y: 0.12)) {
-                initials(p, size: size).scaleEffect(1 / zoom, anchor: anchor)
-            }
-            .scaleEffect(zoom, anchor: anchor)
+            FramedArtwork(url: url, slot: ArtworkSlot(.boss, .gallery, id),
+                          framing: p == 0 ? "boss.tile" : "boss.avatar", progress: p, place: {
+                Self.topAligned($0, in: $1, zoom: 1 + 0.4 * p)
+            }) { initials(p, size: size) }
         case .object(let url):
             object(p) { side in
                 PublicRemoteImage(url, fit: true) {
@@ -134,6 +126,13 @@ struct DeckArtView: View {
         case .monogram(let initials, let label):
             monogram(initials, label: label, p: p, size: size)
         }
+    }
+
+    nonisolated private static func topAligned(_ image: CGSize, in frame: CGSize, zoom: CGFloat = 1) -> CGRect? {
+        guard image.width > 0, image.height > 0 else { return nil }
+        let scale = max(frame.width / image.width, frame.height / image.height) * zoom
+        return CGRect(x: (frame.width - image.width * scale) / 2, y: frame.height * 0.22 * (1 - zoom),
+                      width: image.width * scale, height: image.height * scale)
     }
 
     private func initials(_ p: Double, size: CGSize) -> some View {

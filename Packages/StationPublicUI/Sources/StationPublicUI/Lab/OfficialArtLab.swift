@@ -281,12 +281,17 @@ private struct AgentHeroSheet: View {
 }
 
 public extension View {
-    /// Covers the app with the official art lab when launched with `-artLab icons|framing|hero`.
+    /// Covers the app with the official art lab when launched with `-artLab icons|framing|hero|edit`.
     func officialArtLabLaunch(arguments: [String]) -> some View {
         overlay {
             if let index = arguments.firstIndex(of: "-artLab") {
                 let name = arguments.indices.contains(index + 1) ? arguments[index + 1] : ""
+                #if os(iOS)
+                if name == "edit" { ArtworkLab() }
+                else { OfficialArtLab(page: OfficialArtLab.Page(rawValue: name) ?? .icons) }
+                #else
                 OfficialArtLab(page: OfficialArtLab.Page(rawValue: name) ?? .icons)
+                #endif
             }
         }
     }
