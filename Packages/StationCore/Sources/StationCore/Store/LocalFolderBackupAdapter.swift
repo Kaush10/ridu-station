@@ -2,6 +2,7 @@ import Foundation
 
 public struct LocalFolderBackupAdapter: BackupSyncAdapter {
     public static let folderName = "Backups"
+    static let maxCollisionAttempts = 10_000
 
     private struct StoredBackup {
         let url: URL
@@ -58,6 +59,13 @@ public struct LocalFolderBackupAdapter: BackupSyncAdapter {
     }
 
     private func store(_ file: PublicBackupFile) throws(StoreFileError) -> URL {
+        try store(file, maxAttempts: Self.maxCollisionAttempts) { source, destination throws(StoreFileError) in
+            try StoreFiles.renameIfAbsent(source, to: destination)
+        }
+    }
+
+    func store(_ file: PublicBackupFile, maxAttempts: Int,
+               rename: (URL, URL) throws(StoreFileError) -> Bool) throws(StoreFileError) -> URL {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: file.exportedAt)
@@ -77,12 +85,14 @@ public struct LocalFolderBackupAdapter: BackupSyncAdapter {
                   let sequence = UInt32(name.dropFirst(stem.count + 1).dropLast(ending.count)) else { continue }
             collision = max(collision, Int64(sequence) + 1)
         }
-        while true {
+        let limit = max(1, maxAttempts)
+        for _ in 0..<limit {
             let suffix = collision == 0 ? "" : String(format: "_%06lld", collision)
             let url = folder.appending(path: stem + suffix + ending)
-            if try StoreFiles.renameIfAbsent(staging, to: url) { return url }
+            if try rename(staging, url) { return url }
             collision += 1
         }
+        throw StoreFileError(posix: EEXIST, at: folder)
     }
 
     private func rankedBackups() throws(StoreFileError) -> [StoredBackup] {

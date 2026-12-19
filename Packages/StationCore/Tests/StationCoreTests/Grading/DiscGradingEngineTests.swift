@@ -361,4 +361,55 @@ struct DiscGradingEngineTests {
             == .unbuilt(discCount: 6, agentLevel: 1))
         #expect(DiscGradingEngine.grade(yixuan, profile: nil) == .noProfile)
     }
+
+    @Test func gradingFormatGuardsNonFiniteAndOutOfRangeValues() {
+        #expect(GradingFormat.whole(.nan) == "0")
+        #expect(GradingFormat.whole(.infinity) == "0")
+        #expect(GradingFormat.whole(-.infinity) == "0")
+        #expect(GradingFormat.whole(1e20) == String(Int.max))
+        #expect(GradingFormat.whole(-1e20) == String(Int.min))
+        #expect(GradingFormat.whole(Double(Int.max)) == String(Int.max))
+        #expect(GradingFormat.whole(19.5) == "20")
+        #expect(GradingFormat.whole(-19.5) == "-20")
+
+        #expect(GradingFormat.oneDecimal(.nan) == "0.0")
+        #expect(GradingFormat.oneDecimal(.infinity) == "0.0")
+        #expect(GradingFormat.oneDecimal(-.infinity) == "0.0")
+        #expect(GradingFormat.oneDecimal(-0.0) == "0.0")
+        #expect(GradingFormat.oneDecimal(29.4) == "29.4")
+
+        #expect(GradingFormat.signedOneDecimal(.nan) == "0.0")
+        #expect(GradingFormat.signedOneDecimal(.infinity) == "0.0")
+        #expect(GradingFormat.signedOneDecimal(-.infinity) == "0.0")
+        #expect(GradingFormat.signedOneDecimal(1.25) == "+1.3")
+        #expect(GradingFormat.signedOneDecimal(-1.25) == "-1.3")
+    }
+
+    @Test func gradingCreditGuardsZeroNegativeAndNonFiniteBreakpointDenominators() throws {
+        let astraProfile = try #require(profiles[AgentID(1311)])
+        for badPercent in [-100.0, -150.0, .nan, .infinity, -.infinity] {
+            let disc = try #require(DriveDisc(
+                slot: .four, setID: 31400, rarity: .s, level: 15,
+                main: StatAmount(.atkPercent, badPercent),
+                subs: [DiscSubstat(StatAmount(.flatATK, 19), rolls: .exact(1))]
+            ))
+            let build = try #require(AgentBuild(
+                agentID: AgentID(1311), source: .enka, level: 60, mindscape: 0,
+                engine: nil, discs: [disc], skills: [:], stats: [.atk: 3600]
+            ))
+            let credit = GradingCredit(build: build, profile: astraProfile, sRankRolls: [])
+            #expect(credit.multiplier(for: .flatATK) == 1)
+            #expect(credit.multiplier(for: .atkPercent) == 1)
+        }
+    }
+
+    @Test func emptySlotsReportWeakestSlotFallsBackSafely() {
+        let empty = BuildGrade.Report(roleClass: .critDPS, slots: [], adjustments: [], diagnostics: [])
+        #expect(empty.slots.isEmpty)
+        #expect(empty.score == 0)
+        #expect(empty.weakestSlot.slot == .one)
+        #expect(empty.weakestSlot.effectiveRolls == 0)
+        #expect(empty.weakestSlot.headroom == 0)
+        #expect(empty.weakestSlot.score == 0)
+    }
 }

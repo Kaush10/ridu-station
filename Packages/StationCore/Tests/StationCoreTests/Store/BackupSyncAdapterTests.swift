@@ -140,4 +140,31 @@ struct BackupSyncAdapterTests {
     @Test func aTestHostHasNoCloudKitEntitlement() {
         #expect(CloudKitBackupAdapter.Capability.current == .noEntitlement)
     }
+
+    @Test func localFolderStoreBoundsCollisionAttemptsAndCleansUpStagingFile() throws {
+        let folder = TemporaryFolder()
+        let local = try #require(LocalFolderBackupAdapter(storeFolder: folder.url, keep: 3))
+        try StoreFiles.createFolder(local.folder)
+        let payload = try file(on: "2026-12-04")
+
+        var smallAttempts = 0
+        #expect(throws: StoreFileError(posix: EEXIST, at: local.folder)) {
+            _ = try local.store(payload, maxAttempts: 5) { _, _ throws(StoreFileError) in
+                smallAttempts += 1
+                return false
+            }
+        }
+        #expect(smallAttempts == 5)
+        #expect(folder.names(in: LocalFolderBackupAdapter.folderName).isEmpty)
+
+        var defaultAttempts = 0
+        #expect(throws: StoreFileError(posix: EEXIST, at: local.folder)) {
+            _ = try local.store(payload, maxAttempts: LocalFolderBackupAdapter.maxCollisionAttempts) { _, _ throws(StoreFileError) in
+                defaultAttempts += 1
+                return false
+            }
+        }
+        #expect(defaultAttempts == LocalFolderBackupAdapter.maxCollisionAttempts)
+        #expect(folder.names(in: LocalFolderBackupAdapter.folderName).isEmpty)
+    }
 }

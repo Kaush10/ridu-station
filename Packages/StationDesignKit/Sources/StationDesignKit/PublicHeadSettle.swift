@@ -10,10 +10,12 @@ nonisolated enum PublicHeadSettle: Hashable, Sendable {
             return
         }
         let distance = to - from
-        let towardTarget = abs(distance) > 1 ? max(0, Double(velocity / distance)) : 0
+        let rawToward = distance.isFinite && abs(distance) > 1 && velocity.isFinite
+            ? max(0, Double(velocity / distance)) : 0
+        let towardTarget = rawToward.isFinite ? rawToward : 0
         if endStop {
             let spring = PublicMotion.headStop
-            let naturalFrequency = 2 * .pi / spring.response
+            let naturalFrequency = spring.response > 0 && spring.response.isFinite ? 2 * .pi / spring.response : 0
             self = .spring(spring, unitVelocity: min(towardTarget, naturalFrequency))
         } else {
             self = .spring(PublicMotion.headSpring, unitVelocity: towardTarget)
@@ -33,17 +35,44 @@ nonisolated enum PublicHeadSettle: Hashable, Sendable {
         return from + (to - from) * CGFloat(spring.value(target: 1.0, initialVelocity: unitVelocity, time: elapsed))
     }
 
+    static let minSteps = 60
+    static let maxSteps = 4_800
+    static let minSpeed = 0.01
+
+    static func clampedSpeed(_ raw: Double) -> Double {
+        guard raw.isFinite else { return 1.0 }
+        return max(minSpeed, raw)
+    }
+
+    static func stepCount(forHorizon horizon: TimeInterval) -> Int {
+        guard horizon.isFinite, horizon > 0 else {
+            return horizon == .infinity ? maxSteps : minSteps
+        }
+        let scaled = (horizon * 240).rounded(.up)
+        guard scaled.isFinite else { return maxSteps }
+        if scaled <= Double(minSteps) { return minSteps }
+        if scaled >= Double(maxSteps) { return maxSteps }
+        return Int(scaled)
+    }
+
     func landingDelay(from: CGFloat, to: CGFloat) -> TimeInterval {
-        springLanding(from: from, to: to) / HeadTune.speed
+        landingDelay(from: from, to: to, speed: HeadTune.speed)
+    }
+
+    func landingDelay(from: CGFloat, to: CGFloat, speed: Double) -> TimeInterval {
+        springLanding(from: from, to: to) / Self.clampedSpeed(speed)
     }
 
     private func springLanding(from: CGFloat, to: CGFloat) -> TimeInterval {
         guard case .spring(let spring, let unitVelocity) = self else { return 0 }
         let distance = abs(to - from)
-        guard distance > 1 else { return 0 }
+        guard distance.isFinite, distance > 1 else { return 0 }
         let horizon = max(spring.settlingDuration, spring.response * 4)
+        guard horizon.isFinite, horizon > 0 else {
+            return spring.settlingDuration.isFinite ? max(0, spring.settlingDuration) : 0
+        }
         let threshold = spring.dampingRatio < 1 ? 1.0 : max(0, 1.0 - 1.0 / Double(distance))
-        let steps = max(60, Int((horizon * 240).rounded(.up)))
+        let steps = Self.stepCount(forHorizon: horizon)
         let dt = horizon / Double(steps)
         var previous: TimeInterval = 0
         for step in 1...steps {
@@ -64,7 +93,7 @@ nonisolated enum PublicHeadSettle: Hashable, Sendable {
             }
             previous = time
         }
-        return spring.settlingDuration
+        return spring.settlingDuration.isFinite ? max(0, spring.settlingDuration) : 0
     }
 
     static func earnsDetentHaptic(from: HeadDetent, to: HeadDetent, touched: Bool) -> Bool {
@@ -89,6 +118,7 @@ nonisolated struct PublicHeadFlight: Sendable {
 
     private func elapsed(at now: ContinuousClock.Instant) -> TimeInterval {
         let elapsed = (now - start).components
-        return (Double(elapsed.seconds) + Double(elapsed.attoseconds) * 1e-18) * HeadTune.speed
+        return (Double(elapsed.seconds) + Double(elapsed.attoseconds) * 1e-18)
+            * PublicHeadSettle.clampedSpeed(HeadTune.speed)
     }
 }

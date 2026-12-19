@@ -17,12 +17,19 @@ public struct GameClock: Hashable, Sendable {
     }
 
     public func day(containing instant: Date) -> GameDay {
-        let shifted = instant.timeIntervalSince1970 + Double(utcOffsetSeconds - Self.resetHour * 3600)
-        return GameDay(index: Int((shifted / 86_400).rounded(.down)))
+        let shifted = instant.timeIntervalSince1970 + Double(utcOffsetSeconds) - Double(Self.resetHour * 3600)
+        let days = (shifted / 86_400).rounded(.down)
+        guard !days.isNaN else { return GameDay(index: 0) }
+        let lower = Double(Self.supportedDays.lowerBound.index)
+        let upper = Double(Self.supportedDays.upperBound.index)
+        if days <= lower { return Self.supportedDays.lowerBound }
+        if days >= upper { return Self.supportedDays.upperBound }
+        return GameDay(index: Int(days))
     }
 
     public func start(of day: GameDay) -> Date {
-        Date(timeIntervalSince1970: Double(day.index * 86_400 - utcOffsetSeconds + Self.resetHour * 3600))
+        let seconds = Double(day.index) * 86_400 - Double(utcOffsetSeconds) + Double(Self.resetHour * 3600)
+        return Date(timeIntervalSince1970: seconds)
     }
 
     public func nextDailyReset(after instant: Date) -> Date {
@@ -60,7 +67,7 @@ public struct GameDay: Hashable, Comparable, Sendable, CustomStringConvertible {
     public var month: Int { Self.civil(from: index).month }
     public var day: Int { Self.civil(from: index).day }
 
-    public var weekdayFromMonday: Int { ((index + 3) % 7 + 7) % 7 }
+    public var weekdayFromMonday: Int { ((index % 7) + 10) % 7 }
 
     public func adding(days: Int) -> GameDay { GameDay(index: index + days) }
 
