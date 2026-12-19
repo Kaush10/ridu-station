@@ -81,6 +81,10 @@ struct StationStatusFeedTests {
         #expect(throws: CatalogError.unsupportedSchema(99)) {
             try StationStatus.decode(futureSchema)
         }
+        let changedV2Schema = Data(#"{"schemaVersion": 2, "generatedAt": 1765324800, "notices": "changed"}"#.utf8)
+        #expect(throws: CatalogError.unsupportedSchema(2)) {
+            try StationStatus.decode(changedV2Schema)
+        }
 
         let server = StubServer { _ in .json(200, futureSchema) }
         let client = StationStatusClient(session: server.session, now: { CatalogSample.fixtureNow })
@@ -158,5 +162,102 @@ struct StationStatusFeedTests {
         #expect(fallback.content == .default)
         #expect(fallback.origin == .bundled(fallbackFrom: .offline))
         #expect(offlineServer.requests.allSatisfy { $0.header("If-None-Match") == nil })
+    }
+
+    @Test func rejectsFutureSkewedCachedStatusAndMetadata() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = folder.appending(path: "status.json")
+        let poisonedDate = try #require(iso.date(from: "2099-01-01T00:00:00Z"))
+        let validDate = try #require(iso.date(from: "2026-12-10T00:00:00Z"))
+
+        let poisonedBody = Data("""
+        {
+          "schemaVersion": 1,
+          "generatedAt": "2099-01-01T00:00:00Z",
+          "notices": [],
+          "featureFlags": {"poisonedFlag": true}
+        }
+        """.utf8)
+        let validBody = Data("""
+        {
+          "schemaVersion": 1,
+          "generatedAt": "2026-12-10T00:00:00Z",
+          "notices": [],
+          "featureFlags": {"otaEvents": true}
+        }
+        """.utf8)
+
+        CatalogCache.keep(poisonedBody, at: cache, source: StationStatusClient.defaultOTAURL,
+                          etag: #"W/"poison""#, fetchedAt: CatalogSample.fixtureNow, generatedAt: poisonedDate)
+        #expect(StationStatusClient.cached(at: cache, now: CatalogSample.fixtureNow) == nil)
+
+        let offlineServer = StubServer { _ in .failure(.notConnectedToInternet) }
+        let fallback = await StationStatusClient(session: offlineServer.session, now: { CatalogSample.fixtureNow })
+            .fetch(caching: cache)
+        #expect(fallback.content == .default)
+        #expect(fallback.origin == .bundled(fallbackFrom: .offline))
+        #expect(offlineServer.requests.allSatisfy { $0.header("If-None-Match") == nil })
+
+        let recoveryServer = StubServer { _ in .json(200, validBody) }
+        let recovered = await StationStatusClient(session: recoveryServer.session, now: { CatalogSample.fixtureNow })
+            .fetch(caching: cache)
+        #expect(recovered.origin == .live(fetchedAt: CatalogSample.fixtureNow))
+        #expect(recovered.content.isEnabled("otaEvents"))
+
+        // Poisoned sidecar metadata timestamp with a valid body is also rejected
+        CatalogCache.keep(validBody, at: cache, source: StationStatusClient.defaultOTAURL,
+                          etag: #"W/"bad-meta""#, fetchedAt: CatalogSample.fixtureNow, generatedAt: poisonedDate)
+        #expect(StationStatusClient.cached(at: cache, now: CatalogSample.fixtureNow) == nil)
+
+        // Valid timestamp passes default skew and fails when exceeding a tighter configured skew
+        CatalogCache.keep(validBody, at: cache, source: StationStatusClient.defaultOTAURL,
+                          etag: #"W/"good""#, fetchedAt: CatalogSample.fixtureNow, generatedAt: validDate)
+        #expect(StationStatusClient.cached(at: cache, now: CatalogSample.fixtureNow)?.content.isEnabled("otaEvents") == true)
+        #expect(StationStatusClient.cached(at: cache, now: CatalogSample.fixtureNow, maxFutureSkew: 60) == nil)
+    }
+
+    @Test(arguments: [
+        ("1.2.0", "1.2", ComparisonResult.orderedSame),
+        ("01.002.000", "1.2", .orderedSame),
+        ("1.9", "1.10", .orderedAscending),
+        ("1.10", "1.9", .orderedDescending),
+        ("1..2", "1.0.2", .orderedSame),
+        ("1.2.3-beta1", "1.2.3", .orderedSame),
+        ("1.2.3-beta1", "1.2.4", .orderedAscending),
+        ("1.0.0", "99999999999999999999999999.0.0", .orderedAscending),
+        ("99999999999999999999999999.0.0", "1.0.0", .orderedDescending),
+        ("99999999999999999999999998", "99999999999999999999999999", .orderedAscending),
+        ("100000000000000000000000000", "99999999999999999999999999", .orderedDescending),
+        ("000000000000000000000000001.2", "1.00000000000000000000000002", .orderedSame),
+        ("١.0.0", "1.0.0", .orderedAscending),
+        ("٢.0.0", "1.0.0", .orderedAscending),
+        ("1٢.0.0", "1.0.0", .orderedSame),
+        ("１.2.3", "0.2.3", .orderedSame),
+        ("1.2²", "1.2", .orderedSame),
+    ])
+    func comparesVersionsUsingASCIIDigitsWithoutOverflow(lhs: String, rhs: String, expected: ComparisonResult) {
+        #expect(StationStatus.compareVersions(lhs, rhs) == expected)
+    }
+
+    @Test func requiresUpdateAndNoticeActiveHandleHugeVersionsWithoutOverflow() {
+        let hugeMin = StationStatus(minSupportedVersion: "99999999999999999999999999.0.0")
+        #expect(hugeMin.requiresUpdate(appVersion: "1.0.0"))
+        #expect(!hugeMin.requiresUpdate(appVersion: "99999999999999999999999999.0.0"))
+
+        let normalMin = StationStatus(minSupportedVersion: "1.0.0")
+        #expect(!normalMin.requiresUpdate(appVersion: "99999999999999999999999999.0.0"))
+
+        let boundedNotice = StationStatus.Notice(
+            id: "range", title: "Range", message: "Bounded",
+            minAppVersion: "1.0.0", maxAppVersion: "99999999999999999999999999.0.0"
+        )
+        #expect(boundedNotice.isActive(at: CatalogSample.fixtureNow, appVersion: "2.0.0"))
+
+        let futureOnlyNotice = StationStatus.Notice(
+            id: "future", title: "Future", message: "High floor",
+            minAppVersion: "99999999999999999999999999.0.0"
+        )
+        #expect(!futureOnlyNotice.isActive(at: CatalogSample.fixtureNow, appVersion: "1.0.0"))
     }
 }

@@ -35,8 +35,16 @@ public struct PublicBannersFeedClient: Sendable {
     /// OTA primary -> direct upstream -> last-known-good disk cache -> bundled snapshot.
     /// Live reads use conditional ETag/304 caching and are saved atomically (excluded from backup) at `cache`.
     public func banners(on region: ServerRegion, caching cache: URL? = nil) async -> CatalogFeed<[SignalBanner]> {
-        let cachedEntry = cache.flatMap { Self.readCachedEntry(at: $0) }
-        let sources = CatalogOTA.deduplicated([otaURL, request.url])
+        let cachedEntry = cache.flatMap { Self.readCachedEntry(at: $0, now: now(), maxFutureSkew: maxFutureSkew) }
+        var directError: CatalogError?
+        let directURL: URL?
+        do throws(CatalogError) {
+            directURL = try makeRequest().url
+        } catch {
+            directURL = nil
+            directError = error
+        }
+        let sources = CatalogOTA.deduplicated([otaURL, directURL])
         var lastError: CatalogError?
 
         for sourceURL in sources {
@@ -72,6 +80,9 @@ public struct PublicBannersFeedClient: Sendable {
             }
         }
 
+        if let directError {
+            lastError = directError
+        }
         if let cachedEntry {
             return CatalogFeed(content: Self.current(cachedEntry.banners, at: now(), on: region),
                                origin: .live(fetchedAt: cachedEntry.fetchedAt))
@@ -80,18 +91,31 @@ public struct PublicBannersFeedClient: Sendable {
                            origin: .bundled(fallbackFrom: lastError))
     }
 
-    /// The last live read kept at `cache`, current at `now`, dated when it was fetched. Nil when there is none or it
-    /// no longer parses.
-    public static func cached(at cache: URL, now: Date, on region: ServerRegion) -> CatalogFeed<[SignalBanner]>? {
-        guard let entry = readCachedEntry(at: cache) else { return nil }
+    /// The last live read kept at `cache`, current at `now`, dated when it was fetched. Nil when there is none, it
+    /// no longer parses, or its timestamp exceeds the allowed future skew.
+    public static func cached(at cache: URL, now: Date, on region: ServerRegion,
+                              maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew)
+        -> CatalogFeed<[SignalBanner]>? {
+        guard let entry = readCachedEntry(at: cache, now: now, maxFutureSkew: maxFutureSkew) else { return nil }
         return CatalogFeed(content: current(entry.banners, at: now, on: region), origin: .live(fetchedAt: entry.fetchedAt))
     }
 
-    private static func readCachedEntry(at cache: URL)
+    private static func readCachedEntry(at cache: URL, now: Date = Date(),
+                                        maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew)
         -> (banners: [SignalBanner], fetchedAt: Date, metadata: CatalogCache.Metadata?)? {
         guard let entry = CatalogCache.readEntry(cache),
               let parsed = try? parseWithMetadata(entry.data)
         else { return nil }
+        if let generatedAt = parsed.generatedAt,
+           (try? CatalogFreshness.validate(remote: generatedAt, current: nil,
+                                           now: now, maxFutureSkew: maxFutureSkew)) == nil {
+            return nil
+        }
+        if let recordedGeneratedAt = entry.metadata?.generatedAt,
+           (try? CatalogFreshness.validate(remote: recordedGeneratedAt, current: nil,
+                                           now: now, maxFutureSkew: maxFutureSkew)) == nil {
+            return nil
+        }
         return (parsed.banners, entry.fetchedAt, entry.metadata)
     }
 
@@ -101,14 +125,20 @@ public struct PublicBannersFeedClient: Sendable {
                 < ($1.window.interval(on: region).start, $1.channel.rawValue, $1.name) }
     }
 
-    private var request: URLRequest {
-        var components = URLComponents(url: api, resolvingAgainstBaseURL: false)!
+    func makeRequest() throws(CatalogError) -> URLRequest {
+        guard var components = URLComponents(url: api, resolvingAgainstBaseURL: false),
+              let scheme = components.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = components.host, !host.isEmpty
+        else {
+            throw .malformed
+        }
         components.queryItems = [
             ("action", "query"), ("format", "json"), ("formatversion", "2"), ("generator", "categorymembers"),
             ("gcmtitle", Self.category), ("gcmlimit", String(Self.newestPageCount)), ("prop", "revisions"),
             ("rvprop", "content"), ("rvslots", "main"),
         ].map { URLQueryItem(name: $0.0, value: $0.1) }
-        return URLRequest(url: components.url!)
+        guard let url = components.url else { throw .malformed }
+        return URLRequest(url: url)
     }
 
     static func parse(_ data: Data) throws(CatalogError) -> [SignalBanner] {
@@ -123,9 +153,6 @@ public struct PublicBannersFeedClient: Sendable {
             throw error
         } catch {
             throw .malformed
-        }
-        if let schemaVersion = envelope.schemaVersion, schemaVersion != Self.schemaVersion {
-            throw .unsupportedSchema(schemaVersion)
         }
         if let directBanners = envelope.banners {
             guard !directBanners.isEmpty else { throw .malformed }
@@ -264,7 +291,6 @@ private struct WireOTABanner: Decodable {
 }
 
 private struct WireBannersEnvelope: Decodable {
-    let schemaVersion: Int?
     let generatedAt: Date?
     let banners: [SignalBanner]?
     let query: WireAnswer.Query?
@@ -275,7 +301,10 @@ private struct WireBannersEnvelope: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion)
+        if let schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion),
+           schemaVersion != PublicBannersFeedClient.schemaVersion {
+            throw CatalogError.unsupportedSchema(schemaVersion)
+        }
         generatedAt = try c.decodeIfPresent(Date.self, forKey: .generatedAt)
         banners = try c.lossyArrayIfPresent(WireOTABanner.self, forKey: .banners)?.map(\.banner)
         query = try c.decodeIfPresent(WireAnswer.Query.self, forKey: .query)

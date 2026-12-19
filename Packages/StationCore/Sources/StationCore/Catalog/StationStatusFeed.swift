@@ -154,12 +154,21 @@ public struct StationStatus: Hashable, Codable, Sendable {
     }
 
     static func compareVersions(_ lhs: String, _ rhs: String) -> ComparisonResult {
-        let leftParts = lhs.split(separator: ".").map { Int($0.prefix(while: \.isNumber)) ?? 0 }
-        let rightParts = rhs.split(separator: ".").map { Int($0.prefix(while: \.isNumber)) ?? 0 }
+        func normalizedSegments(_ version: String) -> [Substring] {
+            version.split(separator: ".", omittingEmptySubsequences: false).map { segment in
+                segment.prefix(while: { $0.isASCII && $0.isNumber }).drop(while: { $0 == "0" })
+            }
+        }
+        let leftParts = normalizedSegments(lhs)
+        let rightParts = normalizedSegments(rhs)
         let count = max(leftParts.count, rightParts.count)
+        let zero = Substring()
         for index in 0..<count {
-            let l = index < leftParts.count ? leftParts[index] : 0
-            let r = index < rightParts.count ? rightParts[index] : 0
+            let l = index < leftParts.count ? leftParts[index] : zero
+            let r = index < rightParts.count ? rightParts[index] : zero
+            if l.count != r.count {
+                return l.count < r.count ? .orderedAscending : .orderedDescending
+            }
             if l < r { return .orderedAscending }
             if l > r { return .orderedDescending }
         }
@@ -189,7 +198,7 @@ public struct StationStatusClient: Sendable {
     /// OTA primary -> optional fallback URLs -> last-known-good disk cache -> safe default status.
     /// Never throws or blocks launch when offline or unavailable.
     public func fetch(caching cache: URL? = nil) async -> CatalogFeed<StationStatus> {
-        let cachedEntry = cache.flatMap { Self.readCachedEntry(at: $0) }
+        let cachedEntry = cache.flatMap { Self.readCachedEntry(at: $0, now: now(), maxFutureSkew: maxFutureSkew) }
         var lastError: CatalogError?
 
         for sourceURL in urls {
@@ -229,17 +238,31 @@ public struct StationStatusClient: Sendable {
         return CatalogFeed(content: .default, origin: .bundled(fallbackFrom: lastError))
     }
 
-    /// The last live status kept at `cache`, dated when it was fetched. Nil when absent or corrupt.
-    public static func cached(at cache: URL) -> CatalogFeed<StationStatus>? {
-        guard let entry = readCachedEntry(at: cache) else { return nil }
+    /// The last live status kept at `cache`, dated when it was fetched. Nil when absent, corrupt, or skewed beyond
+    /// the allowed future tolerance.
+    public static func cached(at cache: URL, now: Date = Date(),
+                              maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew)
+        -> CatalogFeed<StationStatus>? {
+        guard let entry = readCachedEntry(at: cache, now: now, maxFutureSkew: maxFutureSkew) else { return nil }
         return CatalogFeed(content: entry.status, origin: .live(fetchedAt: entry.fetchedAt))
     }
 
-    private static func readCachedEntry(at cache: URL)
+    private static func readCachedEntry(at cache: URL, now: Date = Date(),
+                                        maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew)
         -> (status: StationStatus, fetchedAt: Date, metadata: CatalogCache.Metadata?)? {
         guard let entry = CatalogCache.readEntry(cache),
               let status = try? StationStatus.decode(entry.data)
         else { return nil }
+        if let generatedAt = status.generatedAt,
+           (try? CatalogFreshness.validate(remote: generatedAt, current: nil,
+                                           now: now, maxFutureSkew: maxFutureSkew)) == nil {
+            return nil
+        }
+        if let recordedGeneratedAt = entry.metadata?.generatedAt,
+           (try? CatalogFreshness.validate(remote: recordedGeneratedAt, current: nil,
+                                           now: now, maxFutureSkew: maxFutureSkew)) == nil {
+            return nil
+        }
         return (status, entry.fetchedAt, entry.metadata)
     }
 }
