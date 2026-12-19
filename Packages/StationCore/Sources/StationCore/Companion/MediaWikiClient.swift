@@ -7,6 +7,8 @@ struct WikiArticle: Sendable {
 
 struct MediaWikiClient: Sendable {
     static let apiURL = URL(string: "https://zenless-zone-zero.fandom.com/api.php")!
+    static let maxCategoryPages = 20
+    static let maxConsecutiveEmptyCategoryPages = 2
 
     let session: URLSession
     let apiURL: URL
@@ -63,8 +65,8 @@ struct MediaWikiClient: Sendable {
 
     func imageURL(_ file: String?) async throws -> URL? {
         guard var title = file?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
-        if title.hasPrefix("<gallery") {
-            title = title.split(whereSeparator: \.isNewline).dropFirst().first.map(String.init) ?? ""
+        if let galleryTitle = Self.firstGalleryEntry(in: title) {
+            title = galleryTitle
         }
         title = title.replacingOccurrences(of: "[[", with: "").replacingOccurrences(of: "]]", with: "")
             .split(separator: "|", maxSplits: 1).first?.replacingOccurrences(of: "_", with: " ")
@@ -78,13 +80,31 @@ struct MediaWikiClient: Sendable {
         return response.query?.pages?.values.first?.imageinfo?.first?.url.flatMap(CompanionURL.https)
     }
 
+    private static func firstGalleryEntry(in text: String) -> String? {
+        guard let open = text.firstMatch(of: /(?i)^<gallery(?:(?:\s|\/)[^>]*)?>/) else { return nil }
+        if text[open.range].dropLast().last == "/" { return "" }
+        let afterOpen = open.range.upperBound
+        let body: Substring
+        if let close = text[afterOpen...].firstMatch(of: /(?i)<\/gallery\s*>/) {
+            body = text[afterOpen..<close.range.lowerBound]
+        } else {
+            body = text[afterOpen...]
+        }
+        return body.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty }) ?? ""
+    }
+
     func categoryMembers(_ category: String, limit: Int, newestFirst: Bool = false) async throws -> [String] {
         guard limit > 0 else { return [] }
         let title = category.hasPrefix("Category:") ? category : "Category:" + category
         var seenCursors: Set<String> = []
         var continuation: [String: String] = [:]
         var titles: [String] = []
+        var pages = 0
+        var consecutiveEmptyPages = 0
         repeat {
+            pages += 1
             let response = try await query([
                 .init(name: "list", value: "categorymembers"),
                 .init(name: "cmtitle", value: title.replacingOccurrences(of: " ", with: "_")),
@@ -93,9 +113,17 @@ struct MediaWikiClient: Sendable {
                 .init(name: "cmlimit", value: String(min(500, limit - titles.count))),
             ] + continuation.keys.sorted().map { URLQueryItem(name: $0, value: continuation[$0]) })
             guard let members = response.query?.categorymembers else { throw CatalogError.malformed }
-            titles += members.map(\.title)
+            if members.isEmpty {
+                consecutiveEmptyPages += 1
+            } else {
+                consecutiveEmptyPages = 0
+                titles += members.map(\.title)
+            }
             continuation = response.continuation ?? [:]
-        } while titles.count < limit && continuation["cmcontinue"].map({ seenCursors.insert($0).inserted }) == true
+        } while titles.count < limit
+            && pages < Self.maxCategoryPages
+            && consecutiveEmptyPages < Self.maxConsecutiveEmptyCategoryPages
+            && continuation["cmcontinue"].map({ !$0.isEmpty && seenCursors.insert($0).inserted }) == true
         return Array(titles.prefix(limit))
     }
 

@@ -254,14 +254,50 @@ public enum WikiTemplateParser {
             unclosed = Set(stack.map(\.start))
         }
 
+        private static let verbatimTags: [(open: [UInt8], close: [UInt8])] = [
+            (Array("<gallery".utf8), Array("</gallery".utf8)),
+            (Array("<nowiki".utf8), Array("</nowiki".utf8)),
+        ]
+
+        private static func hasCaseInsensitiveASCIIPrefix(
+            _ slice: ArraySlice<Character>,
+            _ lowercaseASCII: [UInt8]
+        ) -> Bool {
+            guard slice.count >= lowercaseASCII.count else { return false }
+            var index = slice.startIndex
+            for expected in lowercaseASCII {
+                guard let raw = slice[index].asciiValue else { return false }
+                let lowered = (65...90).contains(raw) ? raw + 32 : raw
+                if lowered != expected { return false }
+                index += 1
+            }
+            return true
+        }
+
         private static func verbatimEnd(in remaining: ArraySlice<Character>) -> Int? {
-            for tag in ["gallery", "nowiki"] where remaining.starts(with: "<\(tag)") {
-                guard let openEnd = remaining.firstIndex(of: ">") else { return nil }
+            for tag in verbatimTags {
+                guard hasCaseInsensitiveASCIIPrefix(remaining, tag.open) else { continue }
+                let afterTag = remaining.startIndex + tag.open.count
+                guard afterTag < remaining.endIndex else { return nil }
+                let boundary = remaining[afterTag]
+                guard boundary == ">" || boundary == "/" || boundary.isWhitespace else { continue }
+                guard let openEnd = remaining[afterTag...].firstIndex(of: ">") else { return nil }
                 if remaining[openEnd - 1] == "/" { return openEnd + 1 }
-                let closing = "</\(tag)>"
-                if let end = remaining[(openEnd + 1)...].indices.first(where: { remaining[$0...].starts(with: closing) }) {
-                    return end + closing.count
+                var cursor = openEnd + 1
+                while cursor < remaining.endIndex {
+                    if remaining[cursor] == "<",
+                       hasCaseInsensitiveASCIIPrefix(remaining[cursor...], tag.close) {
+                        var closeCursor = cursor + tag.close.count
+                        while closeCursor < remaining.endIndex, remaining[closeCursor].isWhitespace {
+                            closeCursor += 1
+                        }
+                        if closeCursor < remaining.endIndex, remaining[closeCursor] == ">" {
+                            return closeCursor + 1
+                        }
+                    }
+                    cursor += 1
                 }
+                return nil
             }
             return nil
         }

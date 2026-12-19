@@ -1,6 +1,8 @@
+import Compression
 import CoreGraphics
 import Foundation
 import ImageIO
+import Synchronization
 import Testing
 import UniformTypeIdentifiers
 @testable import StationCore
@@ -169,6 +171,318 @@ struct InterKnotTicketTests {
         #expect(await client.diskUsageBytes() == cutout.count)
     }
 
+    @Test func straightPNGRejectsInvalidChunkOrderDuplicateIHDRAndResourceCaps() throws {
+        // Valid 2x2 straight-alpha PNG split across two IDAT chunks (including low-alpha bytes).
+        let rgba: [UInt8] = [
+            23, 24, 25, 1, 10, 20, 30, 64,
+            200, 150, 100, 128, 255, 0, 128, 255,
+        ]
+        var filtered: [UInt8] = []
+        filtered.append(0)
+        filtered.append(contentsOf: rgba[0..<8])
+        filtered.append(0)
+        filtered.append(contentsOf: rgba[8..<16])
+        let zlib = try Self.makeZlib(filtered)
+        let splitIndex = zlib.count / 2
+        let validSplit = Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 2, height: 2)),
+            Self.makeChunk("IDAT", Array(zlib[..<splitIndex])),
+            Self.makeChunk("IDAT", Array(zlib[splitIndex...])),
+            Self.makeChunk("IEND", []),
+        ])
+        let decoded = try #require(StraightPNG.decode(validSplit))
+        #expect(decoded == StraightPNG.Pixels(width: 2, height: 2, rgba: rgba))
+
+        // IDAT before IHDR is rejected.
+        let idatFirst = Self.makePNG([
+            Self.makeChunk("IDAT", zlib),
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 2, height: 2)),
+            Self.makeChunk("IEND", []),
+        ])
+        #expect(StraightPNG.decode(idatFirst) == nil)
+
+        // Ancillary chunk before IHDR is rejected.
+        let textFirst = Self.makePNG([
+            Self.makeChunk("tEXt", Array("note".utf8)),
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 2, height: 2)),
+            Self.makeChunk("IDAT", zlib),
+            Self.makeChunk("IEND", []),
+        ])
+        #expect(StraightPNG.decode(textFirst) == nil)
+
+        // Duplicate IHDR is rejected (both mismatched and identical dimensions).
+        let duplicateIHDR = Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 2, height: 2)),
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 1, height: 1)),
+            Self.makeChunk("IDAT", zlib),
+            Self.makeChunk("IEND", []),
+        ])
+        #expect(StraightPNG.decode(duplicateIHDR) == nil)
+
+        let sameDuplicateIHDR = Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 2, height: 2)),
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 2, height: 2)),
+            Self.makeChunk("IDAT", zlib),
+            Self.makeChunk("IEND", []),
+        ])
+        #expect(StraightPNG.decode(sameDuplicateIHDR) == nil)
+
+        // Pixel count cap rejects 8192x8192 and 8192x2049 before allocating scanlines.
+        let huge8192 = Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 8192, height: 8192)),
+            Self.makeChunk("IDAT", zlib),
+            Self.makeChunk("IEND", []),
+        ])
+        #expect(StraightPNG.decode(huge8192) == nil)
+
+        let justOverPixelCap = Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 8192, height: 2049)),
+            Self.makeChunk("IDAT", zlib),
+            Self.makeChunk("IEND", []),
+        ])
+        #expect(StraightPNG.decode(justOverPixelCap) == nil)
+
+        // Compressed IDAT budget cap rejects oversized IDAT streams.
+        let oversizedIDAT = Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 1, height: 1)),
+            Self.makeChunk("IDAT", [UInt8](repeating: 0, count: StraightPNG.maxCompressedBytes + 1)),
+            Self.makeChunk("IEND", []),
+        ])
+        #expect(StraightPNG.decode(oversizedIDAT) == nil)
+
+        // Non-empty IEND and missing IEND are rejected.
+        let nonEmptyIEND = Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 2, height: 2)),
+            Self.makeChunk("IDAT", zlib),
+            Self.makeChunk("IEND", [0]),
+        ])
+        #expect(StraightPNG.decode(nonEmptyIEND) == nil)
+
+        let missingIEND = Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 2, height: 2)),
+            Self.makeChunk("IDAT", zlib),
+        ])
+        #expect(StraightPNG.decode(missingIEND) == nil)
+    }
+
+    @Test func straightPNGValidatesRFC1950ZlibHeaderAndAdler32Checksum() throws {
+        let pixel: [UInt8] = [24, 23, 23, 64]
+        let filtered: [UInt8] = [0] + pixel
+        let validZlib = try Self.makeZlib(filtered)
+        let validPNG = Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 1, height: 1)),
+            Self.makeChunk("IDAT", validZlib),
+            Self.makeChunk("IEND", []),
+        ])
+        #expect(StraightPNG.decode(validPNG) == StraightPNG.Pixels(width: 1, height: 1, rgba: pixel))
+
+        // Invalid FCHECK ((cmf << 8 | flg) % 31 != 0).
+        let badFCheck = try Self.makeZlib(filtered, cmf: 0x78, flg: 0x9D)
+        #expect(StraightPNG.decode(Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 1, height: 1)),
+            Self.makeChunk("IDAT", badFCheck),
+            Self.makeChunk("IEND", []),
+        ])) == nil)
+
+        // FDICT flag set (0x78 0xBB passes % 31 == 0 but sets bit 5).
+        let fdictSet = try Self.makeZlib(filtered, cmf: 0x78, flg: 0xBB)
+        #expect(StraightPNG.decode(Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 1, height: 1)),
+            Self.makeChunk("IDAT", fdictSet),
+            Self.makeChunk("IEND", []),
+        ])) == nil)
+
+        // Invalid CINFO > 7 (0x88 0x9E passes % 31 == 0 but CINFO is 8).
+        let badCInfo = try Self.makeZlib(filtered, cmf: 0x88, flg: 0x9E)
+        #expect(StraightPNG.decode(Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 1, height: 1)),
+            Self.makeChunk("IDAT", badCInfo),
+            Self.makeChunk("IEND", []),
+        ])) == nil)
+
+        // Corrupted trailing Adler-32 checksum.
+        let badAdler = try Self.makeZlib(filtered, adlerOverride: Self.adler32(filtered) ^ 1)
+        #expect(StraightPNG.decode(Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 1, height: 1)),
+            Self.makeChunk("IDAT", badAdler),
+            Self.makeChunk("IEND", []),
+        ])) == nil)
+
+        // Oversized decompressed stream (extra byte beyond expected scanline length).
+        let oversizedStream = try Self.makeZlib(filtered + [0])
+        #expect(StraightPNG.decode(Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 1, height: 1)),
+            Self.makeChunk("IDAT", oversizedStream),
+            Self.makeChunk("IEND", []),
+        ])) == nil)
+    }
+
+    @Test func cutoutProcessorRejectsDuplicateIHDRPolyglotAndWrongDimensions() throws {
+        let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
+        let original = try Self.originalPNG(for: ticket)
+        // Insert a second valid-CRC IHDR right after the first IHDR (offset 8 + 25 = 33).
+        let secondIHDR = Self.makeChunk("IHDR", Self.makeIHDR(width: 1, height: 1))
+        var polyglot = Data(original.prefix(33))
+        polyglot.append(contentsOf: secondIHDR)
+        polyglot.append(original.dropFirst(33))
+        #expect(InterKnotTicketCutoutProcessor.process(polyglot, for: ticket) == nil)
+
+        let smallZlib = try Self.makeZlib([0, 255, 255, 255, 255])
+        let smallPNG = Self.makePNG([
+            Self.makeChunk("IHDR", Self.makeIHDR(width: 1, height: 1)),
+            Self.makeChunk("IDAT", smallZlib),
+            Self.makeChunk("IEND", []),
+        ])
+        #expect(InterKnotTicketCutoutProcessor.process(smallPNG, for: ticket) == nil)
+    }
+
+    @Test func cancellingSoleCutoutWaiterCancelsInFlightRetryAndAllowsSubsequentLoad() async throws {
+        let folder = TemporaryFolder()
+        let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
+        let png = try Self.originalPNG(for: ticket)
+        let expectedCutout = try #require(InterKnotTicketCutoutProcessor.process(png, for: ticket))
+        let original = try #require(URL(string: ticket.sourceImage.absoluteString + "?format=original"))
+        let attempts = Mutex(0)
+        let server = StubServer { request in
+            guard request.url == original else { return .failure(.resourceUnavailable) }
+            let attempt = attempts.withLock { count -> Int in
+                count += 1
+                return count
+            }
+            return attempt == 1 ? .json("unavailable", status: 503) : .json(200, png)
+        }
+        let current = december
+        let client = InterKnotMediaClient(
+            cacheDirectory: folder.url,
+            session: server.session,
+            apiURL: MediaWikiClient.apiURL,
+            preprocessedCutoutBaseURL: nil,
+            retryPolicy: CompanionRetryPolicy(maxAttempts: 3, baseDelay: .seconds(30), maxDelay: .seconds(60)),
+            maxDiskBytes: CompanionCacheLimits.mediaMaxDiskBytes,
+            negativeCacheTTL: CompanionCacheLimits.defaultNegativeCacheTTL,
+            maxConcurrentLoads: CompanionCacheLimits.defaultMaxConcurrentLoads,
+            now: { current }
+        )
+
+        let first = Task { await client.cutout(at: current, clock: clock) }
+        for _ in 0..<200 where attempts.withLock({ $0 }) == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(attempts.withLock { $0 } == 1)
+
+        let timer = ContinuousClock()
+        let cancelStart = timer.now
+        first.cancel()
+        let cancelled = await first.value
+        let elapsed = cancelStart.duration(to: timer.now)
+        #expect(cancelled == nil)
+        #expect(elapsed < .seconds(5))
+        #expect(attempts.withLock { $0 } == 1)
+
+        let recovered = try #require(await client.cutout(at: current, clock: clock))
+        #expect(recovered == expectedCutout)
+        #expect(attempts.withLock { $0 } == 2)
+    }
+
+    @Test func coalescedCutoutWaiterCancellationKeepsLoadAliveUntilLastWaiterCancels() async throws {
+        let folder = TemporaryFolder()
+        let current = december
+        let ticket = InterKnotTicketCatalog.ticket(at: current, clock: clock)
+        let original = try Self.originalPNG(for: ticket)
+        let cutout = try #require(InterKnotTicketCutoutProcessor.process(original, for: ticket))
+        let cache = InterKnotTicketCutoutCache(directory: folder.url, now: { current })
+
+        // Case 1: Two coalesced waiters; cancelling only the first returns promptly while the second gets the cutout.
+        let gate1 = CutoutTestGate()
+        let load1Started = Mutex(false)
+        let load1Cancelled = Mutex(false)
+        let first = Task {
+            await cache.data(for: ticket) {
+                load1Started.withLock { $0 = true }
+                do {
+                    try await gate1.wait()
+                } catch {
+                    load1Cancelled.withLock { $0 = true }
+                    return .transientFailure
+                }
+                return .success(cutout)
+            }
+        }
+        for _ in 0..<200 where !load1Started.withLock({ $0 }) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(load1Started.withLock { $0 })
+
+        let second = Task {
+            await cache.data(for: ticket) {
+                Issue.record("Expected second caller to coalesce onto active in-flight load")
+                return .transientFailure
+            }
+        }
+        for _ in 0..<200 where await cache.pendingWaiterCount(for: ticket.stem) < 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(await cache.pendingWaiterCount(for: ticket.stem) == 2)
+
+        first.cancel()
+        #expect(await first.value == nil)
+        #expect(!load1Cancelled.withLock { $0 })
+        #expect(await cache.pendingWaiterCount(for: ticket.stem) == 1)
+
+        gate1.open()
+        #expect(await second.value == cutout)
+        #expect(await cache.pendingWaiterCount(for: ticket.stem) == 0)
+
+        // Case 2: Both coalesced waiters cancel; cancelling the second cancels the underlying task and clears pending.
+        let january = try #require(InterKnotTicketCatalog.ticket(forMonth: 1))
+        let januaryCutout = try #require(InterKnotTicketCutoutProcessor.process(try Self.originalPNG(for: january), for: january))
+        let gate2 = CutoutTestGate()
+        let load2Started = Mutex(false)
+        let load2Cancelled = Mutex(false)
+        let waiterA = Task {
+            await cache.data(for: january) {
+                load2Started.withLock { $0 = true }
+                do {
+                    try await gate2.wait()
+                } catch {
+                    load2Cancelled.withLock { $0 = true }
+                    return .transientFailure
+                }
+                return .success(januaryCutout)
+            }
+        }
+        for _ in 0..<200 where !load2Started.withLock({ $0 }) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let waiterB = Task {
+            await cache.data(for: january) {
+                Issue.record("Expected second waiter to coalesce onto active in-flight load")
+                return .transientFailure
+            }
+        }
+        for _ in 0..<200 where await cache.pendingWaiterCount(for: january.stem) < 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        waiterA.cancel()
+        #expect(await waiterA.value == nil)
+        #expect(!load2Cancelled.withLock { $0 })
+
+        waiterB.cancel()
+        #expect(await waiterB.value == nil)
+        for _ in 0..<200 where !load2Cancelled.withLock({ $0 }) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(load2Cancelled.withLock { $0 })
+        for _ in 0..<200 where await cache.pendingWaiterCount(for: january.stem) != 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(await cache.pendingWaiterCount(for: january.stem) == 0)
+
+        let fresh = await cache.data(for: january) { .success(januaryCutout) }
+        #expect(fresh == januaryCutout)
+    }
+
     private static func originalPNG(for ticket: InterKnotTicketCatalog.Ticket) throws -> Data {
         let image = try originalImage(for: ticket)
         let result = NSMutableData()
@@ -210,5 +524,129 @@ struct InterKnotTicketTests {
     private static func decode(_ data: Data) throws -> CGImage {
         let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
         return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    }
+
+    private static func makePNG(_ chunks: [[UInt8]]) -> Data {
+        var bytes: [UInt8] = [137, 80, 78, 71, 13, 10, 26, 10]
+        for chunk in chunks {
+            bytes.append(contentsOf: chunk)
+        }
+        return Data(bytes)
+    }
+
+    private static func makeIHDR(width: Int, height: Int) -> [UInt8] {
+        var bytes: [UInt8] = []
+        bytes.append(contentsOf: bigEndianUInt32(UInt32(width)))
+        bytes.append(contentsOf: bigEndianUInt32(UInt32(height)))
+        bytes.append(contentsOf: [8, 6, 0, 0, 0])
+        return bytes
+    }
+
+    private static func makeChunk(_ type: String, _ payload: [UInt8]) -> [UInt8] {
+        let typeBytes = Array(type.utf8)
+        var chunk: [UInt8] = []
+        chunk.append(contentsOf: bigEndianUInt32(UInt32(payload.count)))
+        chunk.append(contentsOf: typeBytes)
+        chunk.append(contentsOf: payload)
+        chunk.append(contentsOf: bigEndianUInt32(crc32(typeBytes + payload)))
+        return chunk
+    }
+
+    private static func makeZlib(
+        _ raw: [UInt8],
+        cmf: UInt8 = 0x78,
+        flg: UInt8 = 0x9C,
+        adlerOverride: UInt32? = nil
+    ) throws -> [UInt8] {
+        var compressed = [UInt8](repeating: 0, count: max(raw.count + 64, 128))
+        let count = raw.withUnsafeBufferPointer { source in
+            compressed.withUnsafeMutableBufferPointer { destination in
+                guard let srcBase = source.baseAddress, let dstBase = destination.baseAddress else { return 0 }
+                return compression_encode_buffer(dstBase, destination.count, srcBase, source.count, nil, COMPRESSION_ZLIB)
+            }
+        }
+        try #require(count > 0)
+        var stream: [UInt8] = [cmf, flg]
+        stream.append(contentsOf: compressed[0..<count])
+        stream.append(contentsOf: bigEndianUInt32(adlerOverride ?? adler32(raw)))
+        return stream
+    }
+
+    private static func bigEndianUInt32(_ value: UInt32) -> [UInt8] {
+        [
+            UInt8((value >> 24) & 0xFF),
+            UInt8((value >> 16) & 0xFF),
+            UInt8((value >> 8) & 0xFF),
+            UInt8(value & 0xFF),
+        ]
+    }
+
+    private static func adler32(_ bytes: [UInt8]) -> UInt32 {
+        let modulus: UInt32 = 65_521
+        var s1: UInt32 = 1
+        var s2: UInt32 = 0
+        for byte in bytes {
+            s1 = (s1 + UInt32(byte)) % modulus
+            s2 = (s2 + s1) % modulus
+        }
+        return (s2 << 16) | s1
+    }
+
+    private static func crc32(_ bytes: [UInt8]) -> UInt32 {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in bytes {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 {
+                crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB8_8320 : (crc >> 1)
+            }
+        }
+        return ~crc
+    }
+}
+
+private final class CutoutTestGate: Sendable {
+    private struct State {
+        var opened = false
+        var waiters: [UUID: CheckedContinuation<Void, any Error>] = [:]
+    }
+
+    private let state = Mutex(State())
+
+    func wait() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                enum Action { case resumeOK, resumeCancelled, suspended }
+                let action = state.withLock { current -> Action in
+                    if current.opened { return .resumeOK }
+                    if Task.isCancelled { return .resumeCancelled }
+                    current.waiters[id] = continuation
+                    return .suspended
+                }
+                switch action {
+                case .resumeOK:
+                    continuation.resume()
+                case .resumeCancelled:
+                    continuation.resume(throwing: CancellationError())
+                case .suspended:
+                    break
+                }
+            }
+        } onCancel: {
+            let continuation = state.withLock { $0.waiters.removeValue(forKey: id) }
+            continuation?.resume(throwing: CancellationError())
+        }
+    }
+
+    func open() {
+        let continuations = state.withLock { current -> [CheckedContinuation<Void, any Error>] in
+            current.opened = true
+            let waiting = Array(current.waiters.values)
+            current.waiters.removeAll()
+            return waiting
+        }
+        for continuation in continuations {
+            continuation.resume()
+        }
     }
 }

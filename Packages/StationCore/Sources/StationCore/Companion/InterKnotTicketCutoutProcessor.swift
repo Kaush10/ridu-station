@@ -11,7 +11,10 @@ public enum InterKnotTicketCutoutProcessor {
     /// from ImageIO: iOS decodes PNGs premultiplied, which rounds low-alpha colour across the threshold.
     public static func process(_ sourcePNG: Data, for ticket: InterKnotTicketCatalog.Ticket) -> Data? {
         guard pngSource(sourcePNG, expectedSize: originalSize) != nil,
-              let pixels = StraightPNG.decode(sourcePNG) else { return nil }
+              let pixels = StraightPNG.decode(sourcePNG),
+              pixels.width == Int(originalSize.width),
+              pixels.height == Int(originalSize.height),
+              pixels.rgba.count == pixels.width * pixels.height * 4 else { return nil }
         var rgba = pixels.rgba
         let width = pixels.width
         let height = pixels.height

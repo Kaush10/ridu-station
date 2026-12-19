@@ -43,7 +43,9 @@ extension StructuredMechanic {
             guard cells.count == 2, let label = cells.first, let raw = cells.last else { return nil }
             let value = raw.trimmingCharacters(in: .whitespaces)
             guard value.hasSuffix("%") || label.contains("%") || (!core && !label.hasPrefix("Cooldown")) else { return nil }
-            return Double(value.replacingOccurrences(of: "%", with: "").replacingOccurrences(of: ",", with: ""))
+            guard let parsed = Double(value.replacingOccurrences(of: "%", with: "").replacingOccurrences(of: ",", with: "")),
+                  parsed.isFinite else { return nil }
+            return parsed
         }
     }
 }

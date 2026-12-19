@@ -72,4 +72,48 @@ struct WikiTemplateParserTests {
         #expect(WikiTemplateParser.templates(in: "{{Enemy Infobox|name=Broken", named: "Enemy Infobox").isEmpty)
         #expect(WikiTemplateParser.structured("{{Unknown format|label=Usable}} {{{value|fallback}}}").text == "Usable fallback")
     }
+
+    @Test func verbatimTagsMatchCaseInsensitivelyAndRequireTagNameBoundaries() {
+        let galleryMarkup = """
+        {{Enemy Infobox
+        |image=<GALLERY widths="200">File:Boss_Portrait.png|Portrait</GALLERY>
+        |name=Clockwork Sentinel
+        }}
+        {{Enemy Infobox
+        |image=<Gallery>File:Alt_Portrait.png|Alt</gallery >
+        |name=Second Sentinel
+        }}
+        """
+        let boxes = WikiTemplateParser.templates(in: galleryMarkup, named: "Enemy Infobox")
+        #expect(boxes.count == 2)
+        #expect(boxes[0]["image"] == #"<GALLERY widths="200">File:Boss_Portrait.png|Portrait</GALLERY>"#)
+        #expect(boxes[0]["name"] == "Clockwork Sentinel")
+        #expect(boxes[1]["image"] == "<Gallery>File:Alt_Portrait.png|Alt</gallery >")
+        #expect(boxes[1]["name"] == "Second Sentinel")
+
+        let nowikiMarkup = """
+        <NOWIKI>{{Deadly Assault Stage|enemy=HiddenUpper}}</NOWIKI>
+        <NoWiki attr="1">{{Deadly Assault Stage|enemy=HiddenMixed}}</nowiki >
+        <NOWIKI/>{{Deadly Assault Stage|enemy=AfterSelfClosing}}
+        <Gallery />{{Deadly Assault Stage|enemy=AfterGallerySelfClosing}}
+        <nowiki>a</nowiki_fake>{{Deadly Assault Stage|enemy=InsideFakeClose}}</nowiki>
+        {{Deadly Assault Stage|enemy=OutsideRealClose}}
+        """
+        let stages = WikiTemplateParser.templates(in: nowikiMarkup, named: "Deadly Assault Stage")
+        #expect(stages.compactMap { $0["enemy"] } == [
+            "AfterSelfClosing",
+            "AfterGallerySelfClosing",
+            "OutsideRealClose",
+        ])
+
+        let boundaryMarkup = """
+        <nowiki2>{{Deadly Assault Stage|enemy=NowikiPrefixNotVerbatim}}</nowiki2>
+        <gallery_extra>{{Deadly Assault Stage|enemy=GalleryPrefixNotVerbatim}}</gallery_extra>
+        """
+        let boundaryStages = WikiTemplateParser.templates(in: boundaryMarkup, named: "Deadly Assault Stage")
+        #expect(boundaryStages.compactMap { $0["enemy"] } == [
+            "NowikiPrefixNotVerbatim",
+            "GalleryPrefixNotVerbatim",
+        ])
+    }
 }
