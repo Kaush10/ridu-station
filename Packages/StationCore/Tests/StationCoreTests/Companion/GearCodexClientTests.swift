@@ -365,11 +365,11 @@ struct GearCodexClientTests {
         let codex = GearCodexClient(cacheDirectory: cache, session: server.session)
 
         let waiter = Task { await codex.refreshIdentity() }
-        try await server.waitForRequests(1)
+        await server.waitForPending(1)
 
         waiter.cancel()
         await waiter.value
-        try await server.waitForStops(1)
+        await server.waitForStops(1)
         #expect(server.stopCount >= 1)
         #expect(try await codex.wEngine(id: 19991) == nil)
 
@@ -393,11 +393,10 @@ struct GearCodexClientTests {
         let codex = GearCodexClient(cacheDirectory: cache, session: server.session)
 
         let first = Task { await codex.refreshIdentity() }
-        try await server.waitForRequests(1)
+        await server.waitForPending(1)
 
         let second = Task { await codex.refreshIdentity() }
-        let deadline = ContinuousClock.now + .seconds(5)
-        while await codex.activeRefreshWaiterCount < 2, ContinuousClock.now < deadline {
+        for _ in 0..<400 where await codex.activeRefreshWaiterCount < 2 {
             try await Task.sleep(for: .milliseconds(5))
         }
         #expect(await codex.activeRefreshWaiterCount == 2)
@@ -429,11 +428,10 @@ struct GearCodexClientTests {
         let codex = GearCodexClient(cacheDirectory: cache, session: server.session)
 
         let first = Task { await codex.refreshIdentity() }
-        try await server.waitForRequests(1)
+        await server.waitForPending(1)
 
         let second = Task { await codex.refreshIdentity() }
-        let deadline = ContinuousClock.now + .seconds(5)
-        while await codex.activeRefreshWaiterCount < 2, ContinuousClock.now < deadline {
+        for _ in 0..<400 where await codex.activeRefreshWaiterCount < 2 {
             try await Task.sleep(for: .milliseconds(5))
         }
         #expect(await codex.activeRefreshWaiterCount == 2)
@@ -444,7 +442,7 @@ struct GearCodexClientTests {
 
         second.cancel()
         await second.value
-        try await server.waitForStops(1)
+        await server.waitForStops(1)
         #expect(server.stopCount >= 1)
     }
 

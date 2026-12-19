@@ -11,11 +11,18 @@ final class ControlledServer: Sendable {
         let request: RecordedRequest
     }
 
+    private struct ThresholdWaiter: Sendable {
+        let target: Int
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
     private struct State {
         var requests: [RecordedRequest] = []
         var pending: [ObjectIdentifier: Pending] = [:]
         var stopCount = 0
         var handler: (@Sendable (RecordedRequest) -> StubReply?)?
+        var pendingWaiters: [ThresholdWaiter] = []
+        var stopWaiters: [ThresholdWaiter] = []
     }
 
     let session: URLSession
@@ -36,52 +43,54 @@ final class ControlledServer: Sendable {
     }
 
     func unregister() {
-        let remaining = state.withLock { current -> [Pending] in
+        let (remaining, waiters) = state.withLock { current -> ([Pending], [CheckedContinuation<Void, Never>]) in
             let copy = Array(current.pending.values)
             current.pending.removeAll()
-            return copy
+            let pendingContinuations = (current.pendingWaiters + current.stopWaiters).map(\.continuation)
+            current.pendingWaiters.removeAll()
+            current.stopWaiters.removeAll()
+            return (copy, pendingContinuations)
         }
         for item in remaining {
             item.proto.deliver(.failure(.cancelled))
         }
+        for continuation in waiters {
+            continuation.resume()
+        }
         ControlledURLProtocol.servers.withLock { _ = $0.removeValue(forKey: id) }
-        session.invalidateAndCancel()
     }
 
     var requests: [RecordedRequest] { state.withLock { $0.requests } }
     var pendingCount: Int { state.withLock { $0.pending.count } }
     var stopCount: Int { state.withLock { $0.stopCount } }
 
-    func waitForRequests(_ count: Int, timeout: Duration = .seconds(5)) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while requests.count < count {
-            if ContinuousClock.now >= deadline {
-                Issue.record("Timed out waiting for \(count) request(s); got \(requests.count)")
-                return
+    func waitForPending(_ count: Int) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let ready = state.withLock { current -> Bool in
+                if current.pending.count >= count {
+                    return true
+                }
+                current.pendingWaiters.append(ThresholdWaiter(target: count, continuation: continuation))
+                return false
             }
-            try await Task.sleep(for: .milliseconds(5))
+            if ready {
+                continuation.resume()
+            }
         }
     }
 
-    func waitForPending(_ count: Int, timeout: Duration = .seconds(5)) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while pendingCount < count {
-            if ContinuousClock.now >= deadline {
-                Issue.record("Timed out waiting for \(count) pending request(s); got \(pendingCount)")
-                return
+    func waitForStops(_ count: Int) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let ready = state.withLock { current -> Bool in
+                if current.stopCount >= count {
+                    return true
+                }
+                current.stopWaiters.append(ThresholdWaiter(target: count, continuation: continuation))
+                return false
             }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-    }
-
-    func waitForStops(_ count: Int, timeout: Duration = .seconds(5)) async throws {
-        let deadline = ContinuousClock.now + timeout
-        while stopCount < count {
-            if ContinuousClock.now >= deadline {
-                Issue.record("Timed out waiting for \(count) stop(s); got \(stopCount)")
-                return
+            if ready {
+                continuation.resume()
             }
-            try await Task.sleep(for: .milliseconds(5))
         }
     }
 
@@ -98,13 +107,20 @@ final class ControlledServer: Sendable {
     }
 
     fileprivate func start(_ proto: ControlledURLProtocol, request: RecordedRequest) {
-        let reply = state.withLock { current -> StubReply? in
+        let (reply, toResume) = state.withLock { current -> (StubReply?, [CheckedContinuation<Void, Never>]) in
             current.requests.append(request)
             if let handler = current.handler, let immediate = handler(request) {
-                return immediate
+                return (immediate, [])
+            }
+            if proto.isFinished {
+                current.stopCount += 1
+                return (nil, Self.popReady(&current.stopWaiters, reached: current.stopCount))
             }
             current.pending[ObjectIdentifier(proto)] = Pending(proto: proto, request: request)
-            return nil
+            return (nil, Self.popReady(&current.pendingWaiters, reached: current.pending.count))
+        }
+        for continuation in toResume {
+            continuation.resume()
         }
         if let reply {
             proto.deliver(reply)
@@ -112,17 +128,36 @@ final class ControlledServer: Sendable {
     }
 
     fileprivate func stop(_ proto: ControlledURLProtocol) {
-        state.withLock { current in
-            if current.pending.removeValue(forKey: ObjectIdentifier(proto)) != nil {
-                current.stopCount += 1
+        let toResume = state.withLock { current -> [CheckedContinuation<Void, Never>] in
+            guard current.pending.removeValue(forKey: ObjectIdentifier(proto)) != nil else { return [] }
+            current.stopCount += 1
+            return Self.popReady(&current.stopWaiters, reached: current.stopCount)
+        }
+        for continuation in toResume {
+            continuation.resume()
+        }
+    }
+
+    private static func popReady(_ waiters: inout [ThresholdWaiter], reached count: Int) -> [CheckedContinuation<Void, Never>] {
+        var ready: [CheckedContinuation<Void, Never>] = []
+        var remaining: [ThresholdWaiter] = []
+        for waiter in waiters {
+            if count >= waiter.target {
+                ready.append(waiter.continuation)
+            } else {
+                remaining.append(waiter)
             }
         }
+        waiters = remaining
+        return ready
     }
 }
 
 private final class ControlledURLProtocol: URLProtocol, @unchecked Sendable {
     static let servers = Mutex<[String: ControlledServer]>([:])
     private let finished = Mutex(false)
+
+    var isFinished: Bool { finished.withLock { $0 } }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -333,13 +368,13 @@ struct CompanionClientsHardeningTests {
 
         let wiki = HoYoWikiArtwork(session: server.session, directory: directory, retryPolicy: .none, now: { start })
         let task = Task { try await wiki.interfaceAnimation(named: "Engine 1") }
-        try await server.waitForPending(1)
+        await server.waitForPending(1)
 
         task.cancel()
         await #expect(throws: CancellationError.self) {
             _ = try await task.value
         }
-        try await server.waitForStops(1)
+        await server.waitForStops(1)
         #expect(pageCalls.withLock { $0 } == 2)
 
         // Pre-cancelled task makes zero pagination requests.
@@ -520,13 +555,13 @@ struct CompanionClientsHardeningTests {
 
         let client = ShiyuCycleClient(session: server.session, cacheDirectory: directory)
         let task = Task { try await client.cycle(id: "2026-11-27") }
-        try await server.waitForPending(1)
+        await server.waitForPending(1)
 
         task.cancel()
         await #expect(throws: CancellationError.self) {
             _ = try await task.value
         }
-        try await server.waitForStops(1)
+        await server.waitForStops(1)
         #expect(server.stopCount >= 1)
 
         // Pre-cancelled currentCycle and recentCycles loops stop without network fetches.
@@ -682,11 +717,11 @@ struct CompanionClientsHardeningTests {
 
         // Mid-flight cancellation returns known without fallback and does not poison cache.
         let inFlight = Task { await events.candidates(for: event, fallback: fallback) }
-        try await server.waitForPending(1)
+        await server.waitForPending(1)
         inFlight.cancel()
         let cancelledResult = await inFlight.value
         #expect(cancelledResult == [gif])
-        try await server.waitForStops(1)
+        await server.waitForStops(1)
 
         // Subsequent non-cancelled call succeeds and discovers the static wiki still.
         server.releaseAll { request in
@@ -716,12 +751,12 @@ struct CompanionClientsHardeningTests {
         let events = EventArtworkClient(cacheDirectory: directory, session: server.session, now: { start })
 
         let task = Task { try await events.loadCover(for: event) }
-        try await server.waitForPending(1)
+        await server.waitForPending(1)
         task.cancel()
         await #expect(throws: CancellationError.self) {
             _ = try await task.value
         }
-        try await server.waitForStops(1)
+        await server.waitForStops(1)
     }
 
     private static func wikiArticle(title: String, markup: String) -> StubReply {

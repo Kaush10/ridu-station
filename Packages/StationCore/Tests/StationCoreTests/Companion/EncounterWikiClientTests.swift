@@ -212,13 +212,13 @@ struct EncounterWikiClientTests {
 
         let client = DeadlyAssaultCycleClient(session: server.session, cacheDirectory: directory)
         let task = Task { try await client.cycle(id: "2026-11-20") }
-        try await server.waitForPending(1)
+        await server.waitForPending(1)
 
         task.cancel()
         await #expect(throws: CancellationError.self) {
             _ = try await task.value
         }
-        try await server.waitForStops(1)
+        await server.waitForStops(1)
         #expect(server.stopCount >= 1)
     }
 
