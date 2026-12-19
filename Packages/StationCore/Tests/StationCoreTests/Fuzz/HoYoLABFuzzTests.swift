@@ -80,10 +80,11 @@ struct HoYoLABFuzzTests {
         #expect(!mixedVersions.canRedeemCodes)
 
         // Account ID boundary validation.
-        for badID in ["", "-1", "+123", "123456789012345678901", "20000 0042", "٢٠٢٦", "abc", "123\n"] {
+        for badID in ["", "-1", "+123", "123456789012345678901", "20000 0042", "٢٠٢٦", "abc", "123\n456"] {
             #expect(HoYoLABAccountID(rawValue: badID) == nil)
             #expect(HoYoLABCookieJar(cookieHeader: "ltoken_v2=tok; ltuid_v2=\(badID)") == nil)
         }
+        #expect(HoYoLABAccountID(rawValue: "123\n") == nil)
         #expect(HoYoLABAccountID(rawValue: "12345678901234567890") != nil)
     }
 

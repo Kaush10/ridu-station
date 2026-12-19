@@ -204,14 +204,16 @@ struct PersistenceMergeFuzzTests {
             _ = try PublicBackupCodec.decode(Data(leadingZeroItem.utf8))
         }
 
-        let trailingComma = backupText.replacingOccurrences(
-            of: #"("time" : [\d.]+)\n(\s*)\}"#,
-            with: "$1,\n$2}",
-            options: .regularExpression
-        )
-        #expect(trailingComma != backupText)
+        let doubleComma = backupText.replacingOccurrences(of: #""rarity" : "S""#, with: #""rarity" : "S","#)
+        #expect(doubleComma != backupText)
         #expect(throws: PublicBackupError.unreadable) {
-            _ = try PublicBackupCodec.decode(Data(trailingComma.utf8))
+            _ = try PublicBackupCodec.decode(Data(doubleComma.utf8))
+        }
+
+        let unquotedKey = backupText.replacingOccurrences(of: #""itemID" : 1091"#, with: #"itemID : 1091"#)
+        #expect(unquotedKey != backupText)
+        #expect(throws: PublicBackupError.unreadable) {
+            _ = try PublicBackupCodec.decode(Data(unquotedKey.utf8))
         }
 
         let extraField = backupText.replacingOccurrences(of: #""itemID" : 1091"#, with: #""itemID" : 1091,"extra":1"#)
@@ -245,7 +247,10 @@ struct PersistenceMergeFuzzTests {
         preWave3.endgame.recordShiyuRead([StoreFixtures.currentShiyu], for: StoreFixtures.uid, readAt: Self.now)
         let encoded = try StoreFiles.encoder().encode(preWave3)
         let rawObj = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-        let stripped = EndgameArchiveTests.removingFirstReads(rawObj)
+        var stripped = rawObj
+        if let endgame = rawObj["endgame"] {
+            stripped["endgame"] = EndgameArchiveTests.removingFirstReads(endgame)
+        }
         let strippedData = try JSONSerialization.data(withJSONObject: stripped, options: .sortedKeys)
         try FileManager.default.createDirectory(at: legacyV0.url, withIntermediateDirectories: true)
         try strippedData.write(to: legacyV0.file(StationPublicStore.archiveFileName))

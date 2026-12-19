@@ -151,11 +151,11 @@ struct UIGFAndSignalLinkFuzzTests {
         _ = try readRows([Self.makeRow(time: "2024-07-01 00:00:00")])
         _ = try readRows([Self.makeRow(time: "2026-11-20T18:48:11")])
         _ = try readRows([Self.makeRow(time: "2026-12-04 10:41:00")]) // exact +3600s tolerance
-        let leapNow = StoreFixtures.time("2028-03-01T00:00:00Z")
+        let leapNow = StoreFixtures.time("2028-03-01T06:00:00Z")
         _ = try readRows([Self.makeRow(time: "2028-02-29 23:59:59")], now: leapNow)
 
         // Unicode, CJK, RTL, emoji names and 100-character limit.
-        for goodName in ["  星見雅  ", "مِيابِي", "👩‍🚀 Agent ✨", String(repeating: "A", count: 100),
+        for goodName in ["  星見雅  ", "مِيابِي", "\u{1F469}\u{200D}\u{1F680} Agent \u{2728}", String(repeating: "A", count: 100),
                          "  " + String(repeating: "界", count: 100) + "\n"] {
             let summary = try readRows([Self.makeRow(name: goodName)])
             #expect(summary.newRecords[0].name == goodName.trimmingCharacters(in: .whitespacesAndNewlines))

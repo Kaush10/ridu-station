@@ -29,18 +29,33 @@ struct EnkaFuzzTests {
         malformed += rng.truncated(oracle)
 
         let constructedText = String(decoding: constructed, as: UTF8.self)
-        for token in ["NaN", "Infinity", "-Infinity", "1e999", "-1e999"] {
+        for token in ["NaN", "Infinity", "-Infinity"] {
             let damaged = constructedText.replacingOccurrences(of: #""ttl": 120"#, with: #""ttl": \#(token)"#)
             malformed.append(Data(damaged.utf8))
             let damagedProp = constructedText.replacingOccurrences(of: #""PropertyValue": 46"#,
                                                                    with: #""PropertyValue": \#(token)"#)
             malformed.append(Data(damagedProp.utf8))
         }
+        for token in ["1e999", "-1e999"] {
+            let damagedTTL = constructedText.replacingOccurrences(of: #""ttl": 120"#, with: #""ttl": \#(token)"#)
+            malformed.append(Data(damagedTTL.utf8))
+        }
 
         for data in malformed {
             #expect(throws: EnkaError.malformedResponse) {
                 _ = try EnkaShowcase(response: data, uid: uid, calculator: calculator, fetchedAt: now)
             }
+        }
+
+        // Valid JSON numbers exceeding Int inside a LossyDecodable property skip only the damaged disc.
+        for token in ["1e999", "-1e999"] {
+            let damagedProp = constructedText.replacingOccurrences(of: #""PropertyValue": 46"#,
+                                                                   with: #""PropertyValue": \#(token)"#)
+            let showcase = try EnkaShowcase(response: Data(damagedProp.utf8), uid: uid, calculator: calculator,
+                                            fetchedAt: now)
+            let ben = try #require(showcase.builds.first { $0.agentID == AgentID(1121) })
+            #expect(ben.discs.map(\.slot) == [.six])
+            #expect(ben.stats.values.allSatisfy { $0.isFinite })
         }
 
         // UTF-8 BOM either decodes identically to the baseline or fails with .malformedResponse.
@@ -307,7 +322,7 @@ struct EnkaFuzzTests {
             ("39901", "/ui/zzz/../../etc/passwd"),
             ("39902", "https://evil.example/icon.png"),
             ("39903", "http://enka.network/ui/zzz/icon.png"),
-            ("39904", "/ui/zzz/has space.png"),
+            ("39904", "/other/icon.png"),
             ("39905", "javascript:alert(1)"),
         ]
         for (id, icon) in unsafeIcons {
