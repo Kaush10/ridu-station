@@ -141,13 +141,21 @@ public struct AgentRoster: Hashable, Codable, Sendable {
 
     func merging(_ other: AgentRoster) -> AgentRoster {
         var merged = self
-        if let incoming = other.agents { merged.recordAgents(incoming.value, readAt: incoming.readAt) }
-        if let incoming = other.bangboos { merged.recordBangboos(incoming.value, readAt: incoming.readAt) }
-        if let incoming = other.stats { merged.recordStats(incoming.value, readAt: incoming.readAt) }
+        if let incoming = other.agents, merged.agents.map({ incoming.readAt > $0.readAt }) ?? true {
+            merged.agents = incoming
+        }
+        if let incoming = other.bangboos, merged.bangboos.map({ incoming.readAt > $0.readAt }) ?? true {
+            merged.bangboos = incoming
+        }
+        if let incoming = other.stats, merged.stats.map({ incoming.readAt > $0.readAt }) ?? true {
+            merged.stats = incoming
+        }
         if let incoming = other.showcase, merged.showcase.map({ incoming.readAt > $0.readAt }) ?? true {
             merged.showcase = incoming
         }
-        if let incoming = other.buildsReadAt { merged.recordBuildsRead(at: incoming) }
+        if let incoming = other.buildsReadAt, merged.buildsReadAt.map({ incoming > $0 }) ?? true {
+            merged.buildsReadAt = incoming
+        }
         merged.builds.merge(other.builds) { $0.merging($1) }
         merged.starred += other.starred.filter { !starred.contains($0) }
         merged.supportSkills.merge(other.supportSkills) { current, _ in current }

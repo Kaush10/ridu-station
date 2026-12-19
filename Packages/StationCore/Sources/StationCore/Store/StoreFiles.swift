@@ -407,10 +407,12 @@ private enum FastPullHistoriesParser {
         guard i < count, ptr[i] == 0x7B else { return nil } // '{'
         i &+= 1
         var histories: [GameUID: PullHistory] = [:]
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        if ptr[i] == 0x7D { i &+= 1; return histories }
         while true {
             skipWS(ptr, count, &i)
             guard i < count else { return nil }
-            if ptr[i] == 0x7D { i &+= 1; return histories }
             let uidStart = i
             guard skipPlainString(ptr, count, &i) else { return nil }
             let uidEnd = i
@@ -483,10 +485,12 @@ private enum FastPullHistoriesParser {
         var rarity = Rarity.unknown
         var time = 0.0
 
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        if ptr[i] == 0x7D { return nil }
         while true {
             skipWS(ptr, count, &i)
             guard i < count else { return nil }
-            if ptr[i] == 0x7D { i &+= 1; break }
             let kStart = i
             guard skipPlainString(ptr, count, &i) else { return nil }
             let kEnd = i
@@ -636,6 +640,7 @@ private enum FastPullHistoriesParser {
             i &+= 1
         }
         guard i > start else { return nil }
+        if i &- start > 1, ptr[start] == 0x30 { return nil } // JSON forbids leading zeros
         if i < count, (ptr[i] == 0x2E || ptr[i] == 0x65 || ptr[i] == 0x45) { return nil }
         if negative {
             guard value <= UInt64(Int.max) + 1 else { return nil }
@@ -668,6 +673,7 @@ private enum FastPullHistoriesParser {
             i &+= 1
         }
         guard i > intStart else { return nil }
+        if i &- intStart > 1, ptr[intStart] == 0x30 { return nil } // JSON forbids leading zeros
         let isSimpleInt = i == count || (ptr[i] != 0x2E && ptr[i] != 0x65 && ptr[i] != 0x45)
         if isSimpleInt && !overflow && intVal <= 9_007_199_254_740_992 {
             return negative ? -Double(intVal) : Double(intVal)

@@ -8,16 +8,20 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+import http.client
 import ipaddress
 import json
 from pathlib import Path
 import re
+import socket
 import sys
 import time
 from typing import Any, Callable
 import urllib.error
 import urllib.parse
 import urllib.request
+
+_ORIG_URLOPEN = urllib.request.urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BUNDLED_SOURCES = (
@@ -35,7 +39,8 @@ DEFAULT_CONCURRENCY = 8
 RANGE_PROBE_BYTES = 65535
 USER_AGENT = "RiduStationAssetAudit/1.0 (+https://github.com/Kaush10/ridu-station)"
 
-SCHEME_RE = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*://|//[^/\s]+|data:)")
+SCHEME_RE = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*://|//[^/\s]+|(?i:data:))")
+NUMERIC_IPV4_PART_RE = re.compile(r"^(?:0[xX][0-9a-fA-F]+|[0-9]+)$")
 HOST_LIKE_RE = re.compile(r"^(?:localhost|127(?:\.\d+){3}|app\.paper\.design)(?::\d+)?(?:/|$)", re.IGNORECASE)
 IMAGE_EXT_RE = re.compile(r"\.(?:png|jpe?g|webp|gif|avif|heic|bmp|tiff?)(?:$|[/?#])", re.IGNORECASE)
 CONTENT_RANGE_TOTAL_RE = re.compile(r"bytes\s+\d+-\d+/(\d+|\*)", re.IGNORECASE)
@@ -232,6 +237,37 @@ def collect_assets(
     return references, scanned_files
 
 
+def _parse_obfuscated_ipv4(host: str) -> tuple[ipaddress.IPv4Address | None, bool]:
+    """Parse legacy inet_aton / WHATWG numeric IPv4 literals (decimal, octal, hex, shorthand).
+
+    Returns (addr, is_numeric_host). If every dot-separated label is numeric/hex-like but
+    overflows or contains invalid octal digits, returns (None, True) so it is rejected.
+    """
+    parts = host.split(".")
+    if not (1 <= len(parts) <= 4) or not all(NUMERIC_IPV4_PART_RE.match(p) for p in parts):
+        return None, False
+    values: list[int] = []
+    for part in parts:
+        try:
+            if part.lower().startswith("0x"):
+                values.append(int(part, 16))
+            elif len(part) > 1 and part.startswith("0"):
+                values.append(int(part, 8))
+            else:
+                values.append(int(part, 10))
+        except ValueError:
+            return None, True
+    if any(v > 255 for v in values[:-1]):
+        return None, True
+    last_limit = 256 ** (5 - len(values))
+    if values[-1] >= last_limit:
+        return None, True
+    ipv4_int = values[-1]
+    for idx, val in enumerate(values[:-1]):
+        ipv4_int += val << (24 - 8 * idx)
+    return ipaddress.IPv4Address(ipv4_int), True
+
+
 def _is_private_or_disallowed_host(host: str) -> tuple[bool, str | None]:
     normalized = host.strip().lower().rstrip(".")
     if not normalized:
@@ -242,18 +278,30 @@ def _is_private_or_disallowed_host(host: str) -> tuple[bool, str | None]:
         if normalized.endswith(suffix):
             return True, f"disallowed host suffix '{suffix}' on '{normalized}'"
 
+    addr: ipaddress.IPv4Address | ipaddress.IPv6Address | None = None
     try:
         addr = ipaddress.ip_address(normalized)
     except ValueError:
-        return False, None
+        obfuscated, is_numeric = _parse_obfuscated_ipv4(normalized)
+        if not is_numeric:
+            return False, None
+        if obfuscated is None:
+            return True, f"invalid or obfuscated numeric IP host '{normalized}'"
+        addr = obfuscated
 
-    check_addrs = [addr]
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-        check_addrs.append(addr.ipv4_mapped)
+    check_addrs: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = [addr]
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            check_addrs.append(addr.ipv4_mapped)
+        if addr.sixtofour is not None:
+            check_addrs.append(addr.sixtofour)
+        if addr.teredo is not None:
+            check_addrs.extend(addr.teredo)
 
     for candidate in check_addrs:
         if (
-            candidate.is_private
+            not candidate.is_global
+            or candidate.is_private
             or candidate.is_loopback
             or candidate.is_link_local
             or candidate.is_reserved
@@ -265,14 +313,44 @@ def _is_private_or_disallowed_host(host: str) -> tuple[bool, str | None]:
     return False, None
 
 
+def _has_unsafe_url_chars(url: str) -> bool:
+    return any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in url)
+
+
 def _safe_urlparse(url: str) -> tuple[urllib.parse.ParseResult | None, str | None]:
+    if _has_unsafe_url_chars(url):
+        return None, "URL contains whitespace or control characters"
     target = "https:" + url if url.startswith("//") else url
     try:
         parsed = urllib.parse.urlparse(target)
+        if "\\" in parsed.netloc:
+            return None, "URL authority contains backslash"
         _ = parsed.hostname
+        _ = parsed.port
         return parsed, None
     except ValueError as exc:
         return None, str(exc)
+
+
+def normalize_url(url: str) -> str:
+    if _has_unsafe_url_chars(url) or url.startswith("//"):
+        return url
+    parsed, parse_error = _safe_urlparse(url)
+    if parse_error is not None or parsed is None:
+        return url
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https") or not parsed.hostname:
+        return url
+    if parsed.username is not None or parsed.password is not None:
+        return url
+    host = parsed.hostname.lower().rstrip(".")
+    if not host:
+        return url
+    netloc = f"[{host}]" if ":" in host else host
+    port = parsed.port
+    if port is not None and not ((scheme == "https" and port == 443) or (scheme == "http" and port == 80)):
+        netloc = f"{netloc}:{port}"
+    return urllib.parse.urlunparse((scheme, netloc, parsed.path, parsed.params, parsed.query, ""))
 
 
 def validate_url_offline(url: str) -> list[tuple[str, str]]:
@@ -305,7 +383,7 @@ def audit_offline(
 ) -> dict[str, Any]:
     grouped: dict[str, list[AssetReference]] = defaultdict(list)
     for ref in references:
-        grouped[ref.url].append(ref)
+        grouped[normalize_url(ref.url)].append(ref)
 
     host_unique_urls: dict[str, set[str]] = defaultdict(set)
     host_ref_counts: Counter[str] = Counter()
@@ -409,7 +487,48 @@ def _is_acceptable_image_mime(mime: str | None, body_prefix: bytes) -> bool:
     return False
 
 
+def _validate_live_target(url: str, *, check_dns: bool = False) -> str | None:
+    issues = validate_url_offline(url)
+    if issues:
+        return "; ".join(f"{code}: {msg}" for code, msg in issues)
+    if check_dns:
+        parsed, _ = _safe_urlparse(url)
+        host = parsed.hostname if parsed else None
+        if host:
+            port = parsed.port or 443
+            try:
+                infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            except OSError:
+                infos = []
+            for info in infos:
+                ip_str = info[4][0]
+                disallowed, reason = _is_private_or_disallowed_host(ip_str)
+                if disallowed:
+                    return f"disallowed_resolved_ip: {host} resolved to {reason or ip_str}"
+    return None
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved_url = urllib.parse.urljoin(req.full_url, newurl)
+        unsafe = _validate_live_target(resolved_url, check_dns=True)
+        if unsafe is not None:
+            raise urllib.error.URLError(f"unsafe redirect target '{resolved_url}': {unsafe}")
+        return super().redirect_request(req, fp, code, msg, headers, resolved_url)
+
+
 def default_http_probe(url: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> ProbeResponse:
+    unsafe_initial = _validate_live_target(url, check_dns=False)
+    if unsafe_initial is not None:
+        return ProbeResponse(
+            status=None,
+            content_type=None,
+            content_length=None,
+            elapsed_seconds=0.0,
+            method="HEAD",
+            error=f"unsafe_url: {unsafe_initial}",
+        )
+
     def run_request(method: str, extra_headers: dict[str, str] | None = None) -> ProbeResponse:
         headers = {"User-Agent": USER_AGENT, "Accept": "image/*,*/*;q=0.8"}
         if extra_headers:
@@ -417,7 +536,34 @@ def default_http_probe(url: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> Pr
         req = urllib.request.Request(url, headers=headers, method=method)
         start = time.monotonic()
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if urllib.request.urlopen is _ORIG_URLOPEN:
+                unsafe_dns = _validate_live_target(url, check_dns=True)
+                if unsafe_dns is not None:
+                    return ProbeResponse(
+                        status=None,
+                        content_type=None,
+                        content_length=None,
+                        elapsed_seconds=time.monotonic() - start,
+                        method=method,
+                        error=f"unsafe_url: {unsafe_dns}",
+                    )
+                opener = urllib.request.build_opener(_SafeRedirectHandler)
+                cm = opener.open(req, timeout=timeout)
+            else:
+                cm = urllib.request.urlopen(req, timeout=timeout)
+            with cm as resp:
+                final_url = resp.geturl()
+                unsafe_final = _validate_live_target(final_url, check_dns=False) if final_url else None
+                if unsafe_final is not None:
+                    return ProbeResponse(
+                        status=None,
+                        content_type=None,
+                        content_length=None,
+                        elapsed_seconds=time.monotonic() - start,
+                        method=method,
+                        final_url=final_url,
+                        error=f"unsafe_redirect: {unsafe_final}",
+                    )
                 body_prefix = resp.read(64) if method == "GET" else b""
                 elapsed = time.monotonic() - start
                 status_code = resp.status if hasattr(resp, "status") else resp.getcode()
@@ -427,7 +573,7 @@ def default_http_probe(url: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> Pr
                     content_length=_parse_content_length(resp.headers),
                     elapsed_seconds=elapsed,
                     method=method,
-                    final_url=resp.geturl(),
+                    final_url=final_url,
                     body_prefix=body_prefix,
                 )
         except urllib.error.HTTPError as exc:
@@ -446,7 +592,7 @@ def default_http_probe(url: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> Pr
             finally:
                 if exc.fp is not None:
                     exc.close()
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
             elapsed = time.monotonic() - start
             return ProbeResponse(
                 status=None,
@@ -464,6 +610,8 @@ def default_http_probe(url: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> Pr
     )
     if needs_range_fallback:
         ranged = run_request("GET", {"Range": f"bytes=0-{RANGE_PROBE_BYTES}"})
+        if ranged.error and ranged.error.startswith(("unsafe_url:", "unsafe_redirect:")):
+            return ranged
         if ranged.status is not None and (head.status in (403, 405, 501) or 200 <= ranged.status < 300):
             return ranged
     return head
@@ -488,6 +636,10 @@ def classify_live_probe(
     elif not (200 <= probe.status < 300):
         errors.append(f"http_status: {probe.status}")
     else:
+        if probe.final_url:
+            unsafe_final = _validate_live_target(probe.final_url, check_dns=False)
+            if unsafe_final is not None:
+                errors.append(f"unsafe_redirect: {unsafe_final}")
         if asset_kind == "image" and not _is_acceptable_image_mime(probe.content_type, probe.body_prefix):
             errors.append(f"non_image_mime: {probe.content_type or 'missing'}")
         if probe.content_length is not None and probe.content_length > max_asset_bytes:
@@ -529,7 +681,7 @@ def select_live_targets(
 ) -> list[tuple[str, str, list[str], list[str]]]:
     grouped: dict[str, list[AssetReference]] = defaultdict(list)
     for ref in references:
-        grouped[ref.url].append(ref)
+        grouped[normalize_url(ref.url)].append(ref)
 
     entries: list[tuple[str, str, list[str], list[str], str]] = []
     for url in sorted(grouped):
@@ -581,11 +733,36 @@ def audit_live(
     targets = select_live_targets(references, max_urls=max_urls)
     results: list[LiveProbeResult] = []
 
-    worker_count = max(1, min(concurrency, max(1, len(targets))))
+    safe_targets: list[tuple[str, str, list[str], list[str]]] = []
+    for url, asset_kind, categories, ref_labels in targets:
+        unsafe = _validate_live_target(url, check_dns=False)
+        if unsafe is not None:
+            results.append(
+                classify_live_probe(
+                    url,
+                    asset_kind,
+                    categories,
+                    ref_labels,
+                    ProbeResponse(
+                        status=None,
+                        content_type=None,
+                        content_length=None,
+                        elapsed_seconds=0.0,
+                        method="HEAD",
+                        error=f"unsafe_url: {unsafe}",
+                    ),
+                    max_asset_bytes=max_asset_bytes,
+                    slow_seconds=slow_seconds,
+                )
+            )
+        else:
+            safe_targets.append((url, asset_kind, categories, ref_labels))
+
+    worker_count = max(1, min(concurrency, max(1, len(safe_targets))))
     with ThreadPoolExecutor(max_workers=worker_count) as pool:
         future_map = {
             pool.submit(prober, url, timeout): (url, asset_kind, categories, ref_labels)
-            for url, asset_kind, categories, ref_labels in targets
+            for url, asset_kind, categories, ref_labels in safe_targets
         }
         for future in as_completed(future_map):
             url, asset_kind, categories, ref_labels = future_map[future]
@@ -777,7 +954,11 @@ def main(argv: list[str] | None = None) -> int:
     sources = args.input if args.input else list(DEFAULT_BUNDLED_SOURCES)
     is_live = bool(args.live)
 
-    references, scanned_files = collect_assets(sources, ota_manifests=args.ota_manifest)
+    try:
+        references, scanned_files = collect_assets(sources, ota_manifests=args.ota_manifest)
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(f"audit-remote-assets: {exc}\n")
+        return 1
     offline_report = audit_offline(references, scanned_files)
 
     live_report = None

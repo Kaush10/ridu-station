@@ -90,7 +90,7 @@ struct DrawerPager<Item: Hashable, Screen: View, Page: View>: View {
                     }
                 }
             }
-            .onGeometryChange(for: CGSize.self) { full ? $0.size : .zero } action: { size in
+            .onGeometryChange(for: CGSize.self) { [isFull = full] in isFull ? $0.size : .zero } action: { size in
                 if size.width != expandedSize.width || size.height > expandedSize.height { expandedSize = size }
             }
             DrawerTabs(items: items, selection: selection, title: title, symbol: symbol, detail: detail,

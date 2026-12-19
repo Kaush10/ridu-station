@@ -47,6 +47,11 @@ public struct HoYoLABCookieJar: Equatable, Sendable {
         }
         guard let loginUID, let accountID = HoYoLABAccountID(rawValue: loginUID) else { return nil }
         for suffix in ["_v2", ""] {
+            if let uid = kept["ltuid\(suffix)"], uid != loginUID {
+                kept["ltuid\(suffix)"] = nil
+                kept["ltmid\(suffix)"] = nil
+                kept["ltoken\(suffix)"] = nil
+            }
             if let redeemUID = kept["account_id\(suffix)"], redeemUID != loginUID {
                 kept["account_id\(suffix)"] = nil
                 kept["account_mid\(suffix)"] = nil
@@ -70,7 +75,8 @@ public struct HoYoLABCookieJar: Equatable, Sendable {
         var kept: [String: String] = [:]
         for pair in text.split(separator: ";") {
             let parts = pair.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            guard parts.count == 2, !parts[1].isEmpty, allowlist.contains(parts[0]), kept[parts[0]] == nil else {
+            guard parts.count == 2, !parts[1].isEmpty, allowlist.contains(parts[0]), kept[parts[0]] == nil,
+                  parts[1].utf8.allSatisfy({ $0 >= 0x20 && $0 != 0x7F }) else {
                 continue
             }
             kept[parts[0]] = parts[1]

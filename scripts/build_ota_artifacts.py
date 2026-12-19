@@ -4,6 +4,7 @@
 import argparse
 from datetime import datetime, timedelta, timezone
 import hashlib
+import http.client
 import json
 from pathlib import Path
 import re
@@ -154,7 +155,11 @@ def parse_offset_hours(text):
 def valid_https_url(value, *, allow_root=False):
     if not isinstance(value, str) or not value or any(ch.isspace() for ch in value):
         return False
-    parts = urlsplit(value)
+    try:
+        parts = urlsplit(value)
+        _ = parts.port
+    except ValueError:
+        return False
     if parts.scheme != "https" or not parts.hostname:
         return False
     if not allow_root and not parts.path.strip("/"):
@@ -267,7 +272,24 @@ class Fetcher:
                 delay = self._retry_delay(attempt, error.headers)
                 error.close()
                 self.sleep(delay)
-            except (URLError, TimeoutError, OSError):
+            except (URLError, TimeoutError, OSError, http.client.HTTPException):
+                if attempt >= self.max_attempts:
+                    raise
+                self.sleep(self._retry_delay(attempt, None))
+
+    def _read_with_retry(self, req):
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as response:
+                    return response.read()
+            except HTTPError as error:
+                retryable = error.code in RETRYABLE_HTTP_CODES
+                if not retryable or attempt >= self.max_attempts:
+                    raise
+                delay = self._retry_delay(attempt, error.headers)
+                error.close()
+                self.sleep(delay)
+            except (URLError, TimeoutError, OSError, http.client.HTTPException):
                 if attempt >= self.max_attempts:
                     raise
                 self.sleep(self._retry_delay(attempt, None))
@@ -284,8 +306,7 @@ class Fetcher:
             "Accept": "application/json",
             "User-Agent": USER_AGENT,
         })
-        with self._open_with_retry(req) as response:
-            raw = response.read().decode("utf-8", errors="replace")
+        raw = self._read_with_retry(req).decode("utf-8", errors="replace")
         return self._parse_json_text(raw, url)
 
     @staticmethod
@@ -535,7 +556,7 @@ def build_events(fetcher, bundled_raw, previous, now, *, allow_shrink=False, ena
         collected.extend(live_warnings)
         health = {"status": "ok", "source": EVENTS_URL, "fallbackUsed": False}
         return candidate, health
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
         if isinstance(error, HTTPError):
             error.close()
         detail = _format_error(error)
@@ -779,7 +800,7 @@ def build_banners(fetcher, bundled_raw, previous, now, *, allow_shrink=False, en
         validate_banners_artifact(candidate, floor=previous, allow_shrink=allow_shrink)
         health = {"status": "ok", "source": BANNERS_SOURCE, "fallbackUsed": False}
         return candidate, health
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
         if isinstance(error, HTTPError):
             error.close()
         detail = _format_error(error)
@@ -1040,7 +1061,7 @@ def build_enka(fetcher, bundled_tables, previous, now, *, allow_shrink=False, en
             check_enka_table_floor(name, normalized, bundled_tables[name], allow_shrink=allow_shrink)
             check_enka_table_floor(name, normalized, floor_table, allow_shrink=allow_shrink)
             final_tables[name] = normalized
-        except (OSError, ValueError, KeyError, TypeError) as error:
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
             if isinstance(error, HTTPError):
                 error.close()
             detail = _format_error(error)
@@ -1087,10 +1108,12 @@ def _enka_ui_url(path):
 
 
 def _apply_art_overrides(manifest, overrides):
-    if not overrides:
+    if overrides is None:
         return
     if not isinstance(overrides, dict) or "generatedAt" in overrides or "schemaVersion" in overrides:
         raise ValueError("art overrides must be a JSON object without generatedAt or schemaVersion")
+    if not overrides:
+        return
     for section, patch in overrides.items():
         if section not in ART_SECTIONS:
             raise ValueError(f"unknown art manifest section in overrides: {section!r}")
@@ -1165,6 +1188,10 @@ def validate_art_manifest(doc, *, floor=None, allow_shrink=False):
 
 
 def build_art_manifest(catalog, codex_art, enka_doc, previous, now, *, overrides=None, allow_shrink=False):
+    if not isinstance(catalog, dict):
+        raise ValueError("catalog must be a JSON object")
+    if not isinstance(codex_art, dict):
+        raise ValueError("codex art sources must be a JSON object")
     if previous is not None:
         validate_art_manifest(previous)
 
@@ -1496,7 +1523,10 @@ def _read_optional_previous(previous_dir, filename):
     path = previous_dir / filename
     if not path.is_file():
         return None
-    return read_json(path)
+    data = read_json(path)
+    if not isinstance(data, dict):
+        raise ValueError(f"previous {filename} must be a JSON object")
+    return data
 
 
 def build_all(catalog, *, output_dir, previous_dir=None, offline_fixtures=None,
@@ -1504,6 +1534,8 @@ def build_all(catalog, *, output_dir, previous_dir=None, offline_fixtures=None,
               catalog_health_path=None, bundled_events_path=BUNDLED_EVENTS,
               bundled_banners_path=BUNDLED_BANNERS, bundled_codex_art_path=BUNDLED_CODEX_ART,
               bundled_enka_dir=BUNDLED_ENKA_DIR, allow_shrink=False, now=None, fetcher=None):
+    if not isinstance(catalog, dict):
+        raise ValueError("catalog must be a JSON object")
     ref_now = now or datetime.now(UTC).replace(microsecond=0)
     http = fetcher or Fetcher(offline_fixtures)
     warnings = []
@@ -1541,7 +1573,12 @@ def build_all(catalog, *, output_dir, previous_dir=None, offline_fixtures=None,
     }
     if catalog_health_path and catalog_health_path.is_file():
         catalog_health_data = read_json(catalog_health_path)
-        for key, entry in (catalog_health_data.get("health") or {}).items():
+        if not isinstance(catalog_health_data, dict):
+            raise ValueError("catalog health report must be a JSON object")
+        health_entries = catalog_health_data.get("health")
+        if health_entries is not None and not isinstance(health_entries, dict):
+            raise ValueError("catalog health report 'health' must be an object")
+        for key, entry in (health_entries or {}).items():
             upstream_health[key] = entry
 
     status_doc = build_status(
@@ -1595,7 +1632,7 @@ def main():
             args.summary_report.parent.mkdir(parents=True, exist_ok=True)
             with args.summary_report.open("a", encoding="utf-8") as handle:
                 handle.write("\n" + summary)
-    except (OSError, ValueError, TypeError, KeyError) as error:
+    except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError) as error:
         if args.summary_report:
             args.summary_report.parent.mkdir(parents=True, exist_ok=True)
             with args.summary_report.open("a", encoding="utf-8", newline="\n") as handle:

@@ -43,7 +43,9 @@ public struct TodaySnapshot: Hashable, Codable, Sendable {
         /// Whole 24-hour periods until expiry. `InterKnotPassProjection` counts the claims left.
         public func daysLeft(at now: Date) -> Int? {
             guard case .active(let expiresAt) = self, expiresAt > now else { return nil }
-            return Int(expiresAt.timeIntervalSince(now) / 86_400)
+            let days = (expiresAt.timeIntervalSince(now) / 86_400).rounded(.towardZero)
+            guard days.isFinite else { return nil }
+            return Int(exactly: days) ?? Int.max
         }
     }
 
@@ -53,7 +55,11 @@ public struct TodaySnapshot: Hashable, Codable, Sendable {
         public let expiresAt: Date?
         /// Claim status at the time of the snapshot.
         public let claimedToday: Bool?
-        public var polychromesRemaining: Int { (daysRemaining ?? 0) * InterKnotPass.dailyPolychromes }
+        public var polychromesRemaining: Int {
+            let days = daysRemaining ?? 0
+            let (product, overflow) = days.multipliedReportingOverflow(by: InterKnotPass.dailyPolychromes)
+            return overflow ? (days >= 0 ? Int.max : Int.min) : product
+        }
     }
 
     public let uid: GameUID
