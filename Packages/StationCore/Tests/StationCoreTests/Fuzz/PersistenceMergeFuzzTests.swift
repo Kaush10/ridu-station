@@ -98,7 +98,7 @@ struct PersistenceMergeFuzzTests {
             // Pulls and pity evidence (with equal-timestamp sync collisions).
             let basePullID: UInt64 = 1_760_000_000_000_000_000 + UInt64(i * 10_000)
             var pulls: [PullRecord] = []
-            for p in 0..<(1 + rng.index(12)) {
+            for _ in 0..<(1 + rng.index(12)) {
                 let id = basePullID + UInt64(rng.index(30))
                 let rarity: Rarity = rng.index(5) == 0 ? .s : .b
                 pulls.append(StoreFixtures.pull(id, rarity == .s ? 1091 : 12001, rarity))
@@ -125,7 +125,7 @@ struct PersistenceMergeFuzzTests {
         var rng = SplitMix64(seed: 0xAE46_E001)
 
         for _ in 0..<30 {
-            let sharedTS = now.addingTimeInterval(Double(rng.index(10_000)))
+            let sharedTS = Self.now.addingTimeInterval(Double(rng.index(10_000)))
             let a = try Self.randomArchive(rng: &rng, sharedTimestamp: sharedTS)
             let b = try Self.randomArchive(rng: &rng, sharedTimestamp: sharedTS)
 
@@ -180,7 +180,7 @@ struct PersistenceMergeFuzzTests {
             let name = specialNames[rng.index(specialNames.count)]
             records.append(PullRecord(id: id, channel: SignalChannel.allCases[i % 4],
                                       itemID: 1091, name: name, kind: .agent, rarity: .s,
-                                      time: now.addingTimeInterval(Double(i * 60))))
+                                      time: Self.now.addingTimeInterval(Double(i * 60))))
         }
         archive.pulls.merge(records, for: StoreFixtures.uid)
         archive.pulls.merge(Array(records.prefix(15)), for: StoreFixtures.otherUID)
@@ -191,7 +191,7 @@ struct PersistenceMergeFuzzTests {
         let slowArchive = try StoreFiles.decoder().decode(PublicArchive.self, from: archiveBytes)
         #expect(fastArchive == archive && fastArchive == slowArchive)
 
-        let backupFile = try PublicBackupCodec.export(archive, exportedAt: now, timeZone: .gmt)
+        let backupFile = try PublicBackupCodec.export(archive, exportedAt: Self.now, timeZone: .gmt)
         #expect(backupFile.data.count >= 4096)
         let decodedBackup = try PublicBackupCodec.decode(backupFile.data)
         #expect(decodedBackup.archive == archive)
@@ -242,7 +242,7 @@ struct PersistenceMergeFuzzTests {
         let legacyV0 = TemporaryFolder()
         let sharedV0 = TemporaryFolder()
         var preWave3 = try StoreFixtures.fullArchive()
-        preWave3.endgame.recordShiyuRead([StoreFixtures.currentShiyu], for: StoreFixtures.uid, readAt: now)
+        preWave3.endgame.recordShiyuRead([StoreFixtures.currentShiyu], for: StoreFixtures.uid, readAt: Self.now)
         let encoded = try StoreFiles.encoder().encode(preWave3)
         let rawObj = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         let stripped = EndgameArchiveTests.removingFirstReads(rawObj)
@@ -269,17 +269,17 @@ struct PersistenceMergeFuzzTests {
         archA.endgame.recordShiyuRead([StoreFixtures.shiyu(62031, opens: "2026-11-27T04:00:00-05:00",
                                                            closes: "2026-12-11T03:59:59-05:00",
                                                            outcome: .cleared(rating: .a, frontier: 7, score: 18_000))],
-                                      for: StoreFixtures.uid, readAt: now)
+                                      for: StoreFixtures.uid, readAt: Self.now)
         archB.endgame.recordShiyuRead([StoreFixtures.shiyu(62031, opens: "2026-11-27T04:00:00-05:00",
                                                            closes: "2026-12-11T03:59:59-05:00",
                                                            outcome: .cleared(rating: .s, frontier: 7, score: 25_000))],
-                                      for: StoreFixtures.uid, readAt: now)
+                                      for: StoreFixtures.uid, readAt: Self.now)
         archA.roster.recordStats(HoYoLABAccountStats(activeDays: 100, agentsOwned: 20, bangboosOwned: 10,
                                                      achievements: 200, shiyuFrontiers: 7, reputation: "Lv. 55"),
-                                 for: StoreFixtures.uid, readAt: now)
+                                 for: StoreFixtures.uid, readAt: Self.now)
         archB.roster.recordStats(HoYoLABAccountStats(activeDays: 101, agentsOwned: 21, bangboosOwned: 10,
                                                      achievements: 205, shiyuFrontiers: 7, reputation: "Lv. 56"),
-                                 for: StoreFixtures.uid, readAt: now)
+                                 for: StoreFixtures.uid, readAt: Self.now)
         archA.pulls.merge([StoreFixtures.pull(1_700_000_010)], for: StoreFixtures.uid)
         archB.pulls.merge([StoreFixtures.pull(1_700_000_020)], for: StoreFixtures.uid)
         archShared.pulls.merge([StoreFixtures.pull(1_700_000_030)], for: StoreFixtures.uid)
@@ -290,8 +290,8 @@ struct PersistenceMergeFuzzTests {
         let evB = SignalSearchImporter.PityEvidence(newest: PullID(rawValue: 1_700_000_020),
                                                     sRank: PullID(rawValue: 1_700_000_020),
                                                     sRankItemID: 1021, pullsSinceS: 1)
-        archA.pulls.recordImport(for: StoreFixtures.uid, at: now, pityEvidence: [.exclusive: evA])
-        archB.pulls.recordImport(for: StoreFixtures.uid, at: now, pityEvidence: [.exclusive: evB])
+        archA.pulls.recordImport(for: StoreFixtures.uid, at: Self.now, pityEvidence: [.exclusive: evA])
+        archB.pulls.recordImport(for: StoreFixtures.uid, at: Self.now, pityEvidence: [.exclusive: evB])
 
         try await StationPublicStore(folder: legacyA.url, now: { Self.now }).update { [archA] in $0 = archA }
         try await StationPublicStore(folder: legacyB.url, now: { Self.now }).update { [archB] in $0 = archB }
@@ -392,7 +392,7 @@ struct PersistenceMergeFuzzTests {
             _ = try badPayload.backup()
         }
         let badDigest = CloudBackupRecord(
-            header: CloudBackupHeader(fileName: stored.value.header.fileName, exportedAt: now,
+            header: CloudBackupHeader(fileName: stored.value.header.fileName, exportedAt: Self.now,
                                       digest: CloudBackupDigest(rawValue: String(repeating: "0", count: 64))),
             payload: stored.value.payload
         )
@@ -450,12 +450,12 @@ struct PersistenceMergeFuzzTests {
         ))
         #expect(unauthed.selected?.linked == false)
         #expect(unauthed.checkIn == nil) // unlinked profile cannot keep check-in lamp
-        #expect(unauthed.readStatus(of: try #require(unauthed.selected)) == .estimate(lastRead: now))
+        #expect(unauthed.readStatus(of: try #require(unauthed.selected)) == .estimate(lastRead: Self.now))
 
         let pausedOther = PublicWidgetSnapshot(archive: archive, facts: PublicWidgetFacts(
             feed: nil, checkIn: nil, gate: .open, pausedUIDs: [uid]
         ))
-        #expect(pausedOther.readStatus(of: try #require(pausedOther.selected)) == .estimate(lastRead: now))
+        #expect(pausedOther.readStatus(of: try #require(pausedOther.selected)) == .estimate(lastRead: Self.now))
 
         // Corrupt widget snapshot bytes fail decode cleanly.
         let encodedWidget = try unauthed.encoded()

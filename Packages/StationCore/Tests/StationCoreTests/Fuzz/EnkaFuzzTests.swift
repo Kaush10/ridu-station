@@ -187,7 +187,7 @@ struct EnkaFuzzTests {
         #expect(showcase.builds[0].discs[0].subs.count == 4)
         #expect(showcase.builds[0].skills == [.basic: 16, .core: 6])
         #expect(showcase.builds[1].engine == nil)
-        #expect(showcase.unresolvedAgents == [1261, 1262, 1263, 1264, 1265, 1266, 1267, 99999].map(AgentID.init))
+        #expect(showcase.unresolvedAgents == [1261, 1262, 1263, 1264, 1265, 1266, 1267, 99999].map { AgentID($0) })
         #expect(showcase.player.profilePictureID == nil)
         #expect(showcase.player.namecardID == nil)
         #expect(showcase.player.mainCharacterID == 2011)
