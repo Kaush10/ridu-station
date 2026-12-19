@@ -1,8 +1,28 @@
-import Dispatch
 import Foundation
 import Synchronization
 import Testing
 @testable import StationCore
+
+private final class EnkaBlockingGate: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var opened = false
+
+    func open() {
+        condition.lock()
+        opened = true
+        condition.broadcast()
+        condition.unlock()
+    }
+
+    func wait(timeoutSeconds: TimeInterval = 5) {
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        condition.lock()
+        while !opened {
+            if !condition.wait(until: deadline) { break }
+        }
+        condition.unlock()
+    }
+}
 
 private final class EnkaAsyncSignal: Sendable {
     private struct State: Sendable {
@@ -419,13 +439,13 @@ struct EnkaZZZClientTests {
     @Test func coalescesConcurrentRequestsForSameUIDIntoASingleNetworkFetch() async throws {
         let data = try Fixture.data("Enka/showcase-oracle.json")
         let entered = EnkaAsyncSignal()
-        let release = DispatchSemaphore(value: 0)
+        let release = EnkaBlockingGate()
         let server = StubServer { _ in
             entered.signal()
-            _ = release.wait(timeout: .now() + .seconds(5))
+            release.wait()
             return .json(200, data)
         }
-        defer { release.signal() }
+        defer { release.open() }
 
         let client = EnkaZZZClient(session: server.session, tables: .bundled, now: { EnkaTestClock.start },
                                    retryPolicy: .none)
@@ -438,7 +458,7 @@ struct EnkaZZZClientTests {
             await Task.yield()
         }
 
-        release.signal()
+        release.open()
         let first = try await firstTask.value
         let second = try await secondTask.value
         #expect(first == second)
@@ -449,13 +469,13 @@ struct EnkaZZZClientTests {
     @Test func coalescesConcurrentRequestsForSameUIDAndIsolatesCallerCancellation() async throws {
         let data = try Fixture.data("Enka/showcase-oracle.json")
         let entered = EnkaAsyncSignal()
-        let release = DispatchSemaphore(value: 0)
+        let release = EnkaBlockingGate()
         let server = StubServer { _ in
             entered.signal()
-            _ = release.wait(timeout: .now() + .seconds(5))
+            release.wait()
             return .json(200, data)
         }
-        defer { release.signal() }
+        defer { release.open() }
 
         let client = EnkaZZZClient(session: server.session, tables: .bundled, now: { EnkaTestClock.start },
                                    retryPolicy: .none)
@@ -475,7 +495,7 @@ struct EnkaZZZClientTests {
         }
         #expect(await client.inFlightWaiterCount(for: EnkaFixtures.uid) == 1)
 
-        release.signal()
+        release.open()
         let showcase = try await secondTask.value
         #expect(showcase.player.nickname == "Proxy")
         #expect(server.requests.count == 1)
@@ -484,7 +504,7 @@ struct EnkaZZZClientTests {
     @Test func cancellingAllCoalescedWaitersCancelsInFlightFetchAndAllowsFreshRetry() async throws {
         let data = try Fixture.data("Enka/showcase-oracle.json")
         let entered = EnkaAsyncSignal()
-        let release = DispatchSemaphore(value: 0)
+        let release = EnkaBlockingGate()
         let requestNumber = Mutex(0)
         let server = StubServer { _ in
             let current = requestNumber.withLock { value -> Int in
@@ -493,11 +513,11 @@ struct EnkaZZZClientTests {
             }
             if current == 1 {
                 entered.signal()
-                _ = release.wait(timeout: .now() + .seconds(5))
+                release.wait()
             }
             return .json(200, data)
         }
-        defer { release.signal() }
+        defer { release.open() }
 
         let client = EnkaZZZClient(session: server.session, tables: .bundled, now: { EnkaTestClock.start },
                                    retryPolicy: .none)
@@ -509,7 +529,7 @@ struct EnkaZZZClientTests {
         await #expect(throws: EnkaError.network(.cancelled)) {
             _ = try await cancelledTask.value
         }
-        release.signal()
+        release.open()
 
         let recovered = try await client.showcase(uid: EnkaFixtures.uid)
         #expect(recovered.player.nickname == "Proxy")
