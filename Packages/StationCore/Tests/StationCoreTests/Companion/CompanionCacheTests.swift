@@ -153,15 +153,15 @@ struct CompanionCacheTests {
         clock.withLock { $0 = $0.addingTimeInterval(120) }
 
         let gate = RefreshGate()
-        let loadCount = Mutex(0)
-        let refreshObservedCancellation = Mutex(false)
+        let loadCount = TestCounter()
+        let refreshObservedCancellation = TestCounter()
 
         let foreground = Task {
             try await cache.value(for: "entry", staleWhileRevalidate: false) {
-                loadCount.withLock { $0 += 1 }
+                loadCount.increment()
                 await gate.wait()
                 if Task.isCancelled {
-                    refreshObservedCancellation.withLock { $0 = true }
+                    refreshObservedCancellation.increment()
                     throw CancellationError()
                 }
                 return "v2"
@@ -175,7 +175,7 @@ struct CompanionCacheTests {
 
         // Attach a stale-while-revalidate caller to the same in-flight refresh.
         let stale = try await cache.value(for: "entry", staleWhileRevalidate: true) {
-            loadCount.withLock { $0 += 1 }
+            loadCount.increment()
             return "unexpected-second-load"
         }
         #expect(stale == "v1")
@@ -195,8 +195,8 @@ struct CompanionCacheTests {
 
         let refreshed = try await cache.value(for: "entry", staleWhileRevalidate: false) { "unexpected-fourth-load" }
         #expect(refreshed == "v2")
-        #expect(loadCount.withLock { $0 } == 1)
-        #expect(!refreshObservedCancellation.withLock { $0 })
+        #expect(loadCount.value == 1)
+        #expect(refreshObservedCancellation.value == 0)
     }
 
     @Test func cancellingOneOfTwoForegroundWaitersKeepsRefreshAliveForRemainingWaiter() async throws {
@@ -205,11 +205,11 @@ struct CompanionCacheTests {
         let cache = CompanionCache<String>(directory: directory, namespace: "two-waiters", freshFor: 3_600,
                                            now: { Date(timeIntervalSince1970: 1_800_000_000) })
         let gate = RefreshGate()
-        let loads = Mutex(0)
+        let loads = TestCounter()
 
         let first = Task {
             try await cache.value(for: "key") {
-                loads.withLock { $0 += 1 }
+                loads.increment()
                 await gate.wait()
                 return "shared-value"
             }
@@ -219,7 +219,7 @@ struct CompanionCacheTests {
         }
         let second = Task {
             try await cache.value(for: "key") {
-                loads.withLock { $0 += 1 }
+                loads.increment()
                 return "duplicate"
             }
         }
@@ -232,11 +232,23 @@ struct CompanionCacheTests {
 
         gate.release()
         #expect(try await second.value == "shared-value")
-        #expect(loads.withLock { $0 } == 1)
+        #expect(loads.value == 1)
     }
 
     private func tempDirectory() -> URL {
         FileManager.default.temporaryDirectory.appending(path: "companion-cache-\(UUID())", directoryHint: .isDirectory)
+    }
+}
+
+private final class TestCounter: Sendable {
+    private let count = Mutex(0)
+
+    func increment() {
+        count.withLock { $0 += 1 }
+    }
+
+    var value: Int {
+        count.withLock { $0 }
     }
 }
 
