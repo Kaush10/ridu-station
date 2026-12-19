@@ -1,6 +1,9 @@
 import Foundation
 
 public struct BackupBatteryEstimate: Hashable, Sendable {
+    /// Maximum backup battery reserve stored in-game once the primary tank is full.
+    public static let maxGained = 2_400
+
     public let gainedSinceCap: Int
     public var rateSeconds: Int { Self.interval }
     public var isEstimated: Bool { true }
@@ -61,6 +64,9 @@ public struct BatteryReading: Hashable, Codable, Sendable {
     public func backupEstimate(at now: Date) -> BackupBatteryEstimate? {
         guard let observedFullAt, now >= observedFullAt else { return nil }
         let ticks = now.timeIntervalSince(observedFullAt) / Double(BackupBatteryEstimate.interval)
+        if ticks >= Double(BackupBatteryEstimate.maxGained) {
+            return BackupBatteryEstimate(gainedSinceCap: BackupBatteryEstimate.maxGained)
+        }
         return Int(exactly: ticks.rounded(.down)).map(BackupBatteryEstimate.init(gainedSinceCap:))
     }
 

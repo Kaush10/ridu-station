@@ -24,6 +24,21 @@ enum BannerFixtures {
         banner("Burning Night Into Day", .exclusive, featuring: "Sunbringer", phase: 2),
         banner("Radiant Timbre", .exclusive, featuring: "Robin", phase: 2),
     ]
+
+    static let version35 = [
+        SignalBanner(
+            id: "Next Patch Phase 1/1", name: "Next Patch Phase 1", channel: .exclusive, featuredS: ["Hoshimi Miyabi"],
+            featuredA: [], version: "3.5", phase: 1,
+            window: EventWindow(start: .instant(at("2027-01-08T19:00:00+08:00")),
+                                end: .serverLocal(EventTime.WallClock("2027-01-29T11:59:59")!))!
+        ),
+        SignalBanner(
+            id: "Next Patch Phase 2/2", name: "Next Patch Phase 2", channel: .exclusive, featuredS: ["Lighter"],
+            featuredA: [], version: "3.5", phase: 2,
+            window: EventWindow(start: .serverLocal(EventTime.WallClock("2027-01-29T12:00:00")!),
+                                end: .serverLocal(EventTime.WallClock("2027-02-19T02:59:59")!))!
+        ),
+    ]
 }
 
 struct SignalBannerScheduleTests {
@@ -63,5 +78,34 @@ struct SignalBannerScheduleTests {
         #expect(later.next == nil)
         #expect(later.versionEnds == nil)
         #expect(SignalBannerSchedule([], region: .america, at: now).versionEnds == nil)
+    }
+
+    @Test func versionEndsFollowsOnlyTheActiveVersionAndDoesNotJumpAcrossMaintenanceGaps() throws {
+        let twoVersions = BannerFixtures.version34 + BannerFixtures.version35
+
+        let beforeFirst = SignalBannerSchedule(twoVersions, region: .america,
+                                               at: BannerFixtures.at("2026-12-01T12:00:00-05:00"))
+        #expect(beforeFirst.current == nil)
+        #expect(beforeFirst.next?.version == "3.4")
+        #expect(beforeFirst.versionEnds == nil)
+
+        let activePhaseTwo = SignalBannerSchedule(twoVersions, region: .america,
+                                                  at: BannerFixtures.at("2026-12-20T12:00:00-05:00"))
+        #expect(activePhaseTwo.current?.version == "3.4")
+        #expect(activePhaseTwo.current?.number == 2)
+        #expect(activePhaseTwo.next?.version == "3.5")
+        #expect(activePhaseTwo.versionEnds == BannerFixtures.at("2027-01-08T02:59:59-05:00"))
+
+        let maintenanceGap = SignalBannerSchedule(twoVersions, region: .america,
+                                                  at: BannerFixtures.at("2027-01-08T04:00:00-05:00"))
+        #expect(maintenanceGap.current == nil)
+        let upcoming = try #require(maintenanceGap.next)
+        #expect((upcoming.version, upcoming.number) == ("3.5", 1))
+        #expect(maintenanceGap.versionEnds == nil)
+
+        let nextPatchActive = SignalBannerSchedule(twoVersions, region: .america,
+                                                   at: BannerFixtures.at("2027-01-08T06:00:00-05:00"))
+        #expect(nextPatchActive.current?.version == "3.5")
+        #expect(nextPatchActive.versionEnds == BannerFixtures.at("2027-02-19T02:59:59-05:00"))
     }
 }
