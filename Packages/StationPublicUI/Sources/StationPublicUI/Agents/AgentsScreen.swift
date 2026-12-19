@@ -226,7 +226,7 @@ struct AgentsScreen: View {
         // Finish the CRT beam and pull the tab inside the bezel before moving the roster.
         withAnimation(TodayMotion.pace(PublicMotion.todayScreenOut)) { tucked = true }
         Task {
-            try await TodayMotion.sleep(0.15)
+            guard (try? await TodayMotion.sleep(0.15)) != nil else { return }
             collapsed = true
         }
     }

@@ -15,7 +15,8 @@ public enum PolychromeLedger: Hashable, Codable, Sendable {
         }
 
         init?(wireValue: String) {
-            guard wireValue.count == 6, let year = Int(wireValue.prefix(4)), let month = Int(wireValue.suffix(2)) else {
+            guard wireValue.count == 6, wireValue.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  let year = Int(wireValue.prefix(4)), let month = Int(wireValue.suffix(2)) else {
                 return nil
             }
             self.init(year: year, month: month)

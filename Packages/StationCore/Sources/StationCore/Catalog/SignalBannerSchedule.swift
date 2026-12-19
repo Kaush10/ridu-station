@@ -14,6 +14,7 @@ public struct SignalBannerSchedule: Hashable, Sendable {
     public let current: Phase?
     public let next: Phase?
     /// When the last banner of the current version ends: the next patch.
+    /// `nil` when no phase is active (for example, during inter-patch maintenance gaps or before the first phase).
     public let versionEnds: Date?
 
     public init(_ banners: [SignalBanner], region: ServerRegion, at now: Date) {
@@ -24,8 +25,9 @@ public struct SignalBannerSchedule: Hashable, Sendable {
             .sorted { $0.interval.start < $1.interval.start }
         current = phases.last { $0.interval.start <= now && now < $0.interval.end }
         next = phases.first { $0.interval.start > now }
-        let version = current?.version ?? next?.version
-        versionEnds = phases.filter { $0.version == version }.map(\.interval.end).max()
+        versionEnds = current.flatMap { active in
+            phases.filter { $0.version == active.version }.map(\.interval.end).max()
+        }
     }
 
     /// The banner that features `target`: one on now, else the soonest to start.

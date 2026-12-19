@@ -62,28 +62,34 @@ public struct StatCalculator: Sendable {
         if let engine {
             guard let engineStats = tables.engineStats(engine) else { throw .engine(engine.id) }
             for stat in engineStats {
-                props[stat.id, default: 0] += stat.value
+                props[stat.id] = Self.saturatingAdd(props[stat.id, default: 0], stat.value)
             }
         }
         for disc in discs {
             for amount in [disc.main] + disc.subs.map(\.amount) {
-                props[amount.stat.discPropertyID, default: 0] += amount.stat.raw(amount.value)
+                props[amount.stat.discPropertyID] = Self.saturatingAdd(
+                    props[amount.stat.discPropertyID, default: 0],
+                    amount.stat.raw(amount.value)
+                )
             }
         }
         for (setID, pieces) in Dictionary(grouping: discs, by: \.setID) where pieces.count >= 2 {
             guard let set = tables.discSets[setID] else { throw .discSet(setID) }
             for bonus in set.bonus {
-                props[bonus.id, default: 0] += bonus.value
+                props[bonus.id] = Self.saturatingAdd(props[bonus.id, default: 0], bonus.value)
             }
         }
 
         var raw = Dictionary(Self.totals.map { ($0.stat, Self.total($0, props)) }, uniquingKeysWith: { _, latest in latest })
         if agentID == Self.benBigger {
-            raw[.atk, default: 0] += raw[.def, default: 0] * Self.benDEFToATKPercent[progression.coreEnhancement] / 100
+            let bonus = Self.saturatingMul(raw[.def, default: 0], Self.benDEFToATKPercent[progression.coreEnhancement]) / 100
+            raw[.atk] = Self.saturatingAdd(raw[.atk, default: 0], bonus)
         }
         var shown = Self.alwaysShown.union(agent.damageStats)
         if agent.specialty == .rupture {
-            raw[.sheerForce, default: 0] += raw[.atk, default: 0] * 3 / 10 + raw[.hp, default: 0] / 10
+            let fromATK = Self.saturatingMul(raw[.atk, default: 0], 3) / 10
+            let fromHP = raw[.hp, default: 0] / 10
+            raw[.sheerForce] = Self.saturatingAdd(raw[.sheerForce, default: 0], Self.saturatingAdd(fromATK, fromHP))
             shown.insert(.sheerForce)
         }
         return raw.reduce(into: StatSheet()) { sheet, entry in
@@ -97,20 +103,43 @@ public struct StatCalculator: Sendable {
         let promotion = agent.promotionProps[progression.promotion - 1]
         var props: [Int: Int] = [:]
         for (id, base) in agent.baseProps {
-            let grown = (base * 10_000 + agent.growthProps[id, default: 0] * (progression.level - 1)) / 10_000
-            props[id] = grown + promotion[id, default: 0]
+            let baseScaled = saturatingMul(base, 10_000)
+            let growth = saturatingMul(agent.growthProps[id, default: 0], progression.level - 1)
+            let grown = saturatingAdd(baseScaled, growth) / 10_000
+            props[id] = saturatingAdd(grown, promotion[id, default: 0])
         }
         for (id, value) in agent.coreProps[progression.coreEnhancement] {
-            props[id, default: 0] += value
+            props[id] = saturatingAdd(props[id, default: 0], value)
         }
         return props
     }
 
     private static func total(_ total: Total, _ props: [Int: Int]) -> Int {
-        let scaled = props[total.family * 100 + 1, default: 0] * (10_000 + props[total.family * 100 + 2, default: 0])
-        // In-game panels (HoYoLAB reads, Enka's own calculator) round HP up and every other stat down.
-        let rounded = total.stat == .hp ? (scaled + 9_999) / 10_000 : scaled / 10_000
-        return rounded + props[total.family * 100 + 3, default: 0]
+        let base = props[total.family * 100 + 1, default: 0]
+        let factor = saturatingAdd(10_000, props[total.family * 100 + 2, default: 0])
+        let (scaled, overflow) = base.multipliedReportingOverflow(by: factor)
+        let rounded: Int
+        if !overflow {
+            // In-game panels (HoYoLAB reads, Enka's own calculator) round HP up and every other stat down.
+            rounded = total.stat == .hp ? saturatingAdd(scaled, 9_999) / 10_000 : scaled / 10_000
+        } else {
+            let (q, r) = base.quotientAndRemainder(dividingBy: 10_000)
+            let whole = saturatingMul(q, factor)
+            let rem = saturatingMul(r, factor)
+            let remDiv = total.stat == .hp ? saturatingAdd(rem, 9_999) / 10_000 : rem / 10_000
+            rounded = saturatingAdd(whole, remDiv)
+        }
+        return saturatingAdd(rounded, props[total.family * 100 + 3, default: 0])
+    }
+
+    private static func saturatingAdd(_ lhs: Int, _ rhs: Int) -> Int {
+        let (sum, overflow) = lhs.addingReportingOverflow(rhs)
+        return overflow ? (rhs >= 0 ? .max : .min) : sum
+    }
+
+    private static func saturatingMul(_ lhs: Int, _ rhs: Int) -> Int {
+        let (product, overflow) = lhs.multipliedReportingOverflow(by: rhs)
+        return overflow ? ((lhs < 0) == (rhs < 0) ? .max : .min) : product
     }
 }
 
@@ -118,6 +147,10 @@ private extension StatKind {
     var discPropertyID: Int { propertyIDs[propertyIDs.count - 1] }
 
     func raw(_ value: Double) -> Int {
-        Int((isPercent || self == .energyRegen ? value * 100 : value).rounded())
+        guard value.isFinite else { return 0 }
+        let scaled = (isPercent || self == .energyRegen ? value * 100 : value).rounded()
+        guard scaled.isFinite else { return 0 }
+        if let exact = Int(exactly: scaled) { return exact }
+        return scaled > 0 ? .max : .min
     }
 }

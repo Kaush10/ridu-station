@@ -85,9 +85,11 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
         }
         for (uid, date) in other.syncDates ?? [:] {
             let previous = merged.lastSyncedAt(for: uid)
-            if let evidence = other.pityEvidence?[uid], previous.map({ $0 <= date }) != false {
+            let isNewer = previous.map { date > $0 } ?? true
+            let fillsTieEvidence = previous == date && (merged.pityEvidence?[uid]?.isEmpty ?? true)
+            if let evidence = other.pityEvidence?[uid], isNewer || (fillsTieEvidence && !evidence.isEmpty) {
                 merged.recordImport(for: uid, at: date, pityEvidence: evidence)
-            } else {
+            } else if isNewer {
                 merged.recordSync(for: uid, at: date)
             }
         }
