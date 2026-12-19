@@ -60,6 +60,9 @@ struct PublicBoundaryTests {
         Probe(rule: "paid UI compile branch", file: "Probe.swift",
               bad: "#if RIDU_PAID_PASS && PRIVATE\n#endif", caught: ["Probe.swift:1 compiles on PRIVATE"],
               legal: "#if RIDU_PAID_PASS && os(iOS)\n#endif"),
+        Probe(rule: "local icons compile branch", file: "Probe.swift",
+              bad: "#if RIDU_LOCAL_ICONS && PRIVATE\n#endif", caught: ["Probe.swift:1 compiles on PRIVATE"],
+              legal: "#if RIDU_PAID_PASS && !RIDU_LOCAL_ICONS && os(iOS)\n#endif"),
     ]
 
     @Test(arguments: probes) func eachRuleCatchesTheBadCaseAndPassesTheLegalOne(_ probe: Probe) {
