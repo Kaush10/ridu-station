@@ -1,7 +1,42 @@
+import Dispatch
 import Foundation
 import Synchronization
 import Testing
 @testable import StationCore
+
+private final class EnkaAsyncSignal: Sendable {
+    private struct State: Sendable {
+        var signaled = false
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let state = Mutex(State())
+
+    func signal() {
+        let waiters = state.withLock { current -> [CheckedContinuation<Void, Never>] in
+            current.signaled = true
+            let pending = current.waiters
+            current.waiters.removeAll()
+            return pending
+        }
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let alreadySignaled = state.withLock { current -> Bool in
+                if current.signaled { return true }
+                current.waiters.append(continuation)
+                return false
+            }
+            if alreadySignaled {
+                continuation.resume()
+            }
+        }
+    }
+}
 
 struct EnkaZZZClientTests {
     @Test func requestsTheShowcaseWithAGenericUserAgentAndNoCredentials() async throws {
@@ -327,5 +362,158 @@ struct EnkaZZZClientTests {
         #expect(miyabi.discs.allSatisfy { $0.setID != 31000 })
         #expect(miyabi.stats.values.allSatisfy { $0.isFinite })
         #expect(showcase.builds.count == 6)
+    }
+
+    @Test func clockSetBackInvalidatesCachedShowcaseAndRefetches() async throws {
+        let server = try EnkaFixtures.server(serving: "showcase-oracle.json")
+        let clock = EnkaTestClock()
+        let client = EnkaZZZClient(session: server.session, tables: .bundled, now: { clock.now })
+
+        let first = try await client.showcase(uid: EnkaFixtures.uid)
+        #expect(server.requests.count == 1)
+        #expect(first.refreshesAt == EnkaTestClock.start.addingTimeInterval(60))
+
+        // Stepping the wall clock backward before fetchedAt must invalidate the cached entry instead of pinning it.
+        clock.advance(seconds: -3600)
+        let refetched = try await client.showcase(uid: EnkaFixtures.uid)
+        #expect(server.requests.count == 2)
+        #expect(refetched.refreshesAt == EnkaTestClock.start.addingTimeInterval(-3540))
+
+        // Normal forward progress inside the new TTL serves from cache.
+        clock.advance(seconds: 30)
+        _ = try await client.showcase(uid: EnkaFixtures.uid)
+        #expect(server.requests.count == 2)
+    }
+
+    @Test func cacheBoundsEntriesWithLRUEviction() async throws {
+        let server = try EnkaFixtures.server(serving: "showcase-oracle.json")
+        let client = EnkaZZZClient(session: server.session, tables: .bundled, now: { EnkaTestClock.start })
+
+        let capacity = EnkaZZZClient.maxCacheEntries
+        let uids = try (1...(capacity + 1)).map { index in
+            try #require(GameUID(rawValue: String(1_000_000_000 + index)))
+        }
+
+        for uid in uids.prefix(capacity) {
+            _ = try await client.showcase(uid: uid)
+        }
+        #expect(await client.cachedCount == capacity)
+        #expect(server.requests.count == capacity)
+
+        // Touch the first UID so the second UID becomes the least recently used entry.
+        _ = try await client.showcase(uid: uids[0])
+        #expect(server.requests.count == capacity)
+
+        // Inserting one more UID evicts the LRU entry (uids[1]), keeping uids[0].
+        _ = try await client.showcase(uid: uids[capacity])
+        #expect(await client.cachedCount == capacity)
+        #expect(server.requests.count == capacity + 1)
+
+        _ = try await client.showcase(uid: uids[0])
+        #expect(server.requests.count == capacity + 1)
+
+        _ = try await client.showcase(uid: uids[1])
+        #expect(server.requests.count == capacity + 2)
+    }
+
+    @Test func coalescesConcurrentRequestsForSameUIDIntoASingleNetworkFetch() async throws {
+        let data = try Fixture.data("Enka/showcase-oracle.json")
+        let entered = EnkaAsyncSignal()
+        let release = DispatchSemaphore(value: 0)
+        let server = StubServer { _ in
+            entered.signal()
+            _ = release.wait(timeout: .now() + .seconds(5))
+            return .json(200, data)
+        }
+        defer { release.signal() }
+
+        let client = EnkaZZZClient(session: server.session, tables: .bundled, now: { EnkaTestClock.start },
+                                   retryPolicy: .none)
+
+        let firstTask = Task { try await client.showcase(uid: EnkaFixtures.uid) }
+        await entered.wait()
+
+        let secondTask = Task { try await client.showcase(uid: EnkaFixtures.uid) }
+        while await client.inFlightWaiterCount(for: EnkaFixtures.uid) < 2 {
+            await Task.yield()
+        }
+
+        release.signal()
+        let first = try await firstTask.value
+        let second = try await secondTask.value
+        #expect(first == second)
+        #expect(first.player.nickname == "Proxy")
+        #expect(server.requests.count == 1)
+    }
+
+    @Test func coalescesConcurrentRequestsForSameUIDAndIsolatesCallerCancellation() async throws {
+        let data = try Fixture.data("Enka/showcase-oracle.json")
+        let entered = EnkaAsyncSignal()
+        let release = DispatchSemaphore(value: 0)
+        let server = StubServer { _ in
+            entered.signal()
+            _ = release.wait(timeout: .now() + .seconds(5))
+            return .json(200, data)
+        }
+        defer { release.signal() }
+
+        let client = EnkaZZZClient(session: server.session, tables: .bundled, now: { EnkaTestClock.start },
+                                   retryPolicy: .none)
+
+        let firstTask = Task { try await client.showcase(uid: EnkaFixtures.uid) }
+        await entered.wait()
+
+        let secondTask = Task { try await client.showcase(uid: EnkaFixtures.uid) }
+        while await client.inFlightWaiterCount(for: EnkaFixtures.uid) < 2 {
+            await Task.yield()
+        }
+
+        // Cancelling the first caller fails it promptly without cancelling the shared fetch for the second caller.
+        firstTask.cancel()
+        await #expect(throws: EnkaError.network(.cancelled)) {
+            _ = try await firstTask.value
+        }
+        #expect(await client.inFlightWaiterCount(for: EnkaFixtures.uid) == 1)
+
+        release.signal()
+        let showcase = try await secondTask.value
+        #expect(showcase.player.nickname == "Proxy")
+        #expect(server.requests.count == 1)
+    }
+
+    @Test func cancellingAllCoalescedWaitersCancelsInFlightFetchAndAllowsFreshRetry() async throws {
+        let data = try Fixture.data("Enka/showcase-oracle.json")
+        let entered = EnkaAsyncSignal()
+        let release = DispatchSemaphore(value: 0)
+        let requestNumber = Mutex(0)
+        let server = StubServer { _ in
+            let current = requestNumber.withLock { value -> Int in
+                value += 1
+                return value
+            }
+            if current == 1 {
+                entered.signal()
+                _ = release.wait(timeout: .now() + .seconds(5))
+            }
+            return .json(200, data)
+        }
+        defer { release.signal() }
+
+        let client = EnkaZZZClient(session: server.session, tables: .bundled, now: { EnkaTestClock.start },
+                                   retryPolicy: .none)
+
+        let cancelledTask = Task { try await client.showcase(uid: EnkaFixtures.uid) }
+        await entered.wait()
+        cancelledTask.cancel()
+
+        await #expect(throws: EnkaError.network(.cancelled)) {
+            _ = try await cancelledTask.value
+        }
+        release.signal()
+
+        let recovered = try await client.showcase(uid: EnkaFixtures.uid)
+        #expect(recovered.player.nickname == "Proxy")
+        #expect(server.requests.count == 2)
+        #expect(await client.cachedCount == 1)
     }
 }

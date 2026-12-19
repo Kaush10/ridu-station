@@ -45,8 +45,11 @@ extension EnkaTables {
     private static let metadataFileName = ".meta.plist"
 
     public static let bundled: EnkaTables = {
+        guard let resourceURL = Bundle.module.resourceURL else {
+            preconditionFailure("Missing bundled resource directory for Enka tables")
+        }
         do throws(EnkaTablesUnreadable) {
-            return try EnkaTables(directory: Bundle.module.resourceURL!.appending(path: "Bundled/Enka"))
+            return try EnkaTables(directory: resourceURL.appending(path: "Bundled/Enka"))
         } catch {
             preconditionFailure("Bundled Enka table \(error.file.fileName) does not parse")
         }
@@ -142,12 +145,19 @@ extension EnkaTables {
 
     static func parseOTABundle(_ data: Data) -> (files: [EnkaTableFile: Data], generatedAt: Date?)? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        if let version = object["schemaVersion"] as? Int, version != Self.schemaVersion {
-            return nil
+        if let rawVersion = object["schemaVersion"] {
+            guard let number = rawVersion as? NSNumber,
+                  CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  !CFNumberIsFloatType(number),
+                  let version = Int(exactly: number),
+                  version == Self.schemaVersion
+            else { return nil }
         }
         let generatedAt: Date?
-        if let rawDate = object["generatedAt"] as? String {
-            guard let parsed = ISO8601DateFormatter().date(from: rawDate) else { return nil }
+        if let rawGeneratedAt = object["generatedAt"], !(rawGeneratedAt is NSNull) {
+            guard let rawDate = rawGeneratedAt as? String,
+                  let parsed = parseISO8601(rawDate)
+            else { return nil }
             generatedAt = parsed
         } else {
             generatedAt = nil
@@ -167,6 +177,13 @@ extension EnkaTables {
             }
         }
         return (files, generatedAt)
+    }
+
+    private static func parseISO8601(_ value: String) -> Date? {
+        if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value) {
+            return date
+        }
+        return try? Date.ISO8601FormatStyle().parse(value)
     }
 
     private static func downloadDirect(

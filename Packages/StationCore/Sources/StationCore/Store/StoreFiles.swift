@@ -30,6 +30,7 @@ enum StoreFiles {
     }
 
     static let maxQuarantineBackups = 2
+    static let maxQuarantineCollision = 10_000
 
     static func write(_ data: Data, to url: URL, excludeFromBackup: Bool = false) throws(StoreFileError) {
         if !excludeFromBackup {
@@ -159,35 +160,45 @@ enum StoreFiles {
         let stem = url.deletingPathExtension().lastPathComponent
         let suffixExt = ext.isEmpty ? "" : ".\(ext)"
         let prefix = "\(stem).corrupt-"
-        let stamp = Int(now.timeIntervalSince1970)
+        let stamp = clampedEpochSeconds(now)
         let existing = try contents(of: folder)
         let taken = Set(existing.map(\.lastPathComponent))
         var maxCollision: Int?
+        var hasFallbackCollision = false
         for fileName in taken {
             guard let parsed = parseQuarantineStamp(fileName, prefix: prefix, suffixExt: suffixExt),
                   parsed.stamp == stamp else { continue }
-            maxCollision = max(maxCollision ?? parsed.collision, parsed.collision)
+            if let collision = parsed.collision {
+                maxCollision = max(maxCollision ?? collision, collision)
+            } else {
+                hasFallbackCollision = true
+            }
         }
-        var collision = maxCollision.map { $0 + 1 } ?? 0
-        var name = collision == 0 ? "\(prefix)\(stamp)\(suffixExt)" : "\(prefix)\(stamp)-\(collision)\(suffixExt)"
-        while taken.contains(name) {
-            collision += 1
-            name = "\(prefix)\(stamp)-\(collision)\(suffixExt)"
-        }
+        let name = nextQuarantineFileName(prefix: prefix, stamp: stamp, suffixExt: suffixExt,
+                                          maxCollision: maxCollision, hasFallbackCollision: hasFallbackCollision,
+                                          taken: taken)
         let aside = folder.appending(path: name)
         try move(url, to: aside)
         setExcludedFromBackup(true, at: aside)
 
         let limit = max(1, maxBackups)
         let quarantined = (try? contents(of: folder)) ?? []
-        let ranked = quarantined.compactMap { file -> (url: URL, stamp: Int, collision: Int)? in
+        let ranked = quarantined.compactMap { file -> (url: URL, parsed: QuarantineStamp)? in
             guard let parsed = parseQuarantineStamp(file.lastPathComponent, prefix: prefix, suffixExt: suffixExt) else {
                 return nil
             }
-            return (file, parsed.stamp, parsed.collision)
+            return (file, parsed)
         }.sorted { lhs, rhs in
-            if lhs.stamp != rhs.stamp { return lhs.stamp > rhs.stamp }
-            if lhs.collision != rhs.collision { return lhs.collision > rhs.collision }
+            if lhs.parsed.stamp != rhs.parsed.stamp { return lhs.parsed.stamp > rhs.parsed.stamp }
+            switch (lhs.parsed.collision, rhs.parsed.collision) {
+            case let (left?, right?) where left != right: return left > right
+            case (nil, _?): return true
+            case (_?, nil): return false
+            default: break
+            }
+            let leftIsAside = lhs.url.lastPathComponent == name
+            let rightIsAside = rhs.url.lastPathComponent == name
+            if leftIsAside != rightIsAside { return leftIsAside }
             return lhs.url.lastPathComponent > rhs.url.lastPathComponent
         }
         for stale in ranked.dropFirst(limit) {
@@ -196,20 +207,81 @@ enum StoreFiles {
         return aside
     }
 
+    private struct QuarantineStamp {
+        let stamp: Int
+        /// Numeric collision index (`0` for the unsuffixed file), or `nil` for a UUID-suffixed fallback.
+        let collision: Int?
+    }
+
+    private static func clampedEpochSeconds(_ date: Date) -> Int {
+        let raw = date.timeIntervalSince1970
+        guard raw.isFinite else { return raw.isNaN ? 0 : (raw > 0 ? Int.max : 0) }
+        if raw <= 0 { return 0 }
+        if raw >= Double(Int.max) { return Int.max }
+        return Int(raw)
+    }
+
+    private static func nextQuarantineFileName(prefix: String, stamp: Int, suffixExt: String,
+                                               maxCollision: Int?, hasFallbackCollision: Bool,
+                                               taken: Set<String>) -> String {
+        if !hasFallbackCollision {
+            let startCollision: Int?
+            if let maxCollision {
+                let (next, overflow) = maxCollision.addingReportingOverflow(1)
+                startCollision = (!overflow && next <= maxQuarantineCollision) ? next : nil
+            } else {
+                startCollision = 0
+            }
+            if var collision = startCollision {
+                var candidate = collision == 0
+                    ? "\(prefix)\(stamp)\(suffixExt)"
+                    : "\(prefix)\(stamp)-\(collision)\(suffixExt)"
+                while taken.contains(candidate) {
+                    let (next, overflow) = collision.addingReportingOverflow(1)
+                    if overflow || next > maxQuarantineCollision {
+                        return uniqueFallbackQuarantineFileName(prefix: prefix, stamp: stamp, suffixExt: suffixExt,
+                                                                taken: taken)
+                    }
+                    collision = next
+                    candidate = "\(prefix)\(stamp)-\(collision)\(suffixExt)"
+                }
+                return candidate
+            }
+        }
+        return uniqueFallbackQuarantineFileName(prefix: prefix, stamp: stamp, suffixExt: suffixExt, taken: taken)
+    }
+
+    private static func uniqueFallbackQuarantineFileName(prefix: String, stamp: Int, suffixExt: String,
+                                                         taken: Set<String>) -> String {
+        var candidate = "\(prefix)\(stamp)-\(UUID().uuidString)\(suffixExt)"
+        while taken.contains(candidate) {
+            candidate = "\(prefix)\(stamp)-\(UUID().uuidString)\(suffixExt)"
+        }
+        return candidate
+    }
+
     private static func parseQuarantineStamp(_ fileName: String, prefix: String,
-                                             suffixExt: String) -> (stamp: Int, collision: Int)? {
-        guard fileName.hasPrefix(prefix), fileName.hasSuffix(suffixExt) else { return nil }
+                                             suffixExt: String) -> QuarantineStamp? {
+        guard fileName.hasPrefix(prefix), fileName.hasSuffix(suffixExt),
+              fileName.count >= prefix.count + suffixExt.count else { return nil }
         let middle = fileName.dropFirst(prefix.count).dropLast(suffixExt.count)
         let parts = middle.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
-        guard let parsedStamp = parts.first.flatMap({ Int($0) }) else { return nil }
-        let parsedCollision: Int
-        if parts.count == 2 {
-            guard let parsed = Int(parts[1]) else { return nil }
-            parsedCollision = parsed
-        } else {
-            parsedCollision = 0
+        guard let rawStamp = parts.first,
+              !rawStamp.isEmpty,
+              rawStamp.allSatisfy({ $0.isASCII && $0.isNumber }),
+              let parsedStamp = Int(rawStamp)
+        else { return nil }
+        if parts.count == 1 {
+            return QuarantineStamp(stamp: parsedStamp, collision: 0)
         }
-        return (parsedStamp, parsedCollision)
+        let tail = parts[1]
+        if !tail.isEmpty, tail.allSatisfy({ $0.isASCII && $0.isNumber }), let parsed = Int(tail) {
+            return QuarantineStamp(stamp: parsedStamp, collision: parsed)
+        }
+        if UUID(uuidString: String(tail)) != nil {
+            return QuarantineStamp(stamp: parsedStamp, collision: nil)
+        }
+        return nil
     }
 
     static func pruneFiles(in folder: URL, matchingPrefix prefix: String, suffix: String, keep: Int) {

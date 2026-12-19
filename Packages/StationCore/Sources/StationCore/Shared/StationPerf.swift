@@ -28,6 +28,8 @@ public struct FrameBudgetTracker: Sendable {
         let hitch: Duration
     }
 
+    static let maxFrames = 4096
+
     private let window: Duration
     private var frames: [Frame] = []
     private var firstFrame = 0
@@ -38,12 +40,30 @@ public struct FrameBudgetTracker: Sendable {
         self.window = window
     }
 
+    var trackedFrameCount: Int { frames.count - firstFrame }
+
     public mutating func record(frameDuration: Duration, targetFrameDuration: Duration) {
         guard frameDuration > .zero, targetFrameDuration > .zero else { return }
-        frames.append(Frame(duration: frameDuration, hitch: max(.zero, frameDuration - targetFrameDuration)))
+        let frame = Frame(duration: frameDuration, hitch: max(.zero, frameDuration - targetFrameDuration))
+        if frameDuration >= window {
+            frames.removeAll(keepingCapacity: true)
+            frames.append(frame)
+            firstFrame = 0
+            trackedDuration = frameDuration
+            return
+        }
+
+        let maxDuration = Duration(secondsComponent: Int64.max, attosecondsComponent: 999_999_999_999_999_999)
+        while firstFrame < frames.count, maxDuration - frameDuration < trackedDuration {
+            trackedDuration -= frames[firstFrame].duration
+            firstFrame += 1
+        }
+
+        frames.append(frame)
         trackedDuration += frameDuration
 
-        while trackedDuration - frames[firstFrame].duration >= window {
+        while firstFrame < frames.count - 1,
+              (frames.count - firstFrame > Self.maxFrames || trackedDuration - frames[firstFrame].duration >= window) {
             trackedDuration -= frames[firstFrame].duration
             firstFrame += 1
         }
@@ -55,11 +75,11 @@ public struct FrameBudgetTracker: Sendable {
     }
 
     public var metrics: Metrics {
-        guard trackedDuration > .zero else {
+        let activeFrames = frames[firstFrame...]
+        guard !activeFrames.isEmpty, trackedDuration > .zero else {
             return Metrics(framesPerSecond: 0, hitchMillisecondsPerSecond: 0, maxFrameMilliseconds: 0, tier: .green)
         }
 
-        let activeFrames = frames[firstFrame...]
         var hitchTime: Duration = .zero
         var maxFrame: Duration = .zero
         for frame in activeFrames {
@@ -68,7 +88,15 @@ public struct FrameBudgetTracker: Sendable {
         }
 
         let elapsedSeconds = trackedDuration / .seconds(1)
-        let hitchRate = (hitchTime / .milliseconds(1)) / elapsedSeconds
+        guard elapsedSeconds.isFinite, elapsedSeconds > 0 else {
+            return Metrics(framesPerSecond: 0, hitchMillisecondsPerSecond: 0, maxFrameMilliseconds: 0, tier: .green)
+        }
+        let rawHitchRate = (hitchTime / .milliseconds(1)) / elapsedSeconds
+        let hitchRate = rawHitchRate.isFinite ? rawHitchRate : 0
+        let rawFPS = Double(activeFrames.count) / elapsedSeconds
+        let framesPerSecond = rawFPS.isFinite ? rawFPS : 0
+        let rawMaxFrameMs = maxFrame / .milliseconds(1)
+        let maxFrameMilliseconds = rawMaxFrameMs.isFinite ? rawMaxFrameMs : 0
         let tier: Tier = if maxFrame >= .microseconds(16_600) || hitchRate >= 5 {
             .red
         } else if hitchRate >= 3 {
@@ -77,9 +105,9 @@ public struct FrameBudgetTracker: Sendable {
             .green
         }
         return Metrics(
-            framesPerSecond: Double(activeFrames.count) / elapsedSeconds,
+            framesPerSecond: framesPerSecond,
             hitchMillisecondsPerSecond: hitchRate,
-            maxFrameMilliseconds: maxFrame / .milliseconds(1),
+            maxFrameMilliseconds: maxFrameMilliseconds,
             tier: tier
         )
     }

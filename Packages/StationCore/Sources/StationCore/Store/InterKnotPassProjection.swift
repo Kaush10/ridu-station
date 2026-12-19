@@ -40,9 +40,19 @@ public struct InterKnotPassProjection: Hashable, Sendable {
     public let lifetimeCounts: Counts
     public let blockCounts: Counts
     public let claimedPercent: Int?
-    public var totalCollectedPolychromes: Int { lifetimeCounts.claimed * TodaySnapshot.InterKnotPass.dailyPolychromes }
+    public var totalCollectedPolychromes: Int {
+        let (product, overflow) = lifetimeCounts.claimed.multipliedReportingOverflow(
+            by: TodaySnapshot.InterKnotPass.dailyPolychromes
+        )
+        return overflow ? Int.max : product
+    }
     public var worthPulls: Int { totalCollectedPolychromes / 160 }
-    public var blockCollectedPolychromes: Int { blockCounts.claimed * TodaySnapshot.InterKnotPass.dailyPolychromes }
+    public var blockCollectedPolychromes: Int {
+        let (product, overflow) = blockCounts.claimed.multipliedReportingOverflow(
+            by: TodaySnapshot.InterKnotPass.dailyPolychromes
+        )
+        return overflow ? Int.max : product
+    }
 
     public let firstBlockDay: GameDay
     public let lastBlockDay: GameDay
@@ -54,15 +64,32 @@ public struct InterKnotPassProjection: Hashable, Sendable {
     init(today: GameDay, firstObservedDay: GameDay?, finalClaimDay: GameDay,
          claims: [GameDay: InterKnotMembershipHistory.Claim]) {
         let blockLength = Self.blockLength
-        let queuedDays = (finalClaimDay.index - today.index) / blockLength * blockLength
+        let remainingSpan: Int
+        if finalClaimDay >= today {
+            let (diff, overflow) = finalClaimDay.index.subtractingReportingOverflow(today.index)
+            remainingSpan = overflow ? Int.max : diff
+        } else {
+            remainingSpan = 0
+        }
+        let queuedDays = (remainingSpan / blockLength) * blockLength
         let last = finalClaimDay.adding(days: -queuedDays)
         let first = last.adding(days: 1 - blockLength)
         self.today = today
         self.firstObservedDay = firstObservedDay
         isLastDay = finalClaimDay == today
         claimToday = claims[today] ?? .unverified
-        let claimsLeft = finalClaimDay.index - today.index + (claims[today] == .claimed ? 0 : 1)
-        polychromesToCome = claimsLeft * TodaySnapshot.InterKnotPass.dailyPolychromes
+        let claimsLeft: Int
+        if finalClaimDay >= today {
+            let todayBonus = claims[today] == .claimed ? 0 : 1
+            let (total, overflow) = remainingSpan.addingReportingOverflow(todayBonus)
+            claimsLeft = overflow ? Int.max : total
+        } else {
+            claimsLeft = 0
+        }
+        let (polychromes, polyOverflow) = claimsLeft.multipliedReportingOverflow(
+            by: TodaySnapshot.InterKnotPass.dailyPolychromes
+        )
+        polychromesToCome = polyOverflow ? Int.max : polychromes
         self.queuedDays = queuedDays
         firstBlockDay = first
         lastBlockDay = last
@@ -80,7 +107,9 @@ public struct InterKnotPassProjection: Hashable, Sendable {
         claimedPercent = observed == 0 ? nil
             : Int((100 * Double(lifetime.claimed + claimedToday) / Double(observed)).rounded())
         lifetime.add(claims[today], isToday: true)
-        block.add(claims[today], isToday: true)
+        if (first...last).contains(today) {
+            block.add(claims[today], isToday: true)
+        }
         lifetimeCounts = lifetime
         blockCounts = block
 

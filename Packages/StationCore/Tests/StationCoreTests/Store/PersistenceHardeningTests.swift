@@ -478,4 +478,53 @@ struct PersistenceHardeningTests {
         #expect(Set(secondStored.pulls.history(of: StoreFixtures.otherUID).records.map(\.id.rawValue))
             == [1_700_900_001, 1_700_900_002])
     }
+
+    @Test func quarantineClampsExtremeDatesAndBoundsBackupsWithoutTrapping() throws {
+        let folder = TemporaryFolder()
+        try StoreFiles.createFolder(folder.url)
+        let extremeDates = [
+            Date.distantPast,
+            Date(timeIntervalSince1970: -.infinity),
+            Date(timeIntervalSince1970: .nan),
+            Date.distantFuture,
+            Date(timeIntervalSince1970: Double(Int.max)),
+            Date(timeIntervalSince1970: .infinity),
+        ]
+
+        for (index, date) in extremeDates.enumerated() {
+            let source = folder.file(StationPublicStore.archiveFileName)
+            let payload = Data("extreme-\(index)".utf8)
+            try payload.write(to: source)
+            let aside = try StoreFiles.quarantineCorruptFile(source, at: date, maxBackups: 2)
+            #expect(aside.lastPathComponent.hasPrefix("archive.corrupt-"))
+            #expect(aside.lastPathComponent.hasSuffix(".json"))
+            #expect(folder.bytes(aside.lastPathComponent) == payload)
+            #expect(try aside.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        }
+
+        let quarantined = folder.names().filter { $0.hasPrefix("archive.corrupt-") }
+        #expect(quarantined.count == 2)
+    }
+
+    @Test func quarantineFallsBackToUUIDSuffixWhenCollisionSaturatesIntMax() throws {
+        let folder = TemporaryFolder()
+        try StoreFiles.createFolder(folder.url)
+        let stamp = Int(StoreFixtures.now.timeIntervalSince1970)
+        try Data("older".utf8).write(to: folder.file("archive.corrupt-\(stamp)-1.json"))
+        try Data("poison".utf8).write(to: folder.file("archive.corrupt-\(stamp)-\(Int.max).json"))
+
+        for step in 0..<3 {
+            let source = folder.file(StationPublicStore.archiveFileName)
+            let payload = Data("fresh-\(step)".utf8)
+            try payload.write(to: source)
+            let aside = try StoreFiles.quarantineCorruptFile(source, at: StoreFixtures.now, maxBackups: 2)
+            #expect(aside.lastPathComponent.hasPrefix("archive.corrupt-\(stamp)-"))
+            #expect(aside.lastPathComponent.hasSuffix(".json"))
+            #expect(folder.bytes(aside.lastPathComponent) == payload)
+
+            let quarantined = folder.names().filter { $0.hasPrefix("archive.corrupt-") }
+            #expect(quarantined.count == 2)
+            #expect(quarantined.contains(aside.lastPathComponent))
+        }
+    }
 }

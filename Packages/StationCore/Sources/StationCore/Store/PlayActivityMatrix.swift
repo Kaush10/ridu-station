@@ -11,7 +11,7 @@ public struct PlayActivityMatrix: Hashable, Codable, Sendable {
             switch peak {
             case nil: self = .unobserved
             case let meter? where meter.current <= 0: self = .noEngagement
-            case let meter? where meter.current >= meter.max: self = .dailiesComplete
+            case let meter? where meter.max > 0 && meter.current >= meter.max: self = .dailiesComplete
             case _?: self = .active
             }
         }
@@ -57,9 +57,13 @@ public struct PlayActivityMatrix: Hashable, Codable, Sendable {
         cell(of: uid, on: day).state
     }
 
+    static let maxSpanDays = 3_660
+
     public func cells(of uid: GameUID, from first: GameDay, through last: GameDay) -> [Cell] {
         guard first <= last else { return [] }
-        return (first.index...last.index).map { cell(of: uid, on: GameDay(index: $0)) }
+        let (diff, overflow) = last.index.subtractingReportingOverflow(first.index)
+        let startIndex = (overflow || diff >= Self.maxSpanDays) ? last.index - (Self.maxSpanDays - 1) : first.index
+        return (startIndex...last.index).map { cell(of: uid, on: GameDay(index: $0)) }
     }
 
     private func cell(of uid: GameUID, on day: GameDay) -> Cell {

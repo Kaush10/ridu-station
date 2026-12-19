@@ -358,4 +358,57 @@ struct EnkaTablesTests {
         #expect(tables.engineName(id: 19991) == "Fixture Engine")
         #expect(EnkaTables.cached(in: cache).agentName(AgentID(9991)) == "Fixture Agent")
     }
+
+    @Test func parseOTABundleRejectsBooleanStringFloatAndNullSchemaVersions() throws {
+        var tablesMap: [String: Any] = [:]
+        for file in EnkaTableFile.allCases {
+            let data = try Fixture.data("Enka/tables-update/\(file.fileName)")
+            tablesMap[file.rawValue] = try JSONSerialization.jsonObject(with: data)
+        }
+
+        let invalidVersions: [Any] = [true, false, "1", "2", 1.5, NSNull(), 0, 2, [1], ["version": 1]]
+        for invalid in invalidVersions {
+            let payload = try JSONSerialization.data(withJSONObject: [
+                "schemaVersion": invalid,
+                "generatedAt": "2026-12-19T12:00:00Z",
+                "tables": tablesMap,
+            ])
+            #expect(EnkaTables.parseOTABundle(payload) == nil)
+        }
+
+        let tablesJSON = String(decoding: try JSONSerialization.data(withJSONObject: tablesMap), as: UTF8.self)
+        for literal in ["true", "false", #""1""#, #""2""#, "1.5", "null"] {
+            let raw = #"{"schemaVersion":\#(literal),"generatedAt":"2026-12-19T12:00:00Z","tables":\#(tablesJSON)}"#
+            #expect(EnkaTables.parseOTABundle(Data(raw.utf8)) == nil)
+        }
+        let omittedVersion = try JSONSerialization.data(withJSONObject: ["tables": tablesMap])
+        #expect(EnkaTables.parseOTABundle(omittedVersion) != nil)
+    }
+
+    @Test func parseOTABundleSupportsFractionalSecondISO8601AndRejectsInvalidGeneratedAt() throws {
+        let fractional = try Self.otaBundle(generatedAt: "2026-12-19T12:00:00.123Z")
+        let parsedFractional = try #require(EnkaTables.parseOTABundle(fractional))
+        let expectedFractional = try Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+            .parse("2026-12-19T12:00:00.123Z")
+        #expect(parsedFractional.generatedAt == expectedFractional)
+
+        let offsetFractional = try Self.otaBundle(generatedAt: "2026-12-19T12:00:00.250+08:00")
+        let parsedOffset = try #require(EnkaTables.parseOTABundle(offsetFractional))
+        let expectedOffset = try Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+            .parse("2026-12-19T12:00:00.250+08:00")
+        #expect(parsedOffset.generatedAt == expectedOffset)
+
+        var files: [String: Any] = [:]
+        for file in EnkaTableFile.allCases {
+            files[file.fileName] = try JSONSerialization.jsonObject(with: try Fixture.data("Enka/tables-update/\(file.fileName)"))
+        }
+        for invalidDate in [12345 as Any, true as Any, "not-a-date" as Any] {
+            let payload = try JSONSerialization.data(withJSONObject: [
+                "schemaVersion": 1,
+                "generatedAt": invalidDate,
+                "files": files,
+            ])
+            #expect(EnkaTables.parseOTABundle(payload) == nil)
+        }
+    }
 }
