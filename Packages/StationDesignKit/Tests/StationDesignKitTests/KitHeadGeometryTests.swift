@@ -317,4 +317,66 @@ struct KitHeadGeometryTests {
         #expect(head.lampSpill(228) == PublicLampSpill(width: 240, height: 35, opacity: 0.17))
         #expect(head.lampSpill(628) == openSpill)
     }
+
+    @Test func frostMaskStopsGuardZeroNegativeAndNonFiniteDimensions() {
+        let cases: [(PublicHeadFrostBand, CGFloat, CGFloat)] = [
+            (PublicHeadFrostBand(depth: 0, strength: 1), 100, 24),
+            (PublicHeadFrostBand(depth: -10, strength: 0.5), 100, 24),
+            (PublicHeadFrostBand(depth: .nan, strength: 0.5), 100, 24),
+            (PublicHeadFrostBand(depth: .infinity, strength: 0.5), 100, 24),
+            (PublicHeadFrostBand(depth: 72, strength: 1), 0, 24),
+            (PublicHeadFrostBand(depth: 72, strength: 1), -20, 24),
+            (PublicHeadFrostBand(depth: 72, strength: 1), .nan, 24),
+            (PublicHeadFrostBand(depth: 72, strength: 1), .infinity, .nan),
+            (PublicHeadFrostBand(depth: 72, strength: .nan), 100, 24),
+            (PublicHeadFrostBand(depth: 200, strength: 1), 50, 10),
+        ]
+        let environment = EnvironmentValues()
+        for (band, open, foot) in cases {
+            let stops = band.maskStops(open: open, foot: foot)
+            #expect(!stops.isEmpty)
+            for stop in stops {
+                #expect(stop.location.isFinite && stop.location >= 0 && stop.location <= 1)
+                let opacity = stop.color.resolve(in: environment).opacity
+                #expect(opacity.isFinite && opacity >= 0 && opacity <= 1)
+            }
+            for (earlier, later) in zip(stops, stops.dropFirst()) {
+                #expect(earlier.location <= later.location)
+            }
+        }
+        #expect(PublicHeadGeometry.rubber(.nan) == 0)
+        #expect(PublicHeadGeometry.rubber(.infinity) == 0)
+    }
+
+    @Test func headSettleGuardsNonPositiveSpeedAndExtremeHorizons() {
+        #expect(PublicHeadSettle.clampedSpeed(0) == PublicHeadSettle.minSpeed)
+        #expect(PublicHeadSettle.clampedSpeed(-2) == PublicHeadSettle.minSpeed)
+        #expect(PublicHeadSettle.clampedSpeed(.nan) == 1.0)
+        #expect(PublicHeadSettle.clampedSpeed(.infinity) == 1.0)
+        #expect(PublicHeadSettle.clampedSpeed(0.5) == 0.5)
+
+        #expect(PublicHeadSettle.stepCount(forHorizon: 0) == PublicHeadSettle.minSteps)
+        #expect(PublicHeadSettle.stepCount(forHorizon: -5) == PublicHeadSettle.minSteps)
+        #expect(PublicHeadSettle.stepCount(forHorizon: .nan) == PublicHeadSettle.minSteps)
+        #expect(PublicHeadSettle.stepCount(forHorizon: -.infinity) == PublicHeadSettle.minSteps)
+        #expect(PublicHeadSettle.stepCount(forHorizon: .infinity) == PublicHeadSettle.maxSteps)
+        #expect(PublicHeadSettle.stepCount(forHorizon: 1e20) == PublicHeadSettle.maxSteps)
+        #expect(PublicHeadSettle.stepCount(forHorizon: 1.0) == 240)
+
+        let settle = PublicHeadSettle(from: 28, to: 428, velocity: 0, endStop: false, reduceMotion: false)
+        let baseline = settle.landingDelay(from: 28, to: 428, speed: 1.0)
+        let zeroSpeed = settle.landingDelay(from: 28, to: 428, speed: 0)
+        let negativeSpeed = settle.landingDelay(from: 28, to: 428, speed: -3)
+        let nanSpeed = settle.landingDelay(from: 28, to: 428, speed: .nan)
+        #expect(zeroSpeed.isFinite && abs(zeroSpeed - baseline / PublicHeadSettle.minSpeed) < 1e-9)
+        #expect(negativeSpeed == zeroSpeed)
+        #expect(nanSpeed == baseline)
+
+        let hugeSpring = PublicHeadSettle.spring(Spring(response: 10_000, dampingRatio: 0.5), unitVelocity: 0)
+        let hugeDelay = hugeSpring.landingDelay(from: 28, to: 428, speed: 1.0)
+        #expect(hugeDelay.isFinite && hugeDelay >= 0)
+
+        let badInput = PublicHeadSettle(from: .nan, to: 428, velocity: .infinity, endStop: true, reduceMotion: false)
+        #expect(badInput.landingDelay(from: .nan, to: 428, speed: 1.0) == 0)
+    }
 }

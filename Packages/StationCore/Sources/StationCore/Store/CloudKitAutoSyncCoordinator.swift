@@ -110,7 +110,8 @@ public actor CloudKitAutoSyncCoordinator {
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Duration) async throws -> Void
     public private(set) var status: CloudSyncStatus
-    private var running: Task<Result<CloudSyncOutcome, BackupSyncError>, Never>?
+    private var nextRunID: UInt64 = 0
+    private var running: (id: UInt64, task: Task<Result<CloudSyncOutcome, BackupSyncError>, Never>)?
     private var pending: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var consecutiveTransientFailures = 0
@@ -241,14 +242,24 @@ public actor CloudKitAutoSyncCoordinator {
         try await enqueue((account, choice))
     }
 
+    var hasInFlightSync: Bool { running != nil }
+
     private func enqueue(_ answer: Answer?) async throws(BackupSyncError) -> CloudSyncOutcome {
-        let previous = running
+        let previous = running?.task
+        nextRunID &+= 1
+        let runID = nextRunID
         let task = Task {
             _ = await previous?.value
-            return await self.runCycle(answer)
+            let result = await self.runCycle(answer)
+            self.finishRun(runID)
+            return result
         }
-        running = task
+        running = (runID, task)
         return try await task.value.get()
+    }
+
+    private func finishRun(_ id: UInt64) {
+        if running?.id == id { running = nil }
     }
 
     private func runCycle(_ answer: Answer?) async -> Result<CloudSyncOutcome, BackupSyncError> {
@@ -398,7 +409,8 @@ public actor CloudKitAutoSyncCoordinator {
         else { return nil }
         guard let baseline = try? StoreFiles.decoder().decode(CloudSyncBaseline.self, from: data) else {
             let owner = try? StoreFiles.decoder().decode(CloudSyncBaselineOwner.self, from: data)
-            _ = try? StoreFiles.quarantineCorruptFile(baselineURL, at: now())
+            let safeNow = Date(timeIntervalSince1970: Double(Self.safeTimestamp(for: now())))
+            _ = try? StoreFiles.quarantineCorruptFile(baselineURL, at: safeNow)
             let unsynced = CloudSyncBaseline.unsynced(with: owner?.accountID)
             try writeBaseline(unsynced)
             return unsynced
@@ -406,7 +418,7 @@ public actor CloudKitAutoSyncCoordinator {
         if canUseBaseline || baseline.archive == PublicArchive() { return baseline }
 
         // Keep the old copy, but don't let a relaunch after offline edits mistake it for this archive's baseline.
-        let stamp = Int(now().timeIntervalSince1970)
+        let stamp = Self.safeTimestamp(for: now())
         let aside = store.folder.appending(path: "cloudkit-sync.orphaned-\(stamp)-\(UUID().uuidString).json")
         try BackupSyncError.fileStep { () throws(StoreFileError) in
             try StoreFiles.write(data, to: aside, excludeFromBackup: true)
@@ -424,6 +436,16 @@ public actor CloudKitAutoSyncCoordinator {
             try StoreFiles.write(data, to: baselineURL, excludeFromBackup: true)
         }
         canUseBaseline = true
+    }
+
+    static func safeTimestamp(for date: Date) -> Int {
+        let seconds = date.timeIntervalSince1970
+        guard !seconds.isNaN else { return 0 }
+        let lower = Double(Int.min)
+        let upper = Double(Int.max).nextDown
+        if seconds <= lower { return Int.min }
+        if seconds >= upper { return Int(upper) }
+        return Int(seconds)
     }
 }
 

@@ -143,8 +143,10 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
 
     /// UIKit's rubber band for an overshoot of `x`, limited to `stretchLimit`.
     static func rubber(_ x: CGFloat) -> CGFloat {
-        guard x > 0 else { return 0 }
-        return (1 - 1 / (x * HeadTune.live.rubber / stretchLimit + 1)) * stretchLimit
+        guard x.isFinite, x > 0, stretchLimit.isFinite, stretchLimit > 0 else { return 0 }
+        let denom = x * HeadTune.live.rubber / stretchLimit + 1
+        guard denom.isFinite, denom > 0 else { return 0 }
+        return (1 - 1 / denom) * stretchLimit
     }
 }
 
@@ -155,22 +157,28 @@ nonisolated struct PublicHeadFrostBand: Equatable, Sendable {
     private static let fractions = (0...24).map { CGFloat($0) / 24 }
 
     func maskStops(open: CGFloat, foot: CGFloat) -> [Gradient.Stop] {
-        let foot = min(max(0, foot), open)
-        let footStart = open - foot
-        if strength == 0 {
+        guard open.isFinite, open > 0 else {
             return [.init(color: PublicColor.black, location: 0),
-                    .init(color: PublicColor.black, location: open > 0 ? footStart / open : 0),
-                    .init(color: PublicColor.black.opacity(foot > 0 ? 0 : 1), location: 1)]
+                    .init(color: PublicColor.black, location: 1)]
+        }
+        let safeFoot = foot.isFinite ? min(max(0, foot), open) : 0
+        let footStart = open - safeFoot
+        guard strength.isFinite, strength > 0, depth.isFinite, depth > 0 else {
+            return [.init(color: PublicColor.black, location: 0),
+                    .init(color: PublicColor.black, location: footStart / open),
+                    .init(color: PublicColor.black.opacity(safeFoot > 0 ? 0 : 1), location: 1)]
         }
 
+        let effectiveStrength = min(1, strength)
         // Include the foot's breakpoint so the gradient also matches when the two fades overlap.
-        var positions = Self.fractions.map { $0 * depth }
+        var positions = Self.fractions.map { min(open, $0 * depth) }
         positions.append(contentsOf: [footStart, open])
         return positions.sorted().map { y in
-            let t = min(1, y / depth)
-            let topAlpha = 1 - strength * (1 - t * t * (3 - 2 * t))
-            let footAlpha = foot > 0 ? min(1, (open - y) / foot) : 1
-            return Gradient.Stop(color: PublicColor.black.opacity(topAlpha * footAlpha), location: y / open)
+            let t = min(1, max(0, y / depth))
+            let topAlpha = 1 - effectiveStrength * (1 - t * t * (3 - 2 * t))
+            let footAlpha = safeFoot > 0 ? min(1, max(0, (open - y) / safeFoot)) : 1
+            return Gradient.Stop(color: PublicColor.black.opacity(topAlpha * footAlpha),
+                                 location: min(1, max(0, y / open)))
         }
     }
 }

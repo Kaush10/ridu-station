@@ -310,6 +310,77 @@ struct CloudKitSyncTests {
         #expect(!secrets.contains { text.contains($0) })
         for name in ["ltoken", "cookie_token", "ltmid"] { #expect(!text.contains(name)) }
     }
+
+    @Test func completedSyncsReleaseInFlightTaskHandleAcrossSequentialFailingAndOverlappingCalls() async throws {
+        let cloud = MemoryCloudRecords()
+        let phone = try Device(cloud)
+        try await phone.seed(try StoreFixtures.fullArchive())
+
+        for _ in 0..<20 {
+            _ = try await phone.sync.sync()
+        }
+        #expect(await phone.sync.hasInFlightSync == false)
+
+        await cloud.failNext(.cloud(.networkUnavailable))
+        await #expect(throws: BackupSyncError.cloud(.networkUnavailable)) { try await phone.sync.sync() }
+        #expect(await phone.sync.hasInFlightSync == false)
+
+        let gate = Gate()
+        await cloud.beforeNext(.header) { try? await gate.wait() }
+        let coordinator = phone.sync
+        async let concurrent: [CloudSyncOutcome] = withThrowingTaskGroup(of: CloudSyncOutcome.self) { group in
+            for _ in 0..<8 {
+                group.addTask { try await coordinator.sync() }
+            }
+            var outcomes: [CloudSyncOutcome] = []
+            for try await outcome in group { outcomes.append(outcome) }
+            return outcomes
+        }
+        #expect(await eventually { await coordinator.hasInFlightSync })
+        await gate.release()
+        let outcomes = try await concurrent
+        #expect(outcomes.count == 8)
+        #expect(await coordinator.hasInFlightSync == false)
+    }
+
+    @Test func extremeAndNonFiniteDatesClampSafelyWhenOrphaningOrQuarantiningBaselines() async throws {
+        let maxSafe = Int(Double(Int.max).nextDown)
+        #expect(CloudKitAutoSyncCoordinator.safeTimestamp(for: now) == Int(now.timeIntervalSince1970))
+        #expect(CloudKitAutoSyncCoordinator.safeTimestamp(for: .distantPast) == Int(Date.distantPast.timeIntervalSince1970))
+        #expect(CloudKitAutoSyncCoordinator.safeTimestamp(for: .distantFuture) == Int(Date.distantFuture.timeIntervalSince1970))
+        #expect(CloudKitAutoSyncCoordinator.safeTimestamp(for: Date(timeIntervalSince1970: .nan)) == 0)
+        #expect(CloudKitAutoSyncCoordinator.safeTimestamp(for: Date(timeIntervalSince1970: .infinity)) == maxSafe)
+        #expect(CloudKitAutoSyncCoordinator.safeTimestamp(for: Date(timeIntervalSince1970: -.infinity)) == Int.min)
+        #expect(CloudKitAutoSyncCoordinator.safeTimestamp(for: Date(timeIntervalSince1970: 1e20)) == maxSafe)
+        #expect(CloudKitAutoSyncCoordinator.safeTimestamp(for: Date(timeIntervalSince1970: -1e20)) == Int.min)
+
+        let cloud = MemoryCloudRecords()
+        let phone = try Device(cloud)
+        try await phone.seed(try StoreFixtures.fullArchive())
+        #expect(try await phone.sync.sync() == .uploaded)
+
+        // Removing archive.json forces reopening with canUseBaseline == false so readBaseline() orphans the old baseline.
+        try FileManager.default.removeItem(at: phone.folder.file(StationPublicStore.archiveFileName))
+        let reopened = CloudKitAutoSyncCoordinator(
+            store: try StationPublicStore(folder: phone.folder.url),
+            cloud: CloudKitBackupAdapter(records: cloud),
+            now: { Date(timeIntervalSince1970: .infinity) }
+        )
+        #expect(try await reopened.sync() == .downloaded)
+        #expect(phone.folder.names().contains { $0.hasPrefix("cloudkit-sync.orphaned-") })
+        #expect(await reopened.hasInFlightSync == false)
+
+        // Corrupt baseline with a NaN clock quarantines safely without trapping.
+        try Data("{".utf8).write(to: phone.folder.file(CloudKitAutoSyncCoordinator.baselineFileName))
+        let corruptSync = CloudKitAutoSyncCoordinator(
+            store: try StationPublicStore(folder: phone.folder.url),
+            cloud: CloudKitBackupAdapter(records: cloud),
+            now: { Date(timeIntervalSince1970: .nan) }
+        )
+        _ = try? await corruptSync.sync()
+        #expect(phone.folder.names().contains { $0.hasPrefix("cloudkit-sync.corrupt-") })
+        #expect(await corruptSync.hasInFlightSync == false)
+    }
 }
 
 private actor Gate {

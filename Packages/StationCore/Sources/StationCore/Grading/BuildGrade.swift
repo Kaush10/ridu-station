@@ -43,7 +43,7 @@ extension BuildGrade {
             GradingCalibration.tierFloors.first { $0.0 == self }?.1 ?? 0
         }
 
-        public var rank: Int { Self.allCases.firstIndex(of: self)! }
+        public var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
 
         public static func < (lhs: Tier, rhs: Tier) -> Bool { lhs.rank < rhs.rank }
     }
@@ -106,7 +106,7 @@ extension BuildGrade {
             self.discEffectiveRolls = raw
             self.theoreticalMaxWeightedRolls = theoreticalMaxWeightedRolls
             let ratio = theoreticalMaxWeightedRolls > 0 ? raw / theoreticalMaxWeightedRolls : 0
-            score = min(1, max(0, ratio))
+            score = ratio.isFinite ? min(1, max(0, ratio)) : 0
             tier = Tier(score: score)
         }
     }
@@ -171,7 +171,7 @@ extension BuildGrade {
             let rawScore = theoreticalMaxWeightedRolls > 0
                 ? (effectiveRolls + adjustments.map(\.effectiveRolls).reduce(0, +)) / theoreticalMaxWeightedRolls
                 : 0
-            discScore = min(1, max(0, rawScore))
+            discScore = rawScore.isFinite ? min(1, max(0, rawScore)) : 0
 
             let kitFloor: Double
             if !kitTargets.isEmpty && kitTargets.contains(where: \.isMet) {
@@ -218,7 +218,12 @@ extension BuildGrade {
         }
 
         public var weakestSlot: Slot {
-            slots.dropFirst().reduce(slots[0]) { $1.headroom > $0.headroom ? $1 : $0 }
+            guard let first = slots.first else {
+                return Slot(slot: .one, main: StatAmount(.flatHP, 0),
+                            reading: .ungraded(.missingSubstats),
+                            effectiveRolls: 0, theoreticalMaxWeightedRolls: 0)
+            }
+            return slots.dropFirst().reduce(first) { $1.headroom > $0.headroom ? $1 : $0 }
         }
 
         public var badges: [String] {

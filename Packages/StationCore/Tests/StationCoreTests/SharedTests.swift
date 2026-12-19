@@ -101,6 +101,70 @@ struct GameClockTests {
         #expect(GameDay(index: Int.max).year == 25_252_734_927_768_524)
         #expect(GameDay(index: Int.min).year == -25_252_734_927_764_585)
     }
+
+    @Test func extremeAndNonFiniteDatesClampSafelyWithoutTrapping() {
+        #expect(clock.day(containing: .distantPast) == GameClock.supportedDays.lowerBound)
+        #expect(clock.day(containing: Date(timeIntervalSince1970: -.infinity)) == GameClock.supportedDays.lowerBound)
+        #expect(clock.day(containing: Date(timeIntervalSince1970: -1e30)) == GameClock.supportedDays.lowerBound)
+        #expect(clock.day(containing: Date(timeIntervalSince1970: .infinity)) == GameClock.supportedDays.upperBound)
+        #expect(clock.day(containing: Date(timeIntervalSince1970: 1e30)) == GameClock.supportedDays.upperBound)
+        #expect(clock.day(containing: Date(timeIntervalSince1970: .nan)) == GameDay(index: 0))
+        #expect(GameClock.supportedDays.contains(clock.day(containing: .distantFuture)))
+
+        #expect(clock.start(of: GameDay(index: Int.max)).timeIntervalSince1970.isFinite)
+        #expect(clock.start(of: GameDay(index: Int.min)).timeIntervalSince1970.isFinite)
+        #expect((0..<7).contains(GameDay(index: Int.max).weekdayFromMonday))
+        #expect((0..<7).contains(GameDay(index: Int.min).weekdayFromMonday))
+
+        for offset in [Int.min, Int.max] {
+            let extremeClock = GameClock(utcOffsetSeconds: offset)
+            #expect(GameClock.supportedDays.contains(extremeClock.day(containing: fixtureNow)))
+            #expect(extremeClock.start(of: GameDay(index: 0)).timeIntervalSince1970.isFinite)
+        }
+    }
+}
+
+struct CachedFormattersBoundsTests {
+    @Test func dateAndNumberCachesBoundGrowthAndEvictLeastRecentlyUsed() {
+        let cache = CachedFormatters()
+        let epoch = Date(timeIntervalSince1970: 0)
+        let utc = TimeZone(secondsFromGMT: 0)!
+        let posix = Locale(identifier: "en_US_POSIX")
+        let totalDates = CachedFormatters.defaultMaxEntries + 40
+        for index in 0..<totalDates {
+            let formatted = cache.date(epoch, format: "'\(index)-'yyyy", locale: posix, timeZone: utc)
+            #expect(formatted == "\(index)-1970")
+        }
+        #expect(cache.cacheCounts.dates == CachedFormatters.defaultMaxEntries)
+
+        let styles: [NumberFormatter.Style] = [
+            .none, .decimal, .currency, .percent, .scientific,
+            .spellOut, .ordinal, .currencyISOCode, .currencyPlural, .currencyAccounting,
+        ]
+        let locales = [
+            "en_US", "fr_FR", "de_DE", "ja_JP", "ko_KR", "zh_Hans", "zh_Hant", "es_ES", "it_IT", "pt_BR",
+            "ru_RU", "ar_SA", "hi_IN", "th_TH", "vi_VN", "id_ID", "nl_NL", "pl_PL", "tr_TR", "sv_SE",
+        ].map(Locale.init(identifier:))
+        for style in styles {
+            for locale in locales {
+                #expect(cache.number(NSNumber(value: 12), style: style, locale: locale) != nil)
+            }
+        }
+        #expect(cache.cacheCounts.numbers == CachedFormatters.defaultMaxEntries)
+
+        let bounded = CachedFormatters(maxEntries: 2)
+        #expect(bounded.date(epoch, format: "'a-'yyyy", locale: posix, timeZone: utc) == "a-1970")
+        #expect(bounded.date(epoch, format: "'b-'yyyy", locale: posix, timeZone: utc) == "b-1970")
+        #expect(bounded.date(epoch, format: "'a-'yyyy", locale: posix, timeZone: utc) == "a-1970")
+        #expect(bounded.date(epoch, format: "'c-'yyyy", locale: posix, timeZone: utc) == "c-1970")
+        #expect(bounded.cacheCounts.dates == 2)
+
+        #expect(bounded.number(NSNumber(value: 1), style: .decimal, locale: posix) == "1")
+        #expect(bounded.number(NSNumber(value: 1), style: .percent, locale: posix) == "100%")
+        #expect(bounded.number(NSNumber(value: 1), style: .decimal, locale: posix) == "1")
+        #expect(bounded.number(NSNumber(value: 1), style: .scientific, locale: posix) != nil)
+        #expect(bounded.cacheCounts.numbers == 2)
+    }
 }
 
 struct BuildModelTests {

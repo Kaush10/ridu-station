@@ -22,19 +22,28 @@ struct GradingCredit {
 
     private mutating func applyOvercap(_ overcap: AgentBuildProfile.Overcap, total: Double,
                                        sRankRolls: [[StatKind: Double]]) {
-        guard total > overcap.limit, let step = DiscRollSteps.sRank[overcap.stat] else { return }
+        guard total.isFinite, overcap.limit.isFinite, total > overcap.limit,
+              let step = DiscRollSteps.sRank[overcap.stat], step.isFinite, step > 0 else { return }
         let rolls = sRankRolls.compactMap { $0[overcap.stat] }.reduce(0, +)
-        let dead = min(rolls, (total - overcap.limit) / step)
+        guard rolls.isFinite else { return }
+        let dead = min(rolls, max(0, (total - overcap.limit) / step))
         if rolls > 0 { scale(overcap.stat, by: (rolls - dead) / rolls) }
         diagnostics.append(.overcapped(overcap.stat, total: total, limit: overcap.limit, deadRolls: dead))
     }
 
     private mutating func applyBreakpoint(_ requirement: KitRequirement, total: Double, discs: [DriveDisc]) {
-        guard let credit = requirement.aboveTargetCredit, let stat = KitRequirement.scalingStats[requirement.stat] else { return }
+        guard let credit = requirement.aboveTargetCredit,
+              credit.isFinite,
+              total.isFinite,
+              requirement.target.isFinite,
+              let stat = KitRequirement.scalingStats[requirement.stat] else { return }
         let amounts = discs.flatMap { [$0.main] + $0.subs.map(\.amount) }
         let flat = amounts.filter { $0.stat == stat.flat }.map(\.value).reduce(0, +)
         let percent = amounts.filter { $0.stat == stat.percent }.map(\.value).reduce(0, +)
-        let base = (total - flat) / (1 + percent / 100)
+        let denominator = 1 + percent / 100
+        guard flat.isFinite, denominator.isFinite, denominator > 0 else { return }
+        let base = (total - flat) / denominator
+        guard base.isFinite else { return }
         let fromSubstats = discs.flatMap(\.subs).map(\.amount).reduce(0.0) { points, amount in
             switch amount.stat {
             case stat.flat: points + amount.value
@@ -42,14 +51,15 @@ struct GradingCredit {
             default: points
             }
         }
-        guard fromSubstats > 0 else { return }
-        let aboveCapShare = min(1, (total - requirement.target) / fromSubstats)
+        guard fromSubstats.isFinite, fromSubstats > 0 else { return }
+        let aboveCapShare = min(1, max(0, (total - requirement.target) / fromSubstats))
         let factor = 1 - aboveCapShare * (1 - credit)
         scale(stat.flat, by: factor)
         scale(stat.percent, by: factor)
     }
 
     private mutating func scale(_ stat: StatKind, by factor: Double) {
+        guard factor.isFinite else { return }
         multipliers[stat, default: 1] *= factor
     }
 }
