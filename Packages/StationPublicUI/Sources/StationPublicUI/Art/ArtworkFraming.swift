@@ -53,18 +53,8 @@ nonisolated struct ArtworkCrop: Codable, Equatable, Sendable {
     }
 }
 
-nonisolated struct ArtworkSettings: Codable, Equatable {
+nonisolated struct ArtworkSettings: Codable, Equatable, Sendable {
     var crops: [String: ArtworkCrop] = [:]
-
-    static let bundled: ArtworkSettings = {
-        guard let url = Bundle.module.url(forResource: "ArtworkFraming", withExtension: "json", subdirectory: "Bundled"),
-              let data = try? Data(contentsOf: url),
-              let settings = try? JSONDecoder().decode(ArtworkSettings.self, from: data) else {
-            assertionFailure("Missing or invalid bundled artwork framing")
-            return ArtworkSettings()
-        }
-        return settings
-    }()
 
     func groupDefault(for slot: ArtworkSlot, defaults: ArtworkSettings = ArtworkSettings()) -> ArtworkCrop {
         crops[slot.group] ?? defaults.crops[slot.group] ?? ArtworkCrop()
@@ -77,6 +67,20 @@ nonisolated struct ArtworkSettings: Codable, Equatable {
         let end = crop(for: ArtworkSlot(slot.kind, .list, slot.id), defaults: defaults)
         return progress >= 1 ? end : start.blended(to: end, progress: progress)
     }
+}
+
+@MainActor extension ArtworkSettings {
+    /// Reads the package bundle on the main actor, where SwiftPM's generated `Bundle.module` lives under the
+    /// package's default isolation.
+    static let bundled: ArtworkSettings = {
+        guard let url = Bundle.module.url(forResource: "ArtworkFraming", withExtension: "json", subdirectory: "Bundled"),
+              let data = try? Data(contentsOf: url),
+              let settings = try? JSONDecoder().decode(ArtworkSettings.self, from: data) else {
+            assertionFailure("Missing or invalid bundled artwork framing")
+            return ArtworkSettings()
+        }
+        return settings
+    }()
 }
 
 #if DEBUG
