@@ -2,6 +2,8 @@ import Foundation
 import Synchronization
 
 public actor GearCodexClient {
+    public static let defaultAPIURL: URL = MediaWikiClient.apiURL
+
     private let wiki: MediaWikiClient
     private let catalog: PublicCatalog
     private let cacheDirectory: URL
@@ -12,7 +14,7 @@ public actor GearCodexClient {
     private var refresh: IdentityRefresh?
 
     public init(cacheDirectory: URL, session: URLSession = .shared,
-                apiURL: URL = MediaWikiClient.apiURL,
+                apiURL: URL = defaultAPIURL,
                 catalog: PublicCatalog = .bundled, tables: EnkaTables? = nil,
                 now: @escaping @Sendable () -> Date = { Date() }) {
         self.cacheDirectory = cacheDirectory

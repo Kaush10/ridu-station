@@ -36,6 +36,8 @@ public enum EventArtwork {
 }
 
 public struct EventArtworkClient: Sendable {
+    public static let defaultAPIURL: URL = MediaWikiClient.apiURL
+
     private let session: URLSession
     private let wiki: MediaWikiClient
     private let cache: CompanionCache<URL?>
@@ -43,7 +45,7 @@ public struct EventArtworkClient: Sendable {
     private let retryPolicy: CompanionRetryPolicy
 
     public init(cacheDirectory: URL, session: URLSession = .shared,
-                apiURL: URL = MediaWikiClient.apiURL,
+                apiURL: URL = defaultAPIURL,
                 now: @escaping @Sendable () -> Date = { Date() }) {
         self.init(
             cacheDirectory: cacheDirectory,
