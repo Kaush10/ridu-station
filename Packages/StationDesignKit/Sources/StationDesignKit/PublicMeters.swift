@@ -9,7 +9,15 @@ nonisolated public struct CellMeterReading: Hashable, Sendable {
     /// `value` of `capacity` lights one cell per sixteenth, rounding down; at or over capacity every cell is red.
     public init(value: Int, capacity: Int) {
         capped = capacity > 0 && value >= capacity
-        lit = capped ? Self.cells : capacity > 0 ? max(0, min(Self.cells, value * Self.cells / capacity)) : 0
+        if capped {
+            lit = Self.cells
+        } else if capacity > 0, value > 0 {
+            let product = UInt(value).multipliedFullWidth(by: UInt(Self.cells))
+            let (quotient, _) = UInt(capacity).dividingFullWidth(product)
+            lit = Int(min(UInt(Self.cells), quotient))
+        } else {
+            lit = 0
+        }
     }
 }
 
@@ -30,6 +38,14 @@ public struct CellMeter: View {
             .accessibilityElement()
             .accessibilityLabel(reading.capped ? "Battery full, every cell red" : "\(reading.lit) of \(CellMeterReading.cells) cells lit")
     }
+    nonisolated static let cellGap: CGFloat = 4
+
+    nonisolated static func cellWidth(for totalWidth: CGFloat) -> CGFloat? {
+        guard totalWidth.isFinite else { return nil }
+        let count = CellMeterReading.cells
+        let width = (totalWidth - cellGap * CGFloat(count - 1)) / CGFloat(count)
+        return width.isFinite && width > 0 ? width : nil
+    }
 }
 
 private struct CellMeterCells: View, Equatable {
@@ -40,8 +56,10 @@ private struct CellMeterCells: View, Equatable {
     var body: some View {
         let reading = reading
         Canvas { context, size in
-            let count = CellMeterReading.cells, gap: CGFloat = 4
-            let width = (size.width - gap * CGFloat(count - 1)) / CGFloat(count)
+            guard size.width.isFinite, size.height.isFinite, size.height > 0,
+                  let width = CellMeter.cellWidth(for: size.width)
+            else { return }
+            let count = CellMeterReading.cells, gap = CellMeter.cellGap
             let lit: PublicPaint = reading.capped ? .vertical([(0xFF6B5EFF, 0), (0xE8322AFF, 1)]) : .vertical([(0x5CF27AFF, 0), (0x26A641FF, 1)])
             for index in 0..<count {
                 let rect = CGRect(x: CGFloat(index) * (width + gap), y: 0, width: width, height: size.height)
@@ -114,7 +132,9 @@ public struct PublicBar: View {
     static let glowRoom: CGFloat = 4
 
     static func track(in size: CGSize) -> CGRect {
-        CGRect(x: 0, y: glowRoom, width: size.width, height: size.height - 2 * glowRoom)
+        let width = size.width.isFinite ? max(0, size.width) : 0
+        let height = size.height.isFinite ? max(0, size.height - 2 * glowRoom) : 0
+        return CGRect(x: 0, y: glowRoom, width: width, height: height)
     }
 }
 
@@ -141,8 +161,9 @@ private struct PublicBarFill: View, Animatable {
         let fraction = fraction, tone = tone
         Canvas { context, size in
             let track = PublicBar.track(in: size)
-            let width = (track.width * fraction).rounded()
-            guard width > 0 else { return }
+            let clampedFraction = fraction.isFinite ? min(max(fraction, 0), 1) : 0
+            let width = (track.width * clampedFraction).rounded()
+            guard width.isFinite, width > 0, track.height > 0 else { return }
             context.clip(to: PublicShape.rounded(3).path(in: track))
             let fill = CGRect(x: track.minX, y: track.minY, width: width, height: track.height)
             switch tone {
@@ -212,6 +233,7 @@ public struct RarityLine: View {
     }
 
     public var body: some View {
-        Rectangle().fill(rarity.color).frame(height: height).accessibilityHidden(true)
+        let safeHeight = height.isFinite ? max(0, height) : 0
+        Rectangle().fill(rarity.color).frame(height: safeHeight).accessibilityHidden(true)
     }
 }

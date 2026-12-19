@@ -56,10 +56,20 @@ nonisolated struct ActivityGridGeometry: Equatable {
     init(months: [ActivityMonth], style: ActivityGrid.Style, width: CGFloat) {
         cell = style.cell
         let pitch = style.cell + Self.gap
-        let available = max(pitch, width - Self.labelColumn)
+        let safeWidth = width.isFinite && width > 0 ? width : 0
+        let available = max(pitch, safeWidth - Self.labelColumn)
         switch style {
         case .strip:
-            var room = max(1, Int(((available + Self.gap) / pitch).rounded(.down)))
+            let totalColumns = months.reduce(0) { $0 + $1.columns.count }
+            let rawRoom = ((available + Self.gap) / pitch).rounded(.down)
+            var room: Int
+            if !rawRoom.isFinite || rawRoom >= CGFloat(totalColumns) {
+                room = max(1, totalColumns)
+            } else if rawRoom <= 1 {
+                room = 1
+            } else {
+                room = Int(rawRoom)
+            }
             var blocks: [Block] = []
             for (index, month) in months.enumerated().reversed() where room > 0 {
                 let shown = min(room, month.columns.count)
@@ -117,13 +127,18 @@ nonisolated struct ActivityGridGeometry: Equatable {
 
     func cell(at point: CGPoint) -> (month: Int, column: Int, weekday: Int)? {
         let pitch = cell + Self.gap
+        guard point.x.isFinite, point.y.isFinite, pitch.isFinite, pitch > 0 else { return nil }
         for row in rows {
             let top = row.y + Self.header + Self.headerGap
-            let weekday = Int(((point.y - top) / pitch).rounded(.down))
-            guard (0..<7).contains(weekday) else { continue }
+            let rawWeekday = ((point.y - top) / pitch).rounded(.down)
+            guard rawWeekday.isFinite, rawWeekday >= 0, rawWeekday < 7 else { continue }
+            let weekday = Int(rawWeekday)
             for block in row.blocks {
-                let column = block.columns.lowerBound + Int(((point.x - Self.labelColumn - block.x) / pitch).rounded(.down))
-                if point.x >= Self.labelColumn + block.x, block.columns.contains(column) {
+                guard point.x >= Self.labelColumn + block.x else { continue }
+                let rawOffset = ((point.x - Self.labelColumn - block.x) / pitch).rounded(.down)
+                guard rawOffset.isFinite, rawOffset >= 0, rawOffset < CGFloat(block.columns.count) else { continue }
+                let column = block.columns.lowerBound + Int(rawOffset)
+                if block.columns.contains(column) {
                     return (block.month, column, weekday)
                 }
             }
@@ -178,7 +193,10 @@ public struct ActivityGrid: View {
 
     private func day(at point: CGPoint) -> ActivityDay? {
         let geometry = ActivityGridGeometry(months: months, style: style, width: width)
-        guard let hit = geometry.cell(at: point), let day = months[hit.month].columns[hit.column][safe: hit.weekday] ?? nil,
+        guard let hit = geometry.cell(at: point),
+              let month = months[safe: hit.month],
+              let column = month.columns[safe: hit.column],
+              let day = column[safe: hit.weekday] ?? nil,
               day.level != .unobserved else { return nil }
         return day
     }
@@ -196,7 +214,7 @@ private struct ActivityGridFrame: Layout {
     let style: ActivityGrid.Style
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 340
+        let width = proposal.width.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 340
         return CGSize(width: width, height: ActivityGridGeometry(months: months, style: style, width: width).height)
     }
 
@@ -205,7 +223,7 @@ private struct ActivityGridFrame: Layout {
     }
 }
 
-private struct ActivityGridCanvas: View {
+struct ActivityGridCanvas: View {
     let months: [ActivityMonth]
     let style: ActivityGrid.Style
     let selection: String?
@@ -216,12 +234,32 @@ private struct ActivityGridCanvas: View {
 
     /// The spec runs each level's gradient once down the whole matrix, not inside each cell: a cell is one flat green,
     /// lightest on Monday and deepening toward Sunday. `depth` is the cell's centre, 0 at the matrix top, 1 at its foot.
-    private static func flat(_ stops: [(UInt32, Double)], at depth: Double) -> PublicPaint {
+    nonisolated static func flat(_ stops: [(UInt32, Double)], at depth: Double) -> PublicPaint {
+        guard let first = stops.first, let last = stops.last else {
+            return .solid(PublicColor.lampOff)
+        }
+        guard depth.isFinite else {
+            return .solid(Color(rgba: depth == .infinity ? last.0 : first.0))
+        }
+        if depth <= first.1 {
+            return .solid(Color(rgba: first.0))
+        }
+        if depth >= last.1 {
+            return .solid(Color(rgba: last.0))
+        }
         guard let upper = stops.firstIndex(where: { $0.1 >= depth }), upper > 0 else {
-            return .solid(Color(rgba: depth <= 0 ? stops[0].0 : stops[stops.count - 1].0))
+            return .solid(Color(rgba: depth <= 0 ? first.0 : last.0))
         }
         let low = stops[upper - 1], high = stops[upper]
-        return .solid(Color(rgba: low.0).mix(with: Color(rgba: high.0), by: (depth - low.1) / (high.1 - low.1),
+        let span = high.1 - low.1
+        guard span.isFinite, span > 0 else {
+            return .solid(Color(rgba: high.0))
+        }
+        let fraction = (depth - low.1) / span
+        guard fraction.isFinite else {
+            return .solid(Color(rgba: low.0))
+        }
+        return .solid(Color(rgba: low.0).mix(with: Color(rgba: high.0), by: min(1, max(0, fraction)),
                                               in: .device))
     }
 
@@ -245,7 +283,7 @@ private struct ActivityGridCanvas: View {
                     }
                     for column in block.columns {
                         for (weekday, day) in months[block.month].columns[column].enumerated() {
-                            guard let day else { continue }
+                            guard (0..<7).contains(weekday), let day else { continue }
                             var rect = geometry.cellRect(row: row, block: block, column: column, weekday: weekday)
                             let picked = day.id == selection
                             if picked { rect = rect.insetBy(dx: -1.5, dy: -1.5) }

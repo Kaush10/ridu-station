@@ -19,16 +19,36 @@ nonisolated public struct ChamferedRect: Shape {
         }
     }
 
+    private var safeRadius: CGFloat {
+        radius.isFinite ? max(0, radius) : 0
+    }
+
+    private var safeCut: CGFloat {
+        cut.isFinite ? max(0, cut) : 0
+    }
+
     /// How straight the top-trailing corner is: 0 round, 1 a straight cut.
     public var straightness: CGFloat {
+        let cut = safeCut
         guard cut > 0 else { return 0 }
-        return radius > 0 ? min(1, cut / radius) : 1
+        let radius = safeRadius
+        guard radius > 0 else { return 1 }
+        let ratio = cut / radius
+        return ratio.isFinite ? min(1, ratio) : 1
     }
 
     public func path(in rect: CGRect) -> Path {
+        guard !rect.isNull, !rect.isEmpty,
+              rect.origin.x.isFinite, rect.origin.y.isFinite,
+              rect.size.width.isFinite, rect.size.height.isFinite,
+              rect.size.width > 0, rect.size.height > 0,
+              rect.minX.isFinite, rect.maxX.isFinite,
+              rect.minY.isFinite, rect.maxY.isFinite
+        else { return Path() }
         let limit = min(rect.width, rect.height) / 2
-        let r = max(0, min(radius, limit))
-        let corner = max(0, min(max(r, cut), limit))
+        guard limit.isFinite, limit > 0 else { return Path() }
+        let r = min(safeRadius, limit)
+        let corner = min(max(r, safeCut), limit)
         let t = straightness
         let quarterArcHandle: CGFloat = 0.5523
         let start = CGPoint(x: rect.maxX - corner, y: rect.minY)

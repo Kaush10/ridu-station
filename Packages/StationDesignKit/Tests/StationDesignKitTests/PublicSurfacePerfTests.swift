@@ -126,4 +126,48 @@ struct PublicSurfacePerfTests {
         #expect(cache.counts.misses == 4)
         #expect(cache.counts.oversizedFallbacks == 1)
     }
+
+    @Test func rasterLayerClampsZeroNegativeAndNonFiniteScaleAndGeometry() {
+        let surface = PublicSurface.slab()
+        let baseline = PublicSlabBacking.RasterLayer(surface: surface, size: CGSize(width: 300, height: 200), radius: 24, scale: 1)
+        for badScale in [0, -2, CGFloat.nan, CGFloat.infinity, -CGFloat.infinity] as [CGFloat] {
+            let layer = PublicSlabBacking.RasterLayer(surface: surface, size: CGSize(width: 300, height: 200),
+                                                      radius: 24, scale: badScale)
+            #expect(layer.size == baseline.size)
+            #expect(layer.caps == baseline.caps)
+        }
+
+        let degenerateSizes = [
+            CGSize(width: .nan, height: .nan),
+            CGSize(width: .infinity, height: .infinity),
+            CGSize(width: -40, height: -20),
+        ]
+        for size in degenerateSizes {
+            let layer = PublicSlabBacking.RasterLayer(surface: surface, size: size, radius: .nan, scale: 0)
+            #expect(layer.size.width.isFinite && layer.size.width >= 0)
+            #expect(layer.size.height.isFinite && layer.size.height >= 0)
+            #expect(layer.caps.top.isFinite && layer.caps.leading.isFinite)
+            #expect(layer.caps.bottom.isFinite && layer.caps.trailing.isFinite)
+        }
+    }
+
+    @Test func rasterCacheRejectsNonFiniteRequestsAndOverflowingByteCounts() {
+        let limit = 4 * 1_024 * 1_024
+        #expect(PublicSurfaceRasterCache.validatedByteCount(bytesPerRow: Int.max, height: 2, limit: limit) == nil)
+        #expect(PublicSurfaceRasterCache.validatedByteCount(bytesPerRow: -64, height: 10, limit: limit) == nil)
+        #expect(PublicSurfaceRasterCache.validatedByteCount(bytesPerRow: 64, height: -10, limit: limit) == nil)
+        #expect(PublicSurfaceRasterCache.validatedByteCount(bytesPerRow: 4_096, height: 2_048, limit: limit) == nil)
+        #expect(PublicSurfaceRasterCache.validatedByteCount(bytesPerRow: 256, height: 128, limit: limit) == 32_768)
+
+        let cache = PublicSurfaceRasterCache()
+        let surface = PublicSurface.well()
+        let environment = EnvironmentValues()
+        #expect(cache.image(for: surface, size: CGSize(width: .infinity, height: 40), scale: 2, environment: environment) == nil)
+        #expect(cache.image(for: surface, size: CGSize(width: .nan, height: 40), scale: 2, environment: environment) == nil)
+        #expect(cache.image(for: surface, size: CGSize(width: 40, height: 40), scale: .infinity, environment: environment) == nil)
+        #expect(cache.image(for: surface, size: CGSize(width: 40, height: 40), scale: 0, environment: environment) == nil)
+        #expect(cache.image(for: surface, size: CGSize(width: .greatestFiniteMagnitude, height: 40), scale: 2,
+                            environment: environment) == nil)
+        #expect(cache.counts.oversizedFallbacks == 1)
+    }
 }
