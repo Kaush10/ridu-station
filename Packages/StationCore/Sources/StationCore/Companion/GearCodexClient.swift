@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public actor GearCodexClient {
     private let wiki: MediaWikiClient
@@ -8,10 +9,10 @@ public actor GearCodexClient {
     private let bangbooCache: CompanionCache<BangbooCodexEntry>
     private let categoryCache: CompanionCache<[String]>
     private var identity: EnkaTableLoader
-    private var refresh: Task<Void, Never>?
+    private var refresh: IdentityRefresh?
 
     public init(cacheDirectory: URL, session: URLSession = .shared,
-                apiURL: URL = URL(string: "https://zenless-zone-zero.fandom.com/api.php")!,
+                apiURL: URL = MediaWikiClient.apiURL,
                 catalog: PublicCatalog = .bundled, tables: EnkaTables? = nil,
                 now: @escaping @Sendable () -> Date = { Date() }) {
         self.cacheDirectory = cacheDirectory
@@ -28,19 +29,48 @@ public actor GearCodexClient {
 
     /// Refreshes the Enka identity tables. Their store keeps the last usable snapshot offline.
     public func refreshIdentity() async {
-        if let refresh {
-            await refresh.value
-            return
+        guard !Task.isCancelled else { return }
+        let operation: IdentityRefresh
+        if let existing = refresh, existing.attach() {
+            operation = existing
+        } else {
+            let id = UUID()
+            let session = wiki.session
+            let directory = cacheDirectory
+            let created = IdentityRefresh(
+                id: id,
+                operation: { [weak self] in
+                    let tables = await EnkaTables.refreshed(session: session, cacheDirectory: directory)
+                    await self?.completeRefresh(id: id, tables: tables, cancelled: Task.isCancelled)
+                },
+                onCancelLastWaiter: { [weak self] in
+                    guard let self else { return }
+                    Task { await self.clearRefresh(id: id) }
+                }
+            )
+            refresh = created
+            operation = created
         }
-        let session = wiki.session
-        let directory = cacheDirectory
-        let task = Task {
-            let tables = await EnkaTables.refreshed(session: session, cacheDirectory: directory)
+        await operation.wait()
+    }
+
+    var activeRefreshWaiterCount: Int {
+        refresh?.waiterCount ?? 0
+    }
+
+    private func completeRefresh(id: UUID, tables: EnkaTables, cancelled: Bool) {
+        if !cancelled, refresh?.id == id {
             identity = EnkaTableLoader(loaded: tables)
+        }
+        if refresh?.id == id {
             refresh = nil
         }
-        refresh = task
-        await task.value
+    }
+
+    private func clearRefresh(id: UUID) {
+        if refresh?.id == id {
+            refresh = nil
+        }
     }
 
     /// Returns Wiki page titles, including entries whose IDs Enka has yet to publish.
@@ -365,5 +395,135 @@ private struct WikiGearDetail: Codable, Sendable {
     private static func label(_ markup: String?) -> String? {
         let text = WikiTemplateParser.structured(markup ?? "").text
         return text.isEmpty ? nil : text
+    }
+}
+
+private final class IdentityRefresh: Sendable {
+    private struct Waiter: Sendable {
+        let id: UUID
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
+    private struct State {
+        var attachedWaiters = 1
+        var cancelled = false
+        var finished = false
+        var waiters: [Waiter] = []
+        var task: Task<Void, Never>?
+    }
+
+    private enum AwaitAction: Sendable {
+        case resume
+        case cancel(becameCancelled: Bool, task: Task<Void, Never>?)
+        case queued
+    }
+
+    let id: UUID
+    private let state: Mutex<State>
+    private let onCancelLastWaiter: @Sendable () -> Void
+
+    init(
+        id: UUID,
+        operation: @escaping @Sendable () async -> Void,
+        onCancelLastWaiter: @escaping @Sendable () -> Void
+    ) {
+        self.id = id
+        self.state = Mutex(State())
+        self.onCancelLastWaiter = onCancelLastWaiter
+        let task = Task { [self] in
+            await operation()
+            self.finish()
+        }
+        let shouldCancel = state.withLock { current -> Bool in
+            if !current.finished {
+                current.task = task
+            }
+            return current.cancelled
+        }
+        if shouldCancel {
+            task.cancel()
+        }
+    }
+
+    var waiterCount: Int {
+        state.withLock { $0.attachedWaiters }
+    }
+
+    func attach() -> Bool {
+        state.withLock { current in
+            guard !current.cancelled, !current.finished else { return false }
+            current.attachedWaiters += 1
+            return true
+        }
+    }
+
+    func wait() async {
+        let waiterID = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let action = state.withLock { current -> AwaitAction in
+                    if Task.isCancelled {
+                        let wasCancelled = current.cancelled
+                        let task = Self.detachLocked(&current)
+                        return .cancel(becameCancelled: !wasCancelled && current.cancelled, task: task)
+                    }
+                    if current.finished {
+                        current.attachedWaiters = max(0, current.attachedWaiters - 1)
+                        return .resume
+                    }
+                    current.waiters.append(Waiter(id: waiterID, continuation: continuation))
+                    return .queued
+                }
+                switch action {
+                case .resume:
+                    continuation.resume()
+                case .cancel(let becameCancelled, let taskToCancel):
+                    taskToCancel?.cancel()
+                    if becameCancelled {
+                        onCancelLastWaiter()
+                    }
+                    continuation.resume()
+                case .queued:
+                    break
+                }
+            }
+        } onCancel: {
+            let (continuation, becameCancelled, taskToCancel) = state.withLock { current -> (CheckedContinuation<Void, Never>?, Bool, Task<Void, Never>?) in
+                guard let index = current.waiters.firstIndex(where: { $0.id == waiterID }) else {
+                    return (nil, false, nil)
+                }
+                let removed = current.waiters.remove(at: index).continuation
+                let wasCancelled = current.cancelled
+                let task = Self.detachLocked(&current)
+                return (removed, !wasCancelled && current.cancelled, task)
+            }
+            taskToCancel?.cancel()
+            if becameCancelled {
+                onCancelLastWaiter()
+            }
+            continuation?.resume()
+        }
+    }
+
+    private static func detachLocked(_ current: inout State) -> Task<Void, Never>? {
+        current.attachedWaiters = max(0, current.attachedWaiters - 1)
+        guard current.attachedWaiters == 0, !current.cancelled, !current.finished else {
+            return nil
+        }
+        current.cancelled = true
+        return current.task
+    }
+
+    private func finish() {
+        let pending = state.withLock { current -> [Waiter] in
+            current.finished = true
+            current.task = nil
+            let copy = current.waiters
+            current.waiters.removeAll()
+            return copy
+        }
+        for waiter in pending {
+            waiter.continuation.resume()
+        }
     }
 }

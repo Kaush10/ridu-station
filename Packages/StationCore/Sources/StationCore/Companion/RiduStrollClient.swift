@@ -80,7 +80,9 @@ public struct RiduStrollClient: Sendable {
                     guard !packs.isEmpty else { throw CatalogError.malformed }
                     return RiduStrollCatalog(packs: packs)
                 }
-                guard seenCursors.count < 100, seenCursors.insert(page.lastID).inserted else { throw CatalogError.malformed }
+                guard !page.lastID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      seenCursors.count < 100,
+                      seenCursors.insert(page.lastID).inserted else { throw CatalogError.malformed }
                 cursor = page.lastID
             } while true
         }
@@ -125,7 +127,9 @@ public struct RiduStrollClient: Sendable {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw CatalogError.malformed
         }
-        components.queryItems = (components.queryItems ?? []) + [
+        let managedKeys: Set<String> = ["type", "gids", "page_size", "last_id"]
+        let preserved = (components.queryItems ?? []).filter { !managedKeys.contains($0.name) }
+        components.queryItems = preserved + [
             .init(name: "type", value: "3"), .init(name: "gids", value: "8"), .init(name: "page_size", value: "100"),
         ] + (cursor.map { [URLQueryItem(name: "last_id", value: $0)] } ?? [])
         guard let endpoint = components.url else { throw CatalogError.malformed }

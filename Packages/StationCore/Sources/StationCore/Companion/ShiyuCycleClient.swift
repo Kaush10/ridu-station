@@ -71,8 +71,9 @@ public struct ShiyuCycleClient: Sendable {
     public func currentCycle(on region: ServerRegion = .asia, at instant: Date? = nil) async throws -> ShiyuCycleBrief? {
         let instant = instant ?? now()
         for id in try await rotationIDs(limit: 20) {
+            try Task.checkCancellation()
             if let day = EncounterWikiMarkup.cycleDay(id),
-               Double(day.index * 86_400 - 14 * 3_600) > instant.timeIntervalSince1970 { continue }
+               EncounterWikiMarkup.earliestCycleStartEpoch(for: day) > instant.timeIntervalSince1970 { continue }
             guard let brief = try await availableCycle(id: id, on: region), brief.startsAt <= instant else { continue }
             return instant < brief.endsAt ? brief : nil
         }
@@ -83,6 +84,7 @@ public struct ShiyuCycleClient: Sendable {
         guard limit > 0 else { return [] }
         var briefs: [ShiyuCycleBrief] = []
         for id in try await rotationIDs(limit: max(20, min(limit, 499) + 1)) {
+            try Task.checkCancellation()
             if let brief = try await availableCycle(id: id, on: region) { briefs.append(brief) }
             if briefs.count == limit { break }
         }
@@ -121,18 +123,28 @@ public struct ShiyuCycleClient: Sendable {
 
         let buff = sections.lazy.filter { ["frontier info", "buffs", "cycle buff"].contains($0.heading.lowercased()) }
             .compactMap { Self.mechanic($0.body) }.first
-        let scouted = await addingAffinities(to: stages)
+        let scouted = try await addingAffinities(to: stages)
         try Task.checkCancellation()
         return Cycle(window: window, buff: buff, stages: scouted)
     }
 
-    private func addingAffinities(to stages: [ShiyuFrontierStage]) async -> [ShiyuFrontierStage] {
+    private func addingAffinities(to stages: [ShiyuFrontierStage]) async throws -> [ShiyuFrontierStage] {
+        try Task.checkCancellation()
         let names = Set(stages.flatMap { stage in
             ([stage.firstHalf, stage.secondHalf].compactMap { $0 } + stage.rooms.map(\.encounter)).filter {
                 $0.weaknesses.isEmpty || $0.resistances.isEmpty
             }.flatMap(\.enemyNames)
         }).sorted()
-        guard !names.isEmpty, let articles = try? await wiki.articles(names) else { return stages }
+        guard !names.isEmpty else { return stages }
+        let articles: [String: WikiArticle]
+        do {
+            articles = try await wiki.articles(names)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            return stages
+        }
         let enemies = articles.compactMapValues {
             WikiTemplateParser.templates(in: $0.markup, named: "Enemy Infobox").first
         }
@@ -199,7 +211,13 @@ public struct ShiyuCycleClient: Sendable {
                 stages[number]?.rooms.append(room)
             }
         }
-        return stages.values.filter { $0.firstHalf != nil || $0.secondHalf != nil || !$0.rooms.isEmpty }
+        return stages.values
+            .filter { $0.firstHalf != nil || $0.secondHalf != nil || !$0.rooms.isEmpty }
+            .map { stage in
+                var stage = stage
+                stage.rooms.sort { $0.number < $1.number }
+                return stage
+            }
             .sorted { $0.number < $1.number }
     }
 
@@ -253,14 +271,67 @@ public struct ShiyuCycleClient: Sendable {
     }
 
     private static func sRankObjective(in markup: String) -> StructuredMechanic? {
-        for line in markup.split(whereSeparator: \.isNewline) {
-            let icons = WikiTemplateParser.templates(in: String(line), named: "Icon")
-            guard icons.contains(where: { $0[1]?.caseInsensitiveCompare("Objective Rank S") == .orderedSame }),
-                  let content = line.range(of: "}}") else { continue }
-            let target = line[content.upperBound...].drop(while: { $0.isWhitespace || "-:".contains($0) })
+        let withoutComments = markup.replacingOccurrences(of: #"(?s)<!--.*?(?:-->|$)"#, with: "", options: .regularExpression)
+        for line in withoutComments.split(whereSeparator: \.isNewline) {
+            guard let iconEnd = objectiveSRankIconEnd(in: line) else { continue }
+            let target = line[iconEnd...].drop(while: { $0.isWhitespace || "-:".contains($0) })
             if let description = mechanic(String(target)) { return description }
         }
         return nil
+    }
+
+    private static func objectiveSRankIconEnd(in line: Substring) -> Substring.Index? {
+        var index = line.startIndex
+        while index < line.endIndex {
+            guard line[index...].hasPrefix("{{") else {
+                index = line.index(after: index)
+                continue
+            }
+            if line[index...].hasPrefix("{{{") {
+                index = line.index(index, offsetBy: 3)
+                continue
+            }
+            let bodyStart = line.index(index, offsetBy: 2)
+            guard let end = templateClosingEnd(in: line, from: bodyStart) else {
+                index = bodyStart
+                continue
+            }
+            let nameEnd = line[bodyStart..<end].firstIndex(where: { $0 == "|" || $0 == "}" }) ?? end
+            let templateName = line[bodyStart..<nameEnd]
+                .replacingOccurrences(of: "_", with: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            if templateName == "icon",
+               let icon = WikiTemplateParser.templates(in: String(line[index..<end]), named: "Icon").first,
+               icon[1]?.caseInsensitiveCompare("Objective Rank S") == .orderedSame {
+                return end
+            }
+            index = bodyStart
+        }
+        return nil
+    }
+
+    private static func templateClosingEnd(in line: Substring, from bodyStart: Substring.Index) -> Substring.Index? {
+        var stack: [Int] = [2]
+        var cursor = bodyStart
+        while cursor < line.endIndex, let expected = stack.last {
+            if expected == 3, line[cursor...].hasPrefix("}}}") {
+                stack.removeLast()
+                cursor = line.index(cursor, offsetBy: 3)
+            } else if expected == 2, line[cursor...].hasPrefix("}}") {
+                stack.removeLast()
+                cursor = line.index(cursor, offsetBy: 2)
+            } else if line[cursor...].hasPrefix("{{{") {
+                stack.append(3)
+                cursor = line.index(cursor, offsetBy: 3)
+            } else if line[cursor...].hasPrefix("{{") {
+                stack.append(2)
+                cursor = line.index(cursor, offsetBy: 2)
+            } else {
+                cursor = line.index(after: cursor)
+            }
+        }
+        return stack.isEmpty ? cursor : nil
     }
 
     private static func mechanic(_ markup: String?) -> StructuredMechanic? {

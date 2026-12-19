@@ -55,7 +55,15 @@ extension DeadlyAssaultCycleBrief {
     static func countdown(endingAt endsAt: Date, at now: Date, region: ServerRegion) -> String {
         let end = CachedFormatters.shared.referenceDate(endsAt, format: "EEE HH:mm", timeZone: region.timeZone).uppercased()
         guard now < endsAt else { return "ENDED \(end)" }
-        let minutes = Int(endsAt.timeIntervalSince(now) / 60)
+        let rawMinutes = endsAt.timeIntervalSince(now) / 60
+        let minutes: Int
+        if rawMinutes.isNaN || rawMinutes <= 0 {
+            minutes = 0
+        } else if !rawMinutes.isFinite || rawMinutes >= Double(Int.max) {
+            minutes = Int.max
+        } else {
+            minutes = Int(rawMinutes)
+        }
         let hours = minutes / 60
         let duration = hours >= 24 ? "\(hours / 24)D \(hours % 24)H" : "\(hours)H \(minutes % 60)M"
         return "ENDS \(end) · \(duration)"
@@ -117,14 +125,17 @@ public struct DeadlyAssaultCycleClient: Sendable {
         let cached = try await cycles.entry(for: "\(wiki.apiURL.absoluteString)|\(id)", staleWhileRevalidate: true) {
             try await loadCycle(id: id)
         }
+        try Task.checkCancellation()
         return cached.value.brief(on: region, savedAt: cached.fetchedAt)
     }
 
     public func currentCycle(on region: ServerRegion = .asia, at instant: Date? = nil) async throws -> DeadlyAssaultCycleBrief? {
         let instant = instant ?? now()
         for id in try await rotationIDs(limit: 8) {
+            try Task.checkCancellation()
             // UTC+14 is the earliest a Wiki calendar day can start.
-            if let day = EncounterWikiMarkup.cycleDay(id), Double(day.index * 86_400 - 14 * 3_600) > instant.timeIntervalSince1970 {
+            if let day = EncounterWikiMarkup.cycleDay(id),
+               EncounterWikiMarkup.earliestCycleStartEpoch(for: day) > instant.timeIntervalSince1970 {
                 continue
             }
             guard let brief = try await availableCycle(id: id, on: region) else { continue }
@@ -139,6 +150,7 @@ public struct DeadlyAssaultCycleClient: Sendable {
         guard limit > 0 else { return [] }
         var briefs: [DeadlyAssaultCycleBrief] = []
         for id in try await rotationIDs(limit: min(limit, 499) + 1) {
+            try Task.checkCancellation()
             if let brief = try await availableCycle(id: id, on: region) {
                 briefs.append(brief)
             }
@@ -237,6 +249,7 @@ public struct DeadlyAssaultCycleClient: Sendable {
     private func loadBuffs(in markup: String) async throws -> [CycleBuff] {
         var buffs: [CycleBuff] = []
         for row in markup.components(separatedBy: "\n|-") {
+            try Task.checkCancellation()
             let icon = WikiTemplateParser.templates(in: row, named: "Icon").first
             let file = icon?["customfile"] ?? (icon?["file"] ?? icon?[1]).map { "Icon \($0).png" }
             let name: String
@@ -259,7 +272,15 @@ public struct DeadlyAssaultCycleClient: Sendable {
                 description = columns.dropFirst(2).joined(separator: "||")
                     .components(separatedBy: "\n|}").first ?? ""
             }
-            let iconURL = try? await wiki.imageURL(file)
+            let iconURL: URL?
+            do {
+                iconURL = try await wiki.imageURL(file)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                iconURL = nil
+            }
             buffs.append(CycleBuff(name: name, description: WikiTemplateParser.structured(description), iconURL: iconURL))
         }
         return buffs
@@ -293,6 +314,11 @@ enum EncounterWikiMarkup {
     static func cycleDay(_ id: String) -> GameDay? {
         guard id.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"#, options: .regularExpression) != nil else { return nil }
         return GameDay(id)
+    }
+
+    /// UTC+14 is the earliest a Wiki calendar day can start.
+    static func earliestCycleStartEpoch(for day: GameDay) -> TimeInterval {
+        Double(day.index) * 86_400 - 14 * 3_600
     }
 
     static func window(in infobox: WikiTemplateParser.Template) -> EventWindow? {

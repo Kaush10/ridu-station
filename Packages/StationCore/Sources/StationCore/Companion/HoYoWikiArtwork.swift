@@ -102,12 +102,17 @@ struct HoYoWikiArtwork: Sendable {
     }
 
     private func gallery(_ id: String, language: String, label: String) async throws -> URL? {
-        var url = URLComponents(url: Self.api.appending(path: "entry_page"), resolvingAgainstBaseURL: false)!
+        guard var url = URLComponents(url: Self.api.appending(path: "entry_page"), resolvingAgainstBaseURL: false) else {
+            throw URLError(.badURL)
+        }
         url.queryItems = [URLQueryItem(name: "entry_page_id", value: id)]
-        let page: EnginePage = try await fetch(URLRequest(url: url.url!), language: language)
+        guard let requestURL = url.url else { throw URLError(.badURL) }
+        let page: EnginePage = try await fetch(URLRequest(url: requestURL), language: language)
         let components = page.page.modules.flatMap(\.components)
         for component in components where component.componentId == "gallery_character" {
-            let gallery = try JSONDecoder().decode(Gallery.self, from: Data(component.data.utf8))
+            guard let gallery = try? JSONDecoder().decode(Gallery.self, from: Data(component.data.utf8)) else {
+                continue
+            }
             for item in gallery.list where item.key.localizedCaseInsensitiveContains(label) {
                 guard let asset = URL(string: item.img.trimmingCharacters(in: .whitespacesAndNewlines)),
                       Self.isCDN(asset) else { continue }
@@ -121,6 +126,7 @@ struct HoYoWikiArtwork: Sendable {
         var entries: [String: String] = [:]
         let size = 50
         for page in 1...20 {
+            try Task.checkCancellation()
             var request = URLRequest(url: Self.api.appending(path: "get_entry_page_list"))
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -129,7 +135,10 @@ struct HoYoWikiArtwork: Sendable {
                 """.utf8)
             let result: EngineList = try await fetch(request)
             for row in result.list { entries[row.name] = row.entryPageId }
-            if page * size >= result.total { return entries }
+            if page * size >= result.total {
+                guard !entries.isEmpty else { throw URLError(.cannotDecodeContentData) }
+                return entries
+            }
             guard result.list.count == size else { break }
         }
         throw URLError(.cannotDecodeContentData)

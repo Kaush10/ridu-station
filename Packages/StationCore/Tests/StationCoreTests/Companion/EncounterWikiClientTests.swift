@@ -179,6 +179,49 @@ struct EncounterWikiClientTests {
         }
     }
 
+    @Test func deadlyAssaultLoadBuffsPropagatesCancellationDuringIconLookup() async throws {
+        let directory = cacheDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let server = ControlledServer()
+        defer { server.unregister() }
+
+        let markup = """
+        {{Event Infobox
+        |time_start=2026-11-20 04:00:00
+        |time_end=2026-12-02 04:00:00
+        }}
+        ==Buffs==
+        {| class="wikitable"
+        |-
+        | {{Icon|Deadly Assault Buff (ATK)|45}} || Last Stand ||
+        * Restore 2 Energy.
+        |}
+        ==Challenges==
+        ===Trial Mode===
+        {{Deadly Assault Stage|enemy=Clockwork Sentinel|enemylv=70|mechanics1=Test mechanic.}}
+        """
+        server.setHandler { request in
+            if request.query("prop") == "imageinfo" {
+                return nil
+            }
+            let payload: [String: Any] = [
+                "query": ["pages": [["title": "Deadly Assault/2026-11-20", "revisions": [["*": markup]]]]],
+            ]
+            return .json(200, try! JSONSerialization.data(withJSONObject: payload))
+        }
+
+        let client = DeadlyAssaultCycleClient(session: server.session, cacheDirectory: directory)
+        let task = Task { try await client.cycle(id: "2026-11-20") }
+        try await server.waitForPending(1)
+
+        task.cancel()
+        await #expect(throws: CancellationError.self) {
+            _ = try await task.value
+        }
+        try await server.waitForStops(1)
+        #expect(server.stopCount >= 1)
+    }
+
     private func instant(_ value: String) throws -> Date {
         try #require(ISO8601DateFormatter().date(from: value))
     }
