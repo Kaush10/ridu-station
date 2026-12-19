@@ -32,6 +32,8 @@ public enum WatchPayloadError: Error, Hashable, Sendable {
 /// The dictionaries that cross `WCSession`: each carries one entry under its own key.
 public enum WatchWire {
     public static let snapshotByteLimit = 5 * 1024
+    /// Hard ceiling matching WatchConnectivity's 65,536-byte (64 KiB) payload limit, checked before decoding.
+    public static let maxPayloadBytes = 64 * 1024
     static let snapshotKey = "ridu.watch.snapshot"
     static let commandKey = "ridu.watch.command"
     static let uidKey = "ridu.watch.uid"
@@ -39,6 +41,21 @@ public enum WatchWire {
 
     private struct Header: Decodable {
         let schemaVersion: Int
+    }
+
+    private enum ResultHeader: Decodable {
+        case claimed(Header)
+        case alreadyClaimed(Header)
+        case accountMismatch
+        case requiresPhone(reason: String)
+        case failed(message: String)
+
+        var schemaVersion: Int? {
+            switch self {
+            case .claimed(let header), .alreadyClaimed(let header): header.schemaVersion
+            case .accountMismatch, .requiresPhone, .failed: nil
+            }
+        }
     }
 
     public static func applicationContext(_ snapshot: WatchStationSnapshot) throws(WatchPayloadError) -> [String: Any] {
@@ -54,10 +71,12 @@ public enum WatchWire {
 
     static func encode(_ snapshot: WatchStationSnapshot) throws(WatchPayloadError) -> Data {
         guard let data = try? JSONEncoder().encode(snapshot) else { throw .malformed }
+        guard data.count <= maxPayloadBytes else { throw .tooLarge(bytes: data.count) }
         return data
     }
 
     static func decodeSnapshot(_ data: Data) throws(WatchPayloadError) -> WatchStationSnapshot {
+        guard data.count <= maxPayloadBytes else { throw .tooLarge(bytes: data.count) }
         guard let header = try? JSONDecoder().decode(Header.self, from: data) else { throw .malformed }
         guard header.schemaVersion == WatchStationSnapshot.schemaVersion else {
             throw .unsupportedVersion(header.schemaVersion)
@@ -86,15 +105,18 @@ public enum WatchWire {
     }
 
     public static func reply(_ result: WatchCommandResult) -> [String: Any] {
-        (try? JSONEncoder().encode(result)).map { [resultKey: $0] } ?? [:]
+        guard let data = try? JSONEncoder().encode(result), data.count <= maxPayloadBytes else { return [:] }
+        return [resultKey: data]
     }
 
     public static func result(in reply: [String: Any]) throws(WatchPayloadError) -> WatchCommandResult {
         guard let data = reply[resultKey] as? Data else { throw .missing }
-        guard let result = try? JSONDecoder().decode(WatchCommandResult.self, from: data) else { throw .malformed }
-        if let version = result.snapshot?.schemaVersion, version != WatchStationSnapshot.schemaVersion {
+        guard data.count <= maxPayloadBytes else { throw .tooLarge(bytes: data.count) }
+        guard let header = try? JSONDecoder().decode(ResultHeader.self, from: data) else { throw .malformed }
+        if let version = header.schemaVersion, version != WatchStationSnapshot.schemaVersion {
             throw .unsupportedVersion(version)
         }
+        guard let result = try? JSONDecoder().decode(WatchCommandResult.self, from: data) else { throw .malformed }
         return result
     }
 }

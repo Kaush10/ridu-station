@@ -22,15 +22,31 @@ public struct WatchSnapshotStore: Hashable, Sendable {
 
     private var file: URL { folder.appending(path: Self.fileName) }
 
-    /// Nil when nothing was saved, or what was saved can't be read by this build.
+    /// Nil when nothing was saved, or what was saved exceeds the payload ceiling or can't be read by this build.
     public func load() -> WatchStationSnapshot? {
+        if let fileSize = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
+           fileSize > WatchWire.maxPayloadBytes {
+            StationLog.record(.refresh(.watchSnapshotRejected))
+            return nil
+        }
         guard let data = try? StoreFiles.read(file) else { return nil }
-        return try? WatchWire.decodeSnapshot(data)
+        do {
+            return try WatchWire.decodeSnapshot(data)
+        } catch {
+            StationLog.record(.refresh(.watchSnapshotRejected))
+            return nil
+        }
     }
 
     /// One atomic write, so a complication never reads half a snapshot.
     public func save(_ snapshot: WatchStationSnapshot) throws {
-        try StoreFiles.createFolder(folder)
-        try StoreFiles.write(WatchWire.encode(snapshot), to: file)
+        do {
+            let data = try WatchWire.encode(snapshot)
+            try StoreFiles.createFolder(folder)
+            try StoreFiles.write(data, to: file)
+        } catch {
+            StationLog.record(.store(.watchSnapshotWriteFailed))
+            throw error
+        }
     }
 }

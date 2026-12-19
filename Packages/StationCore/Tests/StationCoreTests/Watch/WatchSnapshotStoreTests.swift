@@ -51,4 +51,54 @@ struct WatchSnapshotStoreTests {
         #expect(WatchSnapshotStore(appGroupIdentifier: nil) { _ in container } == nil)
         #expect(WatchSnapshotStore(appGroupIdentifier: "") { _ in container } == nil)
     }
+
+    @Test func oversizedFileOnDiskLoadsAsNilWhileExactPayloadLimitLoadsCleanly() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = WatchSnapshotStore(folder: folder)
+        let sent = WatchSamples.snapshot()
+        let encoded = try JSONEncoder().encode(sent)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: WatchSnapshotStore.fileName)
+
+        let exactLimit = encoded + Data(repeating: 0x20, count: WatchWire.maxPayloadBytes - encoded.count)
+        try exactLimit.write(to: file)
+        #expect(store.load() == sent)
+
+        let oneByteOver = exactLimit + Data([0x20])
+        try oneByteOver.write(to: file)
+        #expect(store.load() == nil)
+
+        try Data(repeating: 0xFF, count: WatchWire.maxPayloadBytes + 1024).write(to: file)
+        #expect(store.load() == nil)
+    }
+
+    @Test func savingAnOversizedOrUnencodableSnapshotPreservesExistingFileAndCreatesNoNewFolder() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = WatchSnapshotStore(folder: folder)
+        var oversized = WatchSamples.snapshot()
+        oversized.checkedInArt = Data(repeating: 0xAB, count: WatchWire.maxPayloadBytes)
+
+        do {
+            try store.save(oversized)
+            Issue.record("Expected WatchPayloadError.tooLarge")
+        } catch WatchPayloadError.tooLarge(let bytes) {
+            #expect(bytes > WatchWire.maxPayloadBytes)
+        }
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+
+        let baseline = WatchSamples.snapshot(revision: 4)
+        try store.save(baseline)
+
+        do {
+            try store.save(oversized)
+            Issue.record("Expected WatchPayloadError.tooLarge")
+        } catch WatchPayloadError.tooLarge(let bytes) {
+            #expect(bytes > WatchWire.maxPayloadBytes)
+        }
+        #expect(store.load() == baseline)
+
+        let nonFinite = WatchSamples.snapshot(syncedAt: Date(timeIntervalSinceReferenceDate: .infinity))
+        #expect(throws: WatchPayloadError.malformed) { try store.save(nonFinite) }
+        #expect(store.load() == baseline)
+    }
 }

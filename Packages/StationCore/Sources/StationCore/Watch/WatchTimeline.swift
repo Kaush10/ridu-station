@@ -16,6 +16,8 @@ public enum WatchTimeline {
 
     /// One entry per charge across a full refill: 240 points at one every six minutes.
     public static let chargeLimit = 240
+    /// Maximum forward span for a battery complication timeline before WidgetKit asks for a fresh one.
+    public static let batteryHorizon: TimeInterval = TimeInterval(chargeLimit * BatteryReading.secondsPerCharge)
     public static let smartStackHorizon: TimeInterval = 24 * 3600
 
     private static func awaitingSnapshot(from now: Date) -> Plan {
@@ -24,15 +26,20 @@ public enum WatchTimeline {
 
     public static func battery(_ snapshot: WatchStationSnapshot?, from now: Date) -> Plan {
         guard let snapshot else { return awaitingSnapshot(from: now) }
-        let charges = snapshot.battery?.nextMilestoneDates(from: now, limit: chargeLimit) ?? []
-        return Plan(dates: [now] + charges, reloadAt: charges.last)
+        guard let battery = snapshot.battery, let fullAt = battery.fullAt, fullAt > now else {
+            return Plan(dates: [now], reloadAt: nil)
+        }
+        let end = now.addingTimeInterval(batteryHorizon)
+        let charges = battery.nextMilestoneDates(from: now, through: end, limit: chargeLimit)
+        let reloadAt = fullAt <= end ? (charges.last ?? fullAt) : end
+        return Plan(dates: [now] + charges, reloadAt: reloadAt)
     }
 
     /// Charges, the daily reset, and each deadline's countdown, urgency and close, for the next day.
     public static func smartStack(_ snapshot: WatchStationSnapshot?, from now: Date) -> Plan {
         guard let snapshot else { return awaitingSnapshot(from: now) }
         let end = now.addingTimeInterval(smartStackHorizon)
-        var marks = snapshot.battery?.nextMilestoneDates(from: now, limit: chargeLimit) ?? []
+        var marks = snapshot.battery?.nextMilestoneDates(from: now, through: end, limit: chargeLimit) ?? []
         if let dailies = snapshot.dailies { marks.append(dailies.resetsAt) }
         for timer in snapshot.openTimers(at: now) {
             marks += countdown(to: timer.closesAt, from: now)
@@ -59,23 +66,39 @@ public enum WatchTimeline {
 
 /// Time left, rounded up to the unit shown, so a face drawn at a timeline entry stays true until the next one.
 public enum WatchCountdown {
+    /// Largest day count shown before switching to a bounded `"999d+"` label.
+    static let maxDisplayDays = 999
+    private static let maxWholeHours = (maxDisplayDays + 1) * 24 - 1
+    private static let overflowLabel = "\(maxDisplayDays)d+"
+
     /// "1d 4h", "2h 18m" or "12m", for faces redrawn each minute or each charge.
     public static func precise(_ interval: TimeInterval) -> String {
-        let minutes = Int((max(0, interval) / 60).rounded(.up))
-        if minutes >= 24 * 60 { return days(interval) }
+        guard !interval.isNaN, interval > 0 else { return "0m" }
+        guard interval.isFinite else { return overflowLabel }
+        let rawMinutes = (interval / 60).rounded(.up)
+        if rawMinutes >= 24 * 60 { return days(interval) }
+        let minutes = Int(rawMinutes)
         return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
     }
 
     /// "1d 4h", "5h" or "12m", which change only where `WatchTimeline` places an entry.
     public static func coarse(_ interval: TimeInterval) -> String {
-        let minutes = Int((max(0, interval) / 60).rounded(.up))
-        if minutes < 60 { return "\(minutes)m" }
-        let hours = Int((interval / 3600).rounded(.up))
-        return hours < 24 ? "\(hours)h" : days(interval)
+        guard !interval.isNaN, interval > 0 else { return "0m" }
+        guard interval.isFinite else { return overflowLabel }
+        let rawMinutes = (interval / 60).rounded(.up)
+        if rawMinutes < 60 { return "\(Int(rawMinutes))m" }
+        let rawHours = (interval / 3600).rounded(.up)
+        if rawHours >= 24 { return days(interval) }
+        return "\(Int(rawHours))h"
     }
 
     private static func days(_ interval: TimeInterval) -> String {
-        let hours = Int((interval / 3600).rounded(.up))
+        guard !interval.isNaN, interval > 0 else { return "0m" }
+        let rawHours = (interval / 3600).rounded(.up)
+        guard rawHours.isFinite, rawHours <= Double(maxWholeHours),
+              let hours = Int(exactly: rawHours) else {
+            return overflowLabel
+        }
         return "\(hours / 24)d \(hours % 24)h"
     }
 }

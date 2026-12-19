@@ -50,6 +50,40 @@ struct WatchStationSnapshotTests {
         #expect(dates == [after(78), after(168), after(258), after(348)])
     }
 
+    @Test func nextMilestoneDatesGuardsAgainstExtremeAndNonFiniteFullAt() {
+        let extremeDates: [Date] = [
+            .distantFuture,
+            Date(timeIntervalSinceReferenceDate: .infinity),
+            Date(timeIntervalSinceReferenceDate: -.infinity),
+            Date(timeIntervalSinceReferenceDate: .nan),
+            Date(timeIntervalSinceReferenceDate: .greatestFiniteMagnitude),
+            after(30 * 24 * 60),
+        ]
+        for fullAt in extremeDates {
+            let battery = Snapshot.Battery(current: 182, max: 240, fullAt: fullAt, observedAt: readAt)
+            #expect(battery.nextMilestoneDates(from: readAt, limit: 240) == [])
+        }
+        #expect(charging.nextMilestoneDates(from: Date(timeIntervalSinceReferenceDate: .nan), limit: 10) == [])
+        #expect(charging.nextMilestoneDates(from: .distantPast, limit: 10) == [])
+        #expect(charging.nextMilestoneDates(from: readAt, limit: -5) == [])
+    }
+
+    @Test func nextMilestoneDatesHandlesSubChargeTinyPositiveAndMultiDayHorizons() {
+        let oneSecondLeft = Snapshot.Battery(current: 239, max: 240, fullAt: readAt.addingTimeInterval(1), observedAt: readAt)
+        #expect(oneSecondLeft.nextMilestoneDates(from: readAt, limit: 1) == [readAt.addingTimeInterval(1)])
+
+        let origin = Date(timeIntervalSinceReferenceDate: 0)
+        let subnormal = Date(timeIntervalSinceReferenceDate: Double.leastNonzeroMagnitude)
+        let tiny = Snapshot.Battery(current: 239, max: 240, fullAt: subnormal, observedAt: origin)
+        #expect(tiny.nextMilestoneDates(from: origin, limit: 1) == [subnormal])
+
+        let twoDays = Snapshot.Battery(current: 0, max: 480, fullAt: after(48 * 60), observedAt: readAt)
+        #expect(twoDays.nextMilestoneDates(from: readAt, limit: 4) == [after(720), after(1440), after(2160), after(2880)])
+
+        let nearly = Snapshot.Battery(current: 237, max: 240, fullAt: after(18), observedAt: readAt)
+        #expect(nearly.nextMilestoneDates(from: readAt, limit: Int.max) == [after(6), after(12), after(18)])
+    }
+
     @Test func shiyuTurnsUrgentUnder48HoursUntilItIsCleared() {
         let closes = after(100 * 60)
         func shiyu(_ outcome: ShiyuCycle.Outcome?) -> Snapshot.Deadline {
