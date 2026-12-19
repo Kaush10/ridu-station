@@ -105,12 +105,21 @@ struct EndgameSquadScanTests {
         #expect(!creative.deck.options.isEmpty)
         #expect(creative.deck.mode == .creative)
 
-        #expect(EndgameSquadScanGrade(.weak) == .ok)
-        #expect(EndgameSquadScanGrade(.weak).word == "OK")
+        #expect(EndgameSquadScanGrade(.weak) == .weak)
+        #expect(EndgameSquadScanGrade(.weak).word == "WEAK")
+        #expect(EndgameSquadScanGrade(.weak).accessibilityLabel == "Weak fit")
         #expect(EndgameSquadScanGrade(.ok).word == "OK")
         #expect(EndgameSquadScanGrade(.good).word == "GOOD")
         #expect(EndgameSquadScanGrade(.great).word == "GREAT")
         #expect(EndgameSquadScanGrade(.excellent).word == "EXCELLENT")
+    }
+
+    @Test("EndgameSquadScanGrade preserves .weak instead of collapsing it to .ok")
+    func squadScanGradeDoesNotLabelWeakSquadsOK() {
+        #expect(EndgameSquadScanGrade(.weak) != .ok)
+        #expect(EndgameSquadScanGrade(.weak) == .weak)
+        #expect(EndgameSquadScanGrade(.weak).word == "WEAK")
+        #expect(EndgameSquadScanGrade(.weak).accessibilityLabel == "Weak fit")
     }
 
     @Test func pinLockResolvesAroundPinnedAgentAndPreventsConflicts() async throws {

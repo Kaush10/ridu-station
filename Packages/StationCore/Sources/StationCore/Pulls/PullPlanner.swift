@@ -250,10 +250,15 @@ public struct PullPlanner: Hashable, Sendable {
         pity[channel] = ChannelPity(pity: value, source: .manual, setAt: now)
     }
 
-    /// Takes each channel's pity and guarantee from an imported history; the wallet stays as the player set it.
-    public mutating func adoptImported(_ history: PullHistory, standardPool: Set<Int>, at now: Date) {
+    /// Takes each channel's verified pity and guarantee from an imported history; the wallet stays as the player set it.
+    /// Channels with unverified or gapped streaks (e.g. open streak at or past hard pity) are skipped so simulation stays valid.
+    public mutating func adoptImported(_ history: PullHistory, standardPool: Set<Int>, at now: Date,
+                                       engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
         for channel in SignalChannel.importOrder where !history.records(on: channel).isEmpty {
-            setImportedPity(history.summary(of: channel, standardPool: standardPool).gachaPity, on: channel, at: now)
+            let summary = history.summary(of: channel, standardPool: standardPool, engine: engine)
+            let hardPity = engine.model(for: channel).hardPity
+            guard let verified = summary.verifiedGachaPity, (0..<hardPity).contains(verified.pulls) else { continue }
+            setImportedPity(verified, on: channel, at: now)
         }
     }
 

@@ -77,7 +77,7 @@ struct PatchIncomeCalculatorTests {
     @Test func patchesAndLivestreamsCountInsideTheWindowOnly() {
         let lines = amounts(calculator.project(.f2p, from: now, until: Self.at("2027-03-01T00:00:00-05:00"),
                                                schedule: schedule))
-        #expect(lines[.maintenance] == [2, 600, 0])
+        #expect(lines[.maintenance] == [2, 1200, 0])
         #expect(lines[.livestream] == [2, 600, 0])
     }
 

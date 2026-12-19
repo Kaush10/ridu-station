@@ -8,7 +8,7 @@ struct PullAdvisorBoardTests {
     private let ice = AgentID(1091)
     private let support = AgentID(1151)
     private let spareSupport = AgentID(1311)
-    private let helper = AgentID(1131)
+    private let helper = AgentID(1071)
     private let stun = AgentID(1161)
     private let remielleID = AgentID(1581)
 
@@ -42,7 +42,7 @@ struct PullAdvisorBoardTests {
         let all = advice.sections(.allUnowned)
         #expect(all.map(\.title) == ["Opens new boss teams", "Fills a roster gap", "Overlaps your roster"])
         // Equal-impact overlaps fall back to meta tier.
-        #expect(all.last?.candidates.map(\.face.name) == ["Astra Yao", "Soukaku"])
+        #expect(all.last?.candidates.map(\.face.name) == ["Astra Yao", "Caesar"])
     }
 
     @Test func candidatesCarryCalmGapTagsMatchupsAndRationale() throws {
