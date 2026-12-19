@@ -145,6 +145,7 @@ struct SignalSearchImporterTests {
         #expect(summary.uid == GameUID(rawValue: "1000000042"))
         #expect(summary.importedAt == SignalFixtures.now)
         #expect(summary.added == [.exclusive: 25, .wEngine: 3, .stable: 4, .bangboo: 0])
+        #expect(summary.truncatedChannels.isEmpty)
         #expect(summary.history.records.count == 32)
         let requests = probe.server.requests
         #expect(requests.map { $0.query("real_gacha_type") ?? "" } == ["2", "2", "2", "3", "1", "5"])
@@ -475,6 +476,7 @@ struct SignalImportRunTests {
         #expect(summary.added[.exclusive] == 20)
         #expect(summary.added[.wEngine] == 3)
         #expect(summary.added[.stable] == 4)
+        #expect(summary.truncatedChannels == [.exclusive])
     }
 
     @Test func aCursorCycleKeepsFreshRowsAndResetsForTheNextChannel() {
@@ -496,6 +498,16 @@ struct SignalImportRunTests {
         let advanced = next.applying(.pageArrived(page))
         #expect(advanced.state == .fetching(channel: .wEngine, page: 2, importedCount: 78))
         #expect(advanced.cursor == PullID(rawValue: 881))
+
+        let completed = advanced
+            .applying(.pageArrived(Self.page(0, startingAt: 1, on: .wEngine)))
+            .applying(.pageArrived(Self.page(0, startingAt: 1, on: .stable)))
+            .applying(.pageArrived(Self.page(0, startingAt: 1, on: .bangboo)))
+        guard case .completed(let summary) = completed.state else {
+            Issue.record("Expected completed, got \(completed.state)")
+            return
+        }
+        #expect(summary.truncatedChannels == [.exclusive])
     }
 
     @Test func continuouslyChangingCursorsStillEndAtTheChannelPageLimit() {
@@ -505,6 +517,55 @@ struct SignalImportRunTests {
         }
         #expect(run.state == .fetching(channel: .wEngine, page: 1, importedCount: 10_000))
         #expect(run.cursor == nil)
+
+        for channel in SignalChannel.importOrder.dropFirst() {
+            run = run.applying(.pageArrived(Self.page(0, startingAt: 1, on: channel)))
+        }
+        guard case .completed(let summary) = run.state else {
+            Issue.record("Expected completed, got \(run.state)")
+            return
+        }
+        #expect(summary.truncatedChannels == [.exclusive])
+    }
+
+    @Test func endingOnPage500WithAShortOrSyncedPageIsNotTruncated() {
+        var shortEnding = fetching(.exclusive)
+        for page in 0..<499 {
+            shortEnding = shortEnding.applying(.pageArrived(Self.page(20, startingAt: 10_000 - UInt64(page * 20))))
+        }
+        shortEnding = shortEnding.applying(.pageArrived(Self.page(19, startingAt: 20)))
+        for channel in SignalChannel.importOrder.dropFirst() {
+            shortEnding = shortEnding.applying(.pageArrived(Self.page(0, startingAt: 1, on: channel)))
+        }
+        guard case .completed(let shortSummary) = shortEnding.state else {
+            Issue.record("Expected completed, got \(shortEnding.state)")
+            return
+        }
+        #expect(shortSummary.truncatedChannels.isEmpty)
+
+        let syncedRecord = PullRecord(id: PullID(rawValue: 1), channel: .exclusive, itemID: 12001, name: "W",
+                                      kind: .wEngine, rarity: .b, time: SignalFixtures.now)
+        let sRank = PullRecord(id: PullID(rawValue: 10_000), channel: .exclusive, itemID: 1141, name: "Lycaon",
+                               kind: .agent, rarity: .s, time: SignalFixtures.now)
+        let firstRest = Self.page(19, startingAt: 9_999)
+        let firstPage = SignalLogPage(uid: firstRest.uid, records: [sRank] + firstRest.records,
+                                      receivedAt: firstRest.receivedAt)
+        var syncedEnding = fetching(.exclusive, archive: PullHistory(records: [syncedRecord]),
+                                    archiveSyncedAt: SignalFixtures.now.addingTimeInterval(3600))
+            .applying(.pageArrived(firstPage))
+        for page in 1..<499 {
+            syncedEnding = syncedEnding.applying(.pageArrived(Self.page(20, startingAt: 10_000 - UInt64(page * 20))))
+        }
+        let finalPage = Self.page(20, startingAt: 20)
+        syncedEnding = syncedEnding.applying(.pageArrived(finalPage))
+        for channel in SignalChannel.importOrder.dropFirst() {
+            syncedEnding = syncedEnding.applying(.pageArrived(Self.page(0, startingAt: 1, on: channel)))
+        }
+        guard case .completed(let syncedSummary) = syncedEnding.state else {
+            Issue.record("Expected completed, got \(syncedEnding.state)")
+            return
+        }
+        #expect(syncedSummary.truncatedChannels.isEmpty)
     }
 
     @Test func shortPageEndsTheChannel() {

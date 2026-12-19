@@ -32,6 +32,7 @@ struct SignalImportRun: Sendable {
     private var added: [SignalChannel: Int] = [:]
     private var uid: GameUID?
     private var pityEvidence: [SignalChannel: SignalSearchImporter.PityEvidence] = [:]
+    private var truncatedChannels: Set<SignalChannel> = []
     private var pullsSinceSRank: [PullID] = []
     private var canVerifyPity = true
     private(set) var progress = SignalSearchImporter.Progress()
@@ -79,12 +80,17 @@ struct SignalImportRun: Sendable {
         let count = importedCount + fresh.count
         let reachedSyncedPulls = arrived.records.contains(where: wasSynced)
         let needsEvidence = collectPityEvidence(from: arrived.records, on: channel)
-        if arrived.records.count >= SignalSearchImporter.pageSize,
-           needsEvidence || (!reachedSyncedPulls && !unseen.isEmpty),
-           page < Self.pagesPerChannel, let last = arrived.records.last, requestedCursors.insert(last.id).inserted {
-            cursor = last.id
-            state = .fetching(channel: channel, page: page + 1, importedCount: count)
-            return
+        let hasFullPage = arrived.records.count >= SignalSearchImporter.pageSize
+        let wantsMorePages = hasFullPage && (needsEvidence || (!reachedSyncedPulls && !unseen.isEmpty))
+        if wantsMorePages {
+            if page < Self.pagesPerChannel, let last = arrived.records.last, requestedCursors.insert(last.id).inserted {
+                cursor = last.id
+                state = .fetching(channel: channel, page: page + 1, importedCount: count)
+                return
+            }
+            truncatedChannels.insert(channel)
+        } else if hasFullPage, !reachedSyncedPulls, unseen.isEmpty {
+            truncatedChannels.insert(channel)
         }
         cursor = nil
         requestedCursors.removeAll()
@@ -99,7 +105,8 @@ struct SignalImportRun: Sendable {
             state = .completed(SignalSearchImporter.Summary(uid: uid, importedAt: arrived.receivedAt,
                                                             history: archive.merging(fetched), added: added,
                                                             newRecords: fetched.sorted { $0.id < $1.id },
-                                                            progress: progress, pityEvidence: pityEvidence))
+                                                            progress: progress, pityEvidence: pityEvidence,
+                                                            truncatedChannels: truncatedChannels))
         }
     }
 

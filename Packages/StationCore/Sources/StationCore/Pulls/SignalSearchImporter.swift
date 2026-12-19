@@ -55,6 +55,8 @@ public struct SignalSearchImporter: Sendable {
 
         /// Independent rerun channels present in a file but absent from the four-channel archive.
         public internal(set) var skippedReruns = 0
+        /// Channels whose pagination stopped early (page limit or cursor cycle) while more pulls may remain.
+        public internal(set) var truncatedChannels: Set<SignalChannel> = []
 
         public var addedCount: Int { added.values.reduce(0, +) }
     }

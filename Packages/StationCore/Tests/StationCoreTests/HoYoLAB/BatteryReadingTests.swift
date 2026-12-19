@@ -94,4 +94,19 @@ struct BatteryReadingTests {
         #expect(ServerRegion.america.clock.nextDailyReset(after: repeatedHour)
             == HoYoLABFixtures.time("2026-11-01T09:00:00Z"))
     }
+
+    @Test func backupEstimateClampsAtTheInGameCapAndSurvivesExtremeIntervals() throws {
+        let full = readAt.addingTimeInterval(20_880)
+        let capSeconds = Double(BackupBatteryEstimate.maxGained * 1_080)
+        #expect(BackupBatteryEstimate.maxGained == 2_400)
+        #expect(morningRead.backupEstimate(at: full.addingTimeInterval(capSeconds - 1))?.gainedSinceCap == 2_399)
+        #expect(morningRead.backupEstimate(at: full.addingTimeInterval(capSeconds))?.gainedSinceCap == 2_400)
+        #expect(morningRead.backupEstimate(at: full.addingTimeInterval(capSeconds + 86_400))?.gainedSinceCap == 2_400)
+        #expect(morningRead.backupEstimate(at: .distantFuture)?.gainedSinceCap == 2_400)
+        #expect(morningRead.backupEstimate(at: full.addingTimeInterval(1e30))?.gainedSinceCap == 2_400)
+
+        let roundTripped = try JSONDecoder().decode(BatteryReading.self, from: JSONEncoder().encode(morningRead))
+        #expect(roundTripped == morningRead)
+        #expect(roundTripped.backupEstimate(at: .distantFuture)?.gainedSinceCap == 2_400)
+    }
 }
