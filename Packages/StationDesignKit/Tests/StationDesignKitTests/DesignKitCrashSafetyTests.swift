@@ -36,14 +36,14 @@ struct DesignKitCrashSafetyTests {
     @Test func activityGridHitTestingRejectsNonFiniteAndExtremePoints() {
         let geometry = ActivityGridGeometry(months: sampleMonths(), style: .strip, width: 220)
         let points = [
-            CGPoint(x: .nan, y: 81),
-            CGPoint(x: 77, y: .nan),
-            CGPoint(x: .infinity, y: 81),
-            CGPoint(x: 77, y: -.infinity),
+            CGPoint(x: CGFloat.nan, y: 81),
+            CGPoint(x: 77, y: CGFloat.nan),
+            CGPoint(x: CGFloat.infinity, y: 81),
+            CGPoint(x: 77, y: -CGFloat.infinity),
             CGPoint(x: 1e30, y: 81),
             CGPoint(x: 77, y: 1e30),
             CGPoint(x: -1e30, y: -1e30),
-            CGPoint(x: .greatestFiniteMagnitude, y: .greatestFiniteMagnitude),
+            CGPoint(x: CGFloat.greatestFiniteMagnitude, y: CGFloat.greatestFiniteMagnitude),
         ]
         for point in points {
             #expect(geometry.cell(at: point) == nil)
@@ -99,7 +99,7 @@ struct DesignKitCrashSafetyTests {
         #expect(PublicDraw.stripeBands(angle: 180, from: 2, to: 1, period: 3, in: rect).isEmpty)
         #expect(PublicDraw.stripeBands(angle: 180, from: 0, to: 1, period: 3, in: .zero).isEmpty)
         #expect(PublicDraw.stripeBands(angle: 180, from: 0, to: 1, period: 3, in: .infinite).isEmpty)
-        #expect(PublicDraw.stripeBands(angle: 180, from: 0, to: 1, period: 3, in: CGRect(x: .nan, y: 0, width: 100, height: 30)).isEmpty)
+        #expect(PublicDraw.stripeBands(angle: 180, from: 0, to: 1, period: 3, in: CGRect(x: CGFloat.nan, y: 0, width: 100, height: 30)).isEmpty)
         #expect(PublicDraw.stripeBands(angle: 180, from: 0, to: 1, period: 3, in: CGRect(x: 0, y: 0, width: -10, height: 30)).isEmpty)
 
         func subpathCount(_ path: Path) -> Int {
@@ -136,7 +136,7 @@ struct DesignKitCrashSafetyTests {
         let nanRadiusPath = PublicShape.rounded(.nan).path(in: CGRect(x: 0, y: 0, width: 40, height: 20))
         #expect(!nanRadiusPath.isEmpty)
         #expect(nanRadiusPath.boundingRect.width == 40 && nanRadiusPath.boundingRect.height == 20)
-        #expect(PublicShape.rounded(8).path(in: CGRect(x: .nan, y: 0, width: 40, height: 20)).isEmpty)
+        #expect(PublicShape.rounded(8).path(in: CGRect(x: CGFloat.nan, y: 0, width: 40, height: 20)).isEmpty)
         #expect(PublicShape.rounded(8).path(in: CGRect(x: 0, y: 0, width: -10, height: 20)).isEmpty)
         #expect(PublicShape.rounded(8).path(in: CGRect(x: 0, y: 0, width: 40, height: 20), grow: .nan).isEmpty)
 
@@ -175,7 +175,7 @@ struct DesignKitCrashSafetyTests {
         #expect(CellMeter.cellWidth(for: .infinity) == nil)
         #expect(CellMeter.cellWidth(for: 220) == 10)
 
-        let narrowTrack = PublicBar.track(in: CGSize(width: .nan, height: 4))
+        let narrowTrack = PublicBar.track(in: CGSize(width: CGFloat.nan, height: 4))
         #expect(narrowTrack.width == 0 && narrowTrack.height == 0)
     }
 
@@ -210,9 +210,9 @@ struct DesignKitCrashSafetyTests {
             CGRect.infinite,
             CGRect(x: 0, y: 0, width: -10, height: 50),
             CGRect(x: 0, y: 0, width: 50, height: -10),
-            CGRect(x: .nan, y: 0, width: 50, height: 50),
-            CGRect(x: 0, y: 0, width: .infinity, height: 50),
-            CGRect(x: .greatestFiniteMagnitude, y: 0, width: .greatestFiniteMagnitude, height: 50),
+            CGRect(x: CGFloat.nan, y: 0, width: 50, height: 50),
+            CGRect(x: 0, y: 0, width: CGFloat.infinity, height: 50),
+            CGRect(x: CGFloat.greatestFiniteMagnitude, y: 0, width: CGFloat.greatestFiniteMagnitude, height: 50),
         ]
         for rect in degenerateRects {
             #expect(ChamferedRect(radius: 10, cut: 8).path(in: rect).isEmpty)

@@ -138,8 +138,8 @@ struct PublicSurfacePerfTests {
         }
 
         let degenerateSizes = [
-            CGSize(width: .nan, height: .nan),
-            CGSize(width: .infinity, height: .infinity),
+            CGSize(width: CGFloat.nan, height: CGFloat.nan),
+            CGSize(width: CGFloat.infinity, height: CGFloat.infinity),
             CGSize(width: -40, height: -20),
         ]
         for size in degenerateSizes {
@@ -162,11 +162,11 @@ struct PublicSurfacePerfTests {
         let cache = PublicSurfaceRasterCache()
         let surface = PublicSurface.well()
         let environment = EnvironmentValues()
-        #expect(cache.image(for: surface, size: CGSize(width: .infinity, height: 40), scale: 2, environment: environment) == nil)
-        #expect(cache.image(for: surface, size: CGSize(width: .nan, height: 40), scale: 2, environment: environment) == nil)
+        #expect(cache.image(for: surface, size: CGSize(width: CGFloat.infinity, height: 40), scale: 2, environment: environment) == nil)
+        #expect(cache.image(for: surface, size: CGSize(width: CGFloat.nan, height: 40), scale: 2, environment: environment) == nil)
         #expect(cache.image(for: surface, size: CGSize(width: 40, height: 40), scale: .infinity, environment: environment) == nil)
         #expect(cache.image(for: surface, size: CGSize(width: 40, height: 40), scale: 0, environment: environment) == nil)
-        #expect(cache.image(for: surface, size: CGSize(width: .greatestFiniteMagnitude, height: 40), scale: 2,
+        #expect(cache.image(for: surface, size: CGSize(width: CGFloat.greatestFiniteMagnitude, height: 40), scale: 2,
                             environment: environment) == nil)
         #expect(cache.counts.oversizedFallbacks == 1)
     }

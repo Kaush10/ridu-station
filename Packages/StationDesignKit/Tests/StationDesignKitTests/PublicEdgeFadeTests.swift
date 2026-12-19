@@ -42,7 +42,7 @@ struct PublicEdgeFadeTests {
         #expect(fade.clipMask(width: 10_000, height: 10_000, visible: CGRect(x: 0, y: 0, width: 10_000, height: 10_000)) == nil)
         #expect(fade.clipMask(width: 0, height: 16, visible: unitRect) == nil)
         #expect(fade.clipMask(width: -4, height: 16, visible: unitRect) == nil)
-        #expect(fade.clipMask(width: 16, height: 16, visible: CGRect(x: .nan, y: 0, width: 16, height: 16)) == nil)
+        #expect(fade.clipMask(width: 16, height: 16, visible: CGRect(x: CGFloat.nan, y: 0, width: 16, height: 16)) == nil)
         #expect(fade.clipMask(width: 16, height: 16, visible: .null) == nil)
         #expect(fade.clipMask(width: 16, height: 16, visible: .zero) == nil)
 
