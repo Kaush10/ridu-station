@@ -1014,6 +1014,49 @@ struct AssetStreamingHardeningTests {
         #expect(hoyoServer.requests.count == 1)
     }
 
+    @Test func companionRetryPolicyParsesTrimmedSecondsAndRFC9110HTTPDates() throws {
+        let fixedNow = try Date.ISO8601FormatStyle().parse("2026-12-04T14:41:00Z")
+        let policy = CompanionRetryPolicy(maxAttempts: 3, baseDelay: .milliseconds(250), maxDelay: .seconds(4))
+
+        #expect(policy.delay(forAttempt: 1, retryAfterHeader: "  1.5  ", now: fixedNow) == .seconds(1.5))
+        #expect(policy.delay(forAttempt: 1, retryAfterHeader: "0", now: fixedNow) == .zero)
+        #expect(policy.delay(forAttempt: 1, retryAfterHeader: "999", now: fixedNow) == .seconds(4))
+        // IMF-fixdate 3s ahead, far-future date capped at maxDelay, past date clamped to zero.
+        #expect(policy.delay(forAttempt: 1, retryAfterHeader: "Fri, 04 Dec 2026 14:41:03 GMT", now: fixedNow) == .seconds(3))
+        #expect(policy.delay(forAttempt: 1, retryAfterHeader: "Fri, 04 Dec 2026 15:41:00 GMT", now: fixedNow) == .seconds(4))
+        #expect(policy.delay(forAttempt: 1, retryAfterHeader: "Fri, 04 Dec 2026 14:40:00 GMT", now: fixedNow) == .zero)
+        // RFC 850 and asctime formats.
+        #expect(policy.delay(forAttempt: 1, retryAfterHeader: "Friday, 04-Dec-26 14:41:02 GMT", now: fixedNow) == .seconds(2))
+        #expect(policy.delay(forAttempt: 1, retryAfterHeader: "Fri Dec  4 14:41:01 2026", now: fixedNow) == .seconds(1))
+        // Invalid or negative Retry-After falls back to exponential backoff.
+        #expect(policy.delay(forAttempt: 1, retryAfterHeader: "-5", now: fixedNow) == .milliseconds(250))
+        #expect(policy.delay(forAttempt: 2, retryAfterHeader: "not-a-date", now: fixedNow) == .milliseconds(500))
+    }
+
+    @Test func mediaValidatorEnforcesIHDRFirstChunkAndZeroLengthIENDForMultiChunkPNGs() {
+        let signature = Data([137, 80, 78, 71, 13, 10, 26, 10])
+        let validIHDR = Data([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52])
+            + Data(repeating: 0, count: 13)
+            + Data([0, 0, 0, 0])
+        let validIDAT = Data([0, 0, 0, 4, 0x49, 0x44, 0x41, 0x54, 1, 2, 3, 4, 0, 0, 0, 0])
+        let zeroLengthIEND = Data([0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82])
+        let nonZeroIEND = Data([0, 0, 0, 2, 0x49, 0x45, 0x4E, 0x44, 0xAA, 0xBB, 0, 0, 0, 0])
+        let shortIHDR = Data([0, 0, 0, 4, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 0])
+
+        // Valid multi-chunk PNG, existing synthetic single-chunk fixture, and 8-byte signature fixture remain accepted.
+        #expect(CompanionMediaValidator.format(of: signature + validIHDR + validIDAT + zeroLengthIEND) == .png)
+        #expect(CompanionMediaValidator.format(of: signature + validIHDR + zeroLengthIEND) == .png)
+        #expect(CompanionMediaValidator.format(of: Self.minimalPNG()) == .png)
+        #expect(CompanionMediaValidator.format(of: signature) == .png)
+
+        // Malformed PNG structures must be rejected.
+        #expect(CompanionMediaValidator.format(of: signature + validIDAT + zeroLengthIEND) == nil)
+        #expect(CompanionMediaValidator.format(of: signature + shortIHDR + zeroLengthIEND) == nil)
+        #expect(CompanionMediaValidator.format(of: signature + validIHDR + nonZeroIEND) == nil)
+        #expect(CompanionMediaValidator.format(of: signature + nonZeroIEND) == nil)
+        #expect(CompanionMediaValidator.format(of: Self.minimalPNG() + Data([1, 2, 3, 4])) == nil)
+    }
+
     // MARK: - Fixtures
 
     private func tempDirectory() -> URL {

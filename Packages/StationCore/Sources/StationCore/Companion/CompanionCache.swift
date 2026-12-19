@@ -138,38 +138,122 @@ final class CompanionLoadLimiter: Sendable {
 }
 
 private final class CompanionCacheInFlight<Entry: Sendable>: Sendable {
+    private struct Waiter {
+        let id: UUID
+        let continuation: CheckedContinuation<Entry, any Error>
+    }
+
+    private struct State {
+        var attachedWaiters: Int
+        var retainedInBackground: Bool
+        var cancelled = false
+        var result: Result<Entry, any Error>?
+        var waiters: [Waiter] = []
+        var task: Task<Void, Never>?
+    }
+
+    private enum AwaitAction {
+        case resume(Result<Entry, any Error>)
+        case cancel(Task<Void, Never>?)
+        case queued
+    }
+
     let id: UUID
-    let task: Task<Entry, Error>
-    private let state: Mutex<(waiters: Int, cancelled: Bool)>
+    private let state: Mutex<State>
 
-    init(id: UUID = UUID(), background: Bool, task: Task<Entry, Error>) {
+    init(id: UUID = UUID(), background: Bool, operation: @escaping @Sendable () async throws -> Entry) {
         self.id = id
-        self.task = task
-        state = Mutex((waiters: background ? 1 : 0, cancelled: false))
-    }
-
-    func addWaiter() -> Bool {
-        state.withLock { current in
-            guard !current.cancelled else { return false }
-            current.waiters += 1
-            return true
+        self.state = Mutex(State(attachedWaiters: background ? 0 : 1, retainedInBackground: background))
+        let task = Task { [self] in
+            let outcome: Result<Entry, any Error>
+            do {
+                outcome = .success(try await operation())
+            } catch {
+                outcome = .failure(error)
+            }
+            self.finish(outcome)
         }
-    }
-
-    func removeWaiterAndCancelIfLast() {
         let shouldCancel = state.withLock { current -> Bool in
-            current.waiters = max(0, current.waiters - 1)
-            guard current.waiters == 0, !current.cancelled else { return false }
-            current.cancelled = true
-            return true
+            if current.result == nil {
+                current.task = task
+            }
+            return current.cancelled
         }
         if shouldCancel {
             task.cancel()
         }
     }
 
-    var isCancelled: Bool {
-        state.withLock { $0.cancelled }
+    func attach(background: Bool) -> Bool {
+        state.withLock { current in
+            guard !current.cancelled, current.result == nil else { return false }
+            if background {
+                current.retainedInBackground = true
+            } else {
+                current.attachedWaiters += 1
+            }
+            return true
+        }
+    }
+
+    func awaitValue() async throws -> Entry {
+        let waiterID = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Entry, any Error>) in
+                let action = state.withLock { current -> AwaitAction in
+                    if Task.isCancelled {
+                        return .cancel(Self.detachLocked(&current))
+                    }
+                    if let result = current.result {
+                        current.attachedWaiters = max(0, current.attachedWaiters - 1)
+                        return .resume(result)
+                    }
+                    current.waiters.append(Waiter(id: waiterID, continuation: continuation))
+                    return .queued
+                }
+                switch action {
+                case .resume(let result):
+                    continuation.resume(with: result)
+                case .cancel(let taskToCancel):
+                    taskToCancel?.cancel()
+                    continuation.resume(throwing: CancellationError())
+                case .queued:
+                    break
+                }
+            }
+        } onCancel: {
+            let (continuation, taskToCancel) = state.withLock { current -> (CheckedContinuation<Entry, any Error>?, Task<Void, Never>?) in
+                guard let index = current.waiters.firstIndex(where: { $0.id == waiterID }) else {
+                    return (nil, nil)
+                }
+                let removed = current.waiters.remove(at: index).continuation
+                return (removed, Self.detachLocked(&current))
+            }
+            taskToCancel?.cancel()
+            continuation?.resume(throwing: CancellationError())
+        }
+    }
+
+    private static func detachLocked(_ current: inout State) -> Task<Void, Never>? {
+        current.attachedWaiters = max(0, current.attachedWaiters - 1)
+        guard current.attachedWaiters == 0, !current.retainedInBackground, !current.cancelled, current.result == nil else {
+            return nil
+        }
+        current.cancelled = true
+        return current.task
+    }
+
+    private func finish(_ outcome: Result<Entry, any Error>) {
+        let pending = state.withLock { current -> [Waiter] in
+            current.result = outcome
+            current.task = nil
+            let copy = current.waiters
+            current.waiters.removeAll()
+            return copy
+        }
+        for waiter in pending {
+            waiter.continuation.resume(with: outcome)
+        }
     }
 }
 
@@ -244,33 +328,28 @@ actor CompanionCache<Value: Codable & Sendable> {
         }
 
         if let negative = activeNegativeEntry(for: key) {
-            if let kept { return kept }
+            if let kept, current { return kept }
             throw negative.error
         }
 
         let returnsStale = current && kept != nil && staleWhileRevalidate
         let inFlight: CompanionCacheInFlight<Entry>
-        if let running = refreshes[key], !running.isCancelled, (returnsStale || running.addWaiter()) {
+        if let running = refreshes[key], running.attach(background: returnsStale) {
             inFlight = running
         } else {
             let id = UUID()
-            let task = Task { try await self.refresh(key, id: id, at: url, load: load) }
-            let created = CompanionCacheInFlight(id: id, background: returnsStale, task: task)
-            if !returnsStale { _ = created.addWaiter() }
+            let created = CompanionCacheInFlight<Entry>(id: id, background: returnsStale) {
+                try await self.refresh(key, id: id, at: url, load: load)
+            }
             refreshes[key] = created
             inFlight = created
         }
 
         if let kept, returnsStale { return kept }
         do {
-            let value = try await withTaskCancellationHandler {
-                try await inFlight.task.value
-            } onCancel: {
-                inFlight.removeWaiterAndCancelIfLast()
-            }
-            return value
+            return try await inFlight.awaitValue()
         } catch {
-            if let kept, !(error is CancellationError) { return kept }
+            if let kept, current, !(error is CancellationError) { return kept }
             throw error
         }
     }

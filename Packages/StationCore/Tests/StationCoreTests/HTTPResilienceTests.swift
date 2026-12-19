@@ -235,4 +235,74 @@ struct HTTPResilienceTests {
         let afterSuccess = breaker.trip(host: "api.example.test", failure: "rateLimited", baseCooldown: 60, at: Self.fixedNow)
         #expect(afterSuccess.consecutiveTrips == 1)
     }
+
+    @Test func hostCircuitBreakerGuardsNonFiniteCooldownsAndNeverPoisonsHost() {
+        let breaker = HostCircuitBreaker<String>()
+
+        let nanBase = breaker.trip(host: "nan-base.test", failure: "rateLimited",
+                                   baseCooldown: .nan, maxCooldown: 180, at: Self.fixedNow)
+        #expect(nanBase.until.timeIntervalSinceReferenceDate.isFinite)
+        #expect(nanBase.until == Self.fixedNow)
+        #expect(breaker.activeState(for: "nan-base.test", at: Self.fixedNow) == nil)
+
+        let nanRetryAfter = breaker.trip(host: "nan-retry.test", failure: "rateLimited",
+                                         baseCooldown: 60, retryAfter: .nan, maxCooldown: 180, at: Self.fixedNow)
+        #expect(nanRetryAfter.until == Self.fixedNow.addingTimeInterval(60))
+        #expect(breaker.activeState(for: "nan-retry.test", at: Self.fixedNow.addingTimeInterval(61)) == nil)
+
+        let infRetryAfter = breaker.trip(host: "inf-retry.test", failure: "rateLimited",
+                                         baseCooldown: 45, retryAfter: .infinity, maxCooldown: 180, at: Self.fixedNow)
+        #expect(infRetryAfter.until == Self.fixedNow.addingTimeInterval(45))
+
+        let nanMax = breaker.trip(host: "nan-max.test", failure: "rateLimited",
+                                  baseCooldown: 60, maxCooldown: .nan, at: Self.fixedNow)
+        #expect(nanMax.until == Self.fixedNow.addingTimeInterval(60))
+
+        let infMax = breaker.trip(host: "inf-max.test", failure: "rateLimited",
+                                  baseCooldown: 60, retryAfter: 5_000, maxCooldown: .infinity, at: Self.fixedNow)
+        #expect(infMax.until == Self.fixedNow.addingTimeInterval(HostCircuitBreaker<String>.defaultMaxCooldown))
+
+        let negInfMax = breaker.trip(host: "neginf-max.test", failure: "rateLimited",
+                                     baseCooldown: 60, maxCooldown: -.infinity, at: Self.fixedNow)
+        #expect(negInfMax.until == Self.fixedNow)
+
+        let overflowBase = breaker.trip(host: "overflow.test", failure: "rateLimited",
+                                        baseCooldown: .greatestFiniteMagnitude, maxCooldown: 120, at: Self.fixedNow)
+        #expect(overflowBase.until == Self.fixedNow.addingTimeInterval(120))
+        let escalatedOverflow = breaker.trip(host: "overflow.test", failure: "rateLimited",
+                                             baseCooldown: .greatestFiniteMagnitude, maxCooldown: 120,
+                                             at: Self.fixedNow.addingTimeInterval(10))
+        #expect(escalatedOverflow.until == Self.fixedNow.addingTimeInterval(130))
+    }
+
+    @Test func sessionCircuitRegistryReturnsConsistentBreakerUnderConcurrentAccess() async {
+        let registry = SessionCircuitRegistry<String>()
+        let sessionA = URLSession(configuration: .ephemeral)
+        let sessionB = URLSession(configuration: .ephemeral)
+        defer {
+            sessionA.invalidateAndCancel()
+            sessionB.invalidateAndCancel()
+        }
+
+        let results = await withTaskGroup(of: (Int, ObjectIdentifier).self) { group in
+            for idx in 0..<24 {
+                let session = idx.isMultiple(of: 2) ? sessionA : sessionB
+                group.addTask {
+                    let breaker = registry.breaker(for: session)
+                    return (idx % 2, ObjectIdentifier(breaker))
+                }
+            }
+            var grouped: [Int: Set<ObjectIdentifier>] = [:]
+            for await (bucket, id) in group {
+                grouped[bucket, default: []].insert(id)
+            }
+            return grouped
+        }
+
+        #expect(results[0]?.count == 1)
+        #expect(results[1]?.count == 1)
+        #expect(results[0] != results[1])
+        #expect(registry.breaker(for: sessionA) === registry.breaker(for: sessionA))
+        #expect(registry.breaker(for: sessionA) !== registry.breaker(for: sessionB))
+    }
 }

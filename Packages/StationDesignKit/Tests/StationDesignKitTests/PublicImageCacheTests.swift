@@ -682,6 +682,91 @@ struct PublicImageCacheTests {
         #expect(ranOnMain.withLock { $0 } == false)
     }
 
+    @Test func parsesTrimmedNumericAndRFC9110HTTPDateRetryAfterHeaders() throws {
+        let fixedNow = try Date.ISO8601FormatStyle().parse("2026-12-04T14:41:00Z")
+
+        #expect(PublicImageCache.parseRetryAfter("0", now: fixedNow) == 0)
+        #expect(PublicImageCache.parseRetryAfter("  0.25  ", now: fixedNow) == 0.25)
+        #expect(PublicImageCache.parseRetryAfter("3", now: fixedNow) == 3)
+        #expect(PublicImageCache.parseRetryAfter("-2", now: fixedNow) == nil)
+        #expect(PublicImageCache.parseRetryAfter("NaN", now: fixedNow) == nil)
+        #expect(PublicImageCache.parseRetryAfter("inf", now: fixedNow) == nil)
+        #expect(PublicImageCache.parseRetryAfter("   ", now: fixedNow) == nil)
+        #expect(PublicImageCache.parseRetryAfter("not-a-date", now: fixedNow) == nil)
+
+        // IMF-fixdate (RFC 9110), RFC 850, and asctime formats.
+        #expect(PublicImageCache.parseRetryAfter("Fri, 04 Dec 2026 14:41:07 GMT", now: fixedNow) == 7)
+        #expect(PublicImageCache.parseRetryAfter("Fri, 04 Dec 2026 14:40:00 GMT", now: fixedNow) == 0)
+        #expect(PublicImageCache.parseRetryAfter("Friday, 04-Dec-26 14:41:09 GMT", now: fixedNow) == 9)
+        #expect(PublicImageCache.parseRetryAfter("Fri Dec  4 14:41:04 2026", now: fixedNow) == 4)
+    }
+
+    @Test func retries429WithTrimmedSecondsAndHTTPDateRetryAfterHeaders() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 128, height: 128)
+        let fixedNow = try Date.ISO8601FormatStyle().parse("2026-12-04T14:41:00Z")
+        let attempts = Mutex(0)
+        let session = StubImageProtocol.customSession { _ in
+            let current = attempts.withLock { count -> Int in
+                count += 1
+                return count
+            }
+            switch current {
+            case 1:
+                return .http(status: 429, headers: ["Retry-After": "  0.01  "], data: Data())
+            case 2:
+                // Past HTTP-date clamps to 0s and retries immediately after base backoff.
+                return .http(status: 429, headers: ["Retry-After": "Fri, 04 Dec 2026 14:40:55 GMT"], data: Data())
+            default:
+                return .http(status: 200, headers: ["Content-Type": "image/png"], data: png)
+            }
+        }
+        defer { session.invalidateAndCancel() }
+
+        let cache = PublicImageCache(
+            directory: dir,
+            session: session,
+            maxRetryAttempts: 2,
+            retryBaseDelay: 0.005,
+            negativeCacheTTL: 60,
+            now: { fixedNow }
+        )
+        let url = URL(string: "https://images.example.invalid/retry-after-http-date.png")!
+        let image = try #require(await cache.image(for: url, maxPixelSize: 128))
+        #expect(image.width == 128 && image.height == 128)
+        #expect(attempts.withLock { $0 } == 3)
+    }
+
+    @Test func reinstallingMemoryWarningObserverReplacesPreviousTokenSafely() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 128, height: 128)
+        let session = StubImageProtocol.session { _ in png }
+        defer { session.invalidateAndCancel() }
+
+        let cache = PublicImageCache(directory: dir, session: session)
+        let firstCenter = NotificationCenter()
+        let secondCenter = NotificationCenter()
+        let warningName = Notification.Name("PublicImageCacheTests.ReplacedMemoryWarning")
+
+        await cache.installMemoryWarningObserver(center: firstCenter, name: warningName)
+        await cache.installMemoryWarningObserver(center: secondCenter, name: warningName)
+
+        let url = URL(string: "https://images.example.invalid/reinstalled-warning.png")!
+        _ = try #require(await cache.image(for: url, maxPixelSize: 64))
+        #expect(cache.cachedImage(for: url, maxPixelSize: 64) != nil)
+
+        // The detached first center must no longer evict cached entries.
+        firstCenter.post(name: warningName, object: nil)
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(cache.cachedImage(for: url, maxPixelSize: 64) != nil)
+
+        // The active second center evicts cached entries immediately.
+        secondCenter.post(name: warningName, object: nil)
+        #expect(cache.cachedImage(for: url, maxPixelSize: 64) == nil)
+    }
+
     private func tempDir() -> URL {
         FileManager.default.temporaryDirectory.appending(path: "image-cache-\(UUID())", directoryHint: .isDirectory)
     }

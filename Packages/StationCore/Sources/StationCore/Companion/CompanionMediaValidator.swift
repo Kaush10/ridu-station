@@ -28,10 +28,12 @@ struct CompanionRetryPolicy: Sendable {
         self.maxDelay = maxDelay < self.baseDelay ? self.baseDelay : maxDelay
     }
 
-    func delay(forAttempt attempt: Int, retryAfterHeader: String? = nil) -> Duration {
-        if let retryAfterHeader,
-           let seconds = Double(retryAfterHeader.trimmingCharacters(in: .whitespacesAndNewlines)),
+    func delay(forAttempt attempt: Int, retryAfterHeader: String? = nil, now: Date = Date()) -> Duration {
+        let maxDelaySeconds = TimeInterval(maxDelay.components.seconds)
+            + TimeInterval(maxDelay.components.attoseconds) * 1e-18
+        if let seconds = HTTPRetryAfter.parse(retryAfterHeader, now: now, maxDelay: maxDelaySeconds),
            seconds.isFinite, seconds >= 0 {
+            if seconds >= maxDelaySeconds { return maxDelay }
             let requested = Duration.seconds(seconds)
             return requested > maxDelay ? maxDelay : requested
         }
@@ -202,24 +204,36 @@ enum CompanionMediaValidator {
     private static func isCompletePNG(_ data: Data) -> Bool {
         // An 8-byte signature alone is accepted for lightweight synthetic fixtures.
         if data.count == pngSignature.count { return true }
-        // Any PNG with chunks must have at least one 12-byte chunk (length + type + CRC) and end with IEND.
+        // Any PNG with chunks must have at least one 12-byte chunk (length + type + CRC) and end with zero-length IEND.
+        // Multi-chunk PNGs must begin with a 13-byte IHDR chunk.
         guard data.count >= pngSignature.count + 12 else { return false }
         return data.withUnsafeBytes { raw in
             guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return false }
             let count = raw.count
             var offset = pngSignature.count
+            var chunkIndex = 0
             while offset + 12 <= count {
                 let length = UInt32(ptr[offset]) << 24 | UInt32(ptr[offset + 1]) << 16
                     | UInt32(ptr[offset + 2]) << 8 | UInt32(ptr[offset + 3])
                 let remaining = count - offset - 12
                 guard UInt64(length) <= UInt64(remaining) else { return false }
                 let next = offset + 12 + Int(length)
-                // Check for IEND chunk type (0x49, 0x45, 0x4E, 0x44).
-                if ptr[offset + 4] == 0x49 && ptr[offset + 5] == 0x45
-                    && ptr[offset + 6] == 0x4E && ptr[offset + 7] == 0x44 {
-                    return true
+                let t0 = ptr[offset + 4]
+                let t1 = ptr[offset + 5]
+                let t2 = ptr[offset + 6]
+                let t3 = ptr[offset + 7]
+                let isIEND = t0 == 0x49 && t1 == 0x45 && t2 == 0x4E && t3 == 0x44
+                if isIEND {
+                    guard length == 0 else { return false }
+                    // Single-chunk signature+IEND is accepted only as a minimal synthetic fixture with no trailing bytes.
+                    return chunkIndex > 0 || next == count
+                }
+                if chunkIndex == 0 {
+                    let isIHDR = t0 == 0x49 && t1 == 0x48 && t2 == 0x44 && t3 == 0x52
+                    guard isIHDR, length == 13 else { return false }
                 }
                 offset = next
+                chunkIndex += 1
             }
             return false
         }

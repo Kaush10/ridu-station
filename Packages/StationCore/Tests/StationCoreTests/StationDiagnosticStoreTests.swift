@@ -102,6 +102,50 @@ struct StationDiagnosticStoreTests {
         }
     }
 
+    @Test func recordingSanitizesNonFiniteDoublesWithoutDroppingTheBatch() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StationDiagnosticStore(directory: directory)
+
+        try await store.record([
+            .metrics(cpuSeconds: .nan, scrollHitchTimeRatio: 0.25),
+            .metrics(cpuSeconds: 12.5, scrollHitchTimeRatio: .infinity),
+            .diagnostics(crashCount: 2, hangCount: 1, longestHangSeconds: -.infinity,
+                         cpuExceptionCount: 3, longestCPUExceptionSeconds: .nan),
+            .diagnostics(crashCount: 0, hangCount: 1, longestHangSeconds: 1.5,
+                         cpuExceptionCount: 0, longestCPUExceptionSeconds: nil),
+        ])
+
+        let json = try await store.export(.json)
+        let report = try JSONDecoder().decode(Report.self, from: Data(json.utf8))
+        #expect(report.payloads == [
+            .metrics(cpuSeconds: nil, scrollHitchTimeRatio: 0.25),
+            .metrics(cpuSeconds: 12.5, scrollHitchTimeRatio: nil),
+            .diagnostics(crashCount: 2, hangCount: 1, longestHangSeconds: nil,
+                         cpuExceptionCount: 3, longestCPUExceptionSeconds: nil),
+            .diagnostics(crashCount: 0, hangCount: 1, longestHangSeconds: 1.5,
+                         cpuExceptionCount: 0, longestCPUExceptionSeconds: nil),
+        ])
+        let text = try await store.export(.text)
+        #expect(text.contains("Metrics: CPU seconds unavailable, scroll hitch ratio 0.25"))
+        #expect(text.contains("Metrics: CPU seconds 12.5, scroll hitch ratio unavailable"))
+        #expect(text.contains("Diagnostics: crashes 2, hangs 1, longest hang seconds unavailable, CPU exceptions 3, longest CPU exception seconds unavailable"))
+    }
+
+    @Test func exportRecoversCleanlyFromCorruptDiagnosticsFile() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("{corrupt-json".utf8).write(to: directory.appending(path: "metric-kit-v1.json"))
+        let store = StationDiagnosticStore(directory: directory)
+
+        let json = try await store.export(.json)
+        let report = try JSONDecoder().decode(Report.self, from: Data(json.utf8))
+        #expect(report.schemaVersion == 1)
+        #expect(report.payloads.isEmpty)
+        #expect(try await store.export(.text) == "Ridu Station diagnostics (v1)")
+    }
+
     private struct Report: Decodable {
         let schemaVersion: Int
         let payloads: [StationDiagnosticPayload]

@@ -1,4 +1,7 @@
 import SwiftUI
+#if DEBUG
+import Synchronization
+#endif
 
 /// Every number and switch that decides how the head feels. The defaults are Elastic, the chosen feel.
 nonisolated struct HeadTune: Codable, Equatable, Sendable {
@@ -94,35 +97,84 @@ nonisolated extension HeadTune {
     }
 }
 
-@Observable nonisolated final class HeadTuner: @unchecked Sendable {
-    enum Panel { case closed, mini, open }
+@Observable nonisolated final class HeadTuner: Sendable {
+    enum Panel: Hashable, Sendable { case closed, mini, open }
 
-    static let shared = HeadTuner()
+    private struct State: Sendable {
+        var tune: HeadTune
+        var speed: Double
+        var panel: Panel
+    }
+
+    static let shared = HeadTuner(storageKey: HeadTuner.key)
     private static let key = "station.headTune.v9"
 
-    var tune: HeadTune {
-        didSet { save() }
-    }
-    var speed = 1.0
-    var panel = Panel.closed
+    @ObservationIgnored private let storageKey: String?
+    @ObservationIgnored private let state: Mutex<State>
 
-    private init() {
-        let stored = UserDefaults.standard.data(forKey: Self.key)
-        tune = stored.flatMap { try? JSONDecoder().decode(HeadTune.self, from: $0) } ?? HeadTune()
+    var tune: HeadTune {
+        get {
+            access(keyPath: \.tune)
+            return state.withLock { $0.tune }
+        }
+        set {
+            withMutation(keyPath: \.tune) {
+                state.withLock { current in
+                    current.tune = newValue
+                    Self.save(newValue, forKey: storageKey)
+                }
+            }
+        }
+    }
+
+    var speed: Double {
+        get {
+            access(keyPath: \.speed)
+            return state.withLock { $0.speed }
+        }
+        set {
+            withMutation(keyPath: \.speed) {
+                state.withLock { $0.speed = newValue }
+            }
+        }
+    }
+
+    var panel: Panel {
+        get {
+            access(keyPath: \.panel)
+            return state.withLock { $0.panel }
+        }
+        set {
+            withMutation(keyPath: \.panel) {
+                state.withLock { $0.panel = newValue }
+            }
+        }
+    }
+
+    init(storageKey: String? = HeadTuner.key) {
+        self.storageKey = storageKey
+        let stored = storageKey.flatMap { UserDefaults.standard.data(forKey: $0) }
+        let initial = stored.flatMap { try? JSONDecoder().decode(HeadTune.self, from: $0) } ?? HeadTune()
+        state = Mutex(State(tune: initial, speed: 1.0, panel: .closed))
     }
 
     func pick(_ preset: HeadTune) { tune = preset }
 
     func edit(_ change: (inout HeadTune) -> Void) {
-        var next = tune
-        change(&next)
-        if next != tune, !next.preset.hasSuffix("*") { next.preset += "*" }
-        tune = next
+        withMutation(keyPath: \.tune) {
+            state.withLock { current in
+                var next = current.tune
+                change(&next)
+                if next != current.tune, !next.preset.hasSuffix("*") { next.preset += "*" }
+                current.tune = next
+                Self.save(next, forKey: storageKey)
+            }
+        }
     }
 
-    private func save() {
-        guard let data = try? JSONEncoder().encode(tune) else { return }
-        UserDefaults.standard.set(data, forKey: Self.key)
+    private static func save(_ tune: HeadTune, forKey key: String?) {
+        guard let key, let data = try? JSONEncoder().encode(tune) else { return }
+        UserDefaults.standard.set(data, forKey: key)
     }
 }
 #endif
