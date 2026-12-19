@@ -291,8 +291,10 @@ extension PublicShape {
     /// The largest corner radius, which sets how far a nine-slice cap must reach.
     var largestRadius: CGFloat {
         switch self {
-        case .rounded(let radius), .continuous(let radius): min(radius, 64)
-        case .corners(let a, let b, let c, let d): max(a, b, c, d)
+        case .rounded(let radius), .continuous(let radius):
+            radius.isFinite ? max(0, min(radius, 64)) : 0
+        case .corners(let a, let b, let c, let d):
+            [a, b, c, d].compactMap { $0.isFinite ? max(0, $0) : nil }.max() ?? 0
         }
     }
 }
@@ -333,15 +335,26 @@ public struct PublicSlabBacking: View {
 
         init(surface: PublicSurface, size: CGSize, radius: CGFloat, scale: CGFloat) {
             self.surface = surface
+            let safeScale = scale.isFinite && scale > 0 ? scale : 1
+            let safeRadius = radius.isFinite ? max(0, radius) : 0
             let outset = surface.outset
             // Leave the continuous corners and the entire blur falloff in the unstretched edges.
-            let reach = surface.shadows.map { max(abs($0.x), abs($0.y)) + max(0, $0.spread) + 1.5 * $0.blur }.max() ?? 0
-            let cap = ceil((2 * radius + outset + reach) * scale) / scale
-            let sample = 2 * cap + 1 / scale
-            let width = size.width + 2 * outset, height = size.height + 2 * outset
+            let reach = surface.shadows.compactMap { shadow -> CGFloat? in
+                let value = max(abs(shadow.x), abs(shadow.y)) + max(0, shadow.spread) + 1.5 * shadow.blur
+                return value.isFinite ? max(0, value) : nil
+            }.max() ?? 0
+            let rawCap = ceil((2 * safeRadius + outset + reach) * safeScale) / safeScale
+            let cap = rawCap.isFinite ? max(0, rawCap) : 0
+            let rawSample = 2 * cap + 1 / safeScale
+            let sample = rawSample.isFinite ? rawSample : 1
+            let safeWidth = size.width.isNaN ? 0 : max(0, size.width)
+            let safeHeight = size.height.isNaN ? 0 : max(0, size.height)
+            let width = safeWidth + 2 * outset, height = safeHeight + 2 * outset
             let horizontal = width > sample ? cap : 0
             let vertical = height > sample ? cap : 0
-            self.size = CGSize(width: min(width, sample), height: min(height, sample))
+            let finalWidth = min(width, sample), finalHeight = min(height, sample)
+            self.size = CGSize(width: finalWidth.isFinite ? finalWidth : 0,
+                               height: finalHeight.isFinite ? finalHeight : 0)
             caps = EdgeInsets(top: vertical, leading: horizontal, bottom: vertical, trailing: horizontal)
         }
     }
@@ -392,11 +405,20 @@ final class PublicSurfaceRasterCache {
         images.totalCostLimit = byteLimit
     }
 
+    nonisolated static func validatedByteCount(bytesPerRow: Int, height: Int, limit: Int) -> Int? {
+        guard bytesPerRow >= 0, height >= 0, limit >= 0 else { return nil }
+        let (bytes, overflow) = bytesPerRow.multipliedReportingOverflow(by: height)
+        guard !overflow, bytes <= limit else { return nil }
+        return bytes
+    }
+
     func image(for surface: PublicSurface, size: CGSize, scale: CGFloat,
                environment: EnvironmentValues) -> CGImage? {
-        guard size.width > 0, size.height > 0, scale > 0 else { return nil }
+        guard size.width.isFinite, size.height.isFinite, scale.isFinite,
+              size.width > 0, size.height > 0, scale > 0 else { return nil }
         let rowBytes = ceil(size.width * scale * 4 / 64) * 64
-        guard rowBytes * ceil(size.height * scale) <= CGFloat(imageLimit) else {
+        let estimatedBytes = rowBytes * ceil(size.height * scale)
+        guard estimatedBytes.isFinite, estimatedBytes <= CGFloat(imageLimit) else {
             counts.oversizedFallbacks += 1
             return nil
         }
@@ -458,8 +480,7 @@ final class PublicSurfaceRasterCache {
             return renderer.cgImage
         }
         guard let image else { return nil }
-        let bytes = image.bytesPerRow * image.height
-        guard bytes <= imageLimit else {
+        guard let bytes = Self.validatedByteCount(bytesPerRow: image.bytesPerRow, height: image.height, limit: imageLimit) else {
             counts.oversizedFallbacks += 1
             return nil
         }

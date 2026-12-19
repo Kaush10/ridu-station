@@ -207,15 +207,16 @@ public struct ActivityLamp: View {
     }
 
     public var body: some View {
+        let safeSize = size.isFinite ? max(0, size) : 0
         let color: Color = switch state {
         case .done: PublicColor.lampGreen
         case .coreDone: PublicColor.lampGreenDim
         case .off: PublicColor.lampOff
         }
-        PublicSurface(shape: .rounded(min(6, size * 0.3)), paints: [.solid(color)],
+        PublicSurface(shape: .rounded(min(6, safeSize * 0.3)), paints: [.solid(color)],
                       shadows: [.inset(0, 1, 0, 0, 0xFFFFFF59), .inset(0, -7, 8, 0, 0x0000002E)])
             .equatable()
-            .frame(width: size, height: size)
+            .frame(width: safeSize, height: safeSize)
     }
 }
 
@@ -252,14 +253,26 @@ nonisolated public struct PublicHeadEventsStatus: Equatable, Sendable {
     }
 
     public var totalCells: Int {
-        min(8, toClaim + claimed)
+        let safeToClaim = max(0, toClaim)
+        let safeClaimed = max(0, claimed)
+        let (sum, overflow) = safeToClaim.addingReportingOverflow(safeClaimed)
+        return min(8, overflow ? Int.max : sum)
     }
 
     public var litCells: Int {
-        let total = toClaim + claimed
-        guard total > 0 else { return 0 }
-        if total <= 8 { return claimed }
-        return min(8, Int((Double(claimed) / Double(total) * 8).rounded()))
+        let safeToClaim = max(0, toClaim)
+        let safeClaimed = max(0, claimed)
+        let (sum, overflow) = safeToClaim.addingReportingOverflow(safeClaimed)
+        if !overflow {
+            guard sum > 0 else { return 0 }
+            if sum <= 8 { return safeClaimed }
+            let scaled = (Double(safeClaimed) / Double(sum) * 8).rounded()
+            return scaled.isFinite ? max(0, min(8, Int(scaled))) : 0
+        }
+        let denominator = Double(safeToClaim) + Double(safeClaimed)
+        guard denominator.isFinite, denominator > 0 else { return 0 }
+        let scaled = (Double(safeClaimed) / denominator * 8).rounded()
+        return scaled.isFinite ? max(0, min(8, Int(scaled))) : 0
     }
 }
 

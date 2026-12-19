@@ -163,4 +163,46 @@ struct KitMotionTests {
         #expect(reduced.landingDelay(from: 28, to: 428) == 0)
         #expect(medium.landingDelay(from: 428, to: 428) == 0)
     }
+
+    @Test(arguments: [1.0, 1.5, 2.5] as [Double])
+    func criticallyDampedAndOverdampedImpulsesPeakCleanly(dampingRatio: Double) {
+        let impulse = PublicImpulse(response: 0.32, dampingRatio: dampingRatio, peak: 0.12)
+        #expect(impulse.startVelocity.isFinite)
+        #expect(impulse.startVelocity > 0)
+        let samples = stride(from: 0.0, through: 3.0, by: 1.0 / 2_000).map {
+            impulse.spring.value(target: 0.0, initialVelocity: impulse.startVelocity, time: $0)
+        }
+        #expect(abs((samples.max() ?? 0) - impulse.peak) / impulse.peak < 0.01)
+        #expect(abs(samples.last ?? 1) < impulse.peak * 0.01)
+    }
+
+    @Test func nearCriticalUndampedAndInvalidImpulseParametersStayFinite() {
+        let undamped = PublicImpulse(response: 0.32, dampingRatio: 0, peak: 0.12)
+        #expect(abs(undamped.startVelocity - (0.12 * 2 * Double.pi / 0.32)) < 1e-9)
+
+        let justUnder = PublicImpulse(response: 0.32, dampingRatio: 1 - 1e-10, peak: 0.12)
+        let critical = PublicImpulse(response: 0.32, dampingRatio: 1, peak: 0.12)
+        let justOver = PublicImpulse(response: 0.32, dampingRatio: 1 + 1e-10, peak: 0.12)
+        #expect(abs(justUnder.startVelocity - critical.startVelocity) < 1e-6)
+        #expect(abs(justOver.startVelocity - critical.startVelocity) < 1e-6)
+
+        let invalid: [PublicImpulse] = [
+            PublicImpulse(response: 0, dampingRatio: 0.5, peak: 0.12),
+            PublicImpulse(response: -0.3, dampingRatio: 0.5, peak: 0.12),
+            PublicImpulse(response: .nan, dampingRatio: 0.5, peak: 0.12),
+            PublicImpulse(response: .infinity, dampingRatio: 0.5, peak: 0.12),
+            PublicImpulse(response: 0.32, dampingRatio: -0.2, peak: 0.12),
+            PublicImpulse(response: 0.32, dampingRatio: .nan, peak: 0.12),
+            PublicImpulse(response: 0.32, dampingRatio: .infinity, peak: 0.12),
+            PublicImpulse(response: 0.32, dampingRatio: 0.5, peak: .nan),
+            PublicImpulse(response: 0.32, dampingRatio: 0.5, peak: .infinity),
+            PublicImpulse(response: 0.32, dampingRatio: 0.5, peak: -.infinity),
+            PublicImpulse(response: 0.32, dampingRatio: 0.5, peak: 0),
+        ]
+        for impulse in invalid {
+            #expect(impulse.startVelocity == 0)
+        }
+        #expect(PublicImpulse.startVelocity(response: 1e-308, dampingRatio: 1.0, peak: 1.0) == 0)
+        #expect(PublicImpulse.startVelocity(response: 0.32, dampingRatio: 1e200, peak: 1.0).isFinite)
+    }
 }

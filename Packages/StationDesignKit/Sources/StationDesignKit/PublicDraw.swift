@@ -12,10 +12,23 @@ nonisolated public enum PublicShape: Hashable, Sendable {
 
     /// The outline in `rect`, grown by `grow` points on every side as a CSS spread grows it.
     public func path(in rect: CGRect, grow: CGFloat = 0) -> Path {
+        guard !rect.isNull, !rect.isInfinite,
+              rect.origin.x.isFinite, rect.origin.y.isFinite,
+              rect.size.width.isFinite, rect.size.height.isFinite,
+              rect.size.width > 0, rect.size.height > 0,
+              grow.isFinite
+        else { return Path() }
         let box = rect.insetBy(dx: -grow, dy: -grow)
-        guard box.width > 0, box.height > 0 else { return Path() }
+        guard !box.isNull, !box.isInfinite,
+              box.origin.x.isFinite, box.origin.y.isFinite,
+              box.size.width.isFinite, box.size.height.isFinite,
+              box.size.width > 0, box.size.height > 0
+        else { return Path() }
         let limit = min(box.width, box.height) / 2
-        func fit(_ radius: CGFloat) -> CGFloat { radius <= 0 ? 0 : min(max(0, radius + grow), limit) }
+        func fit(_ radius: CGFloat) -> CGFloat {
+            guard radius.isFinite else { return radius == .infinity ? limit : 0 }
+            return radius <= 0 ? 0 : min(max(0, radius + grow), limit)
+        }
         switch self {
         case .rounded(let radius):
             return Path(roundedRect: box, cornerRadius: fit(radius), style: .circular)
@@ -73,7 +86,11 @@ nonisolated public struct PublicShadow: Hashable, Sendable {
         PublicShadow(inset: false, x: x, y: y, blur: blur, spread: spread, color: color)
     }
 
-    var reach: CGFloat { inset ? 0 : max(0, spread + max(abs(x), abs(y)) + blur * 1.5) }
+    var reach: CGFloat {
+        guard !inset else { return 0 }
+        let raw = spread + max(abs(x), abs(y)) + blur * 1.5
+        return raw.isFinite ? max(0, raw) : 0
+    }
 }
 
 nonisolated public enum PublicDraw {
@@ -81,6 +98,7 @@ nonisolated public enum PublicDraw {
                         shadows: [PublicShadow] = []) {
         let outline = shape.path(in: rect)
         for shadow in shadows.reversed() where !shadow.inset {
+            guard shadow.x.isFinite, shadow.y.isFinite, shadow.spread.isFinite, shadow.blur.isFinite else { continue }
             let cast = shape.path(in: rect.offsetBy(dx: shadow.x, dy: shadow.y), grow: shadow.spread)
             if shadow.blur > 0 {
                 var layer = context
@@ -97,6 +115,7 @@ nonisolated public enum PublicDraw {
     static func insetShadows(_ context: inout GraphicsContext, in rect: CGRect, shape: PublicShape, shadows: [PublicShadow]) {
         let outline = shape.path(in: rect)
         for shadow in shadows.reversed() where shadow.inset {
+            guard shadow.x.isFinite, shadow.y.isFinite, shadow.spread.isFinite, shadow.blur.isFinite else { continue }
             var layer = context
             layer.clip(to: outline)
             if shadow.blur > 0 { layer.addFilter(.blur(radius: shadow.blur / 2)) }
@@ -106,8 +125,14 @@ nonisolated public enum PublicDraw {
     }
 
     static func insetShadowRing(in rect: CGRect, shape: PublicShape, shadow: PublicShadow) -> Path {
+        guard !rect.isNull, !rect.isInfinite,
+              rect.origin.x.isFinite, rect.origin.y.isFinite,
+              rect.size.width.isFinite, rect.size.height.isFinite,
+              shadow.x.isFinite, shadow.y.isFinite, shadow.spread.isFinite, shadow.blur.isFinite
+        else { return Path() }
         let hole = shape.path(in: rect.offsetBy(dx: shadow.x, dy: shadow.y), grow: -shadow.spread)
-        let margin = abs(shadow.x) + abs(shadow.y) + max(0, -shadow.spread) + shadow.blur * 2 + 4
+        let margin = abs(shadow.x) + abs(shadow.y) + max(0, -shadow.spread) + max(0, shadow.blur) * 2 + 4
+        guard margin.isFinite else { return Path() }
         var ring = Path(rect.insetBy(dx: -margin, dy: -margin))
         ring.addPath(hole)
         return ring
@@ -118,31 +143,15 @@ nonisolated public enum PublicDraw {
         case .solid(let color):
             context.fill(path, with: .color(color))
         case .linear(let angle, let stops):
+            guard angle.isFinite, !rect.isNull, !rect.isInfinite,
+                  rect.origin.x.isFinite, rect.origin.y.isFinite,
+                  rect.width.isFinite, rect.height.isFinite
+            else { return }
             let line = gradientLine(angle: angle, in: rect)
             context.fill(path, with: .linearGradient(Gradient(stops: stops), startPoint: line.start, endPoint: line.end))
         case .stripes(let angle, let color, let from, let to, let period):
-            guard period > 0 else { return }
-            let line = gradientLine(angle: angle, in: rect)
-            let length = hypot(line.end.x - line.start.x, line.end.y - line.start.y)
-            guard length > 0 else { return }
-            let along = CGPoint(x: (line.end.x - line.start.x) / length, y: (line.end.y - line.start.y) / length)
-            let across = CGPoint(x: -along.y, y: along.x)
-            let half = rect.width + rect.height
-            var bands = Path()
-            var offset: CGFloat = 0
-            while offset < length {
-                let a = offset + from, b = min(offset + to, length)
-                if b > a {
-                    let p = CGPoint(x: line.start.x + along.x * a, y: line.start.y + along.y * a)
-                    let q = CGPoint(x: line.start.x + along.x * b, y: line.start.y + along.y * b)
-                    bands.move(to: CGPoint(x: p.x - across.x * half, y: p.y - across.y * half))
-                    bands.addLine(to: CGPoint(x: p.x + across.x * half, y: p.y + across.y * half))
-                    bands.addLine(to: CGPoint(x: q.x + across.x * half, y: q.y + across.y * half))
-                    bands.addLine(to: CGPoint(x: q.x - across.x * half, y: q.y - across.y * half))
-                    bands.closeSubpath()
-                }
-                offset += period
-            }
+            let bands = stripeBands(angle: angle, from: from, to: to, period: period, in: rect)
+            guard !bands.isEmpty else { return }
             var layer = context
             layer.clip(to: path)
             layer.fill(bands, with: .color(color))
@@ -155,13 +164,53 @@ nonisolated public enum PublicDraw {
         }
     }
 
+    static let maxStripeCount = 2_048
+
+    static func stripeBands(angle: CGFloat, from: CGFloat, to: CGFloat, period: CGFloat, in rect: CGRect) -> Path {
+        guard angle.isFinite, from.isFinite, to.isFinite, period.isFinite, period > 0, to > from,
+              !rect.isNull, !rect.isInfinite, rect.origin.x.isFinite, rect.origin.y.isFinite,
+              rect.size.width.isFinite, rect.size.height.isFinite, rect.size.width > 0, rect.size.height > 0
+        else { return Path() }
+        let line = gradientLine(angle: angle, in: rect)
+        let dx = line.end.x - line.start.x, dy = line.end.y - line.start.y
+        let length = hypot(dx, dy)
+        let half = rect.width + rect.height
+        guard length.isFinite, length > 0, half.isFinite, half > 0 else { return Path() }
+        let along = CGPoint(x: dx / length, y: dy / length)
+        let across = CGPoint(x: -along.y, y: along.x)
+        var bands = Path()
+        var offset: CGFloat = 0
+        var count = 0
+        while offset < length, count < Self.maxStripeCount {
+            let a = offset + from, b = min(offset + to, length)
+            if a.isFinite, b.isFinite, b > a {
+                let p = CGPoint(x: line.start.x + along.x * a, y: line.start.y + along.y * a)
+                let q = CGPoint(x: line.start.x + along.x * b, y: line.start.y + along.y * b)
+                bands.move(to: CGPoint(x: p.x - across.x * half, y: p.y - across.y * half))
+                bands.addLine(to: CGPoint(x: p.x + across.x * half, y: p.y + across.y * half))
+                bands.addLine(to: CGPoint(x: q.x + across.x * half, y: q.y + across.y * half))
+                bands.addLine(to: CGPoint(x: q.x - across.x * half, y: q.y - across.y * half))
+                bands.closeSubpath()
+            }
+            let next = offset + period
+            guard next.isFinite, next > offset else { break }
+            offset = next
+            count += 1
+        }
+        return bands
+    }
+
     /// The glint's hard stops along a gradient line of `length` points, its white band centred at `center` points and
     /// its bands `unit` wide per 1.
     static func glintStops(center: CGFloat, unit: CGFloat, length: CGFloat) -> [Gradient.Stop] {
-        guard length > 0 else { return [] }
+        guard length.isFinite, length > 0, center.isFinite, unit.isFinite, unit >= 0 else { return [] }
         let white = center - 0.085 * unit
         let edges = [white - 0.07 * unit, white, center + 0.085 * unit, center + 0.145 * unit, center + 0.19 * unit]
-            .map { min(max($0 / length, 0), 1) }
+            .map { value -> CGFloat in
+                let ratio = value / length
+                guard ratio.isFinite else { return value > 0 ? 1 : 0 }
+                return min(max(ratio, 0), 1)
+            }
         let bands = [PublicColor.chromeGlint, PublicColor.white, PublicColor.chromePolishedShade, PublicColor.white]
         var stops = [Gradient.Stop(color: .clear, location: 0), Gradient.Stop(color: .clear, location: edges[0])]
         for (index, color) in bands.enumerated() {
@@ -174,10 +223,15 @@ nonisolated public enum PublicDraw {
     static let glintPark: CGFloat = 0.26
 
     static func gradientLine(angle: CGFloat, in rect: CGRect) -> (start: CGPoint, end: CGPoint) {
+        guard angle.isFinite, !rect.isNull, !rect.isInfinite,
+              rect.origin.x.isFinite, rect.origin.y.isFinite,
+              rect.width.isFinite, rect.height.isFinite
+        else { return (.zero, .zero) }
         let radians = angle * .pi / 180
         let direction = CGPoint(x: sin(radians), y: -cos(radians))
         let length = abs(rect.width * sin(radians)) + abs(rect.height * cos(radians))
         let center = CGPoint(x: rect.midX, y: rect.midY)
+        guard length.isFinite, center.x.isFinite, center.y.isFinite else { return (.zero, .zero) }
         return (CGPoint(x: center.x - direction.x * length / 2, y: center.y - direction.y * length / 2),
                 CGPoint(x: center.x + direction.x * length / 2, y: center.y + direction.y * length / 2))
     }
@@ -315,7 +369,8 @@ struct PublicGlowRenderer: TextRenderer {
     var y: CGFloat = 0
 
     var displayPadding: EdgeInsets {
-        let reach = (radius * 3 + max(abs(x), abs(y))).rounded(.up)
+        let raw = (radius * 3 + max(abs(x), abs(y))).rounded(.up)
+        let reach = raw.isFinite ? max(0, raw) : 0
         return EdgeInsets(top: reach, leading: reach, bottom: reach, trailing: reach)
     }
 

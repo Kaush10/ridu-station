@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 nonisolated public enum PublicMotion {
@@ -307,9 +308,14 @@ extension EnvironmentValues {
 nonisolated public struct PublicImpulse: Hashable, Sendable {
     public let spring: Spring
     public let peak: Double
+    private let isValidSpring: Bool
 
     public init(response: Double, dampingRatio: Double, peak: Double) {
-        spring = Spring(response: response, dampingRatio: dampingRatio)
+        let validSpring = response.isFinite && response > 0 && dampingRatio.isFinite && dampingRatio >= 0
+        isValidSpring = validSpring
+        spring = validSpring
+            ? Spring(response: response, dampingRatio: dampingRatio)
+            : Spring(response: 0, dampingRatio: 1)
         self.peak = peak
     }
 
@@ -319,11 +325,33 @@ nonisolated public struct PublicImpulse: Hashable, Sendable {
 
     /// The launch velocity whose first excursion tops out at `peak`.
     public var startVelocity: Double {
-        let natural = 2 * Double.pi / spring.response
-        let decay = spring.dampingRatio * natural
-        let damped = natural * (1 - spring.dampingRatio * spring.dampingRatio).squareRoot()
-        let crest = atan(damped / decay) / damped
-        return peak * damped / (exp(-decay * crest) * sin(damped * crest))
+        guard isValidSpring else { return 0 }
+        return Self.startVelocity(response: spring.response, dampingRatio: spring.dampingRatio, peak: peak)
+    }
+
+    static func startVelocity(response: Double, dampingRatio: Double, peak: Double) -> Double {
+        guard response.isFinite, response > 0, dampingRatio.isFinite, dampingRatio >= 0, peak.isFinite else { return 0 }
+        guard peak != 0 else { return 0 }
+        let natural = 2 * Double.pi / response
+        guard natural.isFinite, natural > 0 else { return 0 }
+        let velocity: Double
+        if dampingRatio == 0 {
+            velocity = peak * natural
+        } else if abs(1 - dampingRatio) <= 1e-9 {
+            velocity = peak * natural * exp(1.0)
+        } else if dampingRatio < 1 {
+            let decay = dampingRatio * natural
+            let damped = natural * (1 - dampingRatio * dampingRatio).squareRoot()
+            let crest = atan(damped / decay) / damped
+            let denominator = exp(-decay * crest) * sin(damped * crest)
+            guard denominator.isFinite, denominator != 0 else { return 0 }
+            velocity = peak * damped / denominator
+        } else {
+            let spread = dampingRatio > 1e150 ? dampingRatio : ((dampingRatio - 1) * (dampingRatio + 1)).squareRoot()
+            let exponent = (dampingRatio / spread) * acosh(dampingRatio)
+            velocity = peak * natural * exp(exponent)
+        }
+        return velocity.isFinite ? velocity : 0
     }
 }
 
