@@ -126,12 +126,17 @@ struct RosterPullAdvisorTests {
                          1311, 1321, 1371, 1391, 1401, 1411, 1451, 1481].map(AgentID.init(_:)))
         let reversed = try PublicCatalog(generatedAt: base.generatedAt, agents: base.agents.reversed(),
                                          wEngines: [], bangboos: [], discSets: [], coming: [], codes: [],
-                                         endgame: base.endgame, teamCombat: base.teamCombat)
+                                         endgame: base.endgame, standardPool: base.standardPool, teamCombat: base.teamCombat)
         let picks = RosterPullAdvisor().recommendations(for: owned)
         let again = RosterPullAdvisor(scorer: .init(catalog: reversed)).recommendations(for: Set(owned.sorted().reversed()))
         #expect(picks == again)
-        #expect(Set(picks.map(\.agentID)) == Set(base.agents.map(\.id)).subtracting(owned))
-        let remaining: Set<AgentID> = [AgentID(1101), AgentID(1281), AgentID(1431)]
+        let limited = Set(base.agents.filter {
+            $0.rarity == .s
+                && !base.standardPool.agents.contains($0.id)
+                && !TeamCombatCatalog.nonBannerAgents.contains($0.id)
+        }.map(\.id))
+        #expect(Set(picks.map(\.agentID)) == limited.subtracting(owned))
+        let remaining: Set<AgentID> = [AgentID(1431), AgentID(1601), AgentID(1661)]
         let subset = RosterPullAdvisor().recommendations(for: owned.union([AgentID(-1)]), candidates: remaining)
         #expect(subset == picks.filter { remaining.contains($0.agentID) })
         #expect(RosterPullAdvisor().recommendations(for: Set(base.agents.map(\.id))).isEmpty)

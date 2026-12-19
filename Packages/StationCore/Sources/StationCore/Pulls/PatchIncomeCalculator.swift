@@ -30,7 +30,7 @@ public struct PatchIncomeCalculator: Sendable {
         public var endgameCycleDays = 14
         public var checkInPolychromesByDayOfMonth = [5: 20, 13: 20, 20: 20]
         public var scratchCardPolychromesPerDay = 5
-        public var maintenancePolychromesPerPatch = 300
+        public var maintenancePolychromesPerPatch = 600
         public var livestreamPolychromesPerPatch = 300
         public var livestreamLeadDays = 12
         public var eventPolychromesPerPatch = 3000
@@ -125,7 +125,7 @@ public struct PatchIncomeCalculator: Sendable {
             return polychromeLine(source, "\(rates.scratchCardPolychromesPerDay) per game day, expected",
                                   window.days(claimingToday: !claimed).count, rates.scratchCardPolychromesPerDay)
         case .maintenance:
-            return polychromeLine(source, "\(rates.maintenancePolychromesPerPatch) per patch maintenance",
+            return polychromeLine(source, "\(rates.maintenancePolychromesPerPatch) per patch update (maintenance + fix compensation)",
                                   window.occurrences(from: schedule.nextPatchStart, every: patch),
                                   rates.maintenancePolychromesPerPatch)
         case .livestream:

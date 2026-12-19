@@ -191,6 +191,8 @@ public struct PullHistory: Hashable, Sendable {
         public var fiftyFiftyLosses: Int { sRanks.count { $0.outcome == .lost } }
 
         public var gachaPity: GachaPity { GachaPity(pulls: pity, guaranteed: isGuaranteed) }
+        /// Nil when an S-rank may be missing from the archive (before the first S-rank or an open streak at/past hard pity).
+        public var verifiedGachaPity: GachaPity? { isPityExact ? gachaPity : nil }
     }
 }
 

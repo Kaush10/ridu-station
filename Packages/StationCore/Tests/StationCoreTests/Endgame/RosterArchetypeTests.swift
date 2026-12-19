@@ -62,7 +62,12 @@ struct RosterArchetypeTests {
     @Test(arguments: Archetype.allCases) func aBannerKeepsTheFullPullOrderForEveryAccount(_ archetype: Archetype) {
         let owned = archetype.owned
         let picks = Self.advisor.recommendations(for: owned)
-        #expect(Set(picks.map(\.agentID)) == Set(PublicCatalog.bundled.agents.map(\.id)).subtracting(owned))
+        let limited = Set(PublicCatalog.bundled.agents.filter {
+            $0.rarity == .s
+                && !PublicCatalog.bundled.standardPool.agents.contains($0.id)
+                && !TeamCombatCatalog.nonBannerAgents.contains($0.id)
+        }.map(\.id))
+        #expect(Set(picks.map(\.agentID)) == limited.subtracting(owned))
         #expect(Set(picks.map(\.agentID)).count == picks.count)
         // Two reruns and two newer agents, whichever of them this account still needs.
         let banner = Set([1311, 1401, 1601, 1661].map(AgentID.init(_:)))

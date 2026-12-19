@@ -33,6 +33,8 @@ extension TeamCombatCatalog {
             minimumDefensiveAssists: 1, openings: [.parries]),
         "Kusarikku": .init(weaknesses: [.fire, .electric], resistances: [.ice],
             shill: [.armorer: .favors], minimumDefensiveAssists: 1, openings: [.parries]),
+        "Integrated - Kusarikku": .init(weaknesses: [.fire], resistances: [.ice],
+            shill: [.armorer: .favors], minimumDefensiveAssists: 1, openings: [.parries]),
         "Rewritten - Sanguine Sweeper": .init(weaknesses: [.wind, .fire], resistances: [.physical],
             shill: [.armorer: .favors], openings: [.parries, .stunWindows]),
         "Unknown Corruption Complex": .init(weaknesses: [.electric, .ether], shill: [.stunBurst: .favors]),
@@ -51,6 +53,9 @@ extension TeamCombatCatalog {
                                      shill: [.stunBurst: .stronglyFavors, .attack: .favors, .anomaly: .opposes],
                                      openings: [.stunWindows], debuffs: [.buildupSlowdown], elementalStates: [.frostbite]),
     ])
+
+    /// Permanently free story units that are not pulled from limited Signal Search banners.
+    public static let nonBannerAgents: Set<AgentID> = [AgentID(1551)]
 
     private static let agentsByID = Dictionary(agentRows.map { (AgentID($0.0), $0.1) }, uniquingKeysWith: { _, last in last })
 

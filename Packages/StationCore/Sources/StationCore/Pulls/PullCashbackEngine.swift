@@ -15,6 +15,26 @@ public enum PullCashbackProfile: Hashable, Sendable {
         }
     }
 
+    /// Expected Residual Signal tapes awarded on an off-banner S-rank loss.
+    /// W-Engine 75/25 losses always grant 40 Signal (2 tapes); Exclusive Agent 50/50 losses scale
+    /// from 0 tapes (unowned standard S-rank on early F2P rosters) up to 3 tapes on veteran rosters.
+    public func lossTapes(on channel: SignalChannel) -> Int {
+        switch channel {
+        case .wEngine:
+            ResidualSignalPayout.sRankNonM6 / ResidualSignalPayout.perTape
+        case .exclusive:
+            if m6ARankShare < 0.25 {
+                ResidualSignalPayout.sRankFirstAgent / ResidualSignalPayout.perTape
+            } else if m6ARankShare < 0.85 {
+                ResidualSignalPayout.sRankNonM6 / ResidualSignalPayout.perTape
+            } else {
+                3
+            }
+        case .stable, .bangboo:
+            0
+        }
+    }
+
     public static func fromRoster(_ agents: [HoYoLABAgentSummary]) -> PullCashbackProfile {
         let aRanks = agents.filter { $0.rarity == .a }
         guard !aRanks.isEmpty else { return .mixed }
@@ -75,11 +95,13 @@ public struct ChannelCashbackModel: Hashable, Codable, Sendable {
 
     public static let exclusive = ChannelCashbackModel(aRankBaseRate: 0.094, aRankHardPity: 10, aRankAgentShare: 0.75)
     public static let wEngine = ChannelCashbackModel(aRankBaseRate: 0.15, aRankHardPity: 10, aRankAgentShare: 0.25)
+    public static let none = ChannelCashbackModel(aRankBaseRate: 0, aRankHardPity: 10, aRankAgentShare: 0)
 
     public static func model(for channel: SignalChannel) -> ChannelCashbackModel {
         switch channel {
         case .exclusive, .stable: .exclusive
-        case .wEngine, .bangboo: .wEngine
+        case .wEngine: .wEngine
+        case .bangboo: .none
         }
     }
 }
@@ -134,7 +156,6 @@ public struct RefundDistribution: Hashable, Sendable {
 
 struct PullCashbackSolver {
     private static let remStates = 5
-    private static let lossTapes = ResidualSignalPayout.sRankNonM6 / ResidualSignalPayout.perTape
     private static let pruneThreshold = 1e-10
     private static let cyclePruneThreshold = 1e-11
     private static let refundComponentThreshold = 1e-6
@@ -142,6 +163,7 @@ struct PullCashbackSolver {
     private struct CycleKey: Hashable {
         let channel: SignalChannel
         let startPity: Int
+        let startSub: Int
     }
 
     private struct MomentEntry {
@@ -277,6 +299,7 @@ struct PullCashbackSolver {
         let afterLoss: CycleTable?
         let winRate: Double
         let winTapes: Int
+        let lossTapes: Int
     }
 
     /// Layout: `(credit * remStates + rem) * bStride + b` so `b` is stride-1 contiguous.
@@ -515,7 +538,9 @@ struct PullCashbackSolver {
     func solve(goals: [PullGoal], pity: [SignalChannel: GachaPity], budget: Int, startingResidualSignal: Int,
                rawHardCaps: [Int]) -> ([[Double]], RefundDistribution, PullOutcomeStats) {
         let startTapes = startingResidualSignal / ResidualSignalPayout.perTape
-        let startRem = (startingResidualSignal % ResidualSignalPayout.perTape) / 4
+        let startSignalRemainder = startingResidualSignal % ResidualSignalPayout.perTape
+        let startRem = startSignalRemainder / 4
+        let startSub = startSignalRemainder % 4
 
         guard !goals.isEmpty else {
             let outcome = PullOutcomeStats(mean: 0, secondMoment: 0,
@@ -526,9 +551,9 @@ struct PullCashbackSolver {
 
         var cycleCache: [CycleKey: CycleTable] = [:]
         func table(for channel: SignalChannel, startPity: Int) -> CycleTable {
-            let key = CycleKey(channel: channel, startPity: startPity)
+            let key = CycleKey(channel: channel, startPity: startPity, startSub: startSub)
             if let cached = cycleCache[key] { return cached }
-            let computed = computeCycleTable(channel: channel, startPity: startPity)
+            let computed = computeCycleTable(channel: channel, startPity: startPity, startSub: startSub)
             cycleCache[key] = computed
             return computed
         }
@@ -540,10 +565,11 @@ struct PullCashbackSolver {
             let model = probabilityEngine.model(for: channel)
             let winRate = channelPity.guaranteed ? 1 : model.featuredRate
             let winTapes = index == goals.count - 1 ? 0 : goal.featuredResidualSignal / ResidualSignalPayout.perTape
+            let lossTapes = cashbackProfile.lossTapes(on: channel)
             let first = table(for: channel, startPity: channelPity.pulls)
             let afterLoss = winRate < 1 ? table(for: channel, startPity: 0) : nil
             currentPity[channel] = .fresh
-            return GoalCycles(first: first, afterLoss: afterLoss, winRate: winRate, winTapes: winTapes)
+            return GoalCycles(first: first, afterLoss: afterLoss, winRate: winRate, winTapes: winTapes, lossTapes: lossTapes)
         }
 
         let cashbackCDFs = solveCashbackCDFs(cycles: cycles, startTapes: startTapes, startRem: startRem, rawHardCaps: rawHardCaps)
@@ -565,7 +591,7 @@ struct PullCashbackSolver {
                 if let afterLoss = cycle.afterLoss {
                     let base = convolve(state: state, creditOffset: 0, with: cycle.first, awardedTapes: 0,
                                         collapsed: &collapsedScratch)
-                    cdfs.append(convolveFinalToCDF(base: base, winRate: cycle.winRate, creditOffset: Self.lossTapes,
+                    cdfs.append(convolveFinalToCDF(base: base, winRate: cycle.winRate, creditOffset: cycle.lossTapes,
                                                    afterLoss: afterLoss, startTapes: startTapes,
                                                    targetMaxPulls: rawHardCaps[index], collapsed: &collapsedScratch))
                 } else {
@@ -578,7 +604,7 @@ struct PullCashbackSolver {
                 // they differ only by the constant credit shift (`winTapes` vs `lossTapes`).
                 let base = convolve(state: state, creditOffset: 0, with: cycle.first, awardedTapes: 0,
                                     collapsed: &collapsedScratch)
-                let guaranteed = convolve(state: base, creditOffset: Self.lossTapes, with: afterLoss,
+                let guaranteed = convolve(state: base, creditOffset: cycle.lossTapes, with: afterLoss,
                                           awardedTapes: cycle.winTapes, collapsed: &collapsedScratch)
                 state = blendShifted(weight: cycle.winRate, primary: base, primaryCreditShift: cycle.winTapes,
                                      secondary: guaranteed)
@@ -627,7 +653,7 @@ struct PullCashbackSolver {
                 let midCap = nextCap + afterLoss.maxPulls
                 let (win, mid) = stepBudgetSplit(alive, cycle: cycle.first,
                                                  winTapes: cycle.winTapes, winCap: nextCap, winWeight: cycle.winRate,
-                                                 lossTapes: Self.lossTapes, lossCap: midCap, lossWeight: loseRate,
+                                                 lossTapes: cycle.lossTapes, lossCap: midCap, lossWeight: loseRate,
                                                  spentBaseOffset: spentBaseOffset,
                                                  minK: startTapes, stopped: &stopped, pmf: &pmf, bins: &binsScratch)
                 var lose = stepBudget(mid, cycle: afterLoss, awardedTapes: cycle.winTapes, nextCap: nextCap,
@@ -735,13 +761,14 @@ struct PullCashbackSolver {
         return (refunds, outcome)
     }
 
-    private func computeCycleTable(channel: SignalChannel, startPity: Int) -> CycleTable {
+    private func computeCycleTable(channel: SignalChannel, startPity: Int, startSub: Int) -> CycleTable {
         let pityModel = probabilityEngine.model(for: channel)
         let cashbackModel = ChannelCashbackModel.model(for: channel)
         let maxPulls = pityModel.hardPity - startPity
         let aHardPity = cashbackModel.aRankHardPity
         let aLast = aHardPity - 1
         let aBaseRate = cashbackModel.aRankBaseRate
+        let yieldsCashback = aBaseRate > 0
         let pM6GivenA = cashbackModel.aRankAgentShare * cashbackProfile.m6ARankShare
         let pNonM6GivenA = 1 - pM6GivenA
 
@@ -758,7 +785,7 @@ struct PullCashbackSolver {
         for step in 1...maxPulls {
             let ps = pityModel.rate(atPull: startPity + step)
             let notS = 1 - ps
-            let paBase = min(notS, aBaseRate)
+            let paBase = yieldsCashback ? min(notS, aBaseRate) : 0
             let pbBase = notS - paBase
             let clearStart = minNB &* nbStride
             let clearEnd = min(dpCount, (maxNB &+ 2) &* nbStride)
@@ -782,42 +809,55 @@ struct PullCashbackSolver {
                             for rem in 0..<Self.remStates {
                                 let baseR = baseNB &+ rem &* aHardPity
                                 let nextBaseR = nextBaseNB &+ rem &* aHardPity
-                                var sum0toLast = 0.0
-                                for ap in 0..<apLimit {
-                                    let p = cur[baseR &+ ap]
-                                    if p > threshold {
-                                        sum0toLast += p
-                                        if pbBase > 0 { nxt[nextBaseR &+ ap &+ 1] += p * pbBase }
+                                if yieldsCashback {
+                                    var sum0toLast = 0.0
+                                    for ap in 0..<apLimit {
+                                        let p = cur[baseR &+ ap]
+                                        if p > threshold {
+                                            sum0toLast += p
+                                            if pbBase > 0 { nxt[nextBaseR &+ ap &+ 1] += p * pbBase }
+                                        }
                                     }
-                                }
-                                let pLast = step >= aHardPity ? cur[baseR &+ aLast] : 0
-                                let activeLast = pLast > threshold ? pLast : 0
-                                let totalRem = sum0toLast + activeLast
-                                guard totalRem > 0 else { continue }
+                                    let pLast = step >= aHardPity ? cur[baseR &+ aLast] : 0
+                                    let activeLast = pLast > threshold ? pLast : 0
+                                    let totalRem = sum0toLast + activeLast
+                                    guard totalRem > 0 else { continue }
 
-                                let index = (nb &+ 1) &* Self.remStates &+ rem
-                                outcomes[index].hit.add(mass: totalRem * ps, refund: refund)
-                                if notS > 0 {
-                                    if sum0toLast > 0 && pbBase > 0 {
-                                        outcomes[index].bRank.add(mass: sum0toLast * pbBase, refund: refund)
-                                        touchedAdvance = true
-                                    }
-                                    let aMass = sum0toLast * paBase + activeLast * notS
-                                    if aMass > 0 {
-                                        let nonM6Mass = aMass * pNonM6GivenA
-                                        outcomes[index].aRankWithoutM6.add(mass: nonM6Mass, refund: refund)
-                                        let newRem = rem &+ 2
-                                        if newRem >= Self.remStates {
-                                            nxt[baseNB &+ (newRem &- Self.remStates) &* aHardPity] += nonM6Mass
-                                            touchedStay = true
-                                        } else {
-                                            nxt[nextBaseNB &+ newRem &* aHardPity] += nonM6Mass
+                                    let index = (nb &+ 1) &* Self.remStates &+ rem
+                                    outcomes[index].hit.add(mass: totalRem * ps, refund: refund)
+                                    if notS > 0 {
+                                        if sum0toLast > 0 && pbBase > 0 {
+                                            outcomes[index].bRank.add(mass: sum0toLast * pbBase, refund: refund)
                                             touchedAdvance = true
                                         }
-                                        if pM6GivenA > 0 {
-                                            nxt[baseR] += aMass * pM6GivenA
-                                            touchedStay = true
+                                        let aMass = sum0toLast * paBase + activeLast * notS
+                                        if aMass > 0 {
+                                            let nonM6Mass = aMass * pNonM6GivenA
+                                            outcomes[index].aRankWithoutM6.add(mass: nonM6Mass, refund: refund)
+                                            let newRem = rem &+ 2
+                                            if newRem >= Self.remStates {
+                                                nxt[baseNB &+ (newRem &- Self.remStates) &* aHardPity] += nonM6Mass
+                                                touchedStay = true
+                                            } else {
+                                                nxt[nextBaseNB &+ newRem &* aHardPity] += nonM6Mass
+                                                touchedAdvance = true
+                                            }
+                                            if pM6GivenA > 0 {
+                                                nxt[baseR] += aMass * pM6GivenA
+                                                touchedStay = true
+                                            }
                                         }
+                                    }
+                                } else {
+                                    let p = cur[baseR]
+                                    guard p > threshold else { continue }
+                                    let index = (nb &+ 1) &* Self.remStates &+ rem
+                                    outcomes[index].hit.add(mass: p * ps, refund: refund)
+                                    if notS > 0 {
+                                        let nextMass = p * notS
+                                        outcomes[index].bRank.add(mass: nextMass, refund: refund)
+                                        nxt[nextBaseR] += nextMass
+                                        touchedAdvance = true
                                     }
                                 }
                             }
@@ -842,20 +882,23 @@ struct PullCashbackSolver {
         }
 
         // Starting with residual signal can shift a path by one tape. Reuse the zero-start
-        // outcomes and shift both the net cost and refund moments by that carry.
+        // outcomes in exact 0..<20 Signal units (`start * 4 + startSub`) without truncating mod-4 remainders.
         let starts = (0..<Self.remStates).map { start in
+            let startSignal = start * 4 + startSub
             var hits: [MomentEntry] = []
             var busts = [CycleMoments](repeating: CycleMoments(), count: maxPulls + 1)
             for net in 1...maxPulls {
                 for rem in 0..<Self.remStates {
                     let outcomes = outcomes[net * Self.remStates + rem]
-                    let (carry, end) = (start + rem).quotientAndRemainder(dividingBy: Self.remStates)
+                    let (carry, endSignal) = (startSignal + rem * 4)
+                        .quotientAndRemainder(dividingBy: ResidualSignalPayout.perTape)
+                    let end = endSignal / 4
                     let cost = net - carry
                     var hit = CycleMoments()
                     hit.add(outcomes.hit, extraRefund: carry)
                     if let entry = hit.entry(netPulls: cost, remainder: end) { hits.append(entry) }
                     busts[cost].add(outcomes.bRank, extraRefund: carry)
-                    if end + 2 < Self.remStates {
+                    if endSignal + ResidualSignalPayout.aRankNonM6 < ResidualSignalPayout.perTape {
                         busts[cost].add(outcomes.aRankWithoutM6, extraRefund: carry)
                     }
                 }

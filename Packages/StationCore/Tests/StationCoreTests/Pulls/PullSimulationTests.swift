@@ -128,7 +128,8 @@ private struct IndependentMonteCarloOracle {
                             exGuar = false
                             goalIndex += 1
                         } else {
-                            signal += 40
+                            signal += PullCashbackProfile.custom(m6ARankShare: m6ARankShare).lossTapes(on: .exclusive)
+                                * ResidualSignalPayout.perTape
                             exGuar = true
                         }
                     } else {
