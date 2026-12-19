@@ -152,6 +152,12 @@ private final class CompanionCacheInFlight<Entry: Sendable>: Sendable {
         var task: Task<Void, Never>?
     }
 
+    private enum AwaitAction {
+        case resume(Result<Entry, any Error>)
+        case cancel(Task<Void, Never>?)
+        case queued
+    }
+
     let id: UUID
     private let state: Mutex<State>
 
@@ -194,12 +200,7 @@ private final class CompanionCacheInFlight<Entry: Sendable>: Sendable {
         let waiterID = UUID()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Entry, any Error>) in
-                enum Action {
-                    case resume(Result<Entry, any Error>)
-                    case cancel(Task<Void, Never>?)
-                    case queued
-                }
-                let action = state.withLock { current -> Action in
+                let action = state.withLock { current -> AwaitAction in
                     if Task.isCancelled {
                         return .cancel(Self.detachLocked(&current))
                     }
