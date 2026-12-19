@@ -335,14 +335,16 @@ struct PublicEventsFeedClientTests {
         """.utf8)
 
         let parsed = try PublicEventsFeedClient.parse(json)
-        let coversByName = Dictionary(uniqueKeysWithValues: parsed.events.map { ($0.name, $0.cover?.absoluteString) })
+        let eventsByName = Dictionary(uniqueKeysWithValues: parsed.events.map { ($0.name, $0) })
         #expect(parsed.versionCover?.absoluteString == "HTTPS://fastcdn.hoyoverse.com/version-cover.jpg")
-        #expect(coversByName["Uppercase HTTPS"] == "HTTPS://fastcdn.hoyoverse.com/upper.jpg")
-        #expect(coversByName["Standard HTTPS"] == "https://fastcdn.hoyoverse.com/lower.jpg")
-        #expect(coversByName["Hostless Scheme"] == nil)
-        #expect(coversByName["Hostless Path"] == nil)
-        #expect(coversByName["Insecure HTTP"] == nil)
-        #expect(coversByName["Embedded Credentials"] == nil)
+        #expect(try #require(eventsByName["Uppercase HTTPS"]).cover?.absoluteString
+            == "HTTPS://fastcdn.hoyoverse.com/upper.jpg")
+        #expect(try #require(eventsByName["Standard HTTPS"]).cover?.absoluteString
+            == "https://fastcdn.hoyoverse.com/lower.jpg")
+        #expect(try #require(eventsByName["Hostless Scheme"]).cover == nil)
+        #expect(try #require(eventsByName["Hostless Path"]).cover == nil)
+        #expect(try #require(eventsByName["Insecure HTTP"]).cover == nil)
+        #expect(try #require(eventsByName["Embedded Credentials"]).cover == nil)
     }
 
     @Test func wrapsMidnightVersionStartToUTCPlus8EndTime() throws {
