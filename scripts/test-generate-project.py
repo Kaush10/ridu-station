@@ -15,6 +15,9 @@ def ident(key):
     return hashlib.sha1(key.encode()).hexdigest()[:24].upper()
 
 
+HAS_PLUTIL = sys.platform == "darwin" or shutil.which("plutil") is not None
+
+
 class GenerateProjectTests(unittest.TestCase):
     def test_perf_ui_tests_are_opt_in(self):
         directory, root, _ = self.generate_in_temp()
@@ -97,6 +100,7 @@ class GenerateProjectTests(unittest.TestCase):
                               and 'XCBuildConfiguration;' in line)
                 self.assertIn('MARKETING_VERSION = 1.0.0;', config)
 
+    @unittest.skipUnless(HAS_PLUTIL, "requires macOS plutil")
     def test_testflight_uses_release_settings_with_the_ceremony_lab_flag(self):
         directory, root, _ = self.generate_in_temp()
         with directory:

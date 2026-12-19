@@ -678,7 +678,7 @@ def check_repo(repo_root=root):
             if parts & {".build", "Tests", "TestSupport"}:
                 continue
             filename = relative.as_posix()
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
             swift_code, style_comments = scan_swift(text)
             lines = text.splitlines()
             is_fixture = "Fixture" in path.name

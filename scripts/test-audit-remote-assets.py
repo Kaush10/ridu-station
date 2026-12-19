@@ -8,6 +8,7 @@ import io
 import ipaddress
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -16,6 +17,7 @@ SCRIPT_PATH = Path(__file__).with_name("audit-remote-assets.py")
 SPEC = importlib.util.spec_from_file_location("audit_remote_assets", SCRIPT_PATH)
 assert SPEC and SPEC.loader
 AUDIT = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = AUDIT
 SPEC.loader.exec_module(AUDIT)
 
 
@@ -130,7 +132,9 @@ class AuditRemoteAssetsTests(unittest.TestCase):
             ("https://192.168.1.42/art.png", "disallowed_host"),
             ("https://172.16.4.8/art.png", "disallowed_host"),
             (f"https://{ipaddress.IPv4Address(0x64400C03)}/art.png", "disallowed_host"),
+            (f"https://[{ipaddress.IPv6Address((0xFFFF << 32) | 0x64400C03)}]/art.png", "disallowed_host"),
             ("https://[::1]/art.png", "disallowed_host"),
+            ("https://[::1/art.png", "malformed_url"),
             ("https://dev.local/art.png", "disallowed_host"),
             ("https://user:secret@enka.network/ui/zzz/IconRole01.png", "embedded_credentials"),
         ]
@@ -234,7 +238,7 @@ class AuditRemoteAssetsTests(unittest.TestCase):
         def fake_urlopen(req, timeout=10.0):
             seen_methods.append((req.get_method(), req.headers.get("Range")))
             if req.get_method() == "HEAD":
-                raise AUDIT.urllib.error.HTTPError(req.full_url, 405, "Method Not Allowed", {}, None)
+                raise AUDIT.urllib.error.HTTPError(req.full_url, 405, "Method Not Allowed", {}, io.BytesIO())
             return FakeResponse(
                 206,
                 {"Content-Type": "image/webp", "Content-Range": "bytes 0-65535/245760"},

@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 import plistlib
 import runpy
+import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 PRIVACY = runpy.run_path(str(Path(__file__).with_name("check-privacy-manifests.py")))
+HAS_PLUTIL = sys.platform == "darwin" or shutil.which("plutil") is not None
 
 CAT_UD = PRIVACY["CAT_USER_DEFAULTS"]
 CAT_FT = PRIVACY["CAT_FILE_TIMESTAMP"]
@@ -72,7 +75,7 @@ class PrivacyManifestTests(unittest.TestCase):
             self.assertIn("invalid property list", problems[0])
 
             missing.write_bytes(plistlib.dumps(valid_manifest()))
-            declared, problems = PRIVACY["validate_manifest_file"](missing, label="App", run_plutil=True)
+            declared, problems = PRIVACY["validate_manifest_file"](missing, label="App", run_plutil=HAS_PLUTIL)
             self.assertEqual(problems, [])
             self.assertIn(CAT_UD, declared)
 
@@ -133,7 +136,7 @@ let uptime = ProcessInfo.processInfo.systemUptime
         ])
 
     def test_repo_manifests_pass_full_audit(self):
-        problems, summary = PRIVACY["audit_repo"](run_plutil=True)
+        problems, summary = PRIVACY["audit_repo"](run_plutil=HAS_PLUTIL)
         self.assertEqual(problems, [])
         self.assertEqual(set(summary.keys()), set(PRIVACY["TARGETS"].keys()))
         for target_name in PRIVACY["TARGETS"]:

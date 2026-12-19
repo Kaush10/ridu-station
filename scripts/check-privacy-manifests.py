@@ -253,7 +253,7 @@ def scan_target_apis(target_name, repo_root=ROOT):
     """Scan all Release-reachable Swift sources for `target_name`."""
     combined = {}
     for relative in target_swift_files(target_name, repo_root):
-        file_hits = detect_required_reason_apis(relative, (repo_root / relative).read_text())
+        file_hits = detect_required_reason_apis(relative, (repo_root / relative).read_text(encoding="utf-8"))
         for category, reason_map in file_hits.items():
             for reason_hint, locations in reason_map.items():
                 combined.setdefault(category, {}).setdefault(reason_hint, []).extend(locations)

@@ -5,6 +5,7 @@ import json
 import os
 import runpy
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,32 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "scripts/build-catalog.py"
 BASE = ROOT / "Packages/StationCore/Sources/StationCore/Bundled/Catalog/catalog.json"
 AT = "2026-11-28T11:00:00Z"
+DEFAULT_SWIFT_TEST_TIMEOUT = 600
+HAS_SWIFT = sys.platform == "darwin" or shutil.which("swift") is not None
+HAS_BASH = sys.platform == "darwin" or shutil.which("bash") is not None
+
+
+def swift_catalog_validation_command(env=None):
+    source = os.environ if env is None else env
+    skip_build = source.get("RIDU_SWIFT_TEST_SKIP_BUILD", "").strip().lower() in ("1", "true", "yes")
+    command = ["swift", "test", "--package-path", "Packages/StationCore"]
+    if skip_build:
+        command.append("--skip-build")
+    else:
+        command.extend(["-Xswiftc", "-warnings-as-errors"])
+    command.extend(["--filter", "publishedCatalogDecodes"])
+    return command
+
+
+def swift_catalog_validation_timeout(env=None):
+    source = os.environ if env is None else env
+    raw = source.get("RIDU_SWIFT_TEST_TIMEOUT", "").strip()
+    if not raw:
+        return DEFAULT_SWIFT_TEST_TIMEOUT
+    value = int(raw)
+    if value <= 0:
+        raise ValueError("RIDU_SWIFT_TEST_TIMEOUT must be positive")
+    return value
 CODE_PAGE = """
 ==All Codes==
 {{Redemption Code Container|1=
@@ -417,6 +444,7 @@ class BuildCatalogTests(unittest.TestCase):
         self.assertEqual(health_payload["health"]["catalogDeadlyAssault"]["status"], "ok")
         self.assertTrue(health_payload["warnings"])
 
+    @unittest.skipUnless(HAS_BASH, "requires bash")
     def test_workflow_publishes_all_feeds_in_one_fast_forward_and_skips_noops(self):
         self.build()
         workflow = (ROOT / ".github/workflows/update-catalog.yml").read_text()
@@ -470,13 +498,84 @@ class BuildCatalogTests(unittest.TestCase):
         self.assertNotEqual(publish_catalog(first, check=False).returncode, 0)
         self.assertEqual(git("rev-parse", "refs/heads/catalog-data", cwd=remote), second)
 
+    def test_dead_link_and_new_boss_html_challenge_degrade_without_crashing(self):
+        old = "https://images.example.test/deleted.png"
+        self.base["endgame"]["bosses"].append({"name": "Existing Broken Boss", "portraitURL": old, "weaknesses": []})
+
+        def blocked_lookup(request, timeout):
+            if request.get_method() == "HEAD":
+                if request.full_url == old:
+                    raise HTTPError(old, 404, "Not found", None, io.BytesIO())
+                response = MagicMock()
+                response.__enter__.return_value = response
+                response.url = request.full_url
+                response.headers.get_content_type.return_value = "image/png"
+                return response
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.read.return_value = b"<!DOCTYPE html><html><body>Just a moment...</body></html>"
+            return response
+
+        with patch("urllib.request.urlopen", side_effect=blocked_lookup):
+            script = runpy.run_path(str(BUILD))
+            wiki = script["Wiki"](self.fixtures)
+            live_wiki = script["Wiki"](None, max_attempts=1, base_backoff=0.0, sleep=lambda _: None)
+            wiki.verify_portrait = live_wiki.verify_portrait
+            original_article = wiki.article
+
+            def mixed_article(title, fixture):
+                if title in ("Existing Broken Boss", "Fixture Boss"):
+                    return live_wiki.article(title, fixture)
+                return original_article(title, fixture)
+
+            wiki.article = mixed_article
+            warnings = []
+            health = {}
+            result = script["build"](self.base, self.base, wiki, script["iso_date"](AT),
+                                     warnings=warnings, health=health)
+
+        bosses = {row["name"]: row for row in result["endgame"]["bosses"]}
+        self.assertEqual(bosses["Existing Broken Boss"]["portraitURL"], old)
+        self.assertNotIn("Fixture Boss", bosses)
+        self.assertEqual(health["catalogPortraits"]["status"], "degraded")
+        self.assertTrue(any("Existing Broken Boss" in w for w in warnings))
+        self.assertTrue(any("Fixture Boss" in w for w in warnings))
+
+    def test_write_json_atomic_uses_lf_and_cleans_up_temp_file_on_error(self):
+        script = runpy.run_path(str(BUILD))
+        target = self.root / "atomic.json"
+        script["write_json_atomic"](target, {"a": 1, "b": "line"})
+        self.assertNotIn(b"\r\n", target.read_bytes())
+
+        error_dir = self.root / "atomic-fail"
+        error_dir.mkdir()
+        with self.assertRaises(ValueError):
+            script["write_json_atomic"](error_dir / "bad.json", {"bad": float("nan")})
+        self.assertEqual(list(error_dir.iterdir()), [])
+
+    def test_swift_validation_command_and_timeout_configuration(self):
+        self.assertEqual(
+            swift_catalog_validation_command({}),
+            ["swift", "test", "--package-path", "Packages/StationCore", "-Xswiftc", "-warnings-as-errors",
+             "--filter", "publishedCatalogDecodes"],
+        )
+        self.assertEqual(
+            swift_catalog_validation_command({"RIDU_SWIFT_TEST_SKIP_BUILD": "1"}),
+            ["swift", "test", "--package-path", "Packages/StationCore", "--skip-build",
+             "--filter", "publishedCatalogDecodes"],
+        )
+        self.assertGreaterEqual(swift_catalog_validation_timeout({}), 600)
+        self.assertEqual(swift_catalog_validation_timeout({"RIDU_SWIFT_TEST_TIMEOUT": "300"}), 300)
+        with self.assertRaises(ValueError):
+            swift_catalog_validation_timeout({"RIDU_SWIFT_TEST_TIMEOUT": "0"})
+
+    @unittest.skipUnless(HAS_SWIFT, "requires swift toolchain")
     def test_swift_public_catalog_decodes_the_generated_file(self):
         self.build()
         result = subprocess.run(
-            ["swift", "test", "--package-path", "Packages/StationCore", "-Xswiftc", "-warnings-as-errors",
-             "--filter", "publishedCatalogDecodes"],
+            swift_catalog_validation_command(),
             cwd=ROOT, env={**os.environ, "RIDU_VALIDATE_CATALOG_PATH": str(self.output)},
-            capture_output=True, text=True, timeout=180,
+            capture_output=True, text=True, timeout=swift_catalog_validation_timeout(),
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("1 test in 1 suite passed", result.stdout + result.stderr)
