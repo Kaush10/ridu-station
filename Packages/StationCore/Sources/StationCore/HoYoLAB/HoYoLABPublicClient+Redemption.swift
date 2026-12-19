@@ -21,7 +21,7 @@ extension HoYoLABPublicClient {
             URLQueryItem(name: "game_biz", value: HoYoLABEndpoint.gameBiz),
             URLQueryItem(name: "lang", value: "en"),
             URLQueryItem(name: "region", value: role.region.serverID),
-            URLQueryItem(name: "t", value: String(Int64(sentAt.timeIntervalSince1970 * 1000))),
+            URLQueryItem(name: "t", value: String(Self.clampedEpochMilliseconds(for: sentAt))),
             URLQueryItem(name: "uid", value: role.uid.rawValue),
         ]
         let retcode: Int
@@ -42,5 +42,14 @@ extension HoYoLABPublicClient {
         case .rateLimited: .rateLimited(until: sentAt.addingTimeInterval(Self.rateLimitBackoff))
         case .chroniclePrivate, .maintenance, .offline, .httpError, .decodeError, .cancelled: .failed(error)
         }
+    }
+
+    private static func clampedEpochMilliseconds(for date: Date) -> Int64 {
+        let milliseconds = date.timeIntervalSince1970 * 1_000
+        guard !milliseconds.isNaN else { return 0 }
+        let truncated = milliseconds.rounded(.towardZero)
+        if truncated <= Double(Int64.min) { return Int64.min }
+        if truncated >= Double(Int64.max) { return Int64.max }
+        return Int64(truncated)
     }
 }

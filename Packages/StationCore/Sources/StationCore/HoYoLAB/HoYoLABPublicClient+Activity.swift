@@ -55,7 +55,7 @@ extension HoYoLABPublicClient {
         }
         let clock = role.region.clock
         let start = months.last.flatMap { GameDay(year: $0.year, month: $0.month, day: 1) }.map { day in
-            Date(timeIntervalSince1970: Double(day.index * 86_400 - Self.historyUTCOffset))
+            Date(timeIntervalSince1970: Double(day.index) * 86_400 - Double(Self.historyUTCOffset))
         } ?? clock.start(of: clock.day(containing: readAt).adding(days: -90))
         let days = Self.activityDays(income: income, awards: awards, clock: clock, from: start, through: readAt)
         let completedVersion = failure == nil && exhausted ? PlayActivityBackfill.version : nil
@@ -82,6 +82,7 @@ extension HoYoLABPublicClient {
         }
         var rowsRead = 0
         for page in 1...pageLimit {
+            if Task.isCancelled { throw .cancelled }
             let pageQuery = query + [URLQueryItem(name: "current_page", value: String(page))]
             let wire = try await readHistory(endpoint, query: pageQuery) { envelope throws(HoYoLABError) in
                 let wire = try envelope.nullablePayload(WireHistoryPage<Item>.self)
@@ -92,6 +93,7 @@ extension HoYoLABPublicClient {
             }
             guard let wire else { return true }
             let batch = wire.list
+            if batch.isEmpty { return true }
             rowsRead += batch.count
             items += batch.compactMap { $0 }
             let hasMore = wire.hasMore ?? wire.total.map { rowsRead < $0 } ?? (batch.count >= pageSize)
@@ -125,13 +127,18 @@ extension HoYoLABPublicClient {
         return days
     }
 
-    private static func historyInstant(_ text: String) -> Date? {
-        if let seconds = Int64(text) { return Date(timeIntervalSince1970: TimeInterval(seconds)) }
-        if let wall = EventTime.WallClock(text) {
-            return wall.instant(atUTCOffset: historyUTCOffset)
+    static func historyInstant(_ text: String) -> Date? {
+        let parsed: Date?
+        if let seconds = Int64(text) {
+            parsed = Date(timeIntervalSince1970: TimeInterval(seconds))
+        } else if let wall = EventTime.WallClock(text) {
+            parsed = wall.instant(atUTCOffset: historyUTCOffset)
+        } else {
+            parsed = (try? Date.ISO8601FormatStyle().parse(text))
+                ?? (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
         }
-        return (try? Date.ISO8601FormatStyle().parse(text))
-            ?? (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
+        guard let parsed, GameClock.supportedInstants.contains(parsed) else { return nil }
+        return parsed
     }
 }
 

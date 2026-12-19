@@ -56,7 +56,7 @@ private struct WireLedger: Decodable {
                 PolychromeLedger.Source(kind: PolychromeLedger.SourceKind(rawValue: $0.action), amount: $0.num,
                                         percent: $0.percent.value)
             },
-            availableMonths: (optionalMonth ?? []).compactMap(PolychromeLedger.MonthID.init(wireValue:)).sorted())
+            availableMonths: Set((optionalMonth ?? []).compactMap(PolychromeLedger.MonthID.init(wireValue:))).sorted())
     }
 
     private func count(_ type: String) -> Int? {
