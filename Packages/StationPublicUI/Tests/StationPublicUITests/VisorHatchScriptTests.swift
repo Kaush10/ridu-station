@@ -942,12 +942,24 @@ struct VisorFinishTests {
     private static let size = CGSize(width: 402, height: 874)
     private static let scale = 2.0
 
-    private func plate(_ texture: VisorTexture) throws -> (pixels: [UInt8], width: Int) {
+    private func plate(_ texture: VisorTexture, hardware: VisorHardware = .none) throws -> (pixels: [UInt8], width: Int) {
         let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb))
         let width = Int(Self.size.width * Self.scale), height = Int(Self.size.height * Self.scale)
         let uniforms = VisorUniforms(VisorFrame(), size: Self.size, scale: Self.scale, finish: .dark, texture: texture,
-                                     hardware: .none, tilt: .zero, time: 0)
+                                     hardware: hardware, tilt: .zero, time: 0)
         return (try #require(core.snapshot(uniforms, width: width, height: height)), width)
+    }
+
+    @Test func radioPanelsLeaveTheScreenLatchAndSurroundUntouched() throws {
+        let bare = try plate(.beadBlasted)
+        let radio = try plate(.beadBlasted, hardware: .standard)
+        let (center, radius) = VisorUniforms.geometry(for: Self.size)
+        let stride = bare.width * 4
+        let top = Int((center.y - 1.3 * radius) * Self.scale) * stride
+        let bottom = Int((center.y + 1.3 * radius) * Self.scale) * stride
+        #expect(bare.pixels[top..<bottom].elementsEqual(radio.pixels[top..<bottom]))
+        #expect(!bare.pixels[..<top].elementsEqual(radio.pixels[..<top]))
+        #expect(!bare.pixels[bottom...].elementsEqual(radio.pixels[bottom...]))
     }
 
     /// Mean BGRA→RGB bytes over a square of `side` pixels at (x, y).

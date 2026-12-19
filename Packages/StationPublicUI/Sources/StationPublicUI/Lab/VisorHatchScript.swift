@@ -16,19 +16,17 @@ nonisolated enum VisorFinish: String, CaseIterable {
 /// The machined hardware holding the faceplate on: a part of the plate, drawn in the hatch's own pass, so it lights
 /// with the tilt and scales and blurs with the door through the focus pull with no seam.
 nonisolated enum VisorHardware: String, CaseIterable {
-    /// Two short bolted plates above and below the aperture, each held by a pair of hex nuts. The default: they frame
-    /// the visor like a badge and stay inside the screen.
-    case plates
+    case radio
     /// Two machined straps across the top and bottom, ending in rounded tips inside the screen, fixed by Torx screws.
     case straps
     /// The bare plate of 1af46c5, kept in the lab to compare against.
     case none
 
-    static let standard = VisorHardware.plates
+    static let standard = VisorHardware.radio
 
     var title: String {
         switch self {
-        case .plates: "Plates + Hex"
+        case .radio: "Radio"
         case .straps: "Straps + Torx"
         case .none: "None"
         }
@@ -39,7 +37,7 @@ nonisolated enum VisorHardware: String, CaseIterable {
         switch self {
         case .none: 0
         case .straps: 1
-        case .plates: 2
+        case .radio: 2
         }
     }
 }

@@ -25,7 +25,7 @@ struct VisorUniforms {
     float4 eyeR1;
     float4 misc;      // time (s), alpha, scan bar progress 0...1 (-1 none), scan bar gain
     float4 door;      // the door's projected bounds in object space: min xy, max xy
-    float4 viewport;  // size in points, hardware (0 none, 1 straps + Torx, 2 plates + hex nuts), unused
+    float4 viewport;  // size in points, hardware (0 none, 1 straps + Torx, 2 radio), unused
     float4 readout;   // style (0 off, 1 pips, 2 bar), stages, stages lit (fractional), alpha
 };
 
@@ -486,15 +486,65 @@ Finish finishFor(float finish) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Hardware: the straps or plates that hold the faceplate on, raised off it and fixed with Torx screws or hex nuts.
-// Drawn per frame in screen space so the bevels and heads catch the tilting key light.
+// Radio enclosure. Distances are in bezel radii, before the launch camera moves.
+half3 radioHousing(float2 s, half3 base, Finish look, float finish, float3 keyPos, float key,
+                   float pixel, float edge) {
+    // The seam sits 62% of the way from the optical center to each end of the phone.
+    // Keep a clear shoulder on short displays and center the grille on the remaining metal.
+    float seam = max(1.31, edge * 0.62);
+    float side = sign(s.y);
+    float d = abs(s.y) - seam;
+    if (d < -0.29) return base;
 
-float sdHexagon(float2 p, float r) {
-    const float3 k = float3(-0.866025404, 0.5, 0.577350269);
-    p = abs(p);
-    p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy;
-    p -= float2(clamp(p.x, -k.z * r, k.z * r), r);
-    return length(p) * sign(p.y);
+    bool light = finish > 0.5;
+    float2 keyDir = normalize(keyPos.xy);
+    half3 color = base;
+    if (d > -0.012) {
+        float roll = smoothstep(1.17, 1.45, abs(s.x));
+        float grain = hash(floor(s * 455.0)) - 0.5;
+        float brush = noise(float2(s.x * 12.0, s.y * 252.0)) - 0.5;
+        float tone = 1.0 + look.grain * (0.81 * grain + 0.5 * brush);
+        half3 panel = light ? mix(look.low, look.high, half(key)) * 1.12h
+                            : half3(0.017h, 0.018h, 0.020h) + half3(0.019h, 0.021h, 0.022h) * half(key);
+        panel *= half(tone * (1.0 - 0.35 * roll));
+        color = mix(base, panel, half(smoothstep(-0.01, 0.01, d)));
+    }
+    // A narrow shadow in the joint and a catchlight on the upward-facing lip.
+    color *= half(1.0 - 0.80 * exp(-abs(d) * 72.0) - 0.15 * exp(-abs(d) * 17.0));
+    float bevel = (d + 0.017 * side) / 0.005;
+    color += look.spec * half(0.57 * exp(-bevel * bevel) * (0.65 + 0.35 * key));
+
+    // Five staggered rows of drilled holes. Light catches only the far wall of each bore.
+    float grille = max(0.19, (edge - seam) * 0.33);
+    float2 p = float2(s.x, (d - grille) * side);
+    if (abs(p.y) < 0.14 && abs(p.x) < 0.94) {
+        float2 pitch = float2(0.060, 0.052);
+        float row = round(p.y / pitch.y);
+        float stagger = 0.5 * fmod(abs(row), 2.0);
+        float2 cell = float2(round(p.x / pitch.x - stagger) + stagger, row) * pitch;
+        if (sdRoundBox(cell, float2(0.902, 0.145), 0.20) < 0.0) {
+            float2 local = p - cell;
+            float hole = length(local) - 0.016;
+            float rim = (hole - 0.0035) / 0.0039;
+            color *= half(1.0 - 0.93 * smoothfall(pixel, -pixel, hole));
+            color += look.spec * half(0.53 * exp(-rim * rim) * saturate(dot(local, -keyDir) / 0.023));
+        }
+    }
+
+    // A pair of diagonally opposed, recessed quarter-turn fasteners.
+    float2 q = float2(s.x + side * 1.113, side * (d + 0.19)) * 1.32;
+    float r = length(q);
+    if (r < 0.096) {
+        float facing = dot(q, keyDir) / 0.076;
+        color *= half(1.0 - 0.87 * smoothfall(0.085, 0.078, r));
+        color += look.spec * half(0.71 * saturate(-facing) * smoothfall(0.005, 0.001, abs(r - 0.083)));
+        half3 steel = light ? look.low * 0.65h : half3(0.034h, 0.036h, 0.041h);
+        steel *= half(1.0 + 0.50 * facing);
+        float slot = abs(dot(q, float2(0.707, 0.707)));
+        steel *= half(1.0 - 0.94 * smoothfall(0.010, 0.006, slot) * smoothfall(0.047, 0.041, r));
+        color = mix(color, steel, half(smoothfall(0.062, 0.055, r)));
+    }
+    return color;
 }
 
 struct Part {
@@ -503,33 +553,22 @@ struct Part {
     float2 head;      // the nearest fastener's offset
 };
 
-Part hardwarePart(float2 s, float kind) {
+Part strapPart(float2 s) {
     Part part;
     float side = s.y < 0.0 ? -1.0 : 1.0;
-    if (kind < 1.5) {
-        // Straps: bands 0.21 tall above and below the bezel, ending in rounded tips inside the plate's edges (a 402 pt
-        // phone is 2.7 wide here). Torx screws near the tips.
-        float2 c = float2(0.0, side * 1.46);
-        part.local = s - c;
-        part.d = sdRoundBox(part.local, float2(1.2, 0.105), 0.07);
-        part.head = part.local - float2(sign(part.local.x) * 1.04, 0.0);
-    } else {
-        // Plates: short bolted tabs, 1.0 wide, two hex nuts each.
-        float2 c = float2(0.0, side * 1.42);
-        part.local = s - c;
-        part.d = sdRoundBox(part.local, float2(0.5, 0.125), 0.045);
-        part.head = part.local - float2(sign(part.local.x) * 0.37, 0.0);
-    }
+    part.local = s - float2(0.0, side * 1.46);
+    part.d = sdRoundBox(part.local, float2(1.2, 0.105), 0.07);
+    part.head = part.local - float2(sign(part.local.x) * 1.04, 0.0);
     return part;
 }
 
-half3 hardware(float2 s, half3 base, float kind, Finish look, float finish, float3 eye, float3 keyPos, float key,
+half3 straps(float2 s, half3 base, Finish look, float finish, float3 eye, float3 keyPos, float key,
                float pixel) {
     if (abs(s.y) < 1.18 || abs(s.y) > 1.78) return base;
-    Part part = hardwarePart(s, kind);
+    Part part = strapPart(s);
     float2 keyDir = normalize(keyPos.xy);
     // Drop shadow on the plate, thrown away from the key light; the part stands 0.03 off the face.
-    Part shadowPart = hardwarePart(s + keyDir * 0.03, kind);
+    Part shadowPart = strapPart(s + keyDir * 0.03);
     float shadow = (1.0 - smoothstep(-0.01, 0.045, shadowPart.d)) * 0.55;
     half3 color = base * half(1.0 - shadow * step(0.0, part.d));
     float coverage = smoothfall(pixel, -pixel, part.d);
@@ -543,39 +582,23 @@ half3 hardware(float2 s, half3 base, float kind, Finish look, float finish, floa
     // A 45 degree bevel round the edge, then a flat machined top brushed along its length.
     float inside = -part.d;
     float bevelT = saturate(inside / 0.022);
-    float2 grad = normalize(float2(hardwarePart(s + float2(0.002, 0), kind).d - hardwarePart(s - float2(0.002, 0), kind).d,
-                                   hardwarePart(s + float2(0, 0.002), kind).d - hardwarePart(s - float2(0, 0.002), kind).d) + 1e-6);
+    float2 grad = normalize(float2(strapPart(s + float2(0.002, 0)).d - strapPart(s - float2(0.002, 0)).d,
+                                   strapPart(s + float2(0, 0.002)).d - strapPart(s - float2(0, 0.002)).d) + 1e-6);
     float2 slope = grad * (1.0 - smoothstep(0.0, 1.0, bevelT)) * 1.1;
     float sp = s.y * 260.0;
     float brushed = (hash(float2(floor(sp), 3.0)) - 0.5) * (0.6 + 0.4 * noise(float2(s.x * 9.0, floor(sp) * 0.37)));
     slope.y += brushed * 0.02 * bevelT;
     float tone = 1.0 + brushed * (light ? 0.05 : 0.12);
 
-    // The fastener: a domed Torx head with its six-lobe socket, or a chamfered hex nut on a threaded stud.
+    // Domed Torx head with a six-lobe socket.
     float2 h = part.head;
-    float socket = 0.0, headMask = 0.0;
-    if (kind < 1.5) {
-        float hr = length(h);
-        headMask = smoothfall(0.062 + pixel, 0.062 - pixel, hr);
-        float dome = saturate(hr / 0.062);
-        slope = mix(slope, h / 0.062 * 0.9 * dome, headMask);
-        float a = atan2(h.y, h.x);
-        float star = 0.025 + 0.0075 * cos(6.0 * a);
-        socket = smoothfall(star + pixel, star - pixel, hr) * headMask;
-        // The socket's lit wall faces the key light.
-        slope += normalize(h + 1e-5) * -0.8 * socket;
-    } else {
-        float hd = sdHexagon(h, 0.06);
-        headMask = smoothfall(pixel, -pixel, hd);
-        float chamfer = 1.0 - smoothstep(0.0, 0.012, -hd);
-        float2 hg = normalize(float2(sdHexagon(h + float2(0.001, 0), 0.06) - sdHexagon(h - float2(0.001, 0), 0.06),
-                                     sdHexagon(h + float2(0, 0.001), 0.06) - sdHexagon(h - float2(0, 0.001), 0.06)) + 1e-6);
-        slope = mix(slope, hg * chamfer * 1.2, headMask);
-        float stud = length(h);
-        socket = smoothfall(0.026 + pixel, 0.026 - pixel, stud) * headMask * 0.85;
-        // Thread rings on the stud.
-        socket *= 0.8 + 0.2 * step(0.5, fract(stud * 220.0));
-    }
+    float hr = length(h);
+    float headMask = smoothfall(0.062 + pixel, 0.062 - pixel, hr);
+    float dome = saturate(hr / 0.062);
+    slope = mix(slope, h / 0.062 * 0.9 * dome, headMask);
+    float star = 0.025 + 0.0075 * cos(6.0 * atan2(h.y, h.x));
+    float socket = smoothfall(star + pixel, star - pixel, hr) * headMask;
+    slope += normalize(h + 1e-5) * -0.8 * socket;
     // The head's own contact shadow on the strap.
     float headShadow = (1.0 - smoothstep(0.055, 0.09, length(h + keyDir * 0.014))) * (1.0 - headMask) * 0.6;
 
@@ -781,7 +804,12 @@ fragment half4 visorFragment(VisorVertexOut in [[stage_in]], constant VisorUnifo
         float satin = nh16 * nh8 * 0.7 + nh4 * nh2 * 0.12;
         color = mix(look.low, look.high, half(key)) * half(albedo * shadeTerm)
               + look.spec * half(satin * float(t.a) * (0.35 + 0.65 * key) * look.sheen);
-        if (u.viewport.z > 0.5) color = hardware(s, color, u.viewport.z, look, finish, eye, keyPos, key, pixel);
+        if (u.viewport.z > 1.5) {
+            float edge = s.y < 0.0 ? center.y : u.viewport.y - center.y;
+            color = radioHousing(s, color, look, finish, keyPos, key, pixel, edge / radius);
+        } else if (u.viewport.z > 0.5) {
+            color = straps(s, color, look, finish, eye, keyPos, key, pixel);
+        }
 
         float2 lightDir = normalize(studio.key.xy);
         if (r < 0.93) {
