@@ -160,7 +160,7 @@ public struct EndgameArchive: Hashable, Codable, Sendable {
         func merging(_ other: Ledger) -> Ledger {
             var merged = self
             for entry in other.entries.values {
-                merged.keep(entry)
+                merged.keep(entry, replaceEqualTimestamp: false)
             }
             if let incoming = other.latestRead, merged.latestRead.map({ incoming.readAt > $0.readAt }) ?? true {
                 merged.latestRead = incoming
@@ -168,13 +168,21 @@ public struct EndgameArchive: Hashable, Codable, Sendable {
             return merged
         }
 
-        private mutating func keep(_ entry: Entry, now: Date = .distantFuture) {
+        private mutating func keep(_ entry: Entry, now: Date = .distantFuture, replaceEqualTimestamp: Bool = true) {
             guard let kept = entries[entry.cycle.id] else {
                 entries[entry.cycle.id] = entry
                 return
             }
-            var newer = entry.readAt.replacesRead(at: kept.readAt, now: now) ? entry : kept
-            newer.firstReadAt = min(entry.firstRead, kept.firstRead)
+            let incomingWins = if replaceEqualTimestamp {
+                entry.readAt.replacesRead(at: kept.readAt, now: now)
+            } else {
+                kept.readAt > now || entry.readAt > kept.readAt
+            }
+            var newer = incomingWins ? entry : kept
+            let earliest = min(entry.firstRead, kept.firstRead)
+            if earliest < newer.firstRead || (newer.firstReadAt == nil && (entry.firstReadAt != nil || kept.firstReadAt != nil)) {
+                newer.firstReadAt = earliest
+            }
             entries[entry.cycle.id] = newer
         }
     }
