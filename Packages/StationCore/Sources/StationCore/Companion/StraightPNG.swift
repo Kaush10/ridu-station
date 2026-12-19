@@ -4,6 +4,12 @@ import Foundation
 /// Reads an 8-bit RGBA, non-interlaced PNG's scanlines as straight RGBA, exactly as stored. ImageIO cannot promise
 /// that: iOS decodes PNGs premultiplied, which rounds low-alpha colour and breaks thresholds tuned on straight bytes.
 nonisolated enum StraightPNG {
+    static let maxDimension = 8192
+    static let maxPixelCount = 16_777_216
+    static let maxCompressedBytes = 16 * 1024 * 1024
+
+    private static let signature: [UInt8] = [137, 80, 78, 71, 13, 10, 26, 10]
+
     struct Pixels: Equatable {
         let width: Int
         let height: Int
@@ -12,53 +18,88 @@ nonisolated enum StraightPNG {
     }
 
     static func decode(_ data: Data) -> Pixels? {
-        let bytes = [UInt8](data)
-        guard bytes.count > 8, bytes[0..<8] == [137, 80, 78, 71, 13, 10, 26, 10] else { return nil }
-        var offset = 8
-        var width = 0
-        var height = 0
-        var compressed = [UInt8]()
-        while offset + 8 <= bytes.count {
-            let length = Int(bytes[offset]) << 24 | Int(bytes[offset + 1]) << 16 | Int(bytes[offset + 2]) << 8
-                | Int(bytes[offset + 3])
-            let type = String(decoding: bytes[(offset + 4)..<(offset + 8)], as: UTF8.self)
-            let start = offset + 8
-            guard length >= 0, start + length + 4 <= bytes.count else { return nil }
-            let body = bytes[start..<(start + length)]
-            switch type {
-            case "IHDR":
-                guard length == 13 else { return nil }
-                let b = Array(body)
-                width = Int(b[0]) << 24 | Int(b[1]) << 16 | Int(b[2]) << 8 | Int(b[3])
-                height = Int(b[4]) << 24 | Int(b[5]) << 16 | Int(b[6]) << 8 | Int(b[7])
-                // Bit depth 8, colour type 6 (RGBA), deflate, adaptive filtering, no interlace.
-                guard b[8] == 8, b[9] == 6, b[10] == 0, b[11] == 0, b[12] == 0,
-                      (1...8192).contains(width), (1...8192).contains(height) else { return nil }
-            case "IDAT":
-                compressed.append(contentsOf: body)
-            case "IEND":
-                return unfilter(compressed, width: width, height: height)
-            default:
-                break
+        data.withUnsafeBytes { raw -> Pixels? in
+            guard raw.count >= signature.count + 12,
+                  raw[0..<signature.count].elementsEqual(signature) else { return nil }
+            var offset = signature.count
+            var width = 0
+            var height = 0
+            var sawIHDR = false
+            var compressed = [UInt8]()
+            while offset + 12 <= raw.count {
+                let rawLength = UInt32(raw[offset]) << 24
+                    | UInt32(raw[offset + 1]) << 16
+                    | UInt32(raw[offset + 2]) << 8
+                    | UInt32(raw[offset + 3])
+                guard rawLength <= UInt32(Int32.max) else { return nil }
+                let length = Int(rawLength)
+                guard length <= raw.count - offset - 12 else { return nil }
+                let type = String(decoding: raw[(offset + 4)..<(offset + 8)], as: UTF8.self)
+                let start = offset + 8
+                if offset == signature.count, type != "IHDR" { return nil }
+                switch type {
+                case "IHDR":
+                    guard !sawIHDR, offset == signature.count, length == 13 else { return nil }
+                    let rawWidth = UInt32(raw[start]) << 24
+                        | UInt32(raw[start + 1]) << 16
+                        | UInt32(raw[start + 2]) << 8
+                        | UInt32(raw[start + 3])
+                    let rawHeight = UInt32(raw[start + 4]) << 24
+                        | UInt32(raw[start + 5]) << 16
+                        | UInt32(raw[start + 6]) << 8
+                        | UInt32(raw[start + 7])
+                    guard rawWidth >= 1, rawWidth <= UInt32(maxDimension),
+                          rawHeight >= 1, rawHeight <= UInt32(maxDimension) else { return nil }
+                    let decodedWidth = Int(rawWidth)
+                    let decodedHeight = Int(rawHeight)
+                    let (pixelCount, overflow) = decodedWidth.multipliedReportingOverflow(by: decodedHeight)
+                    // Bit depth 8, colour type 6 (RGBA), deflate, adaptive filtering, no interlace.
+                    guard !overflow, pixelCount <= maxPixelCount,
+                          raw[start + 8] == 8, raw[start + 9] == 6,
+                          raw[start + 10] == 0, raw[start + 11] == 0, raw[start + 12] == 0 else { return nil }
+                    width = decodedWidth
+                    height = decodedHeight
+                    sawIHDR = true
+                case "IDAT":
+                    guard sawIHDR, length <= maxCompressedBytes - compressed.count else { return nil }
+                    compressed.append(contentsOf: raw[start..<(start + length)])
+                case "IEND":
+                    guard sawIHDR, length == 0 else { return nil }
+                    return unfilter(compressed, width: width, height: height)
+                default:
+                    break
+                }
+                offset = start + length + 4
             }
-            offset = start + length + 4
+            return nil
         }
-        return nil
     }
 
     private static func unfilter(_ zlib: [UInt8], width: Int, height: Int) -> Pixels? {
-        // A zlib stream: a 2-byte header, raw deflate, a 4-byte Adler-32. Compression's ZLIB is the raw deflate.
-        guard width > 0, height > 0, zlib.count > 6, zlib[0] & 0x0F == 8 else { return nil }
+        // A zlib stream: a 2-byte RFC 1950 header, raw deflate, and a 4-byte big-endian Adler-32.
+        guard width > 0, height > 0, zlib.count > 6 else { return nil }
+        let cmf = zlib[0]
+        let flg = zlib[1]
+        guard cmf & 0x0F == 8, (cmf >> 4) <= 7,
+              flg & 0x20 == 0,
+              ((UInt16(cmf) << 8) | UInt16(flg)) % 31 == 0 else { return nil }
         let rowBytes = width * 4
         let expected = height * (rowBytes + 1)
-        var filtered = [UInt8](repeating: 0, count: expected)
+        var filtered = [UInt8](repeating: 0, count: expected + 1)
         let written = zlib.withUnsafeBufferPointer { source in
             filtered.withUnsafeMutableBufferPointer { destination in
-                compression_decode_buffer(destination.baseAddress!, expected, source.baseAddress! + 2,
-                                          source.count - 6, nil, COMPRESSION_ZLIB)
+                guard let srcBase = source.baseAddress, let dstBase = destination.baseAddress else { return 0 }
+                return compression_decode_buffer(dstBase, expected + 1, srcBase + 2,
+                                                 source.count - 6, nil, COMPRESSION_ZLIB)
             }
         }
         guard written == expected else { return nil }
+        let trailer = zlib.count - 4
+        let expectedAdler = UInt32(zlib[trailer]) << 24
+            | UInt32(zlib[trailer + 1]) << 16
+            | UInt32(zlib[trailer + 2]) << 8
+            | UInt32(zlib[trailer + 3])
+        guard adler32(filtered, count: expected) == expectedAdler else { return nil }
         var rgba = [UInt8](repeating: 0, count: height * rowBytes)
         for y in 0..<height {
             let filter = filtered[y * (rowBytes + 1)]
@@ -87,5 +128,24 @@ nonisolated enum StraightPNG {
             }
         }
         return Pixels(width: width, height: height, rgba: rgba)
+    }
+
+    private static func adler32(_ bytes: [UInt8], count: Int) -> UInt32 {
+        let modulus: UInt32 = 65_521
+        let blockSize = 4096
+        var s1: UInt32 = 1
+        var s2: UInt32 = 0
+        var index = 0
+        while index < count {
+            let end = min(index + blockSize, count)
+            while index < end {
+                s1 += UInt32(bytes[index])
+                s2 += s1
+                index += 1
+            }
+            s1 %= modulus
+            s2 %= modulus
+        }
+        return (s2 << 16) | s1
     }
 }

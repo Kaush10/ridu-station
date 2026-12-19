@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public struct InterKnotTicket: Hashable, Codable, Sendable {
     public let year: Int
@@ -86,6 +87,7 @@ public struct InterKnotMediaClient: Sendable {
                 case .transientFailure:
                     sawTransientFailure = true
                 }
+                if Task.isCancelled { return .transientFailure }
             }
             switch await downloadOriginal(ticket.sourceImage, for: ticket) {
             case .data(let processed):
@@ -95,6 +97,7 @@ public struct InterKnotMediaClient: Sendable {
             case .transientFailure:
                 sawTransientFailure = true
             }
+            if Task.isCancelled { return .transientFailure }
             let file = "Inter-Knot_Membership_" + ticket.sourceFile
             let fallback: URL?
             do {
@@ -106,6 +109,7 @@ public struct InterKnotMediaClient: Sendable {
                 }
                 return sawTransientFailure ? .transientFailure : .negativeFailure
             }
+            if Task.isCancelled { return .transientFailure }
             guard let fallback else {
                 if !Task.isCancelled { StationLog.record(.media(.ticketLookupFailed)) }
                 return sawTransientFailure ? .transientFailure : .negativeFailure
@@ -210,19 +214,143 @@ public struct InterKnotMediaClient: Sendable {
     }
 }
 
-private enum CutoutLoadResult: Sendable {
+enum CutoutLoadResult: Sendable {
     case success(Data)
     case negativeFailure
     case transientFailure
 }
 
-private actor InterKnotTicketCutoutCache {
+private final class InFlightCutoutLoad: Sendable {
+    let id: UUID
+    private let onCancelLastWaiter: @Sendable () -> Void
+
+    private struct State {
+        var task: Task<Data?, Never>?
+        var completed: Data??
+        var waiters: Set<UUID>
+        var continuations: [UUID: CheckedContinuation<Data?, Never>] = [:]
+        var cancelled = false
+    }
+
+    private let state: Mutex<State>
+
+    init(id: UUID = UUID(), initialWaiter: UUID, onCancelLastWaiter: @escaping @Sendable () -> Void) {
+        self.id = id
+        self.onCancelLastWaiter = onCancelLastWaiter
+        self.state = Mutex(State(waiters: [initialWaiter]))
+    }
+
+    var waiterCount: Int {
+        state.withLock { $0.waiters.count }
+    }
+
+    func attach(task: Task<Data?, Never>) {
+        let shouldCancel = state.withLock { current -> Bool in
+            guard current.completed == nil else { return false }
+            current.task = task
+            return current.cancelled
+        }
+        if shouldCancel {
+            task.cancel()
+        }
+    }
+
+    func addWaiter() -> UUID? {
+        state.withLock { current in
+            guard !current.cancelled, current.completed == nil else { return nil }
+            let waiterID = UUID()
+            current.waiters.insert(waiterID)
+            return waiterID
+        }
+    }
+
+    func wait(waiterID: UUID) async -> Data? {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Data?, Never>) in
+                enum WaitAction {
+                    case resume(Data?)
+                    case cancelAndResumeNil(Task<Data?, Never>?)
+                    case suspended
+                }
+                let action = state.withLock { current -> WaitAction in
+                    if let completed = current.completed {
+                        current.waiters.remove(waiterID)
+                        return .resume(completed)
+                    }
+                    guard current.waiters.contains(waiterID), !current.cancelled else {
+                        current.waiters.remove(waiterID)
+                        return .resume(nil)
+                    }
+                    if Task.isCancelled {
+                        current.waiters.remove(waiterID)
+                        if current.waiters.isEmpty {
+                            current.cancelled = true
+                            return .cancelAndResumeNil(current.task)
+                        }
+                        return .resume(nil)
+                    }
+                    current.continuations[waiterID] = continuation
+                    return .suspended
+                }
+                switch action {
+                case .resume(let value):
+                    continuation.resume(returning: value)
+                case .cancelAndResumeNil(let taskToCancel):
+                    continuation.resume(returning: nil)
+                    taskToCancel?.cancel()
+                    onCancelLastWaiter()
+                case .suspended:
+                    break
+                }
+            }
+        } onCancel: {
+            cancelWaiter(waiterID)
+        }
+    }
+
+    func finish(with result: Data?) {
+        let waiting = state.withLock { current -> [CheckedContinuation<Data?, Never>] in
+            current.completed = .some(result)
+            current.task = nil
+            current.waiters.removeAll()
+            let pending = Array(current.continuations.values)
+            current.continuations.removeAll()
+            return pending
+        }
+        for continuation in waiting {
+            continuation.resume(returning: result)
+        }
+    }
+
+    private func cancelWaiter(_ waiterID: UUID) {
+        let outcome = state.withLock { current -> (
+            continuation: CheckedContinuation<Data?, Never>?,
+            taskToCancel: Task<Data?, Never>?,
+            cancelledLast: Bool
+        ) in
+            let continuation = current.continuations.removeValue(forKey: waiterID)
+            let removed = current.waiters.remove(waiterID) != nil
+            guard removed, current.completed == nil, current.waiters.isEmpty, !current.cancelled else {
+                return (continuation, nil, false)
+            }
+            current.cancelled = true
+            return (continuation, current.task, true)
+        }
+        outcome.continuation?.resume(returning: nil)
+        if outcome.cancelledLast {
+            outcome.taskToCancel?.cancel()
+            onCancelLastWaiter()
+        }
+    }
+}
+
+actor InterKnotTicketCutoutCache {
     private let directory: URL
     private let maxDiskBytes: Int
     private let negativeCacheTTL: TimeInterval
     private let limiter: CompanionLoadLimiter
     private let now: @Sendable () -> Date
-    private var pending: [String: Task<Data?, Never>] = [:]
+    private var pending: [String: InFlightCutoutLoad] = [:]
     private var negativeFailures: [String: Date] = [:]
 
     init(directory: URL,
@@ -237,10 +365,17 @@ private actor InterKnotTicketCutoutCache {
         self.now = now
     }
 
+    func pendingWaiterCount(for stem: String) -> Int {
+        pending[stem]?.waiterCount ?? 0
+    }
+
     func data(for ticket: InterKnotTicketCatalog.Ticket,
               load: @Sendable @escaping () async -> CutoutLoadResult) async -> Data? {
+        guard !Task.isCancelled else { return nil }
         let stem = ticket.stem
-        if let task = pending[stem] { return await task.value }
+        if let existing = pending[stem], let waiterID = existing.addWaiter() {
+            return await existing.wait(waiterID: waiterID)
+        }
         let url = directory.appending(path: stem + ".png")
         if let cached = try? Data(contentsOf: url),
            CompanionMediaValidator.format(of: cached) == .png,
@@ -254,40 +389,66 @@ private actor InterKnotTicketCutoutCache {
         if isNegativelyCached(stem) {
             return nil
         }
-        let task = Task<Data?, Never> {
-            let outcome: CutoutLoadResult
-            do {
-                outcome = try await limiter.withPermit {
-                    await load()
-                }
-            } catch {
-                return nil
-            }
-            switch outcome {
-            case .success(let data):
-                guard CompanionMediaValidator.format(of: data) == .png,
-                      InterKnotTicketCutoutProcessor.matchesCutout(data, for: ticket) else {
-                    recordNegative(stem)
-                    return nil
-                }
-                clearNegative(stem)
-                if maxDiskBytes > 0,
-                   CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: now()) {
-                    pruneDiskIfNeeded(keeping: url)
-                }
-                return data
-            case .negativeFailure:
-                if !Task.isCancelled {
-                    recordNegative(stem)
-                }
-                return nil
-            case .transientFailure:
-                return nil
-            }
+        guard !Task.isCancelled else { return nil }
+        let id = UUID()
+        let waiterID = UUID()
+        let inFlight = InFlightCutoutLoad(id: id, initialWaiter: waiterID) { [weak self] in
+            Task { await self?.clearPending(stem: stem, id: id) }
         }
-        pending[stem] = task
-        defer { pending[stem] = nil }
-        return await task.value
+        pending[stem] = inFlight
+        let task = Task<Data?, Never> {
+            let result = await self.runLoad(for: ticket, at: url, id: id, load: load)
+            inFlight.finish(with: result)
+            return result
+        }
+        inFlight.attach(task: task)
+        return await inFlight.wait(waiterID: waiterID)
+    }
+
+    private func runLoad(for ticket: InterKnotTicketCatalog.Ticket,
+                         at url: URL,
+                         id: UUID,
+                         load: @Sendable @escaping () async -> CutoutLoadResult) async -> Data? {
+        let stem = ticket.stem
+        defer { clearPending(stem: stem, id: id) }
+        let outcome: CutoutLoadResult
+        do {
+            outcome = try await limiter.withPermit {
+                await load()
+            }
+        } catch {
+            return nil
+        }
+        if Task.isCancelled {
+            return nil
+        }
+        switch outcome {
+        case .success(let data):
+            guard CompanionMediaValidator.format(of: data) == .png,
+                  InterKnotTicketCutoutProcessor.matchesCutout(data, for: ticket) else {
+                recordNegative(stem)
+                return nil
+            }
+            clearNegative(stem)
+            if maxDiskBytes > 0,
+               CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: now()) {
+                pruneDiskIfNeeded(keeping: url)
+            }
+            return data
+        case .negativeFailure:
+            if !Task.isCancelled {
+                recordNegative(stem)
+            }
+            return nil
+        case .transientFailure:
+            return nil
+        }
+    }
+
+    private func clearPending(stem: String, id: UUID) {
+        if pending[stem]?.id == id {
+            pending[stem] = nil
+        }
     }
 
     func purgeMemoryCache() {
