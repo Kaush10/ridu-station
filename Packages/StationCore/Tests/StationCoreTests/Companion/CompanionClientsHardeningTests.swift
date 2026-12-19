@@ -44,7 +44,7 @@ final class ControlledServer: Sendable {
         for item in remaining {
             item.proto.deliver(.failure(.cancelled))
         }
-        ControlledURLProtocol.servers.withLock { $0.removeValue(forKey: id) }
+        ControlledURLProtocol.servers.withLock { _ = $0.removeValue(forKey: id) }
         session.invalidateAndCancel()
     }
 
