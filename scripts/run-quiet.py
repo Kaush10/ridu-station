@@ -26,9 +26,22 @@ DISPLAY_LIMIT = 240
 
 def log_lines(log):
     while line := log.readline(SCAN_LIMIT):
-        yield ANSI.sub("", line.rstrip("\n"))
+        yield ANSI.sub("", line.rstrip("\r\n"))
         while len(line) == SCAN_LIMIT and not line.endswith("\n"):
             line = log.readline(SCAN_LIMIT)
+
+
+def cleanup_log(path, *, retries=3, delay=0.05):
+    for attempt in range(retries):
+        try:
+            os.unlink(path)
+            return True
+        except FileNotFoundError:
+            return True
+        except PermissionError:
+            if attempt + 1 < retries and delay > 0:
+                time.sleep(delay)
+    return False
 
 
 def report(log, status, elapsed):
@@ -90,7 +103,7 @@ def main(command):
         log.seek(0)
         report(log, status, elapsed)
     if status == 0:
-        os.unlink(log.name)
+        cleanup_log(log.name)
     return status
 
 

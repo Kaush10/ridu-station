@@ -1,12 +1,30 @@
+import importlib.util
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).with_name("run-quiet.py")
+
+
+def load_run_quiet():
+    spec = importlib.util.spec_from_file_location("run_quiet", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_test_scripts():
+    script = Path(__file__).with_name("test_scripts.py")
+    spec = importlib.util.spec_from_file_location("test_scripts_under_test", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class RunQuietTests(unittest.TestCase):
@@ -69,6 +87,70 @@ class RunQuietTests(unittest.TestCase):
         result = self.run_quiet("./no-such-command")
         self.assertEqual(result.returncode, 127)
         self.assertIn("no-such-command", result.stdout)
+
+    def test_crlf_lines_do_not_leave_trailing_spaces(self):
+        mod = load_run_quiet()
+        stream = io.StringIO("\x1b[31mfatal error:\x1b[0m crlf boom\r\nok line\r\n")
+        self.assertEqual(list(mod.log_lines(stream)), ["fatal error: crlf boom", "ok line"])
+
+        stream.seek(0)
+        captured = io.StringIO()
+        stream.name = str(self.directory / "sample.log")
+        with patch("sys.stdout", captured):
+            mod.report(stream, 1, 0.25)
+        output = captured.getvalue()
+        self.assertIn("First errors:\nfatal error: crlf boom\n", output)
+        self.assertIn("Tail:\nfatal error: crlf boom\nok line\n", output)
+        self.assertNotIn("crlf boom \n", output)
+        self.assertNotIn("ok line \n", output)
+
+    def test_transient_and_persistent_permission_error_on_log_unlink(self):
+        mod = load_run_quiet()
+        target = self.directory / "transient.log"
+        target.write_text("ok\n", encoding="utf-8")
+
+        real_unlink = os.unlink
+        attempts = {"count": 0}
+
+        def flaky_unlink(path):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise PermissionError("temporarily locked")
+            return real_unlink(path)
+
+        with patch.object(mod.os, "unlink", side_effect=flaky_unlink), patch.object(mod.time, "sleep"):
+            removed = mod.cleanup_log(str(target), retries=3, delay=0.01)
+        self.assertTrue(removed)
+        self.assertEqual(attempts["count"], 2)
+        self.assertFalse(target.exists())
+
+        # Persistent PermissionError after a passing command must not crash main() or change exit code 0.
+        captured = io.StringIO()
+        with (
+            patch.object(mod.tempfile, "tempdir", str(self.directory)),
+            patch.object(mod.os, "unlink", side_effect=PermissionError("locked")),
+            patch.object(mod.time, "sleep"),
+            patch("sys.stdout", captured),
+        ):
+            status = mod.main([sys.executable, "-c", "print('ok')"])
+        self.assertEqual(status, 0)
+        self.assertRegex(captured.getvalue(), r"\APASS \| \d+\.\d+s \| test passes=0 \| warnings=0 \| errors=0\n\Z")
+
+    def test_test_scripts_discovers_hyphen_and_underscore_modules_without_recursion(self):
+        mod = load_test_scripts()
+        discovered = [path.name for path in mod.discover_test_scripts()]
+        self.assertIn("test-prepare-icons.py", discovered)
+        self.assertIn("test_build_ota_artifacts.py", discovered)
+        self.assertNotIn("test_scripts.py", discovered)
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for filename in ("test-alpha.py", "test_beta.py", "test_scripts.py", "helper.py"):
+                (root / filename).write_text("", encoding="utf-8")
+            self.assertEqual(
+                [path.name for path in mod.discover_test_scripts(root)],
+                ["test-alpha.py", "test_beta.py"],
+            )
 
 
 if __name__ == "__main__":

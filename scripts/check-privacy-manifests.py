@@ -225,10 +225,14 @@ def validate_manifest_file(path, label=None, *, run_plutil=False):
 
     declared, problems = validate_manifest_data(data, label)
     if run_plutil:
-        result = subprocess.run(["plutil", "-lint", str(path)], capture_output=True, text=True)
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout).strip()
-            problems.append(f"{label}: plutil -lint failed ({detail})")
+        try:
+            result = subprocess.run(["plutil", "-lint", str(path)], capture_output=True, text=True)
+        except FileNotFoundError:
+            problems.append(f"{label}: plutil not found (install Xcode command line tools or pass --no-plutil)")
+        else:
+            if result.returncode != 0:
+                detail = (result.stderr or result.stdout).strip()
+                problems.append(f"{label}: plutil -lint failed ({detail})")
     return declared, problems
 
 
