@@ -75,15 +75,49 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
             }
         }
 
+        /// Maximum refill span scheduled for offline charge milestones (7 days), bounding skewed or corrupt timestamps.
+        static let maxMilestoneHorizon: TimeInterval = 7 * 24 * 3600
+
         /// Up to `limit` charge moments after `date`, ascending and ending at cap. When more charges remain than
         /// `limit`, they are thinned evenly.
         public func nextMilestoneDates(from date: Date, limit: Int) -> [Date] {
             guard let fullAt, limit > 0, fullAt > date else { return [] }
+            let secondsUntilFull = fullAt.timeIntervalSince(date)
+            guard secondsUntilFull.isFinite, secondsUntilFull > 0,
+                  secondsUntilFull <= Self.maxMilestoneHorizon else { return [] }
             let charge = Double(BatteryReading.secondsPerCharge)
-            let remaining = Int((fullAt.timeIntervalSince(date) / charge).rounded(.up))
+            let ticks = (secondsUntilFull / charge).rounded(.up)
+            guard let rawRemaining = Int(exactly: ticks), rawRemaining >= 0 else { return [] }
+            let remaining = Swift.max(1, rawRemaining)
             let every = (remaining - 1) / limit + 1
             return stride(from: 0, to: remaining, by: every)
                 .map { fullAt.addingTimeInterval(-Double($0) * charge) }
+                .filter { $0 > date }
+                .reversed()
+        }
+
+        /// Up to `limit` charge moments in `(date, horizonEnd]`, ascending.
+        func nextMilestoneDates(from date: Date, through horizonEnd: Date, limit: Int) -> [Date] {
+            guard let fullAt, limit > 0, fullAt > date, horizonEnd > date else { return [] }
+            let secondsUntilFull = fullAt.timeIntervalSince(date)
+            guard secondsUntilFull.isFinite, secondsUntilFull > 0,
+                  secondsUntilFull <= Self.maxMilestoneHorizon else { return [] }
+            if fullAt <= horizonEnd {
+                return nextMilestoneDates(from: date, limit: limit)
+            }
+            let charge = Double(BatteryReading.secondsPerCharge)
+            let hiddenSeconds = fullAt.timeIntervalSince(horizonEnd)
+            guard hiddenSeconds.isFinite, hiddenSeconds >= 0 else { return [] }
+            let firstTicks = (hiddenSeconds / charge).rounded(.up)
+            let lastTicks = (secondsUntilFull / charge).rounded(.up)
+            guard let firstOffset = Int(exactly: firstTicks),
+                  let lastOffsetExclusive = Int(exactly: lastTicks),
+                  firstOffset >= 0, lastOffsetExclusive > firstOffset else { return [] }
+            let count = lastOffsetExclusive - firstOffset
+            let every = (count - 1) / limit + 1
+            return stride(from: firstOffset, to: lastOffsetExclusive, by: every)
+                .map { fullAt.addingTimeInterval(-Double($0) * charge) }
+                .filter { $0 > date && $0 <= horizonEnd }
                 .reversed()
         }
     }

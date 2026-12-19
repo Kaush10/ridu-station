@@ -56,6 +56,57 @@ struct WatchTimelineTests {
         #expect(WatchTimeline.battery(WatchSamples.snapshot(battery: nil), from: now) == .init(dates: [now], reloadAt: nil))
     }
 
+    @Test func batteryTimelineBoundsExtremeAndSkewedFullAtToRefillHorizon() {
+        let horizonEnd = now.addingTimeInterval(WatchTimeline.batteryHorizon)
+        for fullAt in [
+            Date.distantFuture,
+            Date(timeIntervalSinceReferenceDate: .infinity),
+            Date(timeIntervalSinceReferenceDate: .greatestFiniteMagnitude),
+            after(365 * 24 * 60),
+        ] {
+            let skewed = Snapshot.Battery(current: 100, max: 240, fullAt: fullAt, observedAt: now)
+            let plan = WatchTimeline.battery(WatchSamples.snapshot(battery: skewed), from: now)
+            #expect(plan == .init(dates: [now], reloadAt: horizonEnd))
+        }
+
+        let nanBattery = Snapshot.Battery(current: 100, max: 240, fullAt: Date(timeIntervalSinceReferenceDate: .nan),
+                                          observedAt: now)
+        #expect(WatchTimeline.battery(WatchSamples.snapshot(battery: nanBattery), from: now)
+            == .init(dates: [now], reloadAt: nil))
+
+        let twoDayRefill = Snapshot.Battery(current: 0, max: 480, fullAt: after(48 * 60), observedAt: now)
+        let bounded = WatchTimeline.battery(WatchSamples.snapshot(battery: twoDayRefill), from: now)
+        #expect(bounded.dates.count == 241)
+        #expect(bounded.dates.first == now)
+        #expect(bounded.dates[1] == after(6))
+        #expect(bounded.dates.last == horizonEnd)
+        #expect(bounded.dates.allSatisfy { $0 <= horizonEnd })
+        #expect(bounded.reloadAt == horizonEnd)
+
+        let offsetRefill = Snapshot.Battery(current: 0, max: 480, fullAt: after(48 * 60 + 3), observedAt: now)
+        let offsetPlan = WatchTimeline.battery(WatchSamples.snapshot(battery: offsetRefill), from: now)
+        #expect(offsetPlan.dates.count == 241)
+        #expect(offsetPlan.dates[1] == after(3))
+        #expect(offsetPlan.dates.last == after(24 * 60 - 3))
+        #expect(offsetPlan.reloadAt == horizonEnd)
+    }
+
+    @Test func smartStackHandlesExtremeBatteryAndDeadlineDatesWithoutTrapping() {
+        let battery = Snapshot.Battery(current: 120, max: 240, fullAt: .distantFuture, observedAt: now)
+        let timers: [Snapshot.Deadline] = [
+            .init(kind: .event, title: "Distant", closesAt: .distantFuture),
+            .init(kind: .event, title: "Infinite", closesAt: Date(timeIntervalSinceReferenceDate: .infinity)),
+            .init(kind: .shiyuDefense(.notAttempted), title: "NaN", closesAt: Date(timeIntervalSinceReferenceDate: .nan)),
+        ]
+        let plan = WatchTimeline.smartStack(WatchSamples.snapshot(battery: battery, dailies: nil, timers: timers), from: now)
+        let horizonEnd = now.addingTimeInterval(WatchTimeline.smartStackHorizon)
+
+        #expect(plan.dates.first == now)
+        #expect(plan.dates == plan.dates.sorted())
+        #expect(plan.dates.allSatisfy { $0 <= horizonEnd })
+        #expect(plan.reloadAt == horizonEnd)
+    }
+
     @Test func smartStackRedrawsForChargesResetsAndEachDeadlineCountdown() {
         let shiyu = Snapshot.Deadline(kind: .shiyuDefense(.notAttempted), title: "Shiyu Defense",
                                       closesAt: after(50 * 60 + 30))
@@ -117,6 +168,28 @@ struct WatchTimelineTests {
         (3600 * 27 + 600, "1d 4h", "1d 4h"), (-30, "0m", "0m"),
     ] as [(TimeInterval, String, String)])
     func countdownsRoundUpSoADeadlineNeverLooksCloser(seconds: TimeInterval, precise: String, coarse: String) {
+        #expect(WatchCountdown.precise(seconds) == precise)
+        #expect(WatchCountdown.coarse(seconds) == coarse)
+    }
+
+    @Test(arguments: [
+        (.nan, "0m", "0m"),
+        (-.infinity, "0m", "0m"),
+        (-Double.greatestFiniteMagnitude, "0m", "0m"),
+        (-0.0, "0m", "0m"),
+        (Double.leastNonzeroMagnitude, "0m", "0m"),
+        (0.001, "1m", "1m"),
+        (3541, "1h 0m", "1h"),
+        (23 * 3600 + 59 * 60, "23h 59m", "1d 0h"),
+        (24 * 3600 - 1, "1d 0h", "1d 0h"),
+        (999 * 86_400 + 23 * 3600, "999d 23h", "999d 23h"),
+        (999 * 86_400 + 23 * 3600 + 1, "999d+", "999d+"),
+        (Date.distantFuture.timeIntervalSince(WatchSamples.readAt), "999d+", "999d+"),
+        (Double(Int.max) * 3600, "999d+", "999d+"),
+        (Double.greatestFiniteMagnitude, "999d+", "999d+"),
+        (.infinity, "999d+", "999d+"),
+    ] as [(TimeInterval, String, String)])
+    func countdownGuardsAgainstNonFiniteNegativeAndExtremeIntervals(seconds: TimeInterval, precise: String, coarse: String) {
         #expect(WatchCountdown.precise(seconds) == precise)
         #expect(WatchCountdown.coarse(seconds) == coarse)
     }
