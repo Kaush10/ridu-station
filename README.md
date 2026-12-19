@@ -22,7 +22,7 @@ Open it as a guest for events, codes, the Codex and pull planning. Link HoYoLAB 
 | **Today** | Battery Charge, daily rituals and deadlines on one screen. One tap stamps the HoYoLAB check-in. |
 | **Events** | What's running, what closes next, and redemption codes to copy or redeem. |
 | **Endgame** | Shiyu Defense and Deadly Assault scores and closing times. Squad Scan builds three squads from your roster, never repeats an agent, and shows the reason behind every point. |
-| **Agents** | Drive Disc grades, build comparisons and build history. Look up any public showcase by UID. |
+| **Agents** | Drive Disc grades and full build breakdowns. Look up any public showcase by UID. |
 | **Codex** | Agents, W-Engines, Bangboo and boss dossiers. |
 | **Pulls** | Exact odds at the published rates, and your Signal Search history. |
 
