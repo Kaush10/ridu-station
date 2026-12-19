@@ -357,6 +357,95 @@ struct GearCodexClientTests {
         #expect(engine.equippedBy(in: AgentRoster()).isEmpty)
     }
 
+    @Test func cancellingLastIdentityRefreshWaiterCancelsUnderlyingRefreshAndAllowsRetry() async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let server = ControlledServer()
+        defer { server.unregister() }
+        let codex = GearCodexClient(cacheDirectory: cache, session: server.session)
+
+        let waiter = Task { await codex.refreshIdentity() }
+        await server.waitForPending(1)
+
+        waiter.cancel()
+        await waiter.value
+        await server.waitForStops(1)
+        #expect(server.stopCount >= 1)
+        #expect(try await codex.wEngine(id: 19991) == nil)
+
+        server.releaseAll { request in
+            guard request.url.host() == "raw.githubusercontent.com",
+                  let data = try? Fixture.data("Enka/tables-update/\(request.url.lastPathComponent)")
+            else { return .failure(.notConnectedToInternet) }
+            return .json(200, data)
+        }
+
+        await codex.refreshIdentity()
+        let refreshed = try #require(try await codex.wEngine(id: 19991))
+        #expect(refreshed.name == "Fixture Engine")
+    }
+
+    @Test func cancellingOneOfTwoIdentityRefreshWaitersKeepsRefreshRunningForSurvivor() async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let server = ControlledServer()
+        defer { server.unregister() }
+        let codex = GearCodexClient(cacheDirectory: cache, session: server.session)
+
+        let first = Task { await codex.refreshIdentity() }
+        await server.waitForPending(1)
+
+        let second = Task { await codex.refreshIdentity() }
+        for _ in 0..<400 where await codex.activeRefreshWaiterCount < 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(await codex.activeRefreshWaiterCount == 2)
+        #expect(server.requests.count == 1)
+
+        first.cancel()
+        await first.value
+        #expect(await codex.activeRefreshWaiterCount == 1)
+        #expect(server.stopCount == 0)
+        #expect(server.pendingCount == 1)
+
+        server.releaseAll { request in
+            guard request.url.host() == "raw.githubusercontent.com",
+                  let data = try? Fixture.data("Enka/tables-update/\(request.url.lastPathComponent)")
+            else { return .failure(.notConnectedToInternet) }
+            return .json(200, data)
+        }
+
+        await second.value
+        let refreshed = try #require(try await codex.wEngine(id: 19991))
+        #expect(refreshed.name == "Fixture Engine")
+    }
+
+    @Test func cancellingAllConcurrentIdentityRefreshWaitersCancelsUnderlyingRefresh() async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let server = ControlledServer()
+        defer { server.unregister() }
+        let codex = GearCodexClient(cacheDirectory: cache, session: server.session)
+
+        let first = Task { await codex.refreshIdentity() }
+        await server.waitForPending(1)
+
+        let second = Task { await codex.refreshIdentity() }
+        for _ in 0..<400 where await codex.activeRefreshWaiterCount < 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(await codex.activeRefreshWaiterCount == 2)
+
+        first.cancel()
+        await first.value
+        #expect(server.stopCount == 0)
+
+        second.cancel()
+        await second.value
+        await server.waitForStops(1)
+        #expect(server.stopCount >= 1)
+    }
+
     private static func article(_ title: String, _ markup: String) -> StubReply {
         let payload = ["query": ["pages": [["title": title, "revisions": [["*": markup]]]]]]
         return .json(200, try! JSONSerialization.data(withJSONObject: payload))

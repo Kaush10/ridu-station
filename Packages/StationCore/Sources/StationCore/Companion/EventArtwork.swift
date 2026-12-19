@@ -36,6 +36,8 @@ public enum EventArtwork {
 }
 
 public struct EventArtworkClient: Sendable {
+    public static let defaultAPIURL: URL = MediaWikiClient.apiURL
+
     private let session: URLSession
     private let wiki: MediaWikiClient
     private let cache: CompanionCache<URL?>
@@ -43,7 +45,7 @@ public struct EventArtworkClient: Sendable {
     private let retryPolicy: CompanionRetryPolicy
 
     public init(cacheDirectory: URL, session: URLSession = .shared,
-                apiURL: URL = URL(string: "https://zenless-zone-zero.fandom.com/api.php")!,
+                apiURL: URL = defaultAPIURL,
                 now: @escaping @Sendable () -> Date = { Date() }) {
         self.init(
             cacheDirectory: cacheDirectory,
@@ -70,16 +72,26 @@ public struct EventArtworkClient: Sendable {
 
     public func candidates(for event: GameEvent, officialCovers: [URL] = [], fallback: URL? = nil) async -> [URL] {
         let known = event.artworkCandidates(staticCovers: officialCovers)
+        if Task.isCancelled { return known }
         if known.contains(where: EventArtwork.isStatic) {
             return event.artworkCandidates(staticCovers: officialCovers, fallback: fallback)
         }
-        let wikiCover = try? await cache.value(for: "\(wiki.apiURL.absoluteString)|\(event.id)") {
-            guard let article = try await wiki.article(event.name),
-                  let image = WikiTemplateParser.templates(in: article.markup, named: "Event Infobox").first?["image"],
-                  let url = try await wiki.imageURL(image), EventArtwork.isStatic(url)
-            else { return nil }
-            return url
+        let wikiCover: URL?
+        do {
+            wikiCover = try await cache.value(for: "\(wiki.apiURL.absoluteString)|\(event.id)") {
+                guard let article = try await wiki.article(event.name),
+                      let image = WikiTemplateParser.templates(in: article.markup, named: "Event Infobox").first?["image"],
+                      let url = try await wiki.imageURL(image), EventArtwork.isStatic(url)
+                else { return nil }
+                return url
+            }
+        } catch is CancellationError {
+            return known
+        } catch {
+            if Task.isCancelled { return known }
+            wikiCover = nil
         }
+        if Task.isCancelled { return known }
         return event.artworkCandidates(staticCovers: officialCovers + [wikiCover].compactMap { $0 }, fallback: fallback)
     }
 
@@ -106,7 +118,9 @@ public struct EventArtworkClient: Sendable {
     }
 
     public func loadCover(for event: GameEvent, officialCovers: [URL] = [], fallback: URL? = nil) async throws -> CodexArtwork.Asset {
+        try Task.checkCancellation()
         let urls = await candidates(for: event, officialCovers: officialCovers, fallback: fallback)
+        try Task.checkCancellation()
         guard !urls.isEmpty else { throw CompanionAssetError.unsupportedURL }
         var lastError: any Error = CompanionAssetError.unsupportedURL
         for url in urls {

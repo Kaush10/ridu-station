@@ -23,7 +23,11 @@ public struct TodayPassSnapSpec: Sendable {
     public init() {}
 
     public func tabOffset(forPull distance: Double) -> Double {
-        guard distance > 0 else { return 0 }
-        return (1 - 1 / (distance * rubberFactor / stretchLimit + 1)) * stretchLimit
+        guard distance > 0, stretchLimit.isFinite, stretchLimit > 0,
+              rubberFactor.isFinite, rubberFactor > 0 else { return 0 }
+        guard distance.isFinite else { return stretchLimit }
+        let scaled = distance * rubberFactor / stretchLimit
+        guard scaled.isFinite else { return stretchLimit }
+        return (1 - 1 / (scaled + 1)) * stretchLimit
     }
 }
