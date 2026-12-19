@@ -110,7 +110,8 @@ struct DesignKitCrashSafetyTests {
             return count
         }
 
-        let normal = PublicDraw.stripeBands(angle: 180, from: 0, to: 1, period: 3, in: rect)
+        let normal = PublicDraw.stripeBands(angle: 180, from: 0, to: 1, period: 3,
+                                            in: CGRect(x: 0, y: 0, width: 100, height: 29))
         #expect(subpathCount(normal) == 10)
 
         let tiny = PublicDraw.stripeBands(angle: 180, from: 0, to: 1e-13, period: 1e-12, in: rect)

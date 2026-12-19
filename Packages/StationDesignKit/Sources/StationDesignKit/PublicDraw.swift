@@ -12,13 +12,14 @@ nonisolated public enum PublicShape: Hashable, Sendable {
 
     /// The outline in `rect`, grown by `grow` points on every side as a CSS spread grows it.
     public func path(in rect: CGRect, grow: CGFloat = 0) -> Path {
-        guard !rect.isNull,
+        guard !rect.isNull, !rect.isInfinite,
               rect.origin.x.isFinite, rect.origin.y.isFinite,
               rect.size.width.isFinite, rect.size.height.isFinite,
+              rect.size.width > 0, rect.size.height > 0,
               grow.isFinite
         else { return Path() }
         let box = rect.insetBy(dx: -grow, dy: -grow)
-        guard !box.isNull,
+        guard !box.isNull, !box.isInfinite,
               box.origin.x.isFinite, box.origin.y.isFinite,
               box.size.width.isFinite, box.size.height.isFinite,
               box.size.width > 0, box.size.height > 0
@@ -124,7 +125,7 @@ nonisolated public enum PublicDraw {
     }
 
     static func insetShadowRing(in rect: CGRect, shape: PublicShape, shadow: PublicShadow) -> Path {
-        guard !rect.isNull,
+        guard !rect.isNull, !rect.isInfinite,
               rect.origin.x.isFinite, rect.origin.y.isFinite,
               rect.size.width.isFinite, rect.size.height.isFinite,
               shadow.x.isFinite, shadow.y.isFinite, shadow.spread.isFinite, shadow.blur.isFinite
@@ -142,7 +143,7 @@ nonisolated public enum PublicDraw {
         case .solid(let color):
             context.fill(path, with: .color(color))
         case .linear(let angle, let stops):
-            guard angle.isFinite, !rect.isNull,
+            guard angle.isFinite, !rect.isNull, !rect.isInfinite,
                   rect.origin.x.isFinite, rect.origin.y.isFinite,
                   rect.width.isFinite, rect.height.isFinite
             else { return }
@@ -167,7 +168,7 @@ nonisolated public enum PublicDraw {
 
     static func stripeBands(angle: CGFloat, from: CGFloat, to: CGFloat, period: CGFloat, in rect: CGRect) -> Path {
         guard angle.isFinite, from.isFinite, to.isFinite, period.isFinite, period > 0, to > from,
-              !rect.isNull, rect.origin.x.isFinite, rect.origin.y.isFinite,
+              !rect.isNull, !rect.isInfinite, rect.origin.x.isFinite, rect.origin.y.isFinite,
               rect.size.width.isFinite, rect.size.height.isFinite, rect.size.width > 0, rect.size.height > 0
         else { return Path() }
         let line = gradientLine(angle: angle, in: rect)
@@ -222,7 +223,7 @@ nonisolated public enum PublicDraw {
     static let glintPark: CGFloat = 0.26
 
     static func gradientLine(angle: CGFloat, in rect: CGRect) -> (start: CGPoint, end: CGPoint) {
-        guard angle.isFinite, !rect.isNull,
+        guard angle.isFinite, !rect.isNull, !rect.isInfinite,
               rect.origin.x.isFinite, rect.origin.y.isFinite,
               rect.width.isFinite, rect.height.isFinite
         else { return (.zero, .zero) }

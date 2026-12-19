@@ -38,7 +38,7 @@ nonisolated public struct ChamferedRect: Shape {
     }
 
     public func path(in rect: CGRect) -> Path {
-        guard !rect.isNull, !rect.isEmpty,
+        guard !rect.isNull, !rect.isInfinite, !rect.isEmpty,
               rect.origin.x.isFinite, rect.origin.y.isFinite,
               rect.size.width.isFinite, rect.size.height.isFinite,
               rect.size.width > 0, rect.size.height > 0,
