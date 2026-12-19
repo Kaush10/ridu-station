@@ -240,4 +240,173 @@ struct PublicBannersFeedClientTests {
                                                                 at: CatalogSample.fixtureNow, on: .america))
         #expect(!feed.content.isEmpty)
     }
+
+    @Test func throwsUnsupportedSchemaBeforeDecodingV1BannerFields() async throws {
+        let v2ChangedBanners = Data(#"{"schemaVersion": 2, "generatedAt": 1765324800, "banners": {"grouped": true}}"#.utf8)
+        let v2ChangedQuery = Data(#"{"schemaVersion": 2, "query": "changed"}"#.utf8)
+        let v2MissingFields = Data(#"{"schemaVersion": 2, "v2Entries": []}"#.utf8)
+
+        #expect(throws: CatalogError.unsupportedSchema(2)) {
+            try PublicBannersFeedClient.parse(v2ChangedBanners)
+        }
+        #expect(throws: CatalogError.unsupportedSchema(2)) {
+            try PublicBannersFeedClient.parseWithMetadata(v2ChangedQuery)
+        }
+        #expect(throws: CatalogError.unsupportedSchema(2)) {
+            try PublicBannersFeedClient.parse(v2MissingFields)
+        }
+
+        let server = StubServer { _ in .json(200, v2ChangedBanners) }
+        let feed = await PublicBannersFeedClient(session: server.session, now: { CatalogSample.fixtureNow })
+            .banners(on: .america)
+        #expect(feed.origin == .bundled(fallbackFrom: .unsupportedSchema(2)))
+        #expect(feed.content == PublicBannersFeedClient.current(PublicBannersFeedClient.bundled,
+                                                                at: CatalogSample.fixtureNow, on: .america))
+    }
+
+    @Test func makeRequestBuildsQueryAndRejectsMalformedAPIURLs() async throws {
+        let server = StubServer { _ in .json("unused", status: 500) }
+        let validClient = PublicBannersFeedClient(session: server.session, now: { CatalogSample.fixtureNow })
+        let built = try validClient.makeRequest()
+        let url = try #require(built.url)
+        #expect(url.host() == "zenless-zone-zero.fandom.com")
+        let queryItems = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        let query = Dictionary(queryItems.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
+        #expect(query["action"] == "query")
+        #expect(query["format"] == "json")
+        #expect(query["formatversion"] == "2")
+        #expect(query["generator"] == "categorymembers")
+        #expect(query["gcmtitle"] == PublicBannersFeedClient.category)
+        #expect(query["gcmlimit"] == String(PublicBannersFeedClient.newestPageCount))
+        #expect(query["prop"] == "revisions")
+        #expect(query["rvprop"] == "content")
+        #expect(query["rvslots"] == "main")
+
+        let invalidAPIs: [URL] = [
+            try #require(URL(string: "https:")),
+            try #require(URL(string: "https:/api.php")),
+            try #require(URL(string: "relative/api.php")),
+            URL(filePath: "/tmp/api.php"),
+        ]
+        for badAPI in invalidAPIs {
+            let badClient = PublicBannersFeedClient(session: server.session, now: { CatalogSample.fixtureNow },
+                                                    otaURL: nil, api: badAPI)
+            #expect(throws: CatalogError.malformed) {
+                try badClient.makeRequest()
+            }
+        }
+
+        let noOTAServer = StubServer { _ in .json("should not be called", status: 500) }
+        let malformedOnly = PublicBannersFeedClient(session: noOTAServer.session, now: { CatalogSample.fixtureNow },
+                                                    otaURL: nil, api: try #require(URL(string: "https:")))
+        let fallback = await malformedOnly.banners(on: .america)
+        #expect(noOTAServer.requests.isEmpty)
+        #expect(fallback.origin == .bundled(fallbackFrom: .malformed))
+
+        let validOTA = Data("""
+        {
+          "schemaVersion": 1,
+          "generatedAt": "2026-12-10T00:00:00Z",
+          "banners": [
+            {
+              "id": "OTA/2026-12-02",
+              "name": "OTA Banner",
+              "channel": "exclusive",
+              "featuredS": ["Sunbringer"],
+              "featuredA": ["Anby"],
+              "version": "3.4",
+              "phase": 1,
+              "startTime": "2026-12-02T11:00:00",
+              "startTimeOffset": "GMT+8",
+              "endTime": "2027-01-12T14:59:59"
+            }
+          ]
+        }
+        """.utf8)
+        let otaOnlyServer = StubServer { _ in .json(200, validOTA) }
+        let otaWithBadAPI = PublicBannersFeedClient(session: otaOnlyServer.session, now: { CatalogSample.fixtureNow },
+                                                    otaURL: PublicBannersFeedClient.defaultOTAURL,
+                                                    api: try #require(URL(string: "https:")))
+        let fromOTA = await otaWithBadAPI.banners(on: .america)
+        #expect(fromOTA.origin == .live(fetchedAt: CatalogSample.fixtureNow))
+        #expect(fromOTA.content.map(\.name) == ["OTA Banner"])
+    }
+
+    @Test func rejectsFutureSkewedCachedBannersAndMetadata() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = folder.appending(path: "banners.json")
+        let poisonedDate = try #require(iso.date(from: "2099-01-01T00:00:00Z"))
+        let validDate = try #require(iso.date(from: "2026-12-10T00:00:00Z"))
+
+        let poisonedBody = Data("""
+        {
+          "schemaVersion": 1,
+          "generatedAt": "2099-01-01T00:00:00Z",
+          "banners": [
+            {
+              "id": "Poison/2026-12-02",
+              "name": "Poisoned Banner",
+              "channel": "exclusive",
+              "featuredS": ["Sunbringer"],
+              "featuredA": [],
+              "version": "9.9",
+              "phase": 1,
+              "startTime": "2026-12-02T11:00:00",
+              "startTimeOffset": "GMT+8",
+              "endTime": "2027-01-12T14:59:59"
+            }
+          ]
+        }
+        """.utf8)
+        let validBody = Data("""
+        {
+          "schemaVersion": 1,
+          "generatedAt": "2026-12-10T00:00:00Z",
+          "banners": [
+            {
+              "id": "Valid/2026-12-02",
+              "name": "Valid Banner",
+              "channel": "exclusive",
+              "featuredS": ["Sunbringer"],
+              "featuredA": [],
+              "version": "3.5",
+              "phase": 1,
+              "startTime": "2026-12-02T11:00:00",
+              "startTimeOffset": "GMT+8",
+              "endTime": "2027-01-12T14:59:59"
+            }
+          ]
+        }
+        """.utf8)
+
+        CatalogCache.keep(poisonedBody, at: cache, source: PublicBannersFeedClient.defaultOTAURL,
+                          etag: #"W/"poison""#, fetchedAt: CatalogSample.fixtureNow, generatedAt: poisonedDate)
+        #expect(PublicBannersFeedClient.cached(at: cache, now: CatalogSample.fixtureNow, on: .america) == nil)
+
+        let offlineServer = StubServer { _ in .failure(.notConnectedToInternet) }
+        let fallback = await PublicBannersFeedClient(session: offlineServer.session, now: { CatalogSample.fixtureNow })
+            .banners(on: .america, caching: cache)
+        #expect(fallback.origin == .bundled(fallbackFrom: .offline))
+        #expect(offlineServer.requests.allSatisfy { $0.header("If-None-Match") == nil })
+
+        let recoveryServer = StubServer { _ in .json(200, validBody) }
+        let recovered = await PublicBannersFeedClient(session: recoveryServer.session, now: { CatalogSample.fixtureNow })
+            .banners(on: .america, caching: cache)
+        #expect(recovered.origin == .live(fetchedAt: CatalogSample.fixtureNow))
+        #expect(recovered.content.map(\.name) == ["Valid Banner"])
+
+        // Poisoned sidecar metadata timestamp with a valid body is also rejected
+        CatalogCache.keep(validBody, at: cache, source: PublicBannersFeedClient.defaultOTAURL,
+                          etag: #"W/"bad-meta""#, fetchedAt: CatalogSample.fixtureNow, generatedAt: poisonedDate)
+        #expect(PublicBannersFeedClient.cached(at: cache, now: CatalogSample.fixtureNow, on: .america) == nil)
+
+        // Valid timestamp passes default skew and fails when exceeding a tighter configured skew
+        CatalogCache.keep(validBody, at: cache, source: PublicBannersFeedClient.defaultOTAURL,
+                          etag: #"W/"good""#, fetchedAt: CatalogSample.fixtureNow, generatedAt: validDate)
+        #expect(PublicBannersFeedClient.cached(at: cache, now: CatalogSample.fixtureNow, on: .america)?
+            .content.map(\.name) == ["Valid Banner"])
+        #expect(PublicBannersFeedClient.cached(at: cache, now: CatalogSample.fixtureNow,
+                                               on: .america, maxFutureSkew: 60) == nil)
+    }
 }

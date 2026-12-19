@@ -263,4 +263,192 @@ struct PublicEventsFeedClientTests {
         #expect(feed.content == PublicEventsFeedClient.bundled)
         #expect(!feed.content.events.isEmpty)
     }
+
+    @Test func throwsUnsupportedSchemaBeforeDecodingV1PayloadFields() async throws {
+        let v2ChangedShape = Data(#"{"schemaVersion": 2, "generatedAt": 1765324800, "items": [{"title": "v2"}]}"#.utf8)
+        let v2NestedPayload = Data(#"{"schemaVersion": 2, "payload": {"wrong": true}}"#.utf8)
+        let v0MissingFields = Data(#"{"schemaVersion": 0}"#.utf8)
+
+        #expect(throws: CatalogError.unsupportedSchema(2)) {
+            try PublicEventsFeedClient.parse(v2ChangedShape)
+        }
+        #expect(throws: CatalogError.unsupportedSchema(2)) {
+            try PublicEventsFeedClient.parseWithMetadata(v2NestedPayload)
+        }
+        #expect(throws: CatalogError.unsupportedSchema(0)) {
+            try PublicEventsFeedClient.parse(v0MissingFields)
+        }
+
+        let server = StubServer { _ in .json(200, v2ChangedShape) }
+        let feed = await PublicEventsFeedClient(session: server.session, now: { CatalogSample.fixtureNow }).fetch()
+        #expect(feed.origin == .bundled(fallbackFrom: .unsupportedSchema(2)))
+        #expect(feed.content == PublicEventsFeedClient.bundled)
+    }
+
+    @Test func validatesActivityCoverWithCompanionHTTPSRules() throws {
+        let json = Data("""
+        {
+          "version": "3.5",
+          "versionName": "Cover Validation",
+          "startTime": "2026-12-02T06:00:00",
+          "endTime": "2027-01-13T06:00:00",
+          "cover": "HTTPS://fastcdn.hoyoverse.com/version-cover.jpg",
+          "activities": [
+            {
+              "name": "Uppercase HTTPS",
+              "startTime": "2026-12-02T11:00:00",
+              "endTime": "2027-01-12T03:59:59",
+              "cover": "HTTPS://fastcdn.hoyoverse.com/upper.jpg"
+            },
+            {
+              "name": "Standard HTTPS",
+              "startTime": "2026-12-02T11:00:00",
+              "endTime": "2027-01-12T03:59:59",
+              "cover": "https://fastcdn.hoyoverse.com/lower.jpg"
+            },
+            {
+              "name": "Hostless Scheme",
+              "startTime": "2026-12-02T11:00:00",
+              "endTime": "2027-01-12T03:59:59",
+              "cover": "https:"
+            },
+            {
+              "name": "Hostless Path",
+              "startTime": "2026-12-02T11:00:00",
+              "endTime": "2027-01-12T03:59:59",
+              "cover": "https:/no-host.jpg"
+            },
+            {
+              "name": "Insecure HTTP",
+              "startTime": "2026-12-02T11:00:00",
+              "endTime": "2027-01-12T03:59:59",
+              "cover": "http://fastcdn.hoyoverse.com/plain.jpg"
+            },
+            {
+              "name": "Embedded Credentials",
+              "startTime": "2026-12-02T11:00:00",
+              "endTime": "2027-01-12T03:59:59",
+              "cover": "https://user:pass@fastcdn.hoyoverse.com/secret.jpg"
+            }
+          ]
+        }
+        """.utf8)
+
+        let parsed = try PublicEventsFeedClient.parse(json)
+        let coversByName = Dictionary(uniqueKeysWithValues: parsed.events.map { ($0.name, $0.cover?.absoluteString) })
+        #expect(parsed.versionCover?.absoluteString == "HTTPS://fastcdn.hoyoverse.com/version-cover.jpg")
+        #expect(coversByName["Uppercase HTTPS"] == "HTTPS://fastcdn.hoyoverse.com/upper.jpg")
+        #expect(coversByName["Standard HTTPS"] == "https://fastcdn.hoyoverse.com/lower.jpg")
+        #expect(coversByName["Hostless Scheme"] == nil)
+        #expect(coversByName["Hostless Path"] == nil)
+        #expect(coversByName["Insecure HTTP"] == nil)
+        #expect(coversByName["Embedded Credentials"] == nil)
+    }
+
+    @Test func wrapsMidnightVersionStartToUTCPlus8EndTime() throws {
+        let json = Data("""
+        {
+          "version": "3.6",
+          "versionName": "Midnight Update",
+          "startTime": "2026-12-02T00:00:00",
+          "endTime": "2027-01-13T00:00:00",
+          "activities": [
+            {
+              "name": "Before Midnight Update",
+              "startTime": "2026-12-02T00:00:00",
+              "endTime": "2027-01-12T23:59:59"
+            },
+            {
+              "name": "Server Reset End",
+              "startTime": "2026-12-05T10:00:00",
+              "endTime": "2027-01-12T03:59:59"
+            }
+          ]
+        }
+        """.utf8)
+
+        let parsed = try PublicEventsFeedClient.parse(json)
+        let tiedToUpdate = try #require(parsed.events.first { $0.name == "Before Midnight Update" })
+        #expect(tiedToUpdate.start == .instant(iso.date(from: "2026-12-01T16:00:00Z")!))
+        #expect(tiedToUpdate.end == .instant(iso.date(from: "2027-01-12T15:59:59Z")!))
+        #expect(tiedToUpdate.window.interval(on: .america).end == iso.date(from: "2027-01-12T15:59:59Z"))
+        #expect(tiedToUpdate.window.interval(on: .asia).end == iso.date(from: "2027-01-12T15:59:59Z"))
+
+        let serverReset = try #require(parsed.events.first { $0.name == "Server Reset End" })
+        #expect(serverReset.start == .serverLocal(EventTime.WallClock("2026-12-05T10:00:00")!))
+        #expect(serverReset.end == .serverLocal(EventTime.WallClock("2027-01-12T03:59:59")!))
+        #expect(serverReset.window.interval(on: .america).end == iso.date(from: "2027-01-12T08:59:59Z"))
+        #expect(serverReset.window.interval(on: .asia).end == iso.date(from: "2027-01-11T19:59:59Z"))
+    }
+
+    @Test func rejectsFutureSkewedCachedEventsSnapshotAndMetadata() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = folder.appending(path: "events.json")
+        let poisonedDate = try #require(iso.date(from: "2099-01-01T00:00:00Z"))
+        let validDate = try #require(iso.date(from: "2026-12-10T00:00:00Z"))
+
+        let poisonedBody = Data("""
+        {
+          "schemaVersion": 1,
+          "generatedAt": "2099-01-01T00:00:00Z",
+          "version": "9.9",
+          "versionName": "Poisoned",
+          "startTime": "2026-12-02T06:00:00",
+          "endTime": "2027-01-13T06:00:00",
+          "activities": [
+            {
+              "name": "Poisoned Event",
+              "startTime": "2026-12-02T11:00:00",
+              "endTime": "2027-01-12T03:59:59"
+            }
+          ]
+        }
+        """.utf8)
+        let validBody = Data("""
+        {
+          "schemaVersion": 1,
+          "generatedAt": "2026-12-10T00:00:00Z",
+          "version": "3.5",
+          "versionName": "Valid Signal",
+          "startTime": "2026-12-02T06:00:00",
+          "endTime": "2027-01-13T06:00:00",
+          "activities": [
+            {
+              "name": "Valid Event",
+              "startTime": "2026-12-02T11:00:00",
+              "endTime": "2027-01-12T03:59:59"
+            }
+          ]
+        }
+        """.utf8)
+
+        CatalogCache.keep(poisonedBody, at: cache, source: PublicEventsFeedClient.defaultOTAURL,
+                          etag: #"W/"poison""#, fetchedAt: CatalogSample.fixtureNow, generatedAt: poisonedDate)
+        #expect(PublicEventsFeedClient.cached(at: cache, now: CatalogSample.fixtureNow) == nil)
+
+        let offlineServer = StubServer { _ in .failure(.notConnectedToInternet) }
+        let fallback = await PublicEventsFeedClient(session: offlineServer.session, now: { CatalogSample.fixtureNow })
+            .fetch(caching: cache)
+        #expect(fallback.origin == .bundled(fallbackFrom: .offline))
+        #expect(fallback.content == PublicEventsFeedClient.bundled)
+        #expect(offlineServer.requests.allSatisfy { $0.header("If-None-Match") == nil })
+
+        let recoveryServer = StubServer { _ in .json(200, validBody) }
+        let recovered = await PublicEventsFeedClient(session: recoveryServer.session, now: { CatalogSample.fixtureNow })
+            .fetch(caching: cache)
+        #expect(recovered.origin == .live(fetchedAt: CatalogSample.fixtureNow))
+        #expect(recovered.content.version == "3.5")
+
+        // Poisoned sidecar metadata timestamp with a valid body is also rejected
+        CatalogCache.keep(validBody, at: cache, source: PublicEventsFeedClient.defaultOTAURL,
+                          etag: #"W/"bad-meta""#, fetchedAt: CatalogSample.fixtureNow, generatedAt: poisonedDate)
+        #expect(PublicEventsFeedClient.cached(at: cache, now: CatalogSample.fixtureNow) == nil)
+
+        // Valid timestamp passes default skew and fails when exceeding a tighter configured skew
+        CatalogCache.keep(validBody, at: cache, source: PublicEventsFeedClient.defaultOTAURL,
+                          etag: #"W/"good""#, fetchedAt: CatalogSample.fixtureNow, generatedAt: validDate)
+        #expect(PublicEventsFeedClient.cached(at: cache, now: CatalogSample.fixtureNow)?.content.version == "3.5")
+        #expect(PublicEventsFeedClient.cached(at: cache, now: CatalogSample.fixtureNow, maxFutureSkew: 60) == nil)
+    }
 }

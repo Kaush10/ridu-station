@@ -45,7 +45,7 @@ public struct PublicEventsFeedClient: Sendable {
     /// OTA primary -> direct upstream -> last-known-good disk cache -> bundled snapshot.
     /// Live reads use conditional ETag/304 caching and are saved atomically (excluded from backup) at `cache`.
     public func fetch(caching cache: URL? = nil) async -> CatalogFeed<Snapshot> {
-        let cachedEntry = cache.flatMap { Self.readCachedEntry(at: $0) }
+        let cachedEntry = cache.flatMap { Self.readCachedEntry(at: $0, now: now(), maxFutureSkew: maxFutureSkew) }
         let sources = CatalogOTA.deduplicated([otaURL, url])
         var lastError: CatalogError?
 
@@ -86,17 +86,31 @@ public struct PublicEventsFeedClient: Sendable {
         return CatalogFeed(content: Self.bundled, origin: .bundled(fallbackFrom: lastError))
     }
 
-    /// The last live read kept at `cache`, dated when it was fetched. Nil when there is none or it no longer parses.
-    public static func cached(at cache: URL) -> CatalogFeed<Snapshot>? {
-        guard let entry = readCachedEntry(at: cache) else { return nil }
+    /// The last live read kept at `cache`, dated when it was fetched. Nil when there is none, it no longer parses,
+    /// or its timestamp exceeds the allowed future skew.
+    public static func cached(at cache: URL, now: Date = Date(),
+                              maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew)
+        -> CatalogFeed<Snapshot>? {
+        guard let entry = readCachedEntry(at: cache, now: now, maxFutureSkew: maxFutureSkew) else { return nil }
         return CatalogFeed(content: entry.snapshot, origin: .live(fetchedAt: entry.fetchedAt))
     }
 
-    private static func readCachedEntry(at cache: URL)
+    private static func readCachedEntry(at cache: URL, now: Date = Date(),
+                                        maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew)
         -> (snapshot: Snapshot, fetchedAt: Date, metadata: CatalogCache.Metadata?)? {
         guard let entry = CatalogCache.readEntry(cache),
               let parsed = try? parseWithMetadata(entry.data)
         else { return nil }
+        if let generatedAt = parsed.generatedAt,
+           (try? CatalogFreshness.validate(remote: generatedAt, current: nil,
+                                           now: now, maxFutureSkew: maxFutureSkew)) == nil {
+            return nil
+        }
+        if let recordedGeneratedAt = entry.metadata?.generatedAt,
+           (try? CatalogFreshness.validate(remote: recordedGeneratedAt, current: nil,
+                                           now: now, maxFutureSkew: maxFutureSkew)) == nil {
+            return nil
+        }
         return (parsed.snapshot, entry.fetchedAt, entry.metadata)
     }
 
@@ -112,9 +126,6 @@ public struct PublicEventsFeedClient: Sendable {
             throw error
         } catch {
             throw .malformed
-        }
-        if let schemaVersion = envelope.schemaVersion, schemaVersion != Self.schemaVersion {
-            throw .unsupportedSchema(schemaVersion)
         }
         let feed = envelope.feed
         guard let versionStart = EventTime.WallClock(feed.startTime),
@@ -143,7 +154,7 @@ public struct PublicEventsFeedClient: Sendable {
         return GameEvent(id: "\(activity.name)@\(startWall)", name: activity.name,
                          kind: resolvedKind, window: window,
                          rewards: rewards(in: summary), summary: summary,
-                         cover: activity.cover.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil })
+                         cover: activity.cover.flatMap(CompanionURL.https))
     }
 
     private static func explicitKind(_ raw: String) -> EventKind? {
@@ -167,7 +178,8 @@ public struct PublicEventsFeedClient: Sendable {
 
     private static func eventTime(_ wall: EventTime.WallClock, isStart: Bool, versionStart: EventTime.WallClock)
         -> EventTime {
-        let tiedToUpdate = isStart ? wall.day == versionStart.day : wall.secondOfDay == versionStart.secondOfDay - 1
+        let updateEndSecond = (versionStart.secondOfDay - 1 + 86_400) % 86_400
+        let tiedToUpdate = isStart ? wall.day == versionStart.day : wall.secondOfDay == updateEndSecond
         return tiedToUpdate ? .instant(wall.instant(atUTCOffset: globalUTCOffset)) : .serverLocal(wall)
     }
 
@@ -234,7 +246,6 @@ public struct PublicEventsFeedClient: Sendable {
 }
 
 private struct WireEnvelope: Decodable {
-    let schemaVersion: Int?
     let generatedAt: Date?
     let feed: WireFeed
 
@@ -244,7 +255,10 @@ private struct WireEnvelope: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion)
+        if let schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion),
+           schemaVersion != PublicEventsFeedClient.schemaVersion {
+            throw CatalogError.unsupportedSchema(schemaVersion)
+        }
         generatedAt = try c.decodeIfPresent(Date.self, forKey: .generatedAt)
         if c.contains(.payload), try !c.decodeNil(forKey: .payload) {
             feed = try c.decode(WireFeed.self, forKey: .payload)
