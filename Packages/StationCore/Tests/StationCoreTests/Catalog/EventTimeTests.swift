@@ -63,4 +63,43 @@ struct EventTimeTests {
             try JSONDecoder().decode(EventWindow.self, from: data)
         }
     }
+
+    @Test func wallClockUsesExactFloorDivisionAcrossPreEpochAndSupportedBounds() throws {
+        let preEpochLastSecond = try wall("1969-12-31T23:59:59")
+        #expect(preEpochLastSecond.secondsSinceEpoch == -1)
+        #expect(preEpochLastSecond.day == GameDay(index: -1))
+        #expect(preEpochLastSecond.day.description == "1969-12-31")
+        #expect(preEpochLastSecond.secondOfDay == 86_399)
+        #expect(preEpochLastSecond.description == "1969-12-31 23:59:59")
+
+        let preEpochMidnight = try wall("1969-12-31T00:00:00")
+        #expect(preEpochMidnight.secondsSinceEpoch == -86_400)
+        #expect(preEpochMidnight.day == GameDay(index: -1))
+        #expect(preEpochMidnight.secondOfDay == 0)
+
+        let earliest = try #require(EventTime.WallClock(year: 1, month: 1, day: 1, hour: 0, minute: 0, second: 0))
+        let earliestPlusOne = try #require(EventTime.WallClock(year: 1, month: 1, day: 1, hour: 0, minute: 0, second: 1))
+        let latest = try #require(EventTime.WallClock(year: 9999, month: 12, day: 31, hour: 23, minute: 59, second: 59))
+
+        #expect(earliest.day.description == "0001-01-01")
+        #expect(earliest.secondOfDay == 0)
+        #expect(earliestPlusOne.day.description == "0001-01-01")
+        #expect(earliestPlusOne.secondOfDay == 1)
+        #expect(latest.day.description == "9999-12-31")
+        #expect(latest.secondOfDay == 86_399)
+
+        let decoder = JSONDecoder()
+        let encoder = JSONEncoder()
+        #expect(try decoder.decode(EventTime.WallClock.self, from: encoder.encode(earliest)) == earliest)
+        #expect(try decoder.decode(EventTime.WallClock.self, from: encoder.encode(latest)) == latest)
+
+        let beforeEarliest = Data(#"{"secondsSinceEpoch":\#(earliest.secondsSinceEpoch - 1)}"#.utf8)
+        let afterLatest = Data(#"{"secondsSinceEpoch":\#(latest.secondsSinceEpoch + 1)}"#.utf8)
+        #expect(throws: DecodingError.self) {
+            try decoder.decode(EventTime.WallClock.self, from: beforeEarliest)
+        }
+        #expect(throws: DecodingError.self) {
+            try decoder.decode(EventTime.WallClock.self, from: afterLatest)
+        }
+    }
 }

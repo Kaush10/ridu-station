@@ -330,4 +330,42 @@ struct InterKnotMembershipTests {
         #expect(projection(.unclaimed).claimedPercent == nil)
         #expect(projection(nil).claimedPercent == nil)
     }
+
+    @Test func expiredFinalClaimDayClampsQueuedDaysAndPolychromesToZero() {
+        let today = StoreFixtures.day("2026-12-20")
+        let expiredFinalDay = StoreFixtures.day("2026-11-10")
+        let projection = InterKnotPassProjection(
+            today: today,
+            firstObservedDay: StoreFixtures.day("2026-11-01"),
+            finalClaimDay: expiredFinalDay,
+            claims: [StoreFixtures.day("2026-11-09"): .claimed, StoreFixtures.day("2026-11-10"): .unclaimed]
+        )
+
+        #expect(projection.queuedDays == 0)
+        #expect(projection.polychromesToCome == 0)
+        #expect(!projection.isLastDay)
+        #expect(projection.lastBlockDay == expiredFinalDay)
+        #expect(projection.firstBlockDay == expiredFinalDay.adding(days: 1 - InterKnotPassProjection.blockLength))
+        #expect(projection.barStrip.count == InterKnotPassProjection.blockLength)
+        #expect(projection.barStrip.allSatisfy { $0.state != .toCome && $0.state != .waiting })
+        #expect(projection.blockCounts.claimed == 1)
+        #expect(projection.blockCounts.missed == 1)
+        #expect(projection.blockCounts.waiting == 0)
+    }
+
+    @Test func extremeFutureFinalClaimDaySaturatesPolychromesWithoutOverflow() {
+        let today = StoreFixtures.day("2026-12-01")
+        let projection = InterKnotPassProjection(
+            today: today,
+            firstObservedDay: today,
+            finalClaimDay: GameDay(index: Int.max),
+            claims: [:]
+        )
+
+        #expect(projection.polychromesToCome == Int.max)
+        #expect(projection.queuedDays > 0)
+        #expect(projection.firstBlockDay <= today)
+        #expect(today <= projection.lastBlockDay)
+        #expect(projection.barStrip.count == InterKnotPassProjection.blockLength)
+    }
 }

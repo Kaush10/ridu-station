@@ -13,6 +13,14 @@ public enum EventTime: Hashable, Codable, Sendable {
 
     public struct WallClock: Hashable, Comparable, Codable, Sendable, CustomStringConvertible {
         private static let supportedYears = 1...9999
+        private static let supportedSecondsRange: ClosedRange<Int> = {
+            guard let first = Self(year: supportedYears.lowerBound, month: 1, day: 1, hour: 0, minute: 0, second: 0),
+                  let last = Self(year: supportedYears.upperBound, month: 12, day: 31, hour: 23, minute: 59, second: 59)
+            else {
+                preconditionFailure("EventTime.WallClock supportedYears bounds are invalid")
+            }
+            return first.secondsSinceEpoch...last.secondsSinceEpoch
+        }()
         public let secondsSinceEpoch: Int
 
         public init?(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int) {
@@ -32,12 +40,18 @@ public enum EventTime: Hashable, Codable, Sendable {
             self.init(year: day.year, month: day.month, day: day.day, hour: hour, minute: minute, second: second)
         }
 
-        public var day: GameDay { GameDay(index: Int((Double(secondsSinceEpoch) / 86_400).rounded(.down))) }
+        public var day: GameDay {
+            let (quotient, remainder) = secondsSinceEpoch.quotientAndRemainder(dividingBy: 86_400)
+            return GameDay(index: remainder < 0 ? quotient - 1 : quotient)
+        }
 
-        public var secondOfDay: Int { secondsSinceEpoch - day.index * 86_400 }
+        public var secondOfDay: Int {
+            let remainder = secondsSinceEpoch % 86_400
+            return remainder < 0 ? remainder + 86_400 : remainder
+        }
 
         public func instant(atUTCOffset offsetSeconds: Int) -> Date {
-            Date(timeIntervalSince1970: Double(secondsSinceEpoch - offsetSeconds))
+            Date(timeIntervalSince1970: Double(secondsSinceEpoch) - Double(offsetSeconds))
         }
 
         public static func < (lhs: WallClock, rhs: WallClock) -> Bool { lhs.secondsSinceEpoch < rhs.secondsSinceEpoch }
@@ -55,9 +69,7 @@ extension EventTime.WallClock {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let seconds = try container.decode(Int.self, forKey: .secondsSinceEpoch)
-        let first = Self(year: Self.supportedYears.lowerBound, month: 1, day: 1, hour: 0, minute: 0, second: 0)!
-        let last = Self(year: Self.supportedYears.upperBound, month: 12, day: 31, hour: 23, minute: 59, second: 59)!
-        guard (first.secondsSinceEpoch...last.secondsSinceEpoch).contains(seconds) else {
+        guard Self.supportedSecondsRange.contains(seconds) else {
             throw DecodingError.dataCorruptedError(forKey: .secondsSinceEpoch, in: container,
                                                    debugDescription: "Wall clock is outside the supported years")
         }

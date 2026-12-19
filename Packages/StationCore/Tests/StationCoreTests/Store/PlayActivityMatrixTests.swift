@@ -95,4 +95,46 @@ struct PlayActivityMatrixTests {
             .map(\.state) == [.active, .unobserved, .dailiesComplete])
         #expect(merged.merging(backup) == merged)
     }
+
+    @Test func corruptZeroOrNegativeMaxEngagementDoesNotMarkDailiesComplete() {
+        var matrix = PlayActivityMatrix()
+        let zeroMaxDay = StoreFixtures.day("2026-12-01")
+        let negativeMaxDay = StoreFixtures.day("2026-12-02")
+        let zeroBothDay = StoreFixtures.day("2026-12-03")
+        let validFullDay = StoreFixtures.day("2026-12-04")
+
+        matrix.record(StoreFixtures.today(engagement: 120, of: 0, at: clock.start(of: zeroMaxDay)), clock: clock)
+        matrix.record(StoreFixtures.today(engagement: 50, of: -10, at: clock.start(of: negativeMaxDay)), clock: clock)
+        matrix.record(StoreFixtures.today(engagement: 0, of: 0, at: clock.start(of: zeroBothDay)), clock: clock)
+        matrix.record(StoreFixtures.today(engagement: 400, of: 400, at: clock.start(of: validFullDay)), clock: clock)
+
+        #expect(matrix.state(of: uid, on: zeroMaxDay) == .active)
+        #expect(matrix.state(of: uid, on: negativeMaxDay) == .active)
+        #expect(matrix.state(of: uid, on: zeroBothDay) == .noEngagement)
+        #expect(matrix.state(of: uid, on: validFullDay) == .dailiesComplete)
+    }
+
+    @Test func extremeRangesCapSpanToMaxSpanDaysEndingAtLastDay() throws {
+        var matrix = PlayActivityMatrix()
+        let last = StoreFixtures.day("2026-12-04")
+        let previous = last.adding(days: -1)
+        matrix.record(StoreFixtures.today(engagement: 400, at: clock.start(of: previous)), clock: clock)
+        matrix.record(StoreFixtures.today(engagement: 400, at: clock.start(of: last)), clock: clock)
+
+        let calendarStart = try #require(GameDay(year: 1, month: 1, day: 1))
+        let cells = matrix.cells(of: uid, from: calendarStart, through: last)
+        #expect(cells.count == PlayActivityMatrix.maxSpanDays)
+        #expect(cells.first?.day == last.adding(days: -(PlayActivityMatrix.maxSpanDays - 1)))
+        #expect(cells.last?.day == last)
+        #expect(cells.last?.state == .dailiesComplete)
+
+        let summary = matrix.summary(of: uid, from: calendarStart, through: last)
+        #expect(summary.days == PlayActivityMatrix.maxSpanDays)
+        #expect(summary.currentStreak == 2)
+        #expect(summary.activeDays == 2)
+
+        let extreme = matrix.cells(of: uid, from: GameDay(index: Int.min), through: GameDay(index: Int.max))
+        #expect(extreme.count == PlayActivityMatrix.maxSpanDays)
+        #expect(extreme.last?.day == GameDay(index: Int.max))
+    }
 }
