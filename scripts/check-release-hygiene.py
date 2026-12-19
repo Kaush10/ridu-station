@@ -87,6 +87,18 @@ def load_project():
     return plistlib.loads(subprocess.check_output(["plutil", "-convert", "xml1", "-o", "-", PROJECT]))
 
 
+def load_project_problems():
+    try:
+        project = load_project()
+    except FileNotFoundError:
+        return ["RiduStation.xcodeproj: unable to inspect Xcode project (plutil not found)"]
+    except subprocess.CalledProcessError as error:
+        return [f"RiduStation.xcodeproj: plutil failed (exit {error.returncode})"]
+    except (OSError, ValueError, ExpatError, plistlib.InvalidFileException) as error:
+        return [f"RiduStation.xcodeproj: invalid project plist ({error})"]
+    return list(project_problems(project))
+
+
 def project_problems(project):
     objects = project["objects"]
     root = objects[project["rootObject"]]
@@ -151,9 +163,24 @@ def project_problems(project):
 
 def package_problems():
     for name in PACKAGES:
-        manifest = json.loads(subprocess.check_output(
-            ["swift", "package", "--package-path", ROOT / "Packages" / name, "dump-package"]
-        ))
+        try:
+            raw = subprocess.check_output(
+                ["swift", "package", "--package-path", ROOT / "Packages" / name, "dump-package"]
+            )
+        except FileNotFoundError:
+            yield f"{name}: unable to inspect SwiftPM manifest (swift not found)"
+            continue
+        except subprocess.CalledProcessError as error:
+            yield f"{name}: swift package dump-package failed (exit {error.returncode})"
+            continue
+        try:
+            manifest = json.loads(raw)
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            yield f"{name}: invalid swift package dump-package JSON ({error})"
+            continue
+        if not isinstance(manifest, dict) or not isinstance(manifest.get("targets"), list):
+            yield f"{name}: invalid swift package dump-package JSON (missing targets list)"
+            continue
         for target in manifest["targets"]:
             if target["type"] == "test" or target["name"] == "StationPublicFixtureData":
                 continue
@@ -316,19 +343,40 @@ def bundled_json_problems(repo_root=ROOT):
 
 
 def binary_problems(executable, label):
-    symbols = subprocess.check_output(["strings", "-a", executable]).decode(errors="replace")
-    if re.search(DEBUG_NAMES, symbols):
-        yield f"{label}: Debug fixture or Lab symbol in the binary"
-    if re.search(PAID_TYPES, symbols) or PAID_COPY.search(symbols) or TOP_UP.search(symbols):
-        yield f"{label}: paid UI or top-up link in the binary"
-    if PAPER_URL.search(symbols):
-        yield f"{label}: app.paper.design URL in the binary"
-    if b"StoreKit.framework/" in subprocess.check_output(["otool", "-L", executable]):
+    try:
+        symbols = subprocess.check_output(["strings", "-a", executable]).decode(errors="replace")
+    except FileNotFoundError:
+        yield f"{label}: unable to inspect binary strings (strings not found)"
+        symbols = None
+    except subprocess.CalledProcessError as error:
+        yield f"{label}: strings failed (exit {error.returncode})"
+        symbols = None
+    if symbols is not None:
+        if re.search(DEBUG_NAMES, symbols):
+            yield f"{label}: Debug fixture or Lab symbol in the binary"
+        if re.search(PAID_TYPES, symbols) or PAID_COPY.search(symbols) or TOP_UP.search(symbols):
+            yield f"{label}: paid UI or top-up link in the binary"
+        if PAPER_URL.search(symbols):
+            yield f"{label}: app.paper.design URL in the binary"
+    try:
+        linked = subprocess.check_output(["otool", "-L", executable])
+    except FileNotFoundError:
+        yield f"{label}: unable to inspect linked frameworks (otool not found)"
+        return
+    except subprocess.CalledProcessError as error:
+        yield f"{label}: otool failed (exit {error.returncode})"
+        return
+    if b"StoreKit.framework/" in linked:
         yield f"{label}: StoreKit linked in Release"
 
 
 def catalog_problems(relative, assets):
-    names = [asset.get(key, "") for asset in assets for key in ("Name", "RenditionName")]
+    names = [
+        value
+        for asset in assets if isinstance(asset, dict)
+        for key in ("Name", "RenditionName")
+        if isinstance(value := asset.get(key, ""), str)
+    ]
     if any(TICKET.search(name) for name in names):
         yield f"{relative}: compiled Inter-Knot ticket artwork (Q13)"
     if any(PAID_ASSET.search(name) for name in names):
@@ -349,9 +397,18 @@ def archive_problems(path):
         if not info_path.is_file():
             yield f"{bundle}: missing target bundle or Info.plist"
             continue
-        info = plistlib.loads(info_path.read_bytes())
+        try:
+            info = plistlib.loads(info_path.read_bytes())
+        except (OSError, ValueError, ExpatError, plistlib.InvalidFileException) as error:
+            yield f"{bundle}: invalid Info.plist ({error})"
+            continue
+        if not isinstance(info, dict):
+            yield f"{bundle}: invalid Info.plist (root object must be a dictionary)"
+            continue
         for key, icons in info.items():
-            if key == "CFBundleAlternateIcons" or (key.startswith("CFBundleIcons") and "CFBundleAlternateIcons" in icons):
+            if key == "CFBundleAlternateIcons" or (
+                key.startswith("CFBundleIcons") and isinstance(icons, dict) and "CFBundleAlternateIcons" in icons
+            ):
                 yield f"{bundle}: alternate icons in Release"
         if info.get("CFBundleShortVersionString") != VERSION:
             yield f"{bundle}: CFBundleShortVersionString must be {VERSION}"
@@ -395,7 +452,22 @@ def archive_problems(path):
             if binary.is_file():
                 yield from binary_problems(binary, relative)
         if resource.suffix == ".car":
-            assets = json.loads(subprocess.check_output(["xcrun", "assetutil", "--info", resource]))
+            try:
+                raw_assets = subprocess.check_output(["xcrun", "assetutil", "--info", resource])
+            except FileNotFoundError:
+                yield f"{relative}: unable to inspect asset catalog (xcrun not found)"
+                continue
+            except subprocess.CalledProcessError as error:
+                yield f"{relative}: xcrun assetutil failed (exit {error.returncode})"
+                continue
+            try:
+                assets = json.loads(raw_assets)
+            except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                yield f"{relative}: invalid assetutil JSON ({error})"
+                continue
+            if not isinstance(assets, list):
+                yield f"{relative}: invalid assetutil JSON (expected a list)"
+                continue
             yield from catalog_problems(relative, assets)
 
 
@@ -416,7 +488,7 @@ def main():
         *bundled_json_problems(),
     ]
     if not args.source_only:
-        problems = [*project_problems(load_project()), *package_problems(), *problems]
+        problems = [*load_project_problems(), *package_problems(), *problems]
     if args.archive:
         problems.extend(archive_problems(args.archive))
     for problem in problems:

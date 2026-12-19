@@ -388,6 +388,103 @@ logger.error("\\(token)")
             self.assertIn("must be a non-empty object or array", problems[0])
             self.assertIn("invalid bundled fallback JSON", problems[1])
 
+    def test_archive_handles_corrupt_and_non_dict_info_plist_and_non_dict_icons(self):
+        with tempfile.TemporaryDirectory() as temp:
+            archive = Path(temp) / "Station.xcarchive"
+            app = archive / "Products/Applications/RiduStation.app"
+            for name, (_, relative) in GUARD["TARGETS"].items():
+                bundle = app / relative
+                bundle.mkdir(parents=True, exist_ok=True)
+                info = {
+                    "CFBundleExecutable": name,
+                    "CFBundleShortVersionString": "1.0.0",
+                    "CFBundleVersion": "42",
+                    "ITSAppUsesNonExemptEncryption": False,
+                }
+                if name == "RiduStation":
+                    info["CFBundleIcons"] = True
+                    info["CFBundleIcons~ipad"] = 123
+                (bundle / "Info.plist").write_bytes(plistlib.dumps(info))
+                (bundle / "PrivacyInfo.xcprivacy").write_bytes(VALID_PRIVACY_MANIFEST)
+                (bundle / name).write_text("Production\n", encoding="utf-8")
+            (app / "THIRD_PARTY_NOTICES.md").touch()
+            (app / "PlugIns/RiduStationWidgets.appex/Info.plist").write_bytes(b"<corrupt plist")
+            (app / "Watch/RiduStationWatch.app/Info.plist").write_bytes(plistlib.dumps(["not", "a", "dict"]))
+
+            with patch("subprocess.check_output", return_value=b""):
+                problems = list(GUARD["archive_problems"](archive))
+
+            self.assertEqual(len(problems), 2)
+            self.assertIn("invalid Info.plist", problems[0])
+            self.assertIn("invalid Info.plist", problems[1])
+
+    def test_reports_missing_external_tools_and_invalid_json_cleanly(self):
+        with patch("subprocess.check_output", side_effect=FileNotFoundError("otool")):
+            binary_issues = list(GUARD["binary_problems"]("App", "App"))
+        self.assertEqual(
+            binary_issues,
+            [
+                "App: unable to inspect binary strings (strings not found)",
+                "App: unable to inspect linked frameworks (otool not found)",
+            ],
+        )
+
+        with patch("subprocess.check_output", side_effect=[b"Production", FileNotFoundError("otool")]):
+            otool_issues = list(GUARD["binary_problems"]("App", "App"))
+        self.assertEqual(otool_issues, ["App: unable to inspect linked frameworks (otool not found)"])
+
+        with patch("subprocess.check_output", side_effect=FileNotFoundError("plutil")):
+            project_issues = list(GUARD["load_project_problems"]())
+        self.assertEqual(
+            project_issues,
+            ["RiduStation.xcodeproj: unable to inspect Xcode project (plutil not found)"],
+        )
+
+        with patch("subprocess.check_output", return_value=b"{broken json"):
+            pkg_issues = list(GUARD["package_problems"]())
+        self.assertEqual(len(pkg_issues), len(GUARD["PACKAGES"]))
+        for issue in pkg_issues:
+            self.assertIn("invalid swift package dump-package JSON", issue)
+
+        with tempfile.TemporaryDirectory() as temp:
+            archive = Path(temp) / "Station.xcarchive"
+            app = archive / "Products/Applications/RiduStation.app"
+            for name, (_, relative) in GUARD["TARGETS"].items():
+                bundle = app / relative
+                bundle.mkdir(parents=True, exist_ok=True)
+                (bundle / "Info.plist").write_bytes(plistlib.dumps({
+                    "CFBundleExecutable": name,
+                    "CFBundleShortVersionString": "1.0.0",
+                    "CFBundleVersion": "42",
+                    "ITSAppUsesNonExemptEncryption": False,
+                }))
+                (bundle / "PrivacyInfo.xcprivacy").write_bytes(VALID_PRIVACY_MANIFEST)
+                (bundle / name).write_text("Production\n", encoding="utf-8")
+            (app / "THIRD_PARTY_NOTICES.md").touch()
+            (app / "Assets.car").write_bytes(b"car")
+
+            def fake_check_output(cmd, *args, **kwargs):
+                if cmd[0] == "xcrun":
+                    return b"{not json"
+                return b""
+
+            with patch("subprocess.check_output", side_effect=fake_check_output):
+                car_issues = list(GUARD["archive_problems"](archive))
+            self.assertEqual(len(car_issues), 1)
+            self.assertIn("Assets.car: invalid assetutil JSON", car_issues[0])
+
+            def missing_xcrun(cmd, *args, **kwargs):
+                if cmd[0] == "xcrun":
+                    raise FileNotFoundError("xcrun")
+                return b""
+
+            with patch("subprocess.check_output", side_effect=missing_xcrun):
+                missing_car_issues = list(GUARD["archive_problems"](archive))
+            self.assertEqual(
+                missing_car_issues,
+                ["Assets.car: unable to inspect asset catalog (xcrun not found)"],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

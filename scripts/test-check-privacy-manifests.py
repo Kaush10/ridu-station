@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 PRIVACY = runpy.run_path(str(Path(__file__).with_name("check-privacy-manifests.py")))
 HAS_PLUTIL = sys.platform == "darwin" or shutil.which("plutil") is not None
@@ -142,6 +143,19 @@ let uptime = ProcessInfo.processInfo.systemUptime
         for target_name in PRIVACY["TARGETS"]:
             self.assertIn(CAT_UD, summary[target_name]["declared"])
             self.assertIn(CAT_FT, summary[target_name]["declared"])
+
+    def test_missing_plutil_reports_actionable_problem_without_crashing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest_path = Path(temp) / "PrivacyInfo.xcprivacy"
+            manifest_path.write_bytes(plistlib.dumps(valid_manifest()))
+            with patch("subprocess.run", side_effect=FileNotFoundError("plutil")):
+                declared, problems = PRIVACY["validate_manifest_file"](
+                    manifest_path, label="App", run_plutil=True
+                )
+        self.assertIn(CAT_UD, declared)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("plutil not found", problems[0])
+        self.assertIn("--no-plutil", problems[0])
 
 
 if __name__ == "__main__":
