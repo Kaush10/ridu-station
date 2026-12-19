@@ -102,7 +102,7 @@ public enum HTTPRetryAfter {
         guard let raw = headerValue?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
         }
-        let cap = max(0, maxDelay)
+        let cap = maxDelay.isNaN ? .infinity : max(0, maxDelay)
         if let seconds = Double(raw), seconds.isFinite {
             guard seconds >= 0 else { return nil }
             return min(seconds, cap)
@@ -166,7 +166,15 @@ public final class HostCircuitBreaker<Failure: Hashable & Sendable>: Sendable {
                      at now: Date) -> State {
         let normalized = host.lowercased()
         let key = Key(host: normalized, scope: scope)
-        let cap = max(0, maxCooldown)
+        let cap: TimeInterval = if maxCooldown.isFinite {
+            max(0, maxCooldown)
+        } else if maxCooldown.isInfinite && maxCooldown < 0 {
+            0
+        } else {
+            Self.defaultMaxCooldown
+        }
+        let sanitizedBase: TimeInterval = baseCooldown.isFinite ? max(0, baseCooldown) : 0
+        let sanitizedRetryAfter: TimeInterval = retryAfter.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 0
         return states.withLock { table in
             let previous = table[key]
             let trips: Int
@@ -176,9 +184,9 @@ public final class HostCircuitBreaker<Failure: Hashable & Sendable>: Sendable {
             } else {
                 trips = 1
             }
-            let escalated = max(0, baseCooldown) * pow(2.0, Double(trips - 1))
-            let desired = max(escalated, max(0, retryAfter ?? 0))
-            let bounded = min(desired, cap)
+            let escalated = sanitizedBase * pow(2.0, Double(trips - 1))
+            let desired = max(escalated, sanitizedRetryAfter)
+            let bounded = desired.isFinite ? min(desired, cap) : cap
             let state = State(host: normalized, failure: failure, openedAt: now,
                               until: now.addingTimeInterval(bounded), consecutiveTrips: trips)
             table[key] = state
@@ -209,7 +217,8 @@ public final class HostCircuitBreaker<Failure: Hashable & Sendable>: Sendable {
 
     private func activeState(for key: Key, in table: inout [Key: State], at now: Date) -> State? {
         guard let state = table[key] else { return nil }
-        if state.until.timeIntervalSince(now) > Self.maxClockDrift {
+        let remaining = state.until.timeIntervalSince(now)
+        if !remaining.isFinite || remaining > Self.maxClockDrift {
             table.removeValue(forKey: key)
             return nil
         }
@@ -220,19 +229,29 @@ public final class HostCircuitBreaker<Failure: Hashable & Sendable>: Sendable {
     }
 }
 
-final class SessionCircuitRegistry<Failure: Hashable & Sendable>: @unchecked Sendable {
-    private let lock = NSLock()
-    private let breakers = NSMapTable<URLSession, HostCircuitBreaker<Failure>>.weakToStrongObjects()
+final class SessionCircuitRegistry<Failure: Hashable & Sendable>: Sendable {
+    private struct Storage {
+        var breakers: NSMapTable<URLSession, HostCircuitBreaker<Failure>>?
+    }
+
+    private let storage = Mutex(Storage())
 
     func breaker(for session: URLSession) -> HostCircuitBreaker<Failure> {
-        lock.lock()
-        defer { lock.unlock() }
-        if let existing = breakers.object(forKey: session) {
-            return existing
+        storage.withLock { current in
+            let table: NSMapTable<URLSession, HostCircuitBreaker<Failure>>
+            if let existing = current.breakers {
+                table = existing
+            } else {
+                table = NSMapTable(keyOptions: .weakMemory, valueOptions: .strongMemory, capacity: 0)
+                current.breakers = table
+            }
+            if let existing = table.object(forKey: session) {
+                return existing
+            }
+            let created = HostCircuitBreaker<Failure>()
+            table.setObject(created, forKey: session)
+            return created
         }
-        let created = HostCircuitBreaker<Failure>()
-        breakers.setObject(created, forKey: session)
-        return created
     }
 }
 

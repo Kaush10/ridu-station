@@ -44,13 +44,30 @@ public nonisolated enum PublicAnimatedFrames {
         }
     }
 
-    private static func delay(in source: CGImageSource, at index: Int) -> TimeInterval {
+    internal static let defaultFrameDelay: TimeInterval = 0.1
+    internal static let minFrameDelay: TimeInterval = 0.02
+    internal static let maxFrameDelay: TimeInterval = 60.0
+
+    internal static func delay(in source: CGImageSource, at index: Int) -> TimeInterval {
         let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
         let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
         let webP = properties?[kCGImagePropertyWebPDictionary] as? [CFString: Any]
         let value = gif?[kCGImagePropertyGIFUnclampedDelayTime] ?? gif?[kCGImagePropertyGIFDelayTime]
             ?? webP?[kCGImagePropertyWebPUnclampedDelayTime] ?? webP?[kCGImagePropertyWebPDelayTime]
-        guard let delay = value as? Double, delay.isFinite else { return 0.1 }
-        return max(delay, 0.02)
+        return clampedFrameDelay(value)
+    }
+
+    internal static func clampedFrameDelay(_ value: Any?) -> TimeInterval {
+        guard !(value is Bool) else { return defaultFrameDelay }
+        let parsed: Double?
+        if let double = value as? Double {
+            parsed = double
+        } else if let number = value as? NSNumber {
+            parsed = number.doubleValue
+        } else {
+            parsed = nil
+        }
+        guard let delay = parsed, delay.isFinite else { return defaultFrameDelay }
+        return min(max(delay, minFrameDelay), maxFrameDelay)
     }
 }

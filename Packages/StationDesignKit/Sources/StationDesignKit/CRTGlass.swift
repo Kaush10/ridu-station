@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import ImageIO
 import SwiftUI
+import Synchronization
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -300,34 +301,35 @@ public actor PublicImageCache {
         }
     }
 
-    nonisolated private final class MemoryWarningObserver: @unchecked Sendable {
-        private let lock = NSLock()
-        private var center: NotificationCenter?
-        private var token: NSObjectProtocol?
+    nonisolated private final class MemoryWarningObserver: Sendable {
+        private struct Registration {
+            var center: NotificationCenter?
+            var token: (any NSObjectProtocol)?
+        }
+
+        private let registration = Mutex(Registration())
 
         func observe(center: NotificationCenter, name: Notification.Name, onWarning: @escaping @Sendable () -> Void) {
-            lock.lock()
-            let previousCenter = self.center
-            let previousToken = self.token
-            self.center = center
-            self.token = center.addObserver(forName: name, object: nil, queue: nil) { _ in
-                onWarning()
-            }
-            lock.unlock()
-            if let previousCenter, let previousToken {
-                previousCenter.removeObserver(previousToken)
+            registration.withLock { current in
+                let previousCenter = current.center
+                let previousToken = current.token
+                current.center = center
+                current.token = center.addObserver(forName: name, object: nil, queue: nil) { _ in
+                    onWarning()
+                }
+                if let previousCenter, let previousToken {
+                    previousCenter.removeObserver(previousToken)
+                }
             }
         }
 
         deinit {
-            lock.lock()
-            let currentCenter = center
-            let currentToken = token
-            center = nil
-            token = nil
-            lock.unlock()
-            if let currentCenter, let currentToken {
-                currentCenter.removeObserver(currentToken)
+            registration.withLock { current in
+                if let currentCenter = current.center, let currentToken = current.token {
+                    currentCenter.removeObserver(currentToken)
+                }
+                current.center = nil
+                current.token = nil
             }
         }
     }
@@ -409,8 +411,8 @@ public actor PublicImageCache {
         self.maxDiskBytes = max(0, maxDiskBytes)
         self.maxDownloadBytes = max(1, maxDownloadBytes)
         self.maxRetryAttempts = max(0, maxRetryAttempts)
-        self.retryBaseDelay = max(0, retryBaseDelay)
-        self.negativeCacheTTL = max(0, negativeCacheTTL)
+        self.retryBaseDelay = retryBaseDelay.isFinite ? max(0, retryBaseDelay) : 0
+        self.negativeCacheTTL = negativeCacheTTL.isFinite ? max(0, negativeCacheTTL) : 0
         self.now = now
         self.downloadLimiter = ConcurrencyLimiter(limit: max(1, maxConcurrentDownloads))
         self.fastCache = fast
@@ -650,7 +652,8 @@ public actor PublicImageCache {
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary),
               let context = CGContext(data: nil, width: canvas.width, height: canvas.height, bitsPerComponent: 8,
-                                      bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
         context.interpolationQuality = .high
@@ -678,6 +681,7 @@ public actor PublicImageCache {
         let maxBytes = self.maxDownloadBytes
         let maxRetries = self.maxRetryAttempts
         let baseDelay = self.retryBaseDelay
+        let clock = self.now
         let task = Task<DownloadOutcome, Never> {
             await Self.performDownloadWithRetry(
                 url: url,
@@ -685,7 +689,8 @@ public actor PublicImageCache {
                 limiter: limiter,
                 maxDownloadBytes: maxBytes,
                 maxRetryAttempts: maxRetries,
-                retryBaseDelay: baseDelay
+                retryBaseDelay: baseDelay,
+                now: clock
             )
         }
         inFlightDownloads[url] = task
@@ -710,18 +715,58 @@ public actor PublicImageCache {
         negativeCache[url] = timestamp.addingTimeInterval(negativeCacheTTL)
     }
 
+    nonisolated private static let retryAfterFormatters: Mutex<[DateFormatter]> = {
+        let posix = Locale(identifier: "en_US_POSIX")
+        let gmt = TimeZone(secondsFromGMT: 0) ?? .gmt
+        let formats = [
+            "EEE, dd MMM yyyy HH:mm:ss zzz",
+            "EEEE, dd-MMM-yy HH:mm:ss zzz",
+            "EEE MMM d HH:mm:ss yyyy",
+            "EEE MMM  d HH:mm:ss yyyy",
+        ]
+        return Mutex(formats.map { format in
+            let formatter = DateFormatter()
+            formatter.locale = posix
+            formatter.timeZone = gmt
+            formatter.dateFormat = format
+            return formatter
+        })
+    }()
+
+    nonisolated internal static func parseRetryAfter(_ headerValue: String?, now: Date = Date()) -> TimeInterval? {
+        guard let raw = headerValue?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        if let seconds = Double(raw), seconds.isFinite {
+            guard seconds >= 0 else { return nil }
+            return seconds
+        }
+        let parsedDate: Date? = retryAfterFormatters.withLock { cached in
+            for formatter in cached {
+                if let date = formatter.date(from: raw) {
+                    return date
+                }
+            }
+            return nil
+        }
+        guard let parsedDate else { return nil }
+        return max(0, parsedDate.timeIntervalSince(now))
+    }
+
     @concurrent private static func performDownloadWithRetry(
         url: URL,
         session: URLSession,
         limiter: ConcurrencyLimiter,
         maxDownloadBytes: Int,
         maxRetryAttempts: Int,
-        retryBaseDelay: TimeInterval
+        retryBaseDelay: TimeInterval,
+        now: @Sendable () -> Date
     ) async -> DownloadOutcome {
         for attempt in 0...maxRetryAttempts {
             guard !Task.isCancelled else { return .transientFailure }
             guard await limiter.acquire() else { return .transientFailure }
-            let result = await Self.fetchSingleAttempt(url: url, session: session, maxDownloadBytes: maxDownloadBytes)
+            let result = await Self.fetchSingleAttempt(url: url, session: session,
+                                                       maxDownloadBytes: maxDownloadBytes, now: now)
             await limiter.release()
             switch result {
             case .success(let data):
@@ -750,7 +795,8 @@ public actor PublicImageCache {
     @concurrent private static func fetchSingleAttempt(
         url: URL,
         session: URLSession,
-        maxDownloadBytes: Int
+        maxDownloadBytes: Int,
+        now: @Sendable () -> Date
     ) async -> FetchAttemptResult {
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -773,7 +819,7 @@ public actor PublicImageCache {
         if let http = response as? HTTPURLResponse {
             let status = http.statusCode
             if status == 408 || status == 429 || (500..<600).contains(status) {
-                let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
+                let retryAfter = Self.parseRetryAfter(http.value(forHTTPHeaderField: "Retry-After"), now: now())
                 return .retryable(retryAfter: retryAfter)
             }
             if !(200..<300).contains(status) {

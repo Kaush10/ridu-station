@@ -15,8 +15,28 @@ public enum StationDiagnosticPayload: Codable, Equatable, Sendable {
         }
     }
 
+    fileprivate var sanitized: StationDiagnosticPayload {
+        switch self {
+        case let .metrics(cpu, hitch):
+            .metrics(cpuSeconds: Self.finite(cpu), scrollHitchTimeRatio: Self.finite(hitch))
+        case let .diagnostics(crashes, hangs, hang, exceptions, cpu):
+            .diagnostics(
+                crashCount: crashes,
+                hangCount: hangs,
+                longestHangSeconds: Self.finite(hang),
+                cpuExceptionCount: exceptions,
+                longestCPUExceptionSeconds: Self.finite(cpu)
+            )
+        }
+    }
+
+    private static func finite(_ value: Double?) -> Double? {
+        guard let value, value.isFinite else { return nil }
+        return value
+    }
+
     private static func display(_ value: Double?) -> String {
-        value.map { String($0) } ?? "unavailable"
+        finite(value).map { String($0) } ?? "unavailable"
     }
 }
 
@@ -36,21 +56,15 @@ public actor StationDiagnosticStore {
 
     public func record(_ payloads: [StationDiagnosticPayload]) throws {
         guard !payloads.isEmpty else { return }
-        var previous: [StationDiagnosticPayload]
-        do {
-            previous = try read().payloads
-        } catch is DecodingError {
-            StationLog.record(.store(.diagnosticsDecodeFailed))
-            previous = []
-        }
-        let records = Array((previous + payloads.suffix(Self.capacity)).suffix(Self.capacity))
+        let previous = try readRecoveringFromDecodeFailure().payloads
+        let records = Array((previous + payloads.suffix(Self.capacity)).suffix(Self.capacity)).map(\.sanitized)
         let data = try StoreFiles.encoder().encode(Report(payloads: records))
         try StoreFiles.createFolder(directory)
         try StoreFiles.write(data, to: file)
     }
 
     public func export(_ format: Format) throws -> String {
-        let report = try read()
+        let report = try readRecoveringFromDecodeFailure()
         switch format {
         case .json:
             let encoded = String(decoding: try StoreFiles.encoder().encode(report), as: UTF8.self)
@@ -62,10 +76,19 @@ public actor StationDiagnosticStore {
         }
     }
 
+    private func readRecoveringFromDecodeFailure() throws -> Report {
+        do {
+            return try read()
+        } catch is DecodingError {
+            StationLog.record(.store(.diagnosticsDecodeFailed))
+            return Report(payloads: [])
+        }
+    }
+
     private func read() throws -> Report {
         guard let data = try StoreFiles.read(file) else { return Report(payloads: []) }
         let report = try StoreFiles.decoder().decode(Report.self, from: data)
-        return Report(payloads: Array(report.payloads.suffix(Self.capacity)))
+        return Report(payloads: Array(report.payloads.suffix(Self.capacity)).map(\.sanitized))
     }
 
     private struct Report: Codable {
