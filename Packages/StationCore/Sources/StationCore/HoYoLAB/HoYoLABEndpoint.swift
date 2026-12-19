@@ -4,6 +4,18 @@ enum HoYoLABEndpoint {
     static let checkInActID = "e202406031448091"
     static let gameBiz = "nap_global"
 
+    fileprivate static func httpsURL(host: String, path: String, queryItems: [URLQueryItem]? = nil) -> URL {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = host
+        components.path = path
+        components.queryItems = queryItems
+        guard let url = components.url else {
+            preconditionFailure("Invalid static HoYoLAB endpoint URL: \(host)\(path)")
+        }
+        return url
+    }
+
     enum Operation: Sendable {
         case read(Read)
         case action(Action)
@@ -35,8 +47,7 @@ enum HoYoLABEndpoint {
 
         var url: URL {
             switch self {
-            case .gameRoles:
-                URL(string: "https://api-account-os.hoyolab.com/binding/api/getUserGameRolesByCookie?game_biz=nap_global")!
+            case .gameRoles: Self.gameRolesURL
             case .note: Self.record.appending(path: "note")
             case .index: Self.record.appending(path: "index")
             case .agents: Self.record.appending(path: "avatar/basic")
@@ -59,7 +70,15 @@ enum HoYoLABEndpoint {
             }
         }
 
-        private static let record = URL(string: "https://sg-act-public-api.hoyolab.com/event/game_record_zzz/api/zzz")!
+        private static let gameRolesURL = HoYoLABEndpoint.httpsURL(
+            host: "api-account-os.hoyolab.com",
+            path: "/binding/api/getUserGameRolesByCookie",
+            queryItems: [URLQueryItem(name: "game_biz", value: HoYoLABEndpoint.gameBiz)]
+        )
+        private static let record = HoYoLABEndpoint.httpsURL(
+            host: "sg-act-public-api.hoyolab.com",
+            path: "/event/game_record_zzz/api/zzz"
+        )
     }
 
     enum Action: String, Sendable {
@@ -71,8 +90,7 @@ enum HoYoLABEndpoint {
             case .checkInRewards: Self.checkIn.appending(path: "home")
             case .checkInHistory: Self.checkIn.appending(path: "award")
             case .checkInSign: Self.checkIn.appending(path: "sign")
-            case .redeemCode:
-                URL(string: "https://public-operation-nap.hoyoverse.com/common/apicdkey/api/webExchangeCdkeyHyl")!
+            case .redeemCode: Self.redeemCodeURL
             case .ledgerMonth: Self.ledger.appending(path: "month_info")
             case .ledgerDetail: Self.ledger.appending(path: "month_detail")
             }
@@ -92,7 +110,17 @@ enum HoYoLABEndpoint {
             }
         }
 
-        private static let checkIn = URL(string: "https://sg-public-api.hoyolab.com/event/luna/zzz/os")!
-        private static let ledger = URL(string: "https://sg-public-api.hoyolab.com/event/nap_ledger")!
+        private static let redeemCodeURL = HoYoLABEndpoint.httpsURL(
+            host: "public-operation-nap.hoyoverse.com",
+            path: "/common/apicdkey/api/webExchangeCdkeyHyl"
+        )
+        private static let checkIn = HoYoLABEndpoint.httpsURL(
+            host: "sg-public-api.hoyolab.com",
+            path: "/event/luna/zzz/os"
+        )
+        private static let ledger = HoYoLABEndpoint.httpsURL(
+            host: "sg-public-api.hoyolab.com",
+            path: "/event/nap_ledger"
+        )
     }
 }

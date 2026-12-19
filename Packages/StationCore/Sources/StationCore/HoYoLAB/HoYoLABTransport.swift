@@ -170,7 +170,7 @@ private final class SessionRedirectGuard: NSObject, URLSessionTaskDelegate {
 
     func urlSession(_: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? {
-        guard let url = request.url, url.scheme == "https", let host = url.host()?.lowercased(),
+        guard let url = request.url, url.scheme?.lowercased() == "https", let host = url.host()?.lowercased(),
               Self.domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
         return request
     }

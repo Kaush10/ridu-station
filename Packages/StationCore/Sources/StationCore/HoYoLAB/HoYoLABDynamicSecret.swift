@@ -15,9 +15,17 @@ public struct HoYoLABDynamicSecret: Sendable {
     }
 
     public func header() -> String {
-        let t = Int(now().timeIntervalSince1970)
+        let t = Self.clampedTimestamp(now().timeIntervalSince1970)
         let r = String(format: "%06x", nonce() & 0xFF_FFFF)
         let digest = Insecure.MD5.hash(data: Data("salt=\(Self.salt)&t=\(t)&r=\(r)".utf8))
         return "\(t),\(r),\(digest.map { String(format: "%02x", $0) }.joined())"
+    }
+
+    private static func clampedTimestamp(_ seconds: TimeInterval) -> Int64 {
+        guard !seconds.isNaN else { return 0 }
+        let truncated = seconds.rounded(.towardZero)
+        if truncated <= Double(Int64.min) { return Int64.min }
+        if truncated >= Double(Int64.max) { return Int64.max }
+        return Int64(truncated)
     }
 }
