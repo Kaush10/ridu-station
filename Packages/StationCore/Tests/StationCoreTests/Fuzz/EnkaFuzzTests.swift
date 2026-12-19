@@ -277,7 +277,7 @@ struct EnkaFuzzTests {
         let maxProg = try #require(StatCalculator.Progression(level: 60, promotion: 6, coreEnhancement: 6))
         let maxStats = try StatCalculator(tables: maxTables).stats(for: AgentID(9991), progression: maxProg,
                                                                    engine: nil, discs: [])
-        #expect(maxStats.values.allSatisfy(\.isFinite))
+        #expect(maxStats.values.allSatisfy { $0.isFinite })
     }
 
     @Test func tableParsingSkipsAdversarialKeysMalformedArrayCountsAndUnsafeIconPaths() throws {
@@ -375,7 +375,7 @@ struct EnkaFuzzTests {
             }
 
             let stats = try calculator.stats(for: agentID, progression: progression, engine: engine, discs: discs)
-            #expect(stats.values.allSatisfy(\.isFinite))
+            #expect(stats.values.allSatisfy { $0.isFinite })
             #expect((stats[.hp] ?? -1) >= 0)
             #expect((stats[.atk] ?? -1) >= 0)
             #expect((stats[.def] ?? -1) >= 0)
@@ -414,7 +414,7 @@ struct EnkaFuzzTests {
                 let d3 = try #require(DriveDisc(slot: .three, setID: 31500, rarity: .s, level: 15,
                                                 main: StatAmount(.flatDEF, value), subs: []))
                 let stats = try calculator.stats(for: agentID, progression: maxed, engine: nil, discs: [d1, d2, d3])
-                #expect(stats.values.allSatisfy(\.isFinite), "agent \(agentID) value \(value)")
+                #expect(stats.values.allSatisfy { $0.isFinite }, "agent \(agentID) value \(value)")
                 let bytes = try JSONEncoder().encode(stats)
                 #expect(try JSONDecoder().decode(StatSheet.self, from: bytes) == stats)
             }
