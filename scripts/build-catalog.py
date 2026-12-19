@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 import html
+import http.client
 import json
 from pathlib import Path
 import re
@@ -80,7 +81,11 @@ def boss_key(name):
 def portrait_url(value):
     if not isinstance(value, str) or not value or any(ch.isspace() for ch in value):
         return False
-    parts = urlsplit(value)
+    try:
+        parts = urlsplit(value)
+        _ = parts.port
+    except ValueError:
+        return False
     return parts.scheme == "https" and bool(parts.hostname and parts.path.strip("/")) and parts.username is None
 
 
@@ -178,7 +183,24 @@ class Wiki:
                 delay = self._retry_delay(attempt, error.headers)
                 error.close()
                 self.sleep(delay)
-            except (URLError, TimeoutError, OSError):
+            except (URLError, TimeoutError, OSError, http.client.HTTPException):
+                if attempt >= self.max_attempts:
+                    raise
+                self.sleep(self._retry_delay(attempt, None))
+
+    def _read_with_retry(self, req):
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as response:
+                    return response.read()
+            except HTTPError as error:
+                retryable = error.code in RETRYABLE_HTTP_CODES
+                if not retryable or attempt >= self.max_attempts:
+                    raise
+                delay = self._retry_delay(attempt, error.headers)
+                error.close()
+                self.sleep(delay)
+            except (URLError, TimeoutError, OSError, http.client.HTTPException):
                 if attempt >= self.max_attempts:
                     raise
                 self.sleep(self._retry_delay(attempt, None))
@@ -189,8 +211,7 @@ class Wiki:
             "Accept": "application/json",
             "User-Agent": USER_AGENT,
         })
-        with self._open_with_retry(req) as response:
-            raw = response.read().decode("utf-8", errors="replace")
+        raw = self._read_with_retry(req).decode("utf-8", errors="replace")
         if raw.lstrip().startswith("<"):
             raise WikiResponseError("Wiki API returned HTML instead of JSON")
         try:
@@ -243,9 +264,21 @@ class Wiki:
         pages_map = query.get("pages") if isinstance(query, dict) else None
         if not isinstance(pages_map, dict):
             raise WikiResponseError(f"Wiki API missing imageinfo pages for {name}")
-        pages = pages_map.values()
-        url = next((info["url"] for page in pages for info in page.get("imageinfo", [])), None)
-        if url and urlsplit(url).hostname == "static.wikia.nocookie.net":
+        url = None
+        for page in pages_map.values():
+            if not isinstance(page, dict):
+                raise WikiResponseError(f"Wiki API returned invalid imageinfo page for {name}")
+            entries = page.get("imageinfo", [])
+            if not isinstance(entries, list):
+                raise WikiResponseError(f"Wiki API returned invalid imageinfo list for {name}")
+            for info in entries:
+                if not isinstance(info, dict) or "url" not in info:
+                    raise WikiResponseError(f"Wiki API returned invalid imageinfo entry for {name}")
+                url = info["url"]
+                break
+            if url is not None:
+                break
+        if isinstance(url, str) and portrait_url(url) and urlsplit(url).hostname == "static.wikia.nocookie.net":
             parts = urlsplit(url)
             query = {**dict(parse_qsl(parts.query)), "format": "original"}
             url = parts._replace(query=urlencode(query)).geturl()
@@ -444,7 +477,7 @@ def active_bosses(wiki, now, *, warnings=None):
             if not bosses:
                 raise ValueError("no usable Deadly Assault stages")
             return bosses
-        except (OSError, ValueError, KeyError, TypeError) as error:
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
             message = f"{title}: {error}"
             print(message, file=sys.stderr)
             if warnings is not None:
@@ -597,7 +630,7 @@ def build(base, previous, wiki, now, *, overrides=None, allow_shrink=False, warn
                 "status": "degraded", "source": CODE_SOURCE, "fallbackUsed": True,
                 "detail": f"{len(code_warnings)} malformed redemption code row(s); preserved prior entries",
             }
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
         if isinstance(error, HTTPError):
             error.close()
         detail = _format_error(error)
@@ -634,7 +667,7 @@ def build(base, previous, wiki, now, *, overrides=None, allow_shrink=False, warn
                 "status": "degraded", "source": ASSAULT_SOURCE, "fallbackUsed": not bool(active),
                 "detail": "; ".join(assault_warnings[:3]),
             }
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
         if isinstance(error, HTTPError):
             error.close()
         detail = _format_error(error)
@@ -690,7 +723,7 @@ def build(base, previous, wiki, now, *, overrides=None, allow_shrink=False, warn
                     boss["portraitURL"] = wiki.boss_portrait(boss["name"])
                     verified_bosses.append(boss)
                     continue
-                except (OSError, WikiResponseError) as lookup_error:
+                except (OSError, http.client.HTTPException, WikiResponseError) as lookup_error:
                     if isinstance(lookup_error, HTTPError):
                         lookup_error.close()
                     lookup_detail = _format_error(lookup_error)
@@ -698,18 +731,32 @@ def build(base, previous, wiki, now, *, overrides=None, allow_shrink=False, warn
                     record_warning(f"Boss portrait replacement failed for {boss['name']}: {lookup_detail} (preserved previous portraitURL)")
                     verified_bosses.append(boss)
                     continue
-            except OSError as error:
+            except (OSError, http.client.HTTPException) as error:
                 detail = _format_error(error)
                 portrait_degraded.append(f"{boss['name']} ({detail})")
                 record_warning(f"Boss portrait check degraded for {boss['name']}: {detail} (preserved previous portraitURL)")
                 verified_bosses.append(boss)
                 continue
             except ValueError:
-                pass
+                if portrait_url(portrait):
+                    try:
+                        boss["portraitURL"] = wiki.boss_portrait(boss["name"])
+                        verified_bosses.append(boss)
+                        continue
+                    except (OSError, http.client.HTTPException, WikiResponseError) as lookup_error:
+                        if isinstance(lookup_error, HTTPError):
+                            lookup_error.close()
+                        lookup_detail = _format_error(lookup_error)
+                        portrait_degraded.append(f"{boss['name']} ({lookup_detail})")
+                        record_warning(
+                            f"Boss portrait replacement failed for {boss['name']}: {lookup_detail} (preserved previous portraitURL)"
+                        )
+                        verified_bosses.append(boss)
+                        continue
         try:
             boss["portraitURL"] = wiki.boss_portrait(boss["name"])
             verified_bosses.append(boss)
-        except (OSError, WikiResponseError) as error:
+        except (OSError, http.client.HTTPException, WikiResponseError) as error:
             if isinstance(error, HTTPError):
                 error.close()
             if key in new_active_boss_keys:
@@ -787,7 +834,7 @@ def main():
         if args.health_report:
             write_json_atomic(args.health_report, {"health": health, "warnings": warnings})
         write_json_atomic(args.output, catalog)
-    except (OSError, ValueError, TypeError, KeyError) as error:
+    except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError) as error:
         if args.diff_report:
             args.diff_report.parent.mkdir(parents=True, exist_ok=True)
             args.diff_report.write_text(
