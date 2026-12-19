@@ -218,6 +218,70 @@ class BuildOTAArtifactsTests(unittest.TestCase):
         self.assertEqual(doc["generatedAt"], AT_LATER)
         self.assertEqual(health["status"], "ok")
 
+    def test_events_rejected_payload_does_not_leak_live_warnings(self):
+        self.run_cli()
+        self.snapshot_output_to_previous()
+        previous = json.loads((self.previous_dir / "events-v1.json").read_text(encoding="utf-8"))
+        now = ota.iso_date(AT_LATER)
+
+        regressed_with_bad_cover = {
+            **self.bundled_events,
+            "version": "3.3",
+            "cover": "http://insecure.example.test/cover.png",
+        }
+        (self.fixtures / "events-zzz-en-US.json").write_text(json.dumps(regressed_with_bad_cover), encoding="utf-8")
+        warnings = []
+        doc, health = ota.build_events(ota.Fetcher(self.fixtures), self.bundled_events, previous, now, warnings=warnings)
+        self.assertEqual(doc, previous)
+        self.assertEqual(health["status"], "degraded")
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("regressed", warnings[0])
+
+    def test_banners_malformed_nested_json_degrades_gracefully(self):
+        self.run_cli()
+        self.snapshot_output_to_previous()
+        previous = json.loads((self.previous_dir / "banners-v1.json").read_text(encoding="utf-8"))
+        now = ota.iso_date(AT_LATER)
+
+        for label, payload in [
+            ("list-query", {"query": ["bad"]}),
+            ("string-revision", {"query": {"pages": [{"title": "X", "revisions": ["bad"]}]}}),
+            ("list-slots", {"query": {"pages": [{"title": "X", "revisions": [{"slots": []}]}]}}),
+            ("list-main", {"query": {"pages": [{"title": "X", "revisions": [{"slots": {"main": []}}]}]}}),
+        ]:
+            with self.subTest(case=label):
+                (self.fixtures / "banners-fandom.json").write_text(json.dumps(payload), encoding="utf-8")
+                doc, health = ota.build_banners(ota.Fetcher(self.fixtures), self.bundled_banners, previous, now)
+                self.assertEqual(doc, previous)
+                self.assertEqual(health["status"], "degraded")
+                self.assertTrue(health["fallbackUsed"])
+
+    def test_art_overrides_rejects_invalid_fallbacks_and_atomic_write_cleans_up(self):
+        now = ota.iso_date(AT)
+        enka_doc = {
+            "schemaVersion": 1,
+            "generatedAt": AT,
+            "sources": {"enkaApiDocs": ota.ENKA_API_DOCS_BASE, "enkaPyAssets": ota.ENKA_PY_ASSETS_BASE},
+            "tables": self.bundled_enka,
+        }
+        art = ota.build_art_manifest(self.catalog, self.bundled_codex_art, enka_doc, None, now)
+        for bad_fallbacks in (
+            "https://mirror.example.test/anby.png",
+            ["http://insecure.example.test/anby.png"],
+        ):
+            with self.subTest(fallbacks=bad_fallbacks):
+                with self.assertRaises(ValueError):
+                    ota.build_art_manifest(
+                        self.catalog, self.bundled_codex_art, enka_doc, art, ota.iso_date(AT_LATER),
+                        overrides={"agents": {"1011": {"fallbacks": bad_fallbacks}}},
+                    )
+
+        fail_dir = self.root / "atomic-fail"
+        fail_dir.mkdir()
+        with self.assertRaises(ValueError):
+            ota.write_json_atomic(fail_dir / "bad.json", {"bad": float("nan")})
+        self.assertEqual(list(fail_dir.iterdir()), [])
+
     def test_banners_fallback_and_history_retention_and_phase_numbering(self):
         self.run_cli()
         self.snapshot_output_to_previous()

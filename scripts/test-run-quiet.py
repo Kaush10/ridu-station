@@ -16,9 +16,10 @@ class RunQuietTests(unittest.TestCase):
         self.directory = Path(temp.name)
 
     def run_quiet(self, *args):
+        temp_dir = str(self.directory)
         return subprocess.run(
             [sys.executable, SCRIPT, *args], cwd=self.directory, capture_output=True,
-            text=True, env={**os.environ, "TMPDIR": str(self.directory)},
+            text=True, env={**os.environ, "TMPDIR": temp_dir, "TEMP": temp_dir, "TMP": temp_dir},
         )
 
     def test_success_summarizes_both_streams_and_removes_log(self):
@@ -55,8 +56,10 @@ class RunQuietTests(unittest.TestCase):
         self.assertLess(len(result.stdout), 6000)
         path = Path(result.stdout.splitlines()[-1].removeprefix("Full log: "))
         self.assertEqual(path.read_bytes(), raw)
-        self.assertEqual(path.stat().st_mode & 0o077, 0)
+        if os.name == "posix":
+            self.assertEqual(path.stat().st_mode & 0o077, 0)
 
+    @unittest.skipUnless(os.name == "posix", "requires POSIX signal exit status")
     def test_signal_uses_shell_exit_status(self):
         result = self.run_quiet(sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)")
         self.assertEqual(result.returncode, 143)

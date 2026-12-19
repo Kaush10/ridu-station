@@ -213,9 +213,9 @@ def collect_assets(
     for raw_path, is_ota in entries:
         resolved = raw_path if raw_path.is_absolute() else (root / raw_path)
         try:
-            label = str(resolved.relative_to(root))
+            label = resolved.relative_to(root).as_posix()
         except ValueError:
-            label = str(resolved)
+            label = resolved.as_posix()
         if not resolved.is_file():
             raise FileNotFoundError(f"Asset source not found: {resolved}")
         payload = json.loads(resolved.read_text(encoding="utf-8"))
@@ -247,26 +247,43 @@ def _is_private_or_disallowed_host(host: str) -> tuple[bool, str | None]:
     except ValueError:
         return False, None
 
-    if (
-        addr.is_private
-        or addr.is_loopback
-        or addr.is_link_local
-        or addr.is_reserved
-        or addr.is_multicast
-        or addr.is_unspecified
-        or (isinstance(addr, ipaddress.IPv4Address) and addr in CGNAT_NETWORK)
-    ):
-        return True, f"private or non-routable IP address '{normalized}'"
+    check_addrs = [addr]
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        check_addrs.append(addr.ipv4_mapped)
+
+    for candidate in check_addrs:
+        if (
+            candidate.is_private
+            or candidate.is_loopback
+            or candidate.is_link_local
+            or candidate.is_reserved
+            or candidate.is_multicast
+            or candidate.is_unspecified
+            or (isinstance(candidate, ipaddress.IPv4Address) and candidate in CGNAT_NETWORK)
+        ):
+            return True, f"private or non-routable IP address '{normalized}'"
     return False, None
+
+
+def _safe_urlparse(url: str) -> tuple[urllib.parse.ParseResult | None, str | None]:
+    target = "https:" + url if url.startswith("//") else url
+    try:
+        parsed = urllib.parse.urlparse(target)
+        _ = parsed.hostname
+        return parsed, None
+    except ValueError as exc:
+        return None, str(exc)
 
 
 def validate_url_offline(url: str) -> list[tuple[str, str]]:
     issues: list[tuple[str, str]] = []
+    parsed, parse_error = _safe_urlparse(url)
+    if parse_error is not None or parsed is None:
+        return [("malformed_url", parse_error or "invalid URL syntax")]
+
     if url.startswith("//"):
         issues.append(("bad_scheme", "protocol-relative URL without explicit https:// scheme"))
-        parsed = urllib.parse.urlparse("https:" + url)
     else:
-        parsed = urllib.parse.urlparse(url)
         scheme = parsed.scheme.lower()
         if scheme != "https":
             issues.append(("bad_scheme", f"expected https scheme, found '{scheme or 'none'}'"))
@@ -298,8 +315,8 @@ def audit_offline(
 
     for url in sorted(grouped):
         refs = grouped[url]
-        parsed = urllib.parse.urlparse("https:" + url if url.startswith("//") else url)
-        host = (parsed.hostname or "<missing-host>").lower()
+        parsed, _ = _safe_urlparse(url)
+        host = (parsed.hostname if parsed and parsed.hostname else "<missing-host>").lower()
         host_unique_urls[host].add(url)
         host_ref_counts[host] += len(refs)
 
@@ -416,17 +433,19 @@ def default_http_probe(url: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> Pr
         except urllib.error.HTTPError as exc:
             elapsed = time.monotonic() - start
             try:
+                final_url = exc.geturl() if exc.fp is not None else exc.filename
                 return ProbeResponse(
                     status=exc.code,
                     content_type=_clean_mime(exc.headers.get("Content-Type")) if exc.headers else None,
                     content_length=_parse_content_length(exc.headers) if exc.headers else None,
                     elapsed_seconds=elapsed,
                     method=method,
-                    final_url=exc.geturl(),
+                    final_url=final_url,
                     error=f"HTTP {exc.code}",
                 )
             finally:
-                exc.close()
+                if exc.fp is not None:
+                    exc.close()
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             elapsed = time.monotonic() - start
             return ProbeResponse(
@@ -459,8 +478,8 @@ def classify_live_probe(
     max_asset_bytes: int = DEFAULT_MAX_ASSET_BYTES,
     slow_seconds: float = DEFAULT_SLOW_SECONDS,
 ) -> LiveProbeResult:
-    parsed = urllib.parse.urlparse("https:" + url if url.startswith("//") else url)
-    host = (parsed.hostname or "<missing-host>").lower()
+    parsed, _ = _safe_urlparse(url)
+    host = (parsed.hostname if parsed and parsed.hostname else "<missing-host>").lower()
     errors: list[str] = []
     warnings: list[str] = []
 
@@ -519,8 +538,8 @@ def select_live_targets(
         ref_labels = [f"{r.source_file}:{r.json_path}" for r in refs[:5]]
         # Prefer "image" if any reference treats this URL as an image.
         asset_kind = "image" if any(r.asset_kind == "image" for r in refs) else "link"
-        parsed = urllib.parse.urlparse("https:" + url if url.startswith("//") else url)
-        host = (parsed.hostname or "<missing-host>").lower()
+        parsed, _ = _safe_urlparse(url)
+        host = (parsed.hostname if parsed and parsed.hostname else "<missing-host>").lower()
         entries.append((url, asset_kind, categories, ref_labels, host))
 
     if max_urls is None or max_urls <= 0 or len(entries) <= max_urls:

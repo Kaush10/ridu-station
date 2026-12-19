@@ -2,12 +2,18 @@
 import json
 import plistlib
 import runpy
+import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 GUARD = runpy.run_path(str(Path(__file__).with_name("check-release-hygiene.py")))
+HAS_PLUTIL = sys.platform == "darwin" or shutil.which("plutil") is not None
+HAS_BINARY_TOOLS = sys.platform == "darwin" or (
+    shutil.which("strings") is not None and shutil.which("otool") is not None
+)
 LAB = Path("Packages/StationPublicUI/Sources/StationPublicUI/Lab/CeremonyLab.swift")
 VALID_PRIVACY_MANIFEST = plistlib.dumps({
     "NSPrivacyTracking": False,
@@ -139,6 +145,7 @@ logger.error("\\(token)")
             "Auth.swift:2: only StationLog may use Logger",
         ])
 
+    @unittest.skipUnless(HAS_PLUTIL, "requires macOS plutil")
     def test_rejects_wrong_release_version_and_debug_flag(self):
         project = GUARD["load_project"]()
         for config in project["objects"].values():
@@ -153,6 +160,7 @@ logger.error("\\(token)")
             "RiduStation: OTHER_SWIFT_FLAGS enables Debug or fixture code in Release",
         ])
 
+    @unittest.skipUnless(HAS_PLUTIL, "requires macOS plutil")
     def test_rejects_a_watch_build_number_that_differs_from_its_host(self):
         project = GUARD["load_project"]()
         objects = project["objects"]
@@ -164,6 +172,7 @@ logger.error("\\(token)")
             "RiduStationWatch: Release CURRENT_PROJECT_VERSION must match RiduStation",
         ])
 
+    @unittest.skipUnless(HAS_PLUTIL, "requires macOS plutil")
     def test_rejects_testflight_in_release_build_settings(self):
         project = GUARD["load_project"]()
         objects = project["objects"]
@@ -176,6 +185,7 @@ logger.error("\\(token)")
             list(GUARD["project_problems"](project)),
         )
 
+    @unittest.skipUnless(HAS_PLUTIL, "requires macOS plutil")
     def test_rejects_paid_pass_in_release_build_settings(self):
         project = GUARD["load_project"]()
         objects = project["objects"]
@@ -203,6 +213,7 @@ logger.error("\\(token)")
                     "Assets.car: compiled alternate icon artwork or metadata",
                 ])
 
+    @unittest.skipUnless(HAS_BINARY_TOOLS, "requires macOS strings/otool")
     def test_flags_bad_contents_of_an_archive(self):
         with tempfile.TemporaryDirectory() as temp:
             archive = Path(temp) / "Station.xcarchive"
@@ -263,6 +274,7 @@ logger.error("\\(token)")
                 "App: app.paper.design URL in the binary",
             ])
 
+    @unittest.skipUnless(HAS_BINARY_TOOLS, "requires macOS strings/otool")
     def test_rejects_leftover_temp_media_in_bundles_and_resources(self):
         with tempfile.TemporaryDirectory() as temp:
             archive = Path(temp) / "Station.xcarchive"
@@ -310,7 +322,9 @@ logger.error("\\(token)")
             ])
 
     def test_validates_privacy_manifests_and_archive_manifest_contents(self):
-        self.assertEqual(list(GUARD["privacy_manifest_problems"](run_plutil=True)), [])
+        self.assertEqual(list(GUARD["privacy_manifest_problems"](run_plutil=HAS_PLUTIL)), [])
+        if not HAS_BINARY_TOOLS:
+            return
         with tempfile.TemporaryDirectory() as temp:
             archive = Path(temp) / "Station.xcarchive"
             app = archive / "Products/Applications/RiduStation.app"
@@ -330,6 +344,29 @@ logger.error("\\(token)")
             problems = list(GUARD["archive_problems"](archive))
             self.assertEqual(len(problems), 1)
             self.assertIn("invalid property list", problems[0])
+
+    def test_handles_unmatched_conditional_directives_and_missing_executable_key(self):
+        self.assertEqual(list(GUARD["swift_problems"](Path("Orphan.swift"), "#else\n#endif\nlet ok = 1\n")), [])
+        with tempfile.TemporaryDirectory() as temp:
+            archive = Path(temp) / "Station.xcarchive"
+            app = archive / "Products/Applications/RiduStation.app"
+            for name, (_, relative) in GUARD["TARGETS"].items():
+                bundle = app / relative
+                bundle.mkdir(parents=True, exist_ok=True)
+                info = {
+                    "CFBundleShortVersionString": "1.0.0",
+                    "CFBundleVersion": "42",
+                    "ITSAppUsesNonExemptEncryption": False,
+                }
+                if name != "RiduStation":
+                    info["CFBundleExecutable"] = name
+                    (bundle / name).write_text("Production\n", encoding="utf-8")
+                (bundle / "Info.plist").write_bytes(plistlib.dumps(info))
+                (bundle / "PrivacyInfo.xcprivacy").write_bytes(VALID_PRIVACY_MANIFEST)
+            (app / "THIRD_PARTY_NOTICES.md").touch()
+            with patch("subprocess.check_output", return_value=b""):
+                problems = list(GUARD["archive_problems"](archive))
+            self.assertEqual(problems, [f"{app}: missing CFBundleExecutable in Info.plist"])
 
     def test_validates_bundled_fallback_jsons(self):
         self.assertEqual(list(GUARD["bundled_json_problems"]()), [])

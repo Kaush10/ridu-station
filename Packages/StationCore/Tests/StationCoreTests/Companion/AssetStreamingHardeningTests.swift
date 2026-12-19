@@ -3,6 +3,60 @@ import Synchronization
 import Testing
 @testable import StationCore
 
+private final class ConcurrencyTracker: Sendable {
+    private let state = Mutex<(active: Int, peak: Int)>((0, 0))
+
+    func enter() {
+        state.withLock { current in
+            current.active += 1
+            current.peak = max(current.peak, current.active)
+        }
+    }
+
+    func leave() {
+        state.withLock { current in
+            current.active -= 1
+        }
+    }
+
+    func snapshot() -> (active: Int, peak: Int) {
+        state.withLock { $0 }
+    }
+}
+
+private final class LimiterGate: Sendable {
+    private struct State: Sendable {
+        var active = 0
+        var continuations: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let state = Mutex(State())
+
+    var activeCount: Int {
+        state.withLock { $0.active }
+    }
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            state.withLock { current in
+                current.active += 1
+                current.continuations.append(continuation)
+            }
+        }
+    }
+
+    func releaseAll() {
+        let pending = state.withLock { current in
+            let copy = current.continuations
+            current.continuations.removeAll()
+            return copy
+        }
+        for continuation in pending {
+            continuation.resume()
+        }
+    }
+}
+
 struct AssetStreamingHardeningTests {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -189,21 +243,14 @@ struct AssetStreamingHardeningTests {
             maxConcurrentLoads: maxConcurrent,
             now: { start }
         )
-        let tracker = Mutex<(active: Int, peak: Int)>((0, 0))
+        let tracker = ConcurrencyTracker()
 
         let results = try await withThrowingTaskGroup(of: (Int, Int).self) { group in
             for index in 0..<60 {
                 group.addTask {
                     let value = try await cache.value(for: "asset-\(index)") {
-                        tracker.withLock { state in
-                            state.active += 1
-                            state.peak = max(state.peak, state.active)
-                        }
-                        defer {
-                            tracker.withLock { state in
-                                state.active -= 1
-                            }
-                        }
+                        tracker.enter()
+                        defer { tracker.leave() }
                         try await Task.sleep(for: .milliseconds(8))
                         return index * 10
                     }
@@ -217,7 +264,7 @@ struct AssetStreamingHardeningTests {
             return output
         }
 
-        let snapshot = tracker.withLock { $0 }
+        let snapshot = tracker.snapshot()
         #expect(snapshot.active == 0)
         #expect(snapshot.peak <= maxConcurrent)
         #expect(snapshot.peak > 1)
@@ -229,27 +276,19 @@ struct AssetStreamingHardeningTests {
 
     @Test func cancellingQueuedTasksInLimiterDoesNotLeakPermits() async throws {
         let limiter = CompanionLoadLimiter(limit: 2)
-        let activeCount = Mutex(0)
-        let gate = Mutex<[CheckedContinuation<Void, Never>]>([])
-
-        @Sendable func waitAtGate() async throws {
-            activeCount.withLock { $0 += 1 }
-            await withCheckedContinuation { continuation in
-                gate.withLock { $0.append(continuation) }
-            }
-        }
+        let gate = LimiterGate()
 
         let blockers = (0..<2).map { _ in
             Task {
                 try await limiter.withPermit {
-                    try await waitAtGate()
+                    await gate.wait()
                 }
             }
         }
-        for _ in 0..<200 where activeCount.withLock({ $0 }) < 2 {
+        for _ in 0..<200 where gate.activeCount < 2 {
             try await Task.sleep(for: .milliseconds(2))
         }
-        #expect(activeCount.withLock { $0 } == 2)
+        #expect(gate.activeCount == 2)
 
         let queuedToCancel = (0..<4).map { _ in
             Task {
@@ -267,12 +306,7 @@ struct AssetStreamingHardeningTests {
         }
 
         // Release both blocking permits and verify new work acquires permits immediately.
-        let continuations = gate.withLock { current in
-            let copy = current
-            current.removeAll()
-            return copy
-        }
-        for continuation in continuations { continuation.resume() }
+        gate.releaseAll()
         for blocker in blockers { try await blocker.value }
 
         let finalValue = try await limiter.withPermit { 42 }

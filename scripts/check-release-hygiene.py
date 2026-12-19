@@ -5,6 +5,7 @@ import json
 import plistlib
 import re
 import runpy
+import shutil
 import subprocess
 from pathlib import Path
 from xml.etree import ElementTree
@@ -191,11 +192,11 @@ def swift_problems(path, source):
                 yield f"{path}:{line}: {STYLE['testflight_gate_error']}"
             if kind == "if":
                 gates.append((debug_only, ceremony_lab, paid_only))
-            elif kind == "endif":
+            elif kind == "endif" and gates:
                 gates.pop()
-            elif kind == "elseif":
+            elif kind == "elseif" and gates:
                 gates[-1] = (debug_only, ceremony_lab, paid_only)
-            else:
+            elif kind == "else" and gates:
                 gates[-1] = (False, False, False)
             continue
         if TOP_UP.search(raw):
@@ -219,7 +220,7 @@ def swift_problems(path, source):
 
 def source_problems():
     icons = Path("Apps/RiduStation/Icons.xcconfig")
-    for line, raw in enumerate((ROOT / icons).read_text().splitlines(), 1):
+    for line, raw in enumerate((ROOT / icons).read_text(encoding="utf-8").splitlines(), 1):
         setting = STYLE["code"](raw).strip()
         if (re.match(r"RIDU_PAID_PASS\b.*=\s*YES\b", setting)
                 or setting.startswith(("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "OTHER_SWIFT_FLAGS"))
@@ -229,15 +230,15 @@ def source_problems():
         for path in sorted((ROOT / folder).rglob("*")):
             relative = path.relative_to(ROOT)
             if path.suffix == ".swift":
-                yield from swift_problems(relative, path.read_text())
+                yield from swift_problems(relative, path.read_text(encoding="utf-8"))
             elif path.suffix in (".strings", ".stringsdict", ".xcstrings"):
-                content = path.read_text()
+                content = path.read_text(encoding="utf-8")
                 if PAID_COPY.search(content) or TOP_UP.search(content):
                     yield f"{relative}: paid copy or external top-up link"
                 if PAPER_URL.search(content):
                     yield f"{relative}: app.paper.design URL in Release resource"
             elif path.suffix.lower() == ".json" and path.is_file():
-                if PAPER_URL.search(path.read_text()):
+                if PAPER_URL.search(path.read_text(encoding="utf-8")):
                     yield f"{relative}: app.paper.design URL in Release resource"
             elif path.suffix.lower() == ".png" and TICKET.search(str(path.relative_to(ROOT / folder))):
                 yield f"{relative}: bundled Inter-Knot ticket PNG (Q13)"
@@ -284,7 +285,7 @@ def bundled_json_problems(repo_root=ROOT):
             yield f"{rel_path.as_posix()}: missing bundled fallback JSON"
             return
         try:
-            text = full.read_text()
+            text = full.read_text(encoding="utf-8")
         except OSError as error:
             yield f"{rel_path.as_posix()}: unreadable bundled JSON ({error})"
             return
@@ -369,7 +370,11 @@ def archive_problems(path):
         else:
             _, manifest_errors = PRIVACY["validate_manifest_file"](manifest_path, label=f"{bundle}/{MANIFEST}")
             yield from manifest_errors
-        executable = bundle / info["CFBundleExecutable"]
+        executable_name = info.get("CFBundleExecutable")
+        if not isinstance(executable_name, str) or not executable_name:
+            yield f"{bundle}: missing CFBundleExecutable in Info.plist"
+            continue
+        executable = bundle / executable_name
         if not executable.is_file():
             yield f"{bundle}: missing target executable"
             continue
@@ -403,10 +408,11 @@ def main():
         help="check sources, Info.plists, privacy manifests, and bundled JSONs without Xcode/SwiftPM checks",
     )
     args = parser.parse_args()
+    run_plutil = (shutil.which("plutil") is not None) if args.source_only else True
     problems = [
         *source_problems(),
         *info_plist_problems(),
-        *privacy_manifest_problems(),
+        *privacy_manifest_problems(run_plutil=run_plutil),
         *bundled_json_problems(),
     ]
     if not args.source_only:

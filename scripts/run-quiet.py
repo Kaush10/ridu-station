@@ -81,7 +81,8 @@ def main(command):
         except KeyboardInterrupt:
             status = 130
         except OSError as exc:
-            print(f"error: {exc}", file=log)
+            detail = f"{command[0]}: {exc}" if exc.filename is None else str(exc)
+            print(f"error: {detail}", file=log)
             status = 127 if isinstance(exc, FileNotFoundError) else 126
         if status < 0:
             status = 128 - status

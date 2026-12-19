@@ -140,6 +140,10 @@ def validate(catalog, *, legacy_portraits=False):
     return generated_at
 
 
+class WikiResponseError(ValueError):
+    """Raised when an upstream Wiki API HTTP response is unreadable or returns an API error."""
+
+
 class Wiki:
     def __init__(self, fixtures, *, max_attempts=DEFAULT_MAX_ATTEMPTS, base_backoff=DEFAULT_BASE_BACKOFF,
                  timeout=15, sleep=time.sleep):
@@ -188,23 +192,29 @@ class Wiki:
         with self._open_with_retry(req) as response:
             raw = response.read().decode("utf-8", errors="replace")
         if raw.lstrip().startswith("<"):
-            raise ValueError("Wiki API returned HTML instead of JSON")
+            raise WikiResponseError("Wiki API returned HTML instead of JSON")
         try:
             payload = json.loads(raw)
         except json.JSONDecodeError as error:
-            raise ValueError(f"Wiki API returned invalid JSON: {error}") from error
+            raise WikiResponseError(f"Wiki API returned invalid JSON: {error}") from error
         if not isinstance(payload, dict):
-            raise ValueError("Wiki API returned non-object JSON")
+            raise WikiResponseError("Wiki API returned non-object JSON")
         if "error" in payload:
             error_info = payload["error"]
             code = error_info.get("code", "unknown") if isinstance(error_info, dict) else error_info
-            raise ValueError(f"Wiki API returned {code}")
+            raise WikiResponseError(f"Wiki API returned {code}")
         return payload
 
     def article(self, title, fixture):
         if self.fixtures is not None:
             return (self.fixtures / fixture).read_text(encoding="utf-8")
-        return self.request(action="parse", page=title, prop="wikitext", redirects=1)["parse"]["wikitext"]["*"]
+        payload = self.request(action="parse", page=title, prop="wikitext", redirects=1)
+        parse = payload.get("parse")
+        wikitext = parse.get("wikitext") if isinstance(parse, dict) else None
+        text = wikitext.get("*") if isinstance(wikitext, dict) else None
+        if not isinstance(text, str):
+            raise WikiResponseError(f"Wiki API missing wikitext for {title}")
+        return text
 
     def verify_portrait(self, url):
         if not portrait_url(url):
@@ -229,7 +239,11 @@ class Wiki:
             data = self.request(action="query", titles=f"File:{file}", prop="imageinfo", iiprop="url", redirects=1)
         else:
             data = read_json(self.fixtures / f"imageinfo-{quote(file, safe='')}.json")
-        pages = data["query"]["pages"].values()
+        query = data.get("query") if isinstance(data, dict) else None
+        pages_map = query.get("pages") if isinstance(query, dict) else None
+        if not isinstance(pages_map, dict):
+            raise WikiResponseError(f"Wiki API missing imageinfo pages for {name}")
+        pages = pages_map.values()
         url = next((info["url"] for page in pages for info in page.get("imageinfo", [])), None)
         if url and urlsplit(url).hostname == "static.wikia.nocookie.net":
             parts = urlsplit(url)
@@ -676,7 +690,7 @@ def build(base, previous, wiki, now, *, overrides=None, allow_shrink=False, warn
                     boss["portraitURL"] = wiki.boss_portrait(boss["name"])
                     verified_bosses.append(boss)
                     continue
-                except OSError as lookup_error:
+                except (OSError, WikiResponseError) as lookup_error:
                     if isinstance(lookup_error, HTTPError):
                         lookup_error.close()
                     lookup_detail = _format_error(lookup_error)
@@ -695,7 +709,7 @@ def build(base, previous, wiki, now, *, overrides=None, allow_shrink=False, warn
         try:
             boss["portraitURL"] = wiki.boss_portrait(boss["name"])
             verified_bosses.append(boss)
-        except OSError as error:
+        except (OSError, WikiResponseError) as error:
             if isinstance(error, HTTPError):
                 error.close()
             if key in new_active_boss_keys:
@@ -722,10 +736,19 @@ def build(base, previous, wiki, now, *, overrides=None, allow_shrink=False, warn
 
 def write_json_atomic(path, payload):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as output:
-        json.dump(payload, output, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False)
-        output.write("\n")
-    Path(output.name).replace(path)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n", dir=path.parent, delete=False
+        ) as output:
+            tmp_path = Path(output.name)
+            json.dump(payload, output, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False)
+            output.write("\n")
+        tmp_path.replace(path)
+    except BaseException:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def main():
@@ -755,13 +778,23 @@ def main():
                         overrides=read_json(args.overrides) if args.overrides else None, allow_shrink=args.allow_shrink,
                         warnings=warnings, health=health)
         if args.diff_report:
-            args.diff_report.write_text(diff_report(previous, catalog, args.allow_shrink, warnings=warnings), encoding="utf-8")
+            args.diff_report.parent.mkdir(parents=True, exist_ok=True)
+            args.diff_report.write_text(
+                diff_report(previous, catalog, args.allow_shrink, warnings=warnings),
+                encoding="utf-8",
+                newline="\n",
+            )
         if args.health_report:
             write_json_atomic(args.health_report, {"health": health, "warnings": warnings})
         write_json_atomic(args.output, catalog)
     except (OSError, ValueError, TypeError, KeyError) as error:
         if args.diff_report:
-            args.diff_report.write_text(f"## OTA catalog publication blocked\n\n{error}\n", encoding="utf-8")
+            args.diff_report.parent.mkdir(parents=True, exist_ok=True)
+            args.diff_report.write_text(
+                f"## OTA catalog publication blocked\n\n{error}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
         parser.exit(1, f"catalog: {error}\n")
 
 

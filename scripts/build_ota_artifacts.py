@@ -184,9 +184,18 @@ def canonical_json(payload):
 
 def write_json_atomic(path, payload):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
-        handle.write(canonical_json(payload))
-    Path(handle.name).replace(path)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n", dir=path.parent, delete=False
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(canonical_json(payload))
+        tmp_path.replace(path)
+    except BaseException:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def content_without_generated_at(doc):
@@ -518,10 +527,12 @@ def build_events(fetcher, bundled_raw, previous, now, *, allow_shrink=False, ena
         return fallback, health
 
     try:
+        live_warnings = []
         live_raw = fetcher.fetch_json(EVENTS_URL, ("events-zzz-en-US.json", "events.json"))
-        normalized = normalize_events_payload(live_raw, warnings=collected)
+        normalized = normalize_events_payload(live_raw, warnings=live_warnings)
         candidate = {**normalized, "generatedAt": resolve_generated_at(normalized, previous, now)}
         validate_events_artifact(candidate, floor=previous, allow_shrink=allow_shrink)
+        collected.extend(live_warnings)
         health = {"status": "ok", "source": EVENTS_URL, "fallbackUsed": False}
         return candidate, health
     except (OSError, ValueError, KeyError, TypeError) as error:
@@ -596,7 +607,8 @@ def parse_banners_mediawiki(payload, *, source=BANNERS_SOURCE):
         err = payload["error"]
         code = err.get("code", "unknown") if isinstance(err, dict) else err
         raise ValueError(f"Wiki API returned {code}")
-    pages = (payload.get("query") or {}).get("pages")
+    query = payload.get("query")
+    pages = query.get("pages") if isinstance(query, dict) else None
     if not isinstance(pages, list) or not pages:
         raise ValueError("banners response missing query.pages")
 
@@ -608,7 +620,10 @@ def parse_banners_mediawiki(payload, *, source=BANNERS_SOURCE):
         revisions = page.get("revisions")
         if not isinstance(title, str) or not title.strip() or not isinstance(revisions, list) or not revisions:
             continue
-        content = (((revisions[0] or {}).get("slots") or {}).get("main") or {}).get("content")
+        first_rev = revisions[0]
+        slots = first_rev.get("slots") if isinstance(first_rev, dict) else None
+        main_slot = slots.get("main") if isinstance(slots, dict) else None
+        content = main_slot.get("content") if isinstance(main_slot, dict) else None
         if not isinstance(content, str) or not content:
             continue
         infobox = _extract_wiki_template_fields("Signal Search Infobox", content)
@@ -1088,6 +1103,10 @@ def _apply_art_overrides(manifest, overrides):
                 continue
             if not isinstance(entry, dict):
                 raise ValueError(f"art overrides.{section}[{key!r}] must be an object")
+            if "fallbacks" in entry and entry["fallbacks"] is not None:
+                raw_fallbacks = entry["fallbacks"]
+                if not isinstance(raw_fallbacks, list) or not all(valid_https_url(u) for u in raw_fallbacks):
+                    raise ValueError(f"invalid fallbacks in art overrides.{section}[{key!r}]")
             merged = dict(target.get(key, {}))
             for field, val in entry.items():
                 if val is None:
@@ -1578,7 +1597,8 @@ def main():
                 handle.write("\n" + summary)
     except (OSError, ValueError, TypeError, KeyError) as error:
         if args.summary_report:
-            with args.summary_report.open("a", encoding="utf-8") as handle:
+            args.summary_report.parent.mkdir(parents=True, exist_ok=True)
+            with args.summary_report.open("a", encoding="utf-8", newline="\n") as handle:
                 handle.write(f"\n## Companion OTA publication blocked\n\n{error}\n")
         parser.exit(1, f"ota-artifacts: {error}\n")
 
