@@ -1,0 +1,1963 @@
+{
+  "agents": {
+    "1011": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle01.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole01.png"
+    },
+    "1021": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle11.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole11.png"
+    },
+    "1031": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle12.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole12.png"
+    },
+    "1041": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle05.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole05.png"
+    },
+    "1051": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle52.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole52.png"
+    },
+    "1061": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle09.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole09.png"
+    },
+    "1071": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle25.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole25.png"
+    },
+    "1081": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle10.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole10.png"
+    },
+    "1091": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle13.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole13.png"
+    },
+    "1101": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle14.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole14.png"
+    },
+    "1111": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle15.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole15.png"
+    },
+    "1121": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle16.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole16.png"
+    },
+    "1131": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle17.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole17.png"
+    },
+    "1141": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle18.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole18.png"
+    },
+    "1151": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle27.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole27.png"
+    },
+    "1161": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle26.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole26.png"
+    },
+    "1171": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle32.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole32.png"
+    },
+    "1181": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle20.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole20.png"
+    },
+    "1191": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle21.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole21.png"
+    },
+    "1201": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle35.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole35.png"
+    },
+    "1211": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle22.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole22.png"
+    },
+    "1221": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle31.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole31.png"
+    },
+    "1241": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle23.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole23.png"
+    },
+    "1251": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle29.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole29.png"
+    },
+    "1261": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle24.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole24.png"
+    },
+    "1271": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle30.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole30.png"
+    },
+    "1281": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle28.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole28.png"
+    },
+    "1291": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle42.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole42.png"
+    },
+    "1301": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle49.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole49.png"
+    },
+    "1311": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle36.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole36.png"
+    },
+    "1321": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle37.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole37.png"
+    },
+    "1331": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle41.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole41.png"
+    },
+    "1341": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle56.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole56.png"
+    },
+    "1351": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle38.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole38.png"
+    },
+    "1361": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle39.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole39.png"
+    },
+    "1371": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle44.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole44.png"
+    },
+    "1381": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle40.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole40.png"
+    },
+    "1391": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle43.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole43.png"
+    },
+    "1401": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle46.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole46.png"
+    },
+    "1411": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle47.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole47.png"
+    },
+    "1421": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle45.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole45.png"
+    },
+    "1431": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle55.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole55.png"
+    },
+    "1441": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle51.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole51.png"
+    },
+    "1451": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle50.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole50.png"
+    },
+    "1461": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle48.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole48.png"
+    },
+    "1471": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle53.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole53.png"
+    },
+    "1481": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle54.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole54.png"
+    },
+    "1491": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle58.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole58.png"
+    },
+    "1501": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle57.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole57.png"
+    },
+    "1511": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle59.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole59.png"
+    },
+    "1521": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle60.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole60.png"
+    },
+    "1531": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle62.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole62.png"
+    },
+    "1541": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle61.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole61.png"
+    },
+    "1551": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle63.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole63.png"
+    },
+    "1561": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle64.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole64.png"
+    },
+    "1571": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle65.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole65.png"
+    },
+    "1581": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle67.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole67.png"
+    },
+    "1591": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle66.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole66.png"
+    },
+    "1601": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle1601.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole1601.png"
+    },
+    "1611": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle1611.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole1611.png"
+    },
+    "1621": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle68.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole68.png"
+    },
+    "1631": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle1631.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole1631.png"
+    },
+    "1641": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle1641.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole1641.png"
+    },
+    "1651": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle1651.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole1651.png"
+    },
+    "1661": {
+      "circleIcon": "https://enka.network/ui/zzz/IconRoleCircle1661.png",
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/IconRole1661.png"
+    }
+  },
+  "attributes": {
+    "Auric Ink": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/05/28/6f078ae60e8befb6c81a1940b2d2f23e_7885190983294402190.png"
+    },
+    "Electric": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/23f0846bd60219d09ab419b831ce2de7_2106359761671844521.png"
+    },
+    "Ether": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/4b33b2be46b732ab987c6b12903bc8c4_6165206938504838110.png"
+    },
+    "Fire": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/f7bdcd7c6574c22e6c90f25cae025376_3782022421620830515.png"
+    },
+    "Frost": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/12/16/0f1f7248fb12dcc6dcd53bd5317de36a_1299839726293114756.png"
+    },
+    "Genesis Flare": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/12/04/3a606a1dffa0d3c52cf7936795ae0c4a_6264413520722061328.png"
+    },
+    "Honed Edge": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/12/19/829a5c02fb05e9e2b62fa85948ce2622_6316062390428861082.png"
+    },
+    "Ice": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/a99ef1d28678ab2e82b25099416e2802_8886922862138996075.png"
+    },
+    "Lumiflux": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/07/23/3434f5b56f2731a96cac79a625037150_8140029120562329519.png"
+    },
+    "Physical": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/b34f33a07ddfae7bbd014a5e36443ea4_127526883819084638.png"
+    },
+    "Wind": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/05/07/ca1380b043acf79edd88488daa8f684f_9103230267957946619.png"
+    }
+  },
+  "bangboos": {
+    "53001": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Penguinboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/b/bf/Bangboo_Penguinboo_Icon.png/revision/latest",
+      "name": "Penguinboo",
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2024/10/18/99550110/5964b3b7246aababe7c120ac65da8edf_8438324420683486284.png"
+    },
+    "53002": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Luckyboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/f/f6/Bangboo_Luckyboo_Icon.png/revision/latest",
+      "name": "Luckyboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/5b7e6ea74e84e0ee8bffa711d115d7bf_4385042104220641262.png"
+    },
+    "53003": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Exploreboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/2/2c/Bangboo_Exploreboo_Icon.png/revision/latest",
+      "name": "Exploreboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/53dab370ea77cca66cce7f1f22eb8d3e_3622094711400413949.png"
+    },
+    "53004": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Sumoboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/30/Bangboo_Sumoboo_Icon.png/revision/latest",
+      "name": "Sumoboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/fc26af897a2f1cec8368e0aebfb5c8e3_9159197252012602825.png"
+    },
+    "53005": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Paperboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/1/10/Bangboo_Paperboo_Icon.png/revision/latest",
+      "name": "Paperboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/327729383949aaba0bbde44a7bc74b87_3236297680051947340.png"
+    },
+    "53006": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Bagboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/b/b7/Bangboo_Bagboo_Icon.png/revision/latest",
+      "name": "Bagboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/15fbe9208f371ad617a4dc1da44227e7_7335300946497209435.png"
+    },
+    "53007": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Cryboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/c/c8/Bangboo_Cryboo_Icon.png/revision/latest",
+      "name": "Cryboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/0b3319532d11e5d89f1dd9e96642b0c3_2743346199391493002.png"
+    },
+    "53008": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Avocaboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/c/c9/Bangboo_Avocaboo_Icon.png/revision/latest",
+      "name": "Avocaboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/f357bbcd09f667f4114345b524b8cf27_7894903170534746660.png"
+    },
+    "53009": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Boollseye%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/6/60/Bangboo_Boollseye_Icon.png/revision/latest",
+      "name": "Boollseye",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/471e86417932af6e1b0f1ff79376a576_8919771156051662124.png"
+    },
+    "53010": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Electroboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/b/b1/Bangboo_Electroboo_Icon.png/revision/latest",
+      "name": "Electroboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/c14b7a140b7f3a14c30c7a5350175e88_7171967207132461109.png"
+    },
+    "53011": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Magnetiboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/c/ca/Bangboo_Magnetiboo_Icon.png/revision/latest",
+      "name": "Magnetiboo",
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2024/10/19/99550110/12751591427f1cfbef628741df6b5b06_6899912301108439461.png"
+    },
+    "53012": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Booressure%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/79/Bangboo_Booressure_Icon.png/revision/latest",
+      "name": "Booressure",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/5321fd591ea1c61d54062a37f396ac85_594392590788198819.png"
+    },
+    "53013": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Baddieboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/f/f9/Bangboo_Baddieboo_Icon.png/revision/latest",
+      "name": "Baddieboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/11/05/457af0cf0900569ddb8fae305594bb84_1021397253864371510.png"
+    },
+    "53014": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Overtimeboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/d/db/Bangboo_Overtimeboo_Icon.png/revision/latest",
+      "name": "Overtimeboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/04/24/6dc54753a47a433087cdd74c2840d577_5542521940628307938.png"
+    },
+    "53015": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Brawlerboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/1/16/Bangboo_Brawlerboo_Icon.png/revision/latest",
+      "name": "Brawlerboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/12/17/850feec26efa8a7df6757c2ff1dcf50d_6562951712594193579.png"
+    },
+    "53016": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Excaliboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/a/ac/Bangboo_Excaliboo_Icon.png/revision/latest",
+      "name": "Excaliboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/09/02/bcbaac0549b1e976449f4c1d1612736f_6668738727312509148.png"
+    },
+    "53017": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Knightboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/76/Bangboo_Knightboo_Icon.png/revision/latest",
+      "name": "Knightboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/11/05/ad73997f6f94639d8c8acc540c6f6aa5_9072759022640159376.png"
+    },
+    "53019": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Bild%20N.%20Boolok%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/2/2b/Bangboo_Bild_N._Boolok_Icon.png/revision/latest",
+      "name": "Bild N. Boolok",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/11/28/5d8267aee09de897da2dabbf1eae6768_5055067474944873763.png"
+    },
+    "53021": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Booltergeist%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/f/f5/Bangboo_Booltergeist_Icon.png/revision/latest",
+      "name": "Booltergeist",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/05/08/62c3dab880f1c85734cd9e7d53f9794b_8082585354551214192.png"
+    },
+    "54001": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Sharkboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/7c/Bangboo_Sharkboo_Icon.png/revision/latest",
+      "name": "Sharkboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/b9889a41aabce17df2f22dbf733db1df_2576041677791829023.png"
+    },
+    "54002": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Safety%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/7f/Bangboo_Safety_Icon.png/revision/latest",
+      "name": "Safety",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/3a10782a455b8d0e882b8119aa5039ad_200056632655590386.png"
+    },
+    "54003": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Devilboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/8/8c/Bangboo_Devilboo_Icon.png/revision/latest",
+      "name": "Devilboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/11ca47a873de3271913c8137b2550cdd_8977569051109752324.png"
+    },
+    "54004": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Butler%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/d/d1/Bangboo_Butler_Icon.png/revision/latest",
+      "name": "Butler",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/8fa285ec0840d10867cf6bce34f1479d_3959115066837110768.png"
+    },
+    "54005": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Amillion%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/0/0e/Bangboo_Amillion_Icon.png/revision/latest",
+      "name": "Amillion",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/2e87e64e87a1bd82846dd067471024dc_7135824588869231314.png"
+    },
+    "54006": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Rocketboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/1/11/Bangboo_Rocketboo_Icon.png/revision/latest",
+      "name": "Rocketboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/03/a0a61fddbd310375b0bffd4a1d7a1969_7877026011775790670.png"
+    },
+    "54008": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Plugboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/a/af/Bangboo_Plugboo_Icon.png/revision/latest",
+      "name": "Plugboo",
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2024/10/19/99550110/be0e074c183d100128224ad3caaa3f80_2243671300533343128.png"
+    },
+    "54009": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Resonaboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/d/de/Bangboo_Resonaboo_Icon.png/revision/latest",
+      "name": "Resonaboo",
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2024/12/21/99550110/b29623ce3fd509cd0e542c05482229d3_1429708026007852629.png"
+    },
+    "54010": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Biggest%20Fan%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/2/25/Bangboo_Biggest_Fan_Icon.png/revision/latest",
+      "name": "Biggest Fan",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/02/05/77d11fa4faf54fe8ca0c18f5e368eaa9_379200820967016904.png"
+    },
+    "54011": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Red%20Moccus%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/9/9a/Bangboo_Red_Moccus_Icon.png/revision/latest",
+      "name": "Red Moccus",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/09/24/c694907087b4d27ff483079c5ffd28de_1684969379869720913.png"
+    },
+    "54012": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Officer%20Cui%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/f/ff/Bangboo_Officer_Cui_Icon.png/revision/latest",
+      "name": "Officer Cui",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/08/12/b372bf18ed2b7ae9918ba4b712a56657_2534081724474846765.png"
+    },
+    "54013": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Bangvolver%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/0/0c/Bangboo_Bangvolver_Icon.png/revision/latest",
+      "name": "Bangvolver",
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2024/10/18/99550110/85257f6c9537bfc86f8cfa28b9a890c6_4589032019890062006.png"
+    },
+    "54015": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Snap%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/a/a2/Bangboo_Snap_Icon.png/revision/latest",
+      "name": "Snap",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/01/21/08f138a21e5316365df117bbb8c33649_7249088401415481246.png"
+    },
+    "54016": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Robin%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/78/Bangboo_Robin_Icon.png/revision/latest",
+      "name": "Robin",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/04/22/c1c9a5cb2f97b9a71d7c53f0bb598b89_653426787556706629.png"
+    },
+    "54017": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Belion%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/0/02/Bangboo_Belion_Icon.png/revision/latest",
+      "name": "Belion",
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2025/06/07/99550110/70207dd0e8f09febea6b1e06e07e722d_5785403026425073553.png"
+    },
+    "54018": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Miss%20Esme%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/a/ab/Bangboo_Miss_Esme_Icon.png/revision/latest",
+      "name": "Miss Esme",
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2025/07/16/98205622/d23cb9a24d25c31a8b2cb84b20b7f2a8_2968495104541122752.png"
+    },
+    "54019": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Mercury%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/5f/Bangboo_Mercury_Icon.png/revision/latest",
+      "name": "Mercury",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/09/01/bdcc44d0491df9c46dd1fd0cc1d120c0_7355865823165425613.png"
+    },
+    "54020": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Birkblick%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/2/2b/Bangboo_Birkblick_Icon.png/revision/latest",
+      "name": "Birkblick",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/11/26/f51dfaee63cc8ade66834e4865d63d6f_8799704040233724924.png"
+    },
+    "54021": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Sprout%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/4/49/Bangboo_Sprout_Icon.png/revision/latest",
+      "name": "Sprout",
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/4/4d/Sprout_Portrait.png/revision/latest?cb=20260620025133&format=original"
+    },
+    "54022": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Ultra%20Jake%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/8/8e/Bangboo_Ultra_Jake_Icon.png/revision/latest",
+      "name": "Ultra Jake",
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/7a/Ultra_Jake_Portrait.png/revision/latest?cb=20260620025502&format=original"
+    },
+    "54023": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Ariel%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/a/ae/Bangboo_Ariel_Icon.png/revision/latest",
+      "name": "Ariel",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/07/28/ed51676b50727ae84ecefe6f43c41d5e_2865626079514520388.png"
+    },
+    "Agent Gulliver": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Agent%20Gulliver%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/d/d4/Bangboo_Agent_Gulliver_Icon.png/revision/latest",
+      "name": "Agent Gulliver",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/12/17/a1daa7a41f6b4bbaeda796a472ba94f1_2378089684975694227.png"
+    },
+    "Pom-Pom": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Pom-Pom%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/6/60/Bangboo_Pom-Pom_Icon.png/revision/latest",
+      "name": "Pom-Pom",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/12/03/ac658ab841a270878daac438ec27a666_7388693244776366798.png"
+    },
+    "Sleepwalkerboo": {
+      "fallbacks": [
+        "https://zenless-zone-zero.fandom.com/wiki/Special:FilePath/Sleepwalkerboo%20Portrait.png"
+      ],
+      "icon": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/71/Bangboo_Sleepwalkerboo_Icon.png/revision/latest",
+      "name": "Sleepwalkerboo",
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/12/03/14d0454f13bf12d71b494d0acfede317_5141787832389701110.png"
+    }
+  },
+  "bosses": {
+    "Autonomous Assault Unit - Typhon Destroyer": {
+      "aliases": [
+        "Typhon Destroyer"
+      ],
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/c/c3/Enemy_Autonomous_Assault_Unit_-_Typhon_Destroyer.png/revision/latest?cb=20250115211600&format=original"
+    },
+    "Dead End Butcher": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/56/Enemy_Dead_End_Butcher.png/revision/latest?cb=20240725155137&format=original"
+    },
+    "Discordant Solo - Vesper": {
+      "aliases": [
+        "Vesper"
+      ],
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/30/Enemy_Discordant_Solo_-_Vesper.png/revision/latest?cb=20260208185223&format=original"
+    },
+    "Etheric Other - Truvia": {
+      "aliases": [
+        "Blasphemer",
+        "Etheric Other - Travis",
+        "Truvia"
+      ],
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/4/45/Enemy_Etheric_Other_-_Truvia.png/revision/latest?cb=20261021224352&format=original"
+    },
+    "Girtablullu": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/37/Enemy_Girtablullu.png/revision/latest?cb=20260618093736&format=original"
+    },
+    "Infernal Revenant": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/1/12/Enemy_Infernal_Revenant.png/revision/latest?cb=20260803005415&format=original"
+    },
+    "Integrated - Girtablullu": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/50/Enemy_Integrated_-_Girtablullu.png/revision/latest?cb=20260803005102&format=original"
+    },
+    "Integrated - Girtablullu - Stagnant Aberrant": {
+      "aliases": [
+        "Integrated - Stagnant Aberrant"
+      ],
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/3f/Enemy_Integrated_-_Girtablullu_-_Stagnant_Aberrant.png/revision/latest?cb=20261021224355&format=original"
+    },
+    "Integrated - Kusarikku": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/7f/Enemy_Integrated_-_Kusarikku.png/revision/latest?cb=20261203102345&format=original"
+    },
+    "Integrated - Phaethon of the Scorched Horizon": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/72/Enemy_Integrated_-_Phaethon_of_the_Scorched_Horizon.png/revision/latest?cb=20260909034233&format=original"
+    },
+    "Kusarikku": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/d/d2/Enemy_Kusarikku.png/revision/latest?cb=20260909034235&format=original"
+    },
+    "Miasma Priest": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/31/Enemy_Miasma_Priest.png/revision/latest?cb=20250607225806&format=original"
+    },
+    "Miasmic Fiend - Unfathomable": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/5d/Enemy_Miasmic_Fiend_-_Unfathomable.png/revision/latest?cb=20250716183016&format=original"
+    },
+    "Newborn Chain - Nameless Kelim": {
+      "aliases": [
+        "Nameless Kelim",
+        "Newborn Chain",
+        "Newborn Chain - ???"
+      ],
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/c/c7/Enemy_Newborn_Chain_-_Nameless_Kelim.png/revision/latest?cb=20261203100915&format=original"
+    },
+    "Notorious - Dead End Butcher": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/3/35/Enemy_Notorious_-_Dead_End_Butcher.png/revision/latest?cb=20250126004610&format=original"
+    },
+    "Notorious - Marionette": {
+      "aliases": [
+        "Notorious Marionettes",
+        "Twin Marionettes"
+      ],
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/4/44/Enemy_Notorious_-_Marionette.png/revision/latest?cb=20241218022004&format=original"
+    },
+    "Notorious - Pompey": {
+      "aliases": [
+        "Corrupted Overlord Pompey"
+      ],
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/b/b2/Enemy_Notorious_-_Pompey.png/revision/latest?cb=20241218022006&format=original"
+    },
+    "Phaethon of the Scorched Horizon": {
+      "aliases": [
+        "Phaethon of the Scorched Horizon",
+        "Scorched Horizon"
+      ],
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/77/Enemy_Phaethon_of_the_Scorched_Horizon.png/revision/latest?cb=20260506204905&format=original"
+    },
+    "Primordial Nightmare - \"The Creator\"": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/5b/Enemy_Primordial_Nightmare_-_%22The_Creator%22.png/revision/latest?cb=20260101153418&format=original"
+    },
+    "Rewritten - Sanguine Sweeper": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/2/2c/Enemy_Rewritten_-_Sanguine_Sweeper.png/revision/latest?cb=20260506205432&format=original"
+    },
+    "Sacrifice - Bringer": {
+      "aliases": [
+        "Sacrifice Bringer"
+      ],
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/6/66/Enemy_Sacrifice_-_Bringer.png/revision/latest?cb=20241218022008&format=original"
+    },
+    "The Defiler": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/2/2d/Enemy_The_Defiler.png/revision/latest?cb=20250906190411&format=original"
+    },
+    "Typhon Slugger": {
+      "aliases": [
+        "Autonomous Tactical Unit - Typhon Slugger"
+      ],
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/7/7a/Enemy_Autonomous_Tactical_Unit_-_Typhon_Slugger.png/revision/latest?cb=20240726161003&format=original"
+    },
+    "Unknown Corruption Complex": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/1/15/Enemy_Unknown_Corruption_Complex.png/revision/latest?cb=20240725120604&format=original"
+    },
+    "Wandering Hunter": {
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/57/Enemy_Wandering_Hunter.png/revision/latest?cb=20260810144604&format=original"
+    },
+    "Ye Shiyuan the Thrall": {
+      "aliases": [
+        "Sobek and the Thrall",
+        "The Thrall and Sobek"
+      ],
+      "fallbacks": [],
+      "url": "https://static.wikia.nocookie.net/zenless-zone-zero/images/5/57/Enemy_Ye_Shiyuan_the_Thrall.png/revision/latest?cb=20251126232024&format=original"
+    }
+  },
+  "discSets": {
+    "31000": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitWoodpeckerElectro.png"
+    },
+    "31100": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitPufferElectro.png"
+    },
+    "31200": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitShockstarDisco.png"
+    },
+    "31300": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitFreedomBlues.png"
+    },
+    "31400": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitHormonePunk.png"
+    },
+    "31500": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitSoulRock.png"
+    },
+    "31600": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitSwingJazz.png"
+    },
+    "31800": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitChaosJazz.png"
+    },
+    "31900": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitProtoPunk.png"
+    },
+    "32200": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitInfernoMetal.png"
+    },
+    "32300": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitChaosMetal.png"
+    },
+    "32400": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitThunderMetal.png"
+    },
+    "32500": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitPolarMetal.png"
+    },
+    "32600": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitFangedMetal.png"
+    },
+    "32700": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitBranch&BladeSong.png"
+    },
+    "32800": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitAstralVoice.png"
+    },
+    "32900": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitShadow.png"
+    },
+    "33000": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitSavior.png"
+    },
+    "33100": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitYunkuiTales.png"
+    },
+    "33200": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitKingoftheSummit.png"
+    },
+    "33300": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitDawnsBloom.png"
+    },
+    "33400": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitMoonlightLullaby.png"
+    },
+    "33500": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitWhiteWaterBallad.png"
+    },
+    "33600": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitShiningAria.png"
+    },
+    "33700": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitBunnyinWonderland.png"
+    },
+    "33800": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitNotesFromtheChained.png"
+    },
+    "33900": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitWutheringSalon.png"
+    },
+    "34000": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitTheSkyAblaze.png"
+    },
+    "34100": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitFeatheredFate.png"
+    },
+    "34200": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitThornedRose.png"
+    },
+    "34300": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitMonumentoftheStar.png"
+    },
+    "34400": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/SuitBloodwingNocturne.png"
+    }
+  },
+  "factions": {
+    "Airspace Patrol Department": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/06/22/89cd3a3fad6fec78a0ad5b1d5604ab66_5091524925841026106.png"
+    },
+    "Angels of Delusion": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/01/05/c93defa8bd7240b8ab05dd78db73303d_5494040979777328036.png"
+    },
+    "Belobog Heavy Industries": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/f5ece26bc1228c006e6dc658a7a5de5c_770010439864217639.png"
+    },
+    "Covenant of Dayat": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/06/22/1966124429974329265802bb86cac046_4781179928706718909.png"
+    },
+    "Criminal Investigation Special Response Team": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/01/21/9bac29f5257c5b03706b85c0747f7436_1834534273445570528.png"
+    },
+    "Cunning Hares": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/31645d75c2009b667abc29bfda9c4e0e_3135215487461325630.png"
+    },
+    "Defense Force - Silver Squad": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/03/11/13b6e37bc18e22b77b652d82065730bc_31606747865052695.png"
+    },
+    "External Strategy Department": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/04/29/68e7a029711d89003907a08bd7248abd_5167992600714159990.png"
+    },
+    "Flint Workshop": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/09/14/b27dce222bf49811ff16edd58c432da7_6777937935476534018.png"
+    },
+    "Hollow Special Operations Section 6": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/01/21/ab5e2492e6327f2a049f58d1d88bb20d_906252755410101860.png"
+    },
+    "Krampus Compliance Authority": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/10/17/36c0ae6242c2013b3184a6fd7ff38362_5585390077567488613.png"
+    },
+    "Metropolitan Order Division": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/02/13/4d16bf9d4550e4521c33dc690a27709e_7250336648216425794.png"
+    },
+    "Mockingbird": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/04/23/c7e3cbe8d8a2d2b8f5612ecccf863870_6303397998609998358.png"
+    },
+    "Obol Squad": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/5d8267a1f12bdb48fb4f8974ab755ffe_464325563450413858.png"
+    },
+    "Phaethon": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/04/28/b325f6dea3e6b239c4faac2f599d92f8_5420731732609792251.png"
+    },
+    "Roscaelifer": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/10/26/171bcecdebdbbc2d0b627fb9b8f15985_7894107602547933447.png"
+    },
+    "Sons of Calydon": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/01/21/fb813eecc6365d0938fa2bb07506b1c0_2456787248097726466.png"
+    },
+    "Spook Shack": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/07/15/199c7c03ea3f0a84ff593d5c3a475d89_402696562446580722.png"
+    },
+    "Stars of Lyra": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/01/21/5fcf72ce37090f2e6661fb3448fb4f39_4341270331890131564.png"
+    },
+    "Unknown Realm": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/10/26/f4053a0c525f3fab25a1609563e3b871_6274633818646216001.png"
+    },
+    "Victoria Housekeeping Co.": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/19370e53b19310e8db22bec32a1a9fc5_6408236221122459240.png"
+    },
+    "Yunkui Summit": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/05/26/d8403daf6d7d07d2fd024651b2ce5cc8_5629357280864609873.png"
+    }
+  },
+  "generatedAt": "2026-12-19T12:02:24Z",
+  "materials": {
+    "Advanced Anomaly Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/51832d367971abd8d7402696a1cd6f9a_1942695034022917500.png"
+    },
+    "Advanced Armorer Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/09/10/c9cd7f09ad15de61cf872a962bbd7adc_3938424588620882007.png"
+    },
+    "Advanced Burn Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/5ffafa7d38290277208196dabc20489a_3756926746745703766.png"
+    },
+    "Advanced Defense Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/5f5406b11307933bae237d46a78f01ee_8307121271576093655.png"
+    },
+    "Advanced Ether Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/ad6c30133fe83326bbfa06807551cf2b_4657344893342165848.png"
+    },
+    "Advanced Freeze Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/450b9086123f22a947cee5f58c6f6fb4_2964136535383931039.png"
+    },
+    "Advanced Offense Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/6cc1582b87998a232e7fa755b3bd1a4d_7771819376607340364.png"
+    },
+    "Advanced Physical Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/9efabb10ff7561eb3bdd230e45b358de_5497698899113967867.png"
+    },
+    "Advanced Rupture Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2025/06/07/99550110/0917e78705d1e694a6b1f783dd169f14_1088332161461497307.png"
+    },
+    "Advanced Shock Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/33352691c7c57d51fdf1d545033591e1_4673394917071936894.png"
+    },
+    "Advanced Stun Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/a2d4493657ff303da71940ba46b03ea6_7661709044224439326.png"
+    },
+    "Advanced Support Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/4db164430abeab5f7590c70c23114bb2_8015121763135205409.png"
+    },
+    "Anomaly Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/cc480b364cd4a14edb32a461c3288c2a_8627904871926670787.png"
+    },
+    "Arbiter Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2025/06/07/99550110/3f8c849e92347d296b2bc5801b1da153_7405554932264990123.png"
+    },
+    "Armorer Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/09/10/540c3fe5cd0ace5628ed6ad9dd94a366_7936322303413614757.png"
+    },
+    "Attack Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/5c4ad5b6f1c1fb6e2084a6c4f86d9378_199025115640696142.png"
+    },
+    "Audio Booster Master Copy": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/12/02/2e283d0cda6151ba81a45b27b828c2da_6000235188262046317.png"
+    },
+    "Bangboo Algorithm Module": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/7cb065bb13a5fba94a26302b0db2080c_5547255085806280250.png"
+    },
+    "Bangboo Software Patch": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/964a28f9aa279a81e4c12ae433e3e80f_8307019138710918253.png"
+    },
+    "Bangboo System Widget": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/7c1bdeafc5f50b38f484115ea187d0ed_8538011254389220185.png"
+    },
+    "Basic Anomaly Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/b29b33a5257e2326dc48025a93c9e55a_4899842006690034982.png"
+    },
+    "Basic Armorer Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/09/10/81f78ca6d4738a8375949c37ba4d8bc3_4262927454248521511.png"
+    },
+    "Basic Burn Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/ae964dd9730f95b80a37ce763bc354c3_5100430437419470701.png"
+    },
+    "Basic Defense Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/f236dc092175e2743647a6f9ba5461dd_2684123874761730239.png"
+    },
+    "Basic Ether Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/eb5bbf56c9524ff906c04ecb3d879743_6067765112140253569.png"
+    },
+    "Basic Freeze Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/5297ff934318213b0c4074a7ee313221_7980715838266458022.png"
+    },
+    "Basic Offense Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/04/47449b9cc8b89a453bd9661122f6171b_5277307156110687389.png"
+    },
+    "Basic Physical Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/8b15d56b39b116295bb25d17c8905f01_6429765064386053856.png"
+    },
+    "Basic Rupture Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2025/06/07/99550110/9c93ac1b99dd9bc7dfe1a49b916c50d7_752371866208823555.png"
+    },
+    "Basic Shock Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/ce4aa8c8a2ea0d3a0fb9806e0d6a1613_728894038557812406.png"
+    },
+    "Basic Stun Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/23c79797ed3e364dfef5e196eb860f61_4399773773777481263.png"
+    },
+    "Basic Support Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/69ed7f75f0b803f4f2d77e2077841cd0_2424329342631275705.png"
+    },
+    "Bladebearer Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/09/10/eb1a82a7010c55e3096a275c664ac0a1_3711205590510905091.png"
+    },
+    "Buster Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/d0f8434bb231c28e6d884c9c240ce8e6_8332097865723549952.png"
+    },
+    "Clouded Crystalline Substance": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2026/01/13/98205622/53b44c4d03f7608168a21456e1524191_5029999226608386353.gif"
+    },
+    "Concentrated Cooling Fluid": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/22/801f285d9b917e47a787cd019ac9b047_6773126463528203033.png"
+    },
+    "Controller Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/4ee7ad12993352862043b1a5dd7bc8c3_4650426539960257671.png"
+    },
+    "Counterfeit Nucleus": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/09/10/2394880cddf6634d5426d54f13a12487_1084594580303178960.gif"
+    },
+    "Crimson Miasma Spike": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2025/10/19/98205622/a48f8fd2a6242573d075294228f60d33_1363624828956683017.gif"
+    },
+    "Crystallized Plating Agent": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/12/02/ab9edaca8b97e00eabf1cd043a378bdb_4476253967579736265.png"
+    },
+    "Defender Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/c6065a9977f8382a792e91dc03869e15_2797368955912608534.png"
+    },
+    "Defense Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/22/b55c3bb4876c335cfc430086ccd6cd85_3329131429451840753.png"
+    },
+    "Denny": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/22/cd6682dd2d871dc93dfa28c3f281d527_7793444478727984954.png"
+    },
+    "Doomsday Blade": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/12/03/d28fd3c708ef061a53a193a3ee91c199_9014847247317579835.gif"
+    },
+    "Energy Transfer Fluid": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/22/8738b8c6d2385a67ad1a8a62f84aaa56_3327715367191662364.png"
+    },
+    "Ether Electrolyte": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/22/8b1d6f7a0549cd25e254fbc3ff5c7926_2574870644591776197.png"
+    },
+    "Ether Plating Agent": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/12/02/ecc3811894203ad2e06b8f9fa721309d_2906289886923134148.png"
+    },
+    "Exuvia of Refinement": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2025/06/07/99550110/248c7d7913d13a58f730b4d4214d5ddf_4570408889811353976.gif"
+    },
+    "Ferocious Grip": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2024/09/02/98205622/b990822628dec2ea6a3619e15c8cbbdc_6335096850936967633.gif"
+    },
+    "Finale Dance Shoes": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2024/08/18/98205622/5e8e27024ad1d95f824d2620b3c7a961_2303109525730106770.gif"
+    },
+    "Hamster Cage Pass": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/09/02/605040b0959e22d31a72e6ef74f064d6_1535631515243165006.png"
+    },
+    "Hi-Fi Master Copy": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/12/02/c84ef83ab48b2f606e0140f9a9a8a02a_9002253415738654774.png"
+    },
+    "Higher Dimensional Data: Bloodstained Miasma Feather": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2026/04/16/98205622/743d26f03ae37816b123e4447412bdb9_6215118680382672788.gif"
+    },
+    "Higher Dimensional Data: Corrupted Dreamsteel": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/10/09/0618f403da3dcfdd067cfe1ae4418e6d_4148346302029508658.gif"
+    },
+    "Higher Dimensional Data: Crimson Awe": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/09/02/8e898fbeee9211f3b7addd6246e59e31_8174123298021773141.gif"
+    },
+    "Higher Dimensional Data: Destructive Advance": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/09/02/ca9fb5fa60d5f42a140e0bd882f57a3a_4330404952746229943.gif"
+    },
+    "Higher Dimensional Data: Ethereal Pursuit": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/09/02/06abce34998ba0209066986fcb928c71_5863040659542189947.gif"
+    },
+    "Higher Dimensional Data: Falling Fist": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2024/09/02/98205622/a8f0be46677977b72c80b8a8368c0f0d_6255600105726130676.gif"
+    },
+    "Higher Dimensional Data: Miasmic Elytron": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2025/06/07/99550110/b733faec61d589f438cc9c080588efc8_6730342316801410857.gif"
+    },
+    "Higher Dimensional Data: Mortal Cleave": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2025/03/21/167256510/77b6615acb56120872e9ac62734f1756_5548799359631132361.gif"
+    },
+    "Higher Dimensional Data: Murderous Obituary": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/09/03/114a81f3f7580b2abc211361b8688ef5_5892410292809904179.gif"
+    },
+    "Higher Dimensional Data: Spiked Corruption Core": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2026/01/13/98205622/d9e067299735d98cbe3d4a6b25b20877_8400819569052869679.gif"
+    },
+    "Higher Dimensional Data: Stealth Phantom": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/09/25/e8e8113749b0e63fd52d099fc953c723_8962634971249733097.gif"
+    },
+    "Higher Dimensional Data: Steel Malice": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/09/02/f06bdf97cb453bc05652ddc65c8b98a4_7896700687910838954.gif"
+    },
+    "Higher Dimensional Data: Tattered Dreamveil": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/12/03/a3f7756c1661f87cb2ae7dd2d4c67c60_8299800418352188675.gif"
+    },
+    "Higher Dimensional Data: Thunderous Dragon": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/12/17/22cb054ba9fa18b8145daac348883d6c_7778097297833421982.gif"
+    },
+    "Higher Dimensional Data: Toxic Edge": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2025/09/29/167256510/a36758b429ecc40610fbd7273ee1b18c_2521004784306122169.gif"
+    },
+    "Living Drive": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2024/09/02/98205622/74e33c237df84c0dec40dde56c371fa2_405401231808025703.gif"
+    },
+    "Molded Plating Agent": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/12/02/2bd7a968ceeabb2a3c1aa3e9720ffb44_3272458478661223189.png"
+    },
+    "Noise Reduction Master Copy": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/12/02/830f09230106b5c4c3efc70c30753a5e_6017699719454723390.png"
+    },
+    "Official Investigator Log": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/4ab5a50ed695247e9ddee460770fc607_4984540659066456202.png"
+    },
+    "Pioneer's Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/dc1fdc6dafe9395dc04b52b0fd582b50_8652605842310987484.png"
+    },
+    "Reinforced Anomaly Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/c42230c34d597029c72bd0b16869e960_512646076671511906.png"
+    },
+    "Reinforced Armorer Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/09/10/bfb5565935848cd4e47e02873b6da9be_6483126875148070880.png"
+    },
+    "Reinforced Attack Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/5241db6304c121feda2141ae326bf70a_3184362103749807022.png"
+    },
+    "Reinforced Defense Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/22/a06c03423afb97c92471cfcf34c0016b_6184163444560179374.png"
+    },
+    "Reinforced Rupture Component": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2025/06/07/99550110/f8f22b85ff6becb05de9bf2966e39f3c_5315093850304083196.png"
+    },
+    "Reinforced Stun Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/62b5480180321b8a3acc1de450257ed7_5289654393386347030.png"
+    },
+    "Reinforced Support Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/f964aba564bfbee7495c130afb265d08_6200708887940513873.png"
+    },
+    "Resonating Core": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/01/19/87ce3abea9bcc39b78bb0676ca8564a9_509015408008934249.png"
+    },
+    "Ruler Certification Seal": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/a797b1edbc18fd8af6eb2d88afd5cb29_3491349215653496962.png"
+    },
+    "Rupture Component": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2025/06/07/99550110/b9c844f174b4308651480c76cd77e910_5729749159679348816.png"
+    },
+    "Scarlet Engine": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/09/25/4ec2d30ad9581d56e498819bff6e05f1_859515348956115661.gif"
+    },
+    "Senior Investigator Log": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/86e1f7a5ff283d527bbc019475847174_3472667219685493634.png"
+    },
+    "Specialized Anomaly Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/6f6998fe1fdea9aafcb7c9fcb5fb1553_8438117255271343051.png"
+    },
+    "Specialized Armorer Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/09/10/edfab8816e731c818cec250e31755a3c_8312235824695023527.png"
+    },
+    "Specialized Attack Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/e870272323f5403e3e2c927c11c79545_5611387632475354925.png"
+    },
+    "Specialized Burn Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/f29ac49d681d18c782dd378a4cbc8f49_3273345777735581203.png"
+    },
+    "Specialized Defense Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/22/6cd4d8bc7818c11edfa0bf6443bf3cb1_157478168187479398.png"
+    },
+    "Specialized Ether Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/4bd7b69d6a8485b7ad915793506e6368_7855081210478704337.png"
+    },
+    "Specialized Freeze Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/7bc31e2a547a2febd1f19bd65a291cdc_7903533764672319126.png"
+    },
+    "Specialized Physical Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/886bb5b6c0b178366fc0183602ee1184_4925536009347499312.png"
+    },
+    "Specialized Rupture Component": {
+      "fallbacks": [],
+      "url": "https://act-upload.hoyoverse.com/event-ugc-hoyowiki/2025/06/07/99550110/2fe54ae01a23340e266578f4f887e0ab_3920168201493695572.png"
+    },
+    "Specialized Shock Chip": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/eecba7ec05e22df475ff22f8aabe9f98_8024672642576344615.png"
+    },
+    "Specialized Stun Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/076d8c01e0fceff14e934348342b0acc_5068642522965979385.png"
+    },
+    "Specialized Support Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/f84f7953469e33dba56bddce76fbabfd_2043034920238660856.png"
+    },
+    "Stun Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/fe3d9b3df343190aaa4ca2dbed091abf_663204191702084506.png"
+    },
+    "Support Component": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/0c47aea2e254d29ca955e00f539077bc_3996395642545801088.png"
+    },
+    "Sycophant's Refinement": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/12/17/ec7c2f9f0d7f9f23f5d5682a197d742e_162623931675133086.gif"
+    },
+    "Trainee Investigator Log": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/45ad11ccde384fe5d37fc6864b082301_777488006670998623.png"
+    },
+    "Tuning Calibrator": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/12/02/052b55cc327e89bfd931fea421f2c60c_5510750402347178680.png"
+    },
+    "W-Engine Battery": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/4d5734f9cfc3c87dfc718b495b86daad_2890063779757777107.png"
+    },
+    "W-Engine Energy Module": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/6ef3e419022c871257a936b1857ac9d1_4774984306073651879.png"
+    },
+    "W-Engine Power Supply": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/07/05/ea37805149aa3f02ac3531417da07c54_8095556104792063785.png"
+    }
+  },
+  "schemaVersion": 1,
+  "specialties": {
+    "Anomaly": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/55982d13c3284d382a9a59ce9f5e5d50_2052082579823154975.png"
+    },
+    "Armorer": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2026/09/10/442942c0c06a188b19ab3fa761685018_3730761288319589198.png"
+    },
+    "Attack": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/78d407e2839038da13d26ad84b99a6b8_8151225937174652019.png"
+    },
+    "Defense": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/ba974570d0627f78131b5c09ffb630f2_1224778078231447651.png"
+    },
+    "Rupture": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2025/05/26/c0757d3edb6fe9a706a2d0431def51e6_8085324341880460509.png"
+    },
+    "Stun": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/a798cde5543596aae302d7fc037df2d5_4111998480888596222.png"
+    },
+    "Support": {
+      "fallbacks": [],
+      "url": "https://act-webstatic.hoyoverse.com/event-static-hoyowiki-admin/2024/05/07/e1ce1ff7a8c3debf3235b2bbd94bd4c0_2060958246427347333.png"
+    }
+  },
+  "wEngines": {
+    "12001": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_01.png"
+    },
+    "12002": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_02.png"
+    },
+    "12003": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_03.png"
+    },
+    "12004": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_04.png"
+    },
+    "12005": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_05.png"
+    },
+    "12006": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_06.png"
+    },
+    "12007": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_07.png"
+    },
+    "12008": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_08.png"
+    },
+    "12009": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_09.png"
+    },
+    "12010": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_10.png"
+    },
+    "12011": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_11.png"
+    },
+    "12012": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_12.png"
+    },
+    "12013": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_13.png"
+    },
+    "12014": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_14.png"
+    },
+    "12015": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_15.png"
+    },
+    "12016": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_B_Common_16.png"
+    },
+    "13001": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_01.png"
+    },
+    "13002": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_02.png"
+    },
+    "13003": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_03.png"
+    },
+    "13004": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_04.png"
+    },
+    "13005": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_05.png"
+    },
+    "13006": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_06.png"
+    },
+    "13007": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_07.png"
+    },
+    "13008": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_08.png"
+    },
+    "13009": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_09.png"
+    },
+    "13010": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_10.png"
+    },
+    "13011": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_11.png"
+    },
+    "13012": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_12.png"
+    },
+    "13013": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_13.png"
+    },
+    "13014": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_14.png"
+    },
+    "13015": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_15.png"
+    },
+    "13016": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_16.png"
+    },
+    "13017": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_17.png"
+    },
+    "13018": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_18.png"
+    },
+    "13019": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_19.png"
+    },
+    "13020": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_20.png"
+    },
+    "13021": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_21.png"
+    },
+    "13022": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_Common_22.png"
+    },
+    "13101": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_1011.png"
+    },
+    "13103": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_1031.png"
+    },
+    "13106": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_1061.png"
+    },
+    "13108": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_1081.png"
+    },
+    "13111": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_1111.png"
+    },
+    "13112": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_1121.png"
+    },
+    "13113": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_1131.png"
+    },
+    "13115": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_1151.png"
+    },
+    "13127": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_1271.png"
+    },
+    "13128": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_1281.png"
+    },
+    "13135": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_1351.png"
+    },
+    "13142": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_1421.png"
+    },
+    "13144": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_A_1441.png"
+    },
+    "14001": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_Common_01.png"
+    },
+    "14002": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_Common_02.png"
+    },
+    "14003": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_Common_03.png"
+    },
+    "14102": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1021.png"
+    },
+    "14104": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1041.png"
+    },
+    "14105": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1051.png"
+    },
+    "14107": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1071.png"
+    },
+    "14109": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1091.png"
+    },
+    "14110": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1101.png"
+    },
+    "14114": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1141.png"
+    },
+    "14116": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1161.png"
+    },
+    "14117": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1171.png"
+    },
+    "14118": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1181.png"
+    },
+    "14119": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1191.png"
+    },
+    "14120": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1201.png"
+    },
+    "14121": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1211.png"
+    },
+    "14122": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1221.png"
+    },
+    "14124": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1241.png"
+    },
+    "14125": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1251.png"
+    },
+    "14126": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1261.png"
+    },
+    "14129": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1291.png"
+    },
+    "14130": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1301.png"
+    },
+    "14131": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1311.png"
+    },
+    "14132": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1321.png"
+    },
+    "14133": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1331.png"
+    },
+    "14134": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1341.png"
+    },
+    "14136": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1361.png"
+    },
+    "14137": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1371.png"
+    },
+    "14138": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1381.png"
+    },
+    "14139": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1391.png"
+    },
+    "14140": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1401.png"
+    },
+    "14141": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1411.png"
+    },
+    "14143": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1431.png"
+    },
+    "14145": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1451.png"
+    },
+    "14146": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1461.png"
+    },
+    "14147": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1471.png"
+    },
+    "14148": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1481.png"
+    },
+    "14149": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1491.png"
+    },
+    "14150": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1501.png"
+    },
+    "14151": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1511.png"
+    },
+    "14152": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1521.png"
+    },
+    "14153": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1531.png"
+    },
+    "14154": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1541.png"
+    },
+    "14155": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_Common_04.png"
+    },
+    "14156": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1561.png"
+    },
+    "14157": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1571.png"
+    },
+    "14158": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1581.png"
+    },
+    "14159": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1591.png"
+    },
+    "14160": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1601.png"
+    },
+    "14161": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1611.png"
+    },
+    "14162": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1621.png"
+    },
+    "14163": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1631.png"
+    },
+    "14164": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1641.png"
+    },
+    "14165": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1651.png"
+    },
+    "14166": {
+      "fallbacks": [],
+      "url": "https://enka.network/ui/zzz/Weapon_S_1661.png"
+    }
+  }
+}

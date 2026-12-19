@@ -1,0 +1,283 @@
+{
+  "banners": [
+    {
+      "channel": "exclusive",
+      "endTime": "2026-11-11T11:59:59",
+      "endTimeOffset": null,
+      "featuredA": [
+        "Komano Manato",
+        "Seth Lowell"
+      ],
+      "featuredS": [
+        "Velina Airgid"
+      ],
+      "id": "Graceful Gale/2026-10-21",
+      "name": "Graceful Gale",
+      "phase": 1,
+      "startTime": "2026-10-21T11:00:00",
+      "startTimeOffset": "GMT+8",
+      "version": "3.3"
+    },
+    {
+      "channel": "exclusive",
+      "endTime": "2026-11-11T11:59:59",
+      "endTimeOffset": null,
+      "featuredA": [
+        "Komano Manato",
+        "Seth Lowell"
+      ],
+      "featuredS": [
+        "Phoenix Reffaella"
+      ],
+      "id": "Into the Flames of Life/2026-10-21",
+      "name": "Into the Flames of Life",
+      "phase": 1,
+      "startTime": "2026-10-21T11:00:00",
+      "startTimeOffset": "GMT+8",
+      "version": "3.3"
+    },
+    {
+      "channel": "wEngine",
+      "endTime": "2026-11-11T11:59:59",
+      "endTimeOffset": null,
+      "featuredA": [
+        "Grill O'Wisp",
+        "Peacekeeper - Specialized"
+      ],
+      "featuredS": [
+        "Joyau Dore"
+      ],
+      "id": "Joyau Dore/2026-10-21",
+      "name": "Joyau Dore",
+      "phase": 1,
+      "startTime": "2026-10-21T11:00:00",
+      "startTimeOffset": "GMT+8",
+      "version": "3.3"
+    },
+    {
+      "channel": "wEngine",
+      "endTime": "2026-11-11T11:59:59",
+      "endTimeOffset": null,
+      "featuredA": [
+        "Grill O'Wisp",
+        "Peacekeeper - Specialized"
+      ],
+      "featuredS": [
+        "Plume of Rebirth"
+      ],
+      "id": "Plume of Rebirth/2026-10-21",
+      "name": "Plume of Rebirth",
+      "phase": 1,
+      "startTime": "2026-10-21T11:00:00",
+      "startTimeOffset": "GMT+8",
+      "version": "3.3"
+    },
+    {
+      "channel": "exclusive",
+      "endTime": "2026-12-01T14:59:59",
+      "endTimeOffset": null,
+      "featuredA": [
+        "Pulchra Fellini",
+        "Nicole Demara"
+      ],
+      "featuredS": [
+        "Severian Lowell"
+      ],
+      "id": "Answers in the Wind/2026-11-11",
+      "name": "Answers in the Wind",
+      "phase": 2,
+      "startTime": "2026-11-11T12:00:00",
+      "startTimeOffset": null,
+      "version": "3.3"
+    },
+    {
+      "channel": "exclusive",
+      "endTime": "2026-12-01T14:59:59",
+      "endTimeOffset": null,
+      "featuredA": [
+        "Pulchra Fellini",
+        "Nicole Demara"
+      ],
+      "featuredS": [
+        "Norma Hollowell"
+      ],
+      "id": "Outlier of Prodigies/2026-11-11",
+      "name": "Outlier of Prodigies",
+      "phase": 2,
+      "startTime": "2026-11-11T12:00:00",
+      "startTimeOffset": null,
+      "version": "3.3"
+    },
+    {
+      "channel": "wEngine",
+      "endTime": "2026-12-01T14:59:59",
+      "endTimeOffset": null,
+      "featuredA": [
+        "Box Cutter",
+        "The Vault"
+      ],
+      "featuredS": [
+        "Chief Sidekick"
+      ],
+      "id": "Chief Sidekick/2026-11-11",
+      "name": "Chief Sidekick",
+      "phase": 2,
+      "startTime": "2026-11-11T12:00:00",
+      "startTimeOffset": null,
+      "version": "3.3"
+    },
+    {
+      "channel": "wEngine",
+      "endTime": "2026-12-01T14:59:59",
+      "endTimeOffset": null,
+      "featuredA": [
+        "Box Cutter",
+        "The Vault"
+      ],
+      "featuredS": [
+        "Incarcerating Grip"
+      ],
+      "id": "Incarcerating Grip/2026-11-11",
+      "name": "Incarcerating Grip",
+      "phase": 2,
+      "startTime": "2026-11-11T12:00:00",
+      "startTimeOffset": null,
+      "version": "3.3"
+    },
+    {
+      "channel": "exclusive",
+      "endTime": "2027-01-12T14:59:59",
+      "endTimeOffset": null,
+      "featuredA": [
+        "Luciana de Montefio",
+        "Ben Bigger"
+      ],
+      "featuredS": [
+        "Sunbringer"
+      ],
+      "id": "Burning Night Into Day/2026-12-02",
+      "name": "Burning Night Into Day",
+      "phase": 1,
+      "startTime": "2026-12-02T11:00:00",
+      "startTimeOffset": "GMT+8",
+      "version": "3.4"
+    },
+    {
+      "channel": "exclusive",
+      "endTime": "2027-01-12T14:59:59",
+      "endTimeOffset": null,
+      "featuredA": [
+        "Luciana de Montefio",
+        "Ben Bigger"
+      ],
+      "featuredS": [
+        "Robin"
+      ],
+      "id": "Radiant Timbre/2026-12-02",
+      "name": "Radiant Timbre",
+      "phase": 1,
+      "startTime": "2026-12-02T11:00:00",
+      "startTimeOffset": "GMT+8",
+      "version": "3.4"
+    },
+    {
+      "channel": "wEngine",
+      "endTime": "2027-01-12T14:59:59",
+      "endTimeOffset": null,
+      "featuredA": [
+        "Kaboom the Cannon",
+        "Big Cylinder"
+      ],
+      "featuredS": [
+        "Dragonfire Mirage"
+      ],
+      "id": "Dragonfire Mirage/2026-12-02",
+      "name": "Dragonfire Mirage",
+      "phase": 1,
+      "startTime": "2026-12-02T11:00:00",
+      "startTimeOffset": "GMT+8",
+      "version": "3.4"
+    },
+    {
+      "channel": "wEngine",
+      "endTime": "2027-01-12T14:59:59",
+      "endTimeOffset": null,
+      "featuredA": [
+        "Kaboom the Cannon",
+        "Big Cylinder"
+      ],
+      "featuredS": [
+        "Iridescent Starsong"
+      ],
+      "id": "Iridescent Starsong/2026-12-02",
+      "name": "Iridescent Starsong",
+      "phase": 1,
+      "startTime": "2026-12-02T11:00:00",
+      "startTimeOffset": "GMT+8",
+      "version": "3.4"
+    },
+    {
+      "channel": "exclusive",
+      "endTime": "2027-01-21T14:59:59",
+      "endTimeOffset": null,
+      "featuredA": [],
+      "featuredS": [
+        "Kafka"
+      ],
+      "id": "Final Act's Nocturne/2027-01-01",
+      "name": "Final Act's Nocturne",
+      "phase": 2,
+      "startTime": "2027-01-01T12:00:00",
+      "startTimeOffset": null,
+      "version": "3.4"
+    },
+    {
+      "channel": "exclusive",
+      "endTime": "2027-01-12T14:59:59",
+      "endTimeOffset": null,
+      "featuredA": [],
+      "featuredS": [
+        "Alice Thymefield"
+      ],
+      "id": "Sworn to Noble Courage/2027-01-01",
+      "name": "Sworn to Noble Courage",
+      "phase": 2,
+      "startTime": "2027-01-01T12:00:00",
+      "startTimeOffset": null,
+      "version": "3.4"
+    },
+    {
+      "channel": "wEngine",
+      "endTime": "2027-01-12T14:59:59",
+      "endTimeOffset": null,
+      "featuredA": [],
+      "featuredS": [
+        "Practiced Perfection"
+      ],
+      "id": "Practiced Perfection/2027-01-01",
+      "name": "Practiced Perfection",
+      "phase": 2,
+      "startTime": "2027-01-01T12:00:00",
+      "startTimeOffset": null,
+      "version": "3.4"
+    },
+    {
+      "channel": "wEngine",
+      "endTime": "2027-01-21T14:59:59",
+      "endTimeOffset": null,
+      "featuredA": [],
+      "featuredS": [
+        "Requiem Araneae"
+      ],
+      "id": "Requiem Araneae/2027-01-01",
+      "name": "Requiem Araneae",
+      "phase": 2,
+      "startTime": "2027-01-01T12:00:00",
+      "startTimeOffset": null,
+      "version": "3.4"
+    }
+  ],
+  "generatedAt": "2026-12-19T12:02:24Z",
+  "schemaVersion": 1,
+  "source": "https://zenless-zone-zero.fandom.com/wiki/Category:Signal_Searches_by_Date_Descending"
+}

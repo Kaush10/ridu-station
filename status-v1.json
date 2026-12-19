@@ -1,0 +1,79 @@
+{
+  "artifacts": {
+    "artManifest": {
+      "file": "art-manifest-v1.json",
+      "generatedAt": "2026-12-19T12:02:24Z",
+      "sha256": "dc7d6bd97c19b94146b0164e5ef6214b19d0487e5d6352809db52aaec32042b0"
+    },
+    "banners": {
+      "file": "banners-v1.json",
+      "generatedAt": "2026-12-19T12:02:24Z",
+      "sha256": "f359b15589a245609864db9eac7b55a6db078bf48dd34e728a07f067149816b0"
+    },
+    "catalog": {
+      "file": "catalog-v1.json",
+      "generatedAt": "2026-12-17T00:01:28Z",
+      "sha256": "b6daed797c511cd356dccb7714be1295f7ef6d6d3fa25ace3817c2962285d1fc"
+    },
+    "enka": {
+      "file": "enka-v1.json",
+      "generatedAt": "2026-12-19T12:02:24Z",
+      "sha256": "1c2a0824fb7cc7f302c7aeb020372fcb248bc20df42c284ff8ae87831760343e"
+    },
+    "events": {
+      "file": "events-v1.json",
+      "generatedAt": "2026-12-19T12:02:24Z",
+      "sha256": "66804f0c608ca2b6750729259cb54f51268e5566d3a8405e1113a4f8cf8096ad"
+    }
+  },
+  "featureFlags": {
+    "bannersScraperEnabled": true,
+    "directBannersScraperEnabled": false,
+    "directEnkaTablesEnabled": true,
+    "directEventsScraperEnabled": false,
+    "enkaScraperEnabled": true,
+    "eventsScraperEnabled": true,
+    "useOTAArtManifest": true,
+    "useOTABanners": true,
+    "useOTACatalog": true,
+    "useOTAEnkaTables": true,
+    "useOTAEvents": true
+  },
+  "generatedAt": "2026-12-19T12:02:24Z",
+  "latestCatalogVersion": "3.4",
+  "minSupportedVersion": "1.0.0",
+  "notices": [],
+  "schemaVersion": 1,
+  "upstreamHealth": {
+    "banners": {
+      "fallbackUsed": false,
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Category:Signal_Searches_by_Date_Descending",
+      "status": "ok"
+    },
+    "catalogCodes": {
+      "fallbackUsed": false,
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code",
+      "status": "ok"
+    },
+    "catalogDeadlyAssault": {
+      "fallbackUsed": false,
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Category:Deadly_Assault",
+      "status": "ok"
+    },
+    "catalogPortraits": {
+      "fallbackUsed": false,
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Category:Enemies",
+      "status": "ok"
+    },
+    "enka": {
+      "fallbackUsed": false,
+      "source": "https://raw.githubusercontent.com/EnkaNetwork/API-docs/master/store/zzz/",
+      "status": "ok"
+    },
+    "events": {
+      "fallbackUsed": false,
+      "source": "https://starrailassistant.top/api/v1/activity/zzz-en-US.json",
+      "status": "ok"
+    }
+  }
+}
