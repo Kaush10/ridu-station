@@ -54,6 +54,12 @@ public struct BuildSnapshot: Hashable, Codable, Sendable {
     }
 
     private static func token(_ amount: StatAmount) -> String {
-        "\(amount.stat.rawValue):\(Int((amount.value * 10_000).rounded()))"
+        let stat = amount.stat.rawValue
+        if let scaled = Int64(exactly: (amount.value * 10_000).rounded()) {
+            return "\(stat):\(scaled)"
+        }
+        if amount.value.isNaN { return "\(stat):nan" }
+        // Scaling can turn a finite value into infinity, so preserve the original bits.
+        return "\(stat):0x\(String(amount.value.bitPattern, radix: 16))"
     }
 }
