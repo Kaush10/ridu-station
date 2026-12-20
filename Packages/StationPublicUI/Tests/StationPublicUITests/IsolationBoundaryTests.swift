@@ -14,7 +14,9 @@ struct IsolationBoundaryTests {
                          "_PhotosUI_SwiftUI", "ImageIO", "WidgetKit",
                          // The Visor Hatch renders on its own Metal layer, off the SwiftUI frame loop, and blurs itself
                          // with Metal Performance Shaders for the focus pull.
-                         "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore"],
+                         "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore",
+                         // Share cards set type at weights between SwiftUI's named ones.
+                         "CoreText"],
         allowedMedia: Set(cues + ["StationPublicUI/Bundled/Welcome/FirstSignal-temp.mp4",
                                   "StationPublicUI/Bundled/Welcome/Glass.png", "StationPublicUI/Bundled/Welcome/Poster.jpg"]
             + wordmarks.map { "StationPublicUI/Bundled/Wordmarks/\($0).png" }))
