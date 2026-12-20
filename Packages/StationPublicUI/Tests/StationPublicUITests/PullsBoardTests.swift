@@ -561,7 +561,10 @@ struct PullsPhase4BTests {
         let odds = try #require(await PullsBoard(inputs).odds)
         let refunds = odds.refunds
         #expect(odds.now.budget == 84)
-        #expect([refunds.median, refunds.low, refunds.high, refunds.signal] == [10, 7, 12, 200])
+        #expect(refunds.median == 10)
+        #expect(refunds.low == 7)
+        #expect(refunds.high == 12)
+        #expect(refunds.signal == 200)
         #expect(refunds.bars.map(\.pulls) == Array(6...14))
         #expect(odds.goals.map(\.copy) == ["M0", "W1", "M0"])
     }
