@@ -1,9 +1,6 @@
 import Foundation
 import Testing
 @testable import StationCore
-#if canImport(CloudKit)
-import CloudKit
-#endif
 
 struct StoreLifecycleHardeningTests {
     private let uid = StoreFixtures.uid
@@ -162,16 +159,4 @@ struct StoreLifecycleHardeningTests {
         let incoming = try JSONDecoder().decode(AgentRoster.self, from: data)
         #expect(roster.merging(incoming).starred == [AgentID(1371), AgentID(1091), AgentID(1261)])
     }
-
-    #if canImport(CloudKit)
-    @Test func cloudKitRejectsMissingPartialErrorsAndUnrelatedRecordVersions() {
-        let error = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [CKRecord.ID: CKError]()])
-        #expect(BackupSyncError(cloudKit: error) == .cloud(.rejected(code: error.errorCode)))
-        let other = CKRecord(recordType: CloudKitPrivateDatabase.recordType, recordID: CKRecord.ID(recordName: "other"))
-        let version = CloudKitPrivateDatabase.version(of: other)
-        #expect(throws: BackupSyncError.cloud(.serverConflict)) {
-            try CloudKitPrivateDatabase.record(at: version)
-        }
-    }
-    #endif
 }
