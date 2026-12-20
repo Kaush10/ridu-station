@@ -219,16 +219,20 @@ private struct PublicHeadMeterCanvas: View, Equatable {
     }
 }
 
-private struct PublicHeadHistoryCanvas: View, Equatable {
+struct PublicHeadHistoryCanvas: View, Equatable {
     let days: [PublicHeadTodayStatus.Day]
+
+    var slots: [PublicHeadTodayStatus.Day] {
+        let visible = Array(days.suffix(PublicHeadTodayStatus.historyLength))
+        let pad = PublicHeadTodayStatus.historyLength - visible.count
+        return pad == 0 ? visible : Array(repeating: PublicHeadTodayStatus.Day.unobserved, count: pad) + visible
+    }
 
     var body: some View {
         Canvas { context, _ in
-            let pad = PublicHeadTodayStatus.historyLength - days.count
-            for index in 0..<PublicHeadTodayStatus.historyLength {
+            for (index, day) in slots.enumerated() {
                 let rect = PublicHeadTodayPills.rect(index)
                 let pill = PublicHeadTodayPills.shape.path(in: rect)
-                let day = index < pad ? PublicHeadTodayStatus.Day.unobserved : days[index - pad]
                 switch day {
                 case .full:
                     context.fill(pill, with: .color(PublicColor.lampGreen))
@@ -270,17 +274,23 @@ private struct PublicHeadDailies: View {
 }
 
 /// The dailies' label: the engagement flame, outlined at the Battery glyph's cap height and rendered stroke weight.
-private struct PublicHeadFlameGlyph: View {
+struct PublicHeadFlameGlyph: View {
     let ink: Color
 
     /// The Battery glyph's 2.6-unit stroke drawn 9 points tall from a 22-unit box.
     private static let line: CGFloat = 2.6 * 9 / 22
     private static let size = CGSize(width: 6.5, height: 9)
+    private static let bounds = CGRect(x: 8.13, y: 6.6, width: 5.98, height: 8.8)
+
+    static func scale(in size: CGSize) -> CGFloat? {
+        guard size.isDrawableSize, size.height > line else { return nil }
+        return (size.height - line) / bounds.height
+    }
 
     var body: some View {
         Canvas { context, size in
-            let bounds = CGRect(x: 8.13, y: 6.6, width: 5.98, height: 8.8)
-            let scale = (size.height - Self.line) / bounds.height
+            guard let scale = Self.scale(in: size) else { return }
+            let bounds = Self.bounds
             context.translateBy(x: (size.width - bounds.width * scale) / 2, y: Self.line / 2)
             context.scaleBy(x: scale, y: scale)
             context.translateBy(x: -bounds.minX, y: -bounds.minY)
@@ -310,19 +320,26 @@ private struct PublicHeadFlameGlyph: View {
 
 /// The head's Battery glyph at cap height 9: the battery 6 × 9, or at cap the backup 10 × 9, with its three cells in
 /// state 1 and without them in state 2.
-private struct PublicHeadTodayGlyph: View {
+struct PublicHeadTodayGlyph: View {
     let capped: Bool
     let cells: Bool
     let ink: Color
 
+    static func scale(toFit box: CGRect, in size: CGSize) -> CGFloat? {
+        guard size.isDrawableSize, box.isDrawableRect else { return nil }
+        let scale = min(size.width / box.width, size.height / box.height)
+        return scale.isFinite && scale > 0 ? scale : nil
+    }
+
     var body: some View {
         Canvas { context, size in
             let ink = GraphicsContext.Shading.color(ink)
-            func fit(_ box: CGRect) {
-                let scale = min(size.width / box.width, size.height / box.height)
+            func fit(_ box: CGRect) -> Bool {
+                guard let scale = Self.scale(toFit: box, in: size) else { return false }
                 context.translateBy(x: (size.width - box.width * scale) / 2, y: (size.height - box.height * scale) / 2)
                 context.scaleBy(x: scale, y: scale)
                 context.translateBy(x: -box.minX, y: -box.minY)
+                return true
             }
             func bolt(_ points: [(CGFloat, CGFloat)]) -> Path {
                 Path { path in
@@ -332,13 +349,13 @@ private struct PublicHeadTodayGlyph: View {
             }
             switch (capped, cells) {
             case (false, _):
-                fit(CGRect(x: 5, y: 1, width: 14, height: 22))
+                guard fit(CGRect(x: 5, y: 1, width: 14, height: 22)) else { return }
                 context.fill(PublicShape.rounded(1).path(in: CGRect(x: 9.5, y: 1, width: 5, height: 3.2)), with: ink)
                 context.stroke(PublicShape.rounded(3).path(in: CGRect(x: 6.3, y: 5.3, width: 11.4, height: 16.4)),
                                with: ink, lineWidth: 2.6)
                 context.fill(bolt([(13.6, 7.5), (8.9, 14.2), (11.8, 14.2), (10.4, 19.5), (15.1, 12.6), (12.2, 12.6)]), with: ink)
             case (true, true):
-                fit(CGRect(x: 1.5, y: 2, width: 21, height: 20))
+                guard fit(CGRect(x: 1.5, y: 2, width: 21, height: 20)) else { return }
                 for x in [5.75, 14.25] as [CGFloat] {
                     context.fill(PublicShape.rounded(1).path(in: CGRect(x: x, y: 2, width: 4, height: 3)), with: ink)
                 }
@@ -349,7 +366,7 @@ private struct PublicHeadTodayGlyph: View {
                 }
                 context.fill(bolt([(17.8, 8), (13.6, 13.4), (16.1, 13.4), (15, 18), (19, 12.4), (16.5, 12.4)]), with: ink)
             case (true, false):
-                fit(CGRect(x: 0, y: 0, width: 20, height: 18))
+                guard fit(CGRect(x: 0, y: 0, width: 20, height: 18)) else { return }
                 for x in [3.5, 12.5] as [CGFloat] {
                     context.fill(PublicShape.rounded(1).path(in: CGRect(x: x, y: 0, width: 4, height: 2.6)), with: ink)
                 }

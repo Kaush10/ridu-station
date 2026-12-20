@@ -1,4 +1,25 @@
-#if os(iOS)
+import Foundation
+
+nonisolated struct HeadPullSamples {
+    private(set) var samples: [(y: CGFloat, time: TimeInterval)] = []
+
+    mutating func record(y: CGFloat, time: TimeInterval) {
+        samples.removeAll { time - $0.time > 0.1 }
+        samples.append((y, time))
+        if samples.count > 32 { samples.removeFirst() }
+    }
+
+    func velocity(at release: TimeInterval) -> CGFloat {
+        guard release.isFinite, let last = samples.last, last.time <= release,
+              let first = samples.first(where: { release - $0.time <= 0.1 }),
+              first.y.isFinite, last.y.isFinite else { return 0 }
+        let dt = last.time - first.time
+        guard dt.isFinite, dt >= 0.004 else { return 0 }
+        return min(20_000, max(-20_000, (last.y - first.y) / CGFloat(dt)))
+    }
+}
+
+#if os(iOS) && canImport(UIKit)
 import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
@@ -53,7 +74,7 @@ struct PublicHeadReach: UIGestureRecognizerRepresentable {
         private(set) var pulled: CGFloat = 0
         private var finger: UITouch?
         private var start: CGPoint = .zero
-        private var samples: [(y: CGFloat, time: TimeInterval)] = []
+        private var samples = HeadPullSamples()
         private static let decision: CGFloat = 4
 
         override init(target: Any?, action: Selector?) {
@@ -82,14 +103,13 @@ struct PublicHeadReach: UIGestureRecognizerRepresentable {
             super.touchesBegan(touches, with: event)
             finger = touch
             start = touch.location(in: nil)
-            samples = [(start.y, touch.timestamp)]
+            samples.record(y: start.y, time: touch.timestamp)
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
             guard let finger, touches.contains(finger) else { return }
             let point = finger.location(in: nil), dx = point.x - start.x, dy = point.y - start.y
-            samples.removeAll { finger.timestamp - $0.time > 0.1 }
-            samples.append((point.y, finger.timestamp))
+            samples.record(y: point.y, time: finger.timestamp)
             pulled = dy
             switch state {
             case .possible:
@@ -104,10 +124,7 @@ struct PublicHeadReach: UIGestureRecognizerRepresentable {
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
             guard let finger, touches.contains(finger) else { return }
-            samples.removeAll { finger.timestamp - $0.time > 0.1 }
-            if let first = samples.first, let last = samples.last, last.time > first.time {
-                speed = (last.y - first.y) / CGFloat(last.time - first.time)
-            }
+            speed = samples.velocity(at: finger.timestamp)
             state = state == .began || state == .changed ? .ended : .failed
         }
 
@@ -121,7 +138,7 @@ struct PublicHeadReach: UIGestureRecognizerRepresentable {
             finger = nil
             pulled = 0
             speed = 0
-            samples = []
+            samples = HeadPullSamples()
         }
     }
 }

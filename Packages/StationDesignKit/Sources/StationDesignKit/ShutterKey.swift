@@ -153,7 +153,7 @@ struct ShutterKey: ViewModifier {
     }
 }
 
-private struct ShutterFace: InsettableShape {
+struct ShutterFace: InsettableShape {
     let radius: CGFloat
     let travel: CGFloat
     var recess: CGFloat
@@ -165,8 +165,10 @@ private struct ShutterFace: InsettableShape {
     }
 
     nonisolated func path(in rect: CGRect) -> Path {
+        guard rect.isDrawableRect, radius.isFinite, travel.isFinite, recess.isFinite, border.isFinite else { return Path() }
         let side = recess + border
         let face = rect.insetBy(dx: side, dy: side + travel / 2 * (1 - recess))
+        guard face.isDrawableRect else { return Path() }
         return Path(roundedRect: face, cornerRadius: max(0, radius - side), style: .continuous)
     }
 
@@ -196,24 +198,32 @@ private struct ShutterLabel: ViewModifier, Animatable {
     }
 }
 
-private extension Array where Element == Int {
+extension Array where Element == Int {
     func shutterStops(_ positions: [CGFloat]) -> [Gradient.Stop] {
-        zip(self, positions).map { Gradient.Stop(color: Color(rgba: UInt32($0) << 8 | 255), location: $1) }
+        zip(self, positions).map {
+            Gradient.Stop(color: Color(rgba: UInt32(truncatingIfNeeded: $0 & 0xFF_FFFF) << 8 | 255), location: $1)
+        }
     }
 }
 
-private struct ShutterPlate: View, Equatable {
+struct ShutterPlate: View, Equatable {
     let silver: Bool
     let compact: Bool
 
+    static func grain(in size: CGSize) -> Path {
+        guard size.isDrawableSize else { return Path() }
+        var grain = Path()
+        for y in stride(from: CGFloat.zero, to: size.height, by: 2).prefix(PublicDraw.maxStripeCount) {
+            grain.addRect(CGRect(x: 0, y: y, width: size.width, height: 1))
+        }
+        return grain
+    }
+
     var body: some View {
         Canvas { context, size in
+            guard size.isDrawableSize else { return }
             let rect = CGRect(origin: .zero, size: size)
-            var grain = Path()
-            for y in stride(from: CGFloat.zero, to: size.height, by: 2) {
-                grain.addRect(CGRect(x: 0, y: y, width: size.width, height: 1))
-            }
-            context.fill(grain, with: .color(PublicColor.white.opacity(silver ? 0.064 : 0.035)))
+            context.fill(Self.grain(in: size), with: .color(PublicColor.white.opacity(silver ? 0.064 : 0.035)))
             let light = PublicColor.white.opacity(silver ? 0.5 : 0.27)
             context.fill(Path(rect), with: .linearGradient(Gradient(colors: [light, .clear]),
                          startPoint: .zero, endPoint: CGPoint(x: 0, y: 2)))

@@ -91,21 +91,25 @@ nonisolated public struct StationOverhang: Equatable, Sendable {
     }
 
     public static func progress(height: CGFloat?, half: CGFloat?, large: CGFloat?) -> CGFloat? {
-        guard let height, let half, let large, large > half + 1 else { return nil }
+        guard let height, height.isFinite, let half, half.isFinite, let large, large.isFinite,
+              large > half + 1, (large - half).isFinite else { return nil }
         return clamp((height - half) / (large - half))
     }
 
     public static func dock(progress: CGFloat) -> CGFloat {
-        clamp((progress - dockStart) / (1 - dockStart))
+        guard progress.isFinite else { return clamp(progress) }
+        return clamp((progress - dockStart) / (1 - dockStart))
     }
 
     /// The dock a view shows: under Reduce Motion it is 0 or 1, flipping at the midpoint.
     public static func shown(_ dock: CGFloat, reduceMotion: Bool) -> CGFloat {
-        reduceMotion ? (dock >= 0.5 ? 1 : 0) : clamp(dock)
+        let value = clamp(dock)
+        return reduceMotion ? (value >= 0.5 ? 1 : 0) : value
     }
 
     /// Takes a frame the sheet reported. True when it should apply on `PublicMotion.land`.
     public mutating func report(_ frame: CGRect) -> Bool {
+        guard frame.hasFiniteGeometry else { return false }
         reports += 1
         if left {
             guard onRest(frame) else { return false }
@@ -162,6 +166,7 @@ nonisolated public struct StationOverhang: Equatable, Sendable {
     }
 
     private static func clamp(_ value: CGFloat) -> CGFloat {
-        value.isFinite ? min(1, max(0, value)) : 0
+        guard value.isFinite else { return value == .infinity ? 1 : 0 }
+        return min(1, max(0, value))
     }
 }

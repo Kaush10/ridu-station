@@ -48,8 +48,11 @@ public struct VisibleActivity<Content: View>: View {
 
 private enum VisibleActivityGeometry {
     nonisolated static func intersectsViewport(_ viewport: CGRect?, size: CGSize) -> Bool {
+        guard size.isDrawableSize else { return false }
+        guard let viewport else { return true }
+        guard viewport.isDrawableRect else { return false }
         let bounds = CGRect(origin: .zero, size: size)
-        let overlap = viewport.map(bounds.intersection) ?? bounds
+        let overlap = bounds.intersection(viewport)
         return overlap.width > 0 && overlap.height > 0
     }
 }

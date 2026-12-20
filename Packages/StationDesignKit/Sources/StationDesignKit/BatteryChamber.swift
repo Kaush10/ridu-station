@@ -14,7 +14,7 @@ nonisolated public struct BatteryChamberReading: Hashable, Sendable {
         public let gainedSinceCap: Int
 
         public init(secondsSinceFull: TimeInterval, gainedSinceCap: Int) {
-            self.secondsSinceFull = max(0, secondsSinceFull)
+            self.secondsSinceFull = secondsSinceFull.isFinite ? max(0, secondsSinceFull) : 0
             self.gainedSinceCap = min(max(0, gainedSinceCap), Self.capacity)
         }
 
@@ -103,6 +103,7 @@ private struct BatteryChamberTrack: View, Animatable {
 
     var body: some View {
         Canvas { context, size in
+            guard size.isDrawableSize else { return }
             let count = CGFloat(BatteryChamberReading.chamberCount)
             let gap: CGFloat = 2
             let width = (size.width - gap * (count - 1)) / count
@@ -147,14 +148,21 @@ public struct BatteryChamberGlyph: View {
 
     public init(_ state: BatteryChamberReading.State?, size: CGFloat = 18, ink: Color? = nil) {
         self.state = state
-        self.size = size
+        self.size = size.isFinite ? max(0, size) : 0
         self.ink = ink ?? state?.ink ?? PublicColor.muted
+    }
+
+    static func scale(in size: CGSize) -> CGSize? {
+        guard size.isDrawableSize else { return nil }
+        let scale = CGSize(width: size.width / 24, height: size.height / 24)
+        return scale.isDrawableSize ? scale : nil
     }
 
     public var body: some View {
         let backup = state?.isCapped == true
         Canvas { context, size in
-            context.scaleBy(x: size.width / 24, y: size.height / 24)
+            guard let scale = Self.scale(in: size) else { return }
+            context.scaleBy(x: scale.width, y: scale.height)
             let box = backup ? CGRect(x: 2.5, y: 5, width: 19, height: 16) : CGRect(x: 6, y: 5, width: 12, height: 17)
             context.stroke(PublicShape.rounded(3.5).path(in: box), with: .color(ink), lineWidth: 2)
 

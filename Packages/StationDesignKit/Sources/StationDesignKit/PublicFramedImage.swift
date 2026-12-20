@@ -44,14 +44,31 @@ public struct PublicFramedImage<Placeholder: View>: View {
         self.placeholder = placeholder()
     }
 
+    nonisolated static func canvas(_ frame: CGSize, scale: CGFloat) -> PublicPixelSize? {
+        guard frame.isDrawableSize, scale.isFinite, scale > 0 else { return nil }
+        return PublicPixelSize(frame, scale: scale)
+    }
+
+    nonisolated static func placement(_ rect: CGRect?, scale: CGFloat = 1) -> CGRect? {
+        guard let rect, rect.isDrawableRect, scale.isFinite, scale > 0 else { return nil }
+        if scale == 1 { return rect }
+        let pixels = CGRect(x: rect.minX * scale, y: rect.minY * scale,
+                            width: rect.width * scale, height: rect.height * scale)
+        return pixels.isDrawableRect ? pixels : nil
+    }
+
     public var body: some View {
-        let canvas = PublicPixelSize(size, scale: displayScale)
+        let canvas = Self.canvas(size, scale: displayScale)
         let request = LoadKey(url: url, canvas: canvas, framing: framing, fade: fade, live: live)
         GeometryReader { proxy in
             let frame = proxy.size
-            let rest = live ? nil : restImage(frame)
-            let liveSource = rest == nil ? liveImage : nil
-            if let liveSource, let rect = place(CGSize(width: liveSource.width, height: liveSource.height), frame) {
+            let drawable = frame.isDrawableSize && displayScale.isFinite && displayScale > 0
+            let rest = drawable && !live ? restImage(frame) : nil
+            let liveSource = drawable && rest == nil ? liveImage : nil
+            if !drawable {
+                placeholder
+            } else if let liveSource,
+                      let rect = Self.placement(place(CGSize(width: liveSource.width, height: liveSource.height), frame)) {
                 Image(decorative: liveSource, scale: displayScale).resizable()
                     .frame(width: rect.width, height: rect.height)
                     .offset(x: rect.minX, y: rect.minY)
@@ -77,7 +94,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
 
     private func restImage(_ frame: CGSize) -> CGImage? {
         guard let url else { return nil }
-        let canvas = PublicPixelSize(frame, scale: displayScale)
+        let canvas = Self.canvas(frame, scale: displayScale)
         if let canvas, let cached = PublicImageCache.shared.cachedFramedImage(for: url, canvas: canvas, framing: framing,
                                                                               fade: fade) {
             return cached
@@ -105,7 +122,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
             source = (url, image)
             return
         }
-        guard let canvas = request.canvas else { return }
+        guard let canvas = request.canvas, displayScale.isFinite, displayScale > 0 else { return }
         if let cached = PublicImageCache.shared.cachedFramedImage(for: url, canvas: canvas, framing: framing, fade: fade) {
             if framed?.image !== cached { framed = (url, framing, cached) }
             return
@@ -116,8 +133,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
         let place = place
         let image = await PublicImageCache.shared.framedImage(for: url, canvas: canvas, framing: framing,
                                                               fade: fade) { pixels in
-            place(pixels, frame).map { CGRect(x: $0.minX * scale, y: $0.minY * scale,
-                                              width: $0.width * scale, height: $0.height * scale) }
+            Self.placement(place(pixels, frame), scale: scale)
         }
         guard !Task.isCancelled else { return }
         guard let image else { failed = request; return }
