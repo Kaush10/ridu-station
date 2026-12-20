@@ -147,6 +147,27 @@ nonisolated struct ActivityGridGeometry: Equatable {
     }
 }
 
+nonisolated struct ActivityGridDayAction: Sendable {
+    let day: ActivityDay
+    let isSelected: Bool
+    let activate: @MainActor () -> Void
+
+    var label: String {
+        var parts = [dateLabel, day.level == .full ? "Full daily" : "Partial activity"]
+        if day.milestone { parts.append("Milestone") }
+        if day.isToday { parts.append("Today") }
+        if isSelected { parts.append("Selected") }
+        return parts.joined(separator: ", ")
+    }
+
+    private var dateLabel: String {
+        // A play day has no time of day. Keep parsing and narration in the same time zone.
+        let format = Date.ISO8601FormatStyle().year().month().day()
+        guard let date = try? format.parse(day.id) else { return day.id }
+        return date.formatted(Date.FormatStyle(date: .complete, time: .omitted, timeZone: .gmt))
+    }
+}
+
 public struct ActivityGrid: View {
     nonisolated public enum Style: Hashable, Sendable {
         case strip, calendar
@@ -163,7 +184,7 @@ public struct ActivityGrid: View {
     @State private var width: CGFloat = 0
     @State private var picks = 0
 
-    /// `onPick` handles taps on active cells. `selection` highlights the matching day.
+    /// `onPick` handles taps and accessibility actions on active cells. `selection` highlights the matching day.
     public init(months: [ActivityMonth], style: Style = .strip, selection: String? = nil, onPick: ((ActivityDay) -> Void)? = nil) {
         self.months = months
         self.style = style
@@ -189,6 +210,32 @@ public struct ActivityGrid: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Play activity")
         .accessibilityValue(summary)
+        .accessibilityActions {
+            ForEach(dayActions(width: width), id: \.day.id) { action in
+                Button(action.label) {
+                    picks += 1
+                    action.activate()
+                }
+            }
+        }
+    }
+
+    func dayActions(width: CGFloat) -> [ActivityGridDayAction] {
+        guard let onPick else { return [] }
+        let geometry = ActivityGridGeometry(months: months, style: style, width: width)
+        var actions: [ActivityGridDayAction] = []
+        for row in geometry.rows {
+            for block in row.blocks {
+                for column in block.columns {
+                    for case let day? in months[block.month].columns[column].prefix(7) where day.level != .unobserved {
+                        actions.append(ActivityGridDayAction(day: day, isSelected: day.id == selection) {
+                            onPick(day)
+                        })
+                    }
+                }
+            }
+        }
+        return actions
     }
 
     private func day(at point: CGPoint) -> ActivityDay? {
