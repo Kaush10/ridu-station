@@ -42,10 +42,10 @@ public struct CatalogFeed<Content: Sendable>: Sendable {
 extension CatalogFeed: Equatable where Content: Equatable {}
 
 enum CatalogOTA {
-    static let baseURLString = "https://raw.githubusercontent.com/Kaush10/ridu-station/catalog-data"
+    private static let baseURL = PublicCatalog.defaultOTAURL.deletingLastPathComponent()
 
     static func url(_ fileName: String) -> URL {
-        URL(string: "\(baseURLString)/\(fileName)")!
+        baseURL.appending(path: fileName)
     }
 
     static func deduplicated(_ urls: [URL?]) -> [URL] {
@@ -144,13 +144,17 @@ enum CatalogHTTP {
         let data: Data
         let response: HTTPURLResponse
         do {
+            try Task.checkCancellation()
             (data, response) = try await session.httpData(for: request)
-        } catch let error as URLError {
-            if error.code != .cancelled { StationLog.record(.network(.catalogRequestFailed)) }
-            throw error.meansOffline ? .offline : .transport(error.code)
+            try Task.checkCancellation()
+        } catch is CancellationError {
+            throw .transport(.cancelled)
         } catch {
-            if !Task.isCancelled { StationLog.record(.network(.catalogRequestFailed)) }
-            throw .transport(.unknown)
+            let urlError = error as? URLError
+            if Task.isCancelled || urlError?.code == .cancelled { throw .transport(.cancelled) }
+            StationLog.record(.network(.catalogRequestFailed))
+            guard let urlError else { throw .transport(.unknown) }
+            throw urlError.meansOffline ? .offline : .transport(urlError.code)
         }
         guard (200..<300).contains(response.statusCode) || (allowNotModified && response.statusCode == 304) else {
             StationLog.record(.network(.catalogRequestFailed))

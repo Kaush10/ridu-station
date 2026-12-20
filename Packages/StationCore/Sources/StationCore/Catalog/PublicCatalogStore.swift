@@ -59,6 +59,7 @@ public actor PublicCatalogStore {
         let remote = try PublicCatalog.decode(data)
         try CatalogFreshness.validate(remote: remote.generatedAt, current: catalog.generatedAt,
                                       now: now(), maxFutureSkew: maxFutureSkew)
+        if Task.isCancelled { throw .transport(.cancelled) }
         if remote.generatedAt == catalog.generatedAt, sequence < lastApplied { return catalog }
         lastApplied = max(lastApplied, sequence)
         catalog = remote
@@ -75,9 +76,11 @@ public actor PublicCatalogStore {
         guard !candidates.isEmpty else { throw .malformed }
         var lastError: CatalogError = .malformed
         for url in candidates {
+            if Task.isCancelled { throw .transport(.cancelled) }
             do throws(CatalogError) {
                 return try await refresh(session: session, from: url)
             } catch {
+                if Task.isCancelled || error == .transport(.cancelled) { throw .transport(.cancelled) }
                 lastError = error
             }
         }

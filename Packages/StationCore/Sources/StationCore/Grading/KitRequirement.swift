@@ -7,7 +7,10 @@ public struct KitRequirement: Hashable, Codable, Sendable {
         public let total: Double
         public let target: Double
         public let remaining: Double
-        public var progress: Double { min(1, max(0, total / target)) }
+        public var progress: Double {
+            guard total.isFinite, target.isFinite, target > 0 else { return 0 }
+            return min(1, max(0, total / target))
+        }
         public var isMet: Bool { remaining == 0 }
     }
 

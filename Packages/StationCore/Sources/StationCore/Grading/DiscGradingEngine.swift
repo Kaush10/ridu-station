@@ -18,9 +18,13 @@ public enum DiscGradingEngine {
             theoreticalMaxWeightedRolls: GradingCalibration.slotCeiling(eligibleWeights))
     }
 
+    static func hasCompleteSlots(_ discs: [DriveDisc]) -> Bool {
+        discs.count == DiscSlot.allCases.count && Set(discs.map(\.slot)).count == DiscSlot.allCases.count
+    }
+
     public static func grade(_ build: AgentBuild, profile: AgentBuildProfile?) -> BuildGrade {
         let discs = build.discs
-        guard discs.count == DiscSlot.allCases.count, build.level > 1 else {
+        guard hasCompleteSlots(discs), build.level > 1 else {
             return .unbuilt(discCount: discs.count, agentLevel: build.level)
         }
         guard let profile else { return .noProfile }

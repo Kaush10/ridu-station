@@ -79,16 +79,26 @@ public struct EnkaTables: Sendable {
     func engineStats(_ engine: EquippedEngine) -> [EnkaProperty]? {
         guard let row = engines[engine.id],
               let levelRate = engineLevelRates[row.rarity]?[engine.level],
-              let star = engineStars[row.rarity]?[engine.modification]
+              let star = engineStars[row.rarity]?[engine.modification],
+              let main = Self.scaled(row.main.value, rate: levelRate, bonus: star.mainRate),
+              let secondary = Self.scaled(row.secondary.value, rate: star.secondaryRate)
         else { return nil }
         return [
-            EnkaProperty(id: row.main.id, value: row.main.value * (10_000 + levelRate + star.mainRate) / 10_000),
-            EnkaProperty(id: row.secondary.id, value: row.secondary.value * (10_000 + star.secondaryRate) / 10_000),
+            EnkaProperty(id: row.main.id, value: main),
+            EnkaProperty(id: row.secondary.id, value: secondary),
         ]
     }
 
     func discMainValue(base: Int, rarity: Rarity, level: Int) -> Int? {
-        discLevelRates[rarity]?[level].map { base * (10_000 + $0) / 10_000 }
+        discLevelRates[rarity]?[level].flatMap { Self.scaled(base, rate: $0) }
+    }
+
+    private static func scaled(_ base: Int, rate: Int, bonus: Int = 0) -> Int? {
+        let (level, levelOverflow) = 10_000.addingReportingOverflow(rate)
+        let (factor, bonusOverflow) = level.addingReportingOverflow(bonus)
+        let (product, productOverflow) = base.multipliedReportingOverflow(by: factor)
+        guard !levelOverflow, !bonusOverflow, !productOverflow else { return nil }
+        return product / 10_000
     }
 }
 
