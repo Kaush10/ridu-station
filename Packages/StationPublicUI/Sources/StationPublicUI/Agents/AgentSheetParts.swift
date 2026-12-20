@@ -66,8 +66,6 @@ struct AgentSheetAvatar: View {
 enum AgentSheetStyle {
     static let factionLabel = PublicTextStyle(10, .medium, tracking: 0.14, color: PublicColor.white.opacity(0.6))
     static let identity = PublicTextStyle(13, .semibold, color: PublicColor.white.opacity(0.85))
-    static let sectionLabel = PublicTextStyle(10, tracking: 0.12, color: PublicColor.white.opacity(0.45))
-    static let slab = PublicSurface.slab(shape: .continuous(24), contact: true)
     static func card(_ radius: CGFloat) -> PublicSurface {
         PublicSurface(shape: .continuous(radius), paints: [.vertical([(0x2A2C30FF, 0), (0x17181BFF, 0.55), (0x0F1012FF, 1)])],
                       shadows: [.inset(0, 0, 0, 1, 0x000000CC), .inset(0, 1, 0, 0, 0xFFFFFF1A), .outer(0, 0, 0, 1, 0x000000FF),
@@ -89,10 +87,8 @@ enum AgentSheetStyle {
     static let slotDetail = PublicSurface(shape: .continuous(18), paints: [.solid(Color(rgba: 0x17181BFF))],
                                          shadows: [.inset(0, 1, 2, 0, 0x000000B3), .inset(0, 0, 0, 1, 0xFFFFFF0A),
                                                    .outer(0, 1, 0, 0, 0xFFFFFF0D)], glassRole: .well)
-    static let slotBadge = PublicSurface(shape: .capsule, paints: [.solid(PublicColor.bezel)])
 
     static let hairline = Color(rgba: 0xFFFFFF0D)
-    static let lcdHead = PublicColor.a1Green.opacity(0.56)
 
     static func tier(_ size: CGFloat) -> PublicTextStyle {
         PublicTextStyle(size, .heavy, expanded: true, tracking: -0.02, maxScale: 1.2)

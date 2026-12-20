@@ -461,25 +461,8 @@ enum BuildStyle {
     static let title = PublicTextStyle(16, .semibold)
     static let rowTitle = PublicTextStyle(15, .semibold)
     static let small = PublicTextStyle(12, color: PublicColor.muted)
-    static let dockFigure = PublicTextStyle(15, .bold, expanded: true, tabular: true, maxScale: 1.3)
     static let sectionTitle = PublicTextStyle(21, .bold, tracking: -0.015)
 
     static let skillUnlit = Color(hex: 0x23262B)
     static let meterUnlit = Color(hex: 0x2A2E34)
-}
-
-struct BuildSectionHeader: View {
-    let title: String
-    var trailing: String?
-    var trailingColor: Color?
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).publicText(BuildStyle.sectionTitle).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            if let trailing { Text(trailing).publicText(BuildStyle.label, color: trailingColor) }
-        }
-        .padding(.horizontal, 2)
-        .padding(.top, 12)
-    }
 }

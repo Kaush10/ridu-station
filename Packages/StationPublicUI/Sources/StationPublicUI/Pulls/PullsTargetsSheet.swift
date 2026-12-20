@@ -2,19 +2,6 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-struct PullsEditTargetsSheet: View {
-    let board: PullsBoard
-    let oddsUnavailable: Bool
-
-    var body: some View {
-        if let plan = board.plans.active {
-            PullsPlanEditor(entry: .edit(plan.id), plan: plan)
-        } else {
-            PullsPlanEditor(entry: .new, plan: nil)
-        }
-    }
-}
-
 extension View {
     func goalListRow() -> some View {
         listRowInsets(EdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 22))

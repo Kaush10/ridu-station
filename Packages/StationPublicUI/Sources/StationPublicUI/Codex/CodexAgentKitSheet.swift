@@ -447,16 +447,3 @@ struct KitMindscapeDeck: View {
         withAnimation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion)) { selection = index }
     }
 }
-
-struct AgentKitDetails: View {
-    let name: String
-    @Environment(PublicStation.self) private var station
-
-    var body: some View {
-        CompanionDetailView(subject: "agent kit", load: { await station.loadAgentKit(named: name) }) { board in
-            CodexSkillSection(title: "Skills", rows: board.skills)
-            CodexSkillSection(title: "Mindscape Cinema", rows: board.mindscapes)
-        }
-        .id(name)
-    }
-}

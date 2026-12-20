@@ -54,14 +54,6 @@ struct PullsFormat: Hashable, Sendable {
         return "\(max(1, Int((seconds / 60).rounded(.up)))) m"
     }
 
-    static func spanParts(_ interval: TimeInterval) -> [(value: String, unit: String)] {
-        let seconds = max(0, interval)
-        let hours = Int(seconds) / 3600
-        if hours >= 24 { return [("\(hours / 24)", "d"), ("\(hours % 24)", "h")] }
-        if hours >= 1 { return [("\(hours)", "h")] }
-        return [("\(max(1, Int((seconds / 60).rounded(.up))))", "m")]
-    }
-
     func day(_ date: Date) -> String { string(date, "MMM d") }
 
     func day(_ day: GameDay) -> String {
@@ -73,10 +65,6 @@ struct PullsFormat: Hashable, Sendable {
     func monthYear(_ date: Date) -> String { string(date, "MMM yyyy") }
 
     func weekdayDay(_ date: Date) -> String { string(date, "EEE MMM d") }
-
-    func monthDayCaps(_ date: Date) -> (day: String, year: String) {
-        (string(date, "MMM d").uppercased(), string(date, "yyyy"))
-    }
 
     private func string(_ date: Date, _ format: String, zone: TimeZone? = nil) -> String {
         CachedFormatters.shared.date(date, format: format, locale: Self.locale, timeZone: zone ?? timeZone)
@@ -92,8 +80,6 @@ extension SignalChannel {
         case .stable: "Stable"
         }
     }
-
-    static let pullsOrder: [SignalChannel] = [.exclusive, .wEngine, .bangboo, .stable]
 }
 
 extension ServerRegion {
@@ -108,14 +94,6 @@ extension ServerRegion {
 }
 
 extension PatchIncomeCalculator.Plan {
-    var pullsKey: String {
-        switch self {
-        case .f2p: "F2P"
-        case .interKnotPass: "+Pass"
-        case .passAndCityFund: "+Fund"
-        }
-    }
-
     var pullsTitle: String {
         switch self {
         case .f2p: "F2P plan"

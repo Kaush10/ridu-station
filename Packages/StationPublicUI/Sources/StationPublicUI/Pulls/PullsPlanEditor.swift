@@ -192,7 +192,7 @@ struct PullsPlanEditor: View {
                 case .reorder:
                     PullsGoalOrder(goals: draft.goals) { draft.goals = $0 }
                 case .mark(let id):
-                    PullsMarkPulledPage(target: nil, goalID: id)
+                    PullsMarkPulledSheet(target: nil, goalID: id, pushed: true)
                         .onChange(of: station.libraryPlanner.activePlan) { _, plan in
                             if plan != draft.original { dismiss() }
                         }

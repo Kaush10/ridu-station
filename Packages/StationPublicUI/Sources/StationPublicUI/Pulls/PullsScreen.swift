@@ -83,9 +83,7 @@ struct PullsScreen: View {
         }
         .sheet(item: navigation.sheet(of: .pulls, where: Self.presentsSheet), onDismiss: showCompletion) { route in
             if case .pulls(let sheet) = route {
-                let current = station.pullsBoard()
-                PullsSheetView(sheet: sheet, board: current, oddsUnavailable: unavailable == current.simulation,
-                               preview: { preview = $0 })
+                PullsSheetView(sheet: sheet, board: station.pullsBoard(), preview: { preview = $0 })
             }
         }
         .onChange(of: navigation.sheet(of: .pulls), initial: true) { _, route in
@@ -187,7 +185,6 @@ struct PullsScreen: View {
 private struct PullsSheetView: View {
     let sheet: PullsSheet
     let board: PullsBoard
-    let oddsUnavailable: Bool
     let preview: (PullsBoard.Simulation?) -> Void
 
     var body: some View {
@@ -200,7 +197,11 @@ private struct PullsSheetView: View {
         case .addTarget: PullsAddTargetSheet()
         case .wallet: PullsWalletSheet(preview: preview)
         case .editTargets:
-            PullsEditTargetsSheet(board: board, oddsUnavailable: oddsUnavailable)
+            if let plan = board.plans.active {
+                PullsPlanEditor(entry: .edit(plan.id), plan: plan)
+            } else {
+                PullsPlanEditor(entry: .new, plan: nil)
+            }
         case .planEditor(let entry):
             if case .edit(let id) = entry {
                 if let plan = board.plans.available.first(where: { $0.id == id }) {

@@ -43,16 +43,9 @@ enum EventsStyle {
 
     static let rowFigure = PublicTextStyle(17, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.3)
     static let rowUnit = PublicTextStyle(12, color: PublicColor.muted, maxScale: 1.3)
-    static let dropKey = PublicTextStyle(16, .bold, expanded: true, tracking: -0.02, maxScale: 1.2)
     static let code = PublicTextStyle(16, .bold, tracking: 0.06, tabular: true)
     static let codeSettled = PublicTextStyle(15, .bold, tracking: 0.06, tabular: true, color: PublicColor.figureDim)
     static let note = PublicTextStyle(12, color: PublicColor.muted)
-    static let footnote = PublicTextStyle(12, color: faint)
-    static let date = PublicTextStyle(10.5, .bold, tracking: 0.12, maxScale: 1.3)
-    static let weekday = PublicTextStyle(12, color: PublicColor.muted)
-    static let comingFigure = PublicTextStyle(15, .bold, expanded: true, tabular: true, maxScale: 1.3)
-    static let comingDrop = PublicTextStyle(17, .bold, expanded: true, tabular: true, color: PublicColor.figureDim,
-                                            maxScale: 1.3)
 
     static let sheetTitle = PublicTextStyle(26, .bold, tracking: -0.02)
     static let timeLeft = PublicTextStyle(34, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
