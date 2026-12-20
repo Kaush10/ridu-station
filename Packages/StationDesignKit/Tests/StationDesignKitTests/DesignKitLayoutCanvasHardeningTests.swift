@@ -5,7 +5,7 @@ import Testing
 
 @MainActor
 struct DesignKitLayoutCanvasHardeningTests {
-    private typealias Framed = PublicFramedImage<EmptyView>
+    private typealias Framed = FramedImageGeometry
     private typealias Activity = VisibleActivity<EmptyView>
     private let nonFinite: [CGFloat] = [.nan, .infinity, -.infinity]
     private let tile = CGSize(width: 60, height: 24)

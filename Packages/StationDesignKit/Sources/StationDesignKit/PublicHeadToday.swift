@@ -325,7 +325,7 @@ struct PublicHeadTodayGlyph: View {
     let cells: Bool
     let ink: Color
 
-    static func scale(toFit box: CGRect, in size: CGSize) -> CGFloat? {
+    nonisolated static func scale(toFit box: CGRect, in size: CGSize) -> CGFloat? {
         guard size.isDrawableSize, box.isDrawableRect else { return nil }
         let scale = min(size.width / box.width, size.height / box.height)
         return scale.isFinite && scale > 0 ? scale : nil
