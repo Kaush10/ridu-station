@@ -26,14 +26,11 @@ struct PullsForecastFields: View {
                                    value: "\(context.format.day(budget.horizon)), \(budget.horizon.year)")
                 }
                 .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
-                Picker("Income plan", selection: $draft.income) {
-                    Text("Free").tag(PatchIncomeCalculator.Plan.f2p)
-                    Text("Pass").tag(PatchIncomeCalculator.Plan.interKnotPass)
-                    Text("Pass + Fund").tag(PatchIncomeCalculator.Plan.passAndCityFund)
-                }
-                .pickerStyle(.segmented)
-                .controlSize(.large)
-                .sensoryFeedback(PublicHaptics.segment, trigger: draft.income)
+                StationSegments(title: "Income plan", options: [
+                    .init(value: PatchIncomeCalculator.Plan.f2p, title: "Free"),
+                    .init(value: PatchIncomeCalculator.Plan.interKnotPass, title: "Pass"),
+                    .init(value: PatchIncomeCalculator.Plan.passAndCityFund, title: "Pass + Fund"),
+                ], selection: $draft.income)
             }
 
             if let projection = budget.projection {

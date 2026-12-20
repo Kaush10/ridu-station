@@ -5,9 +5,7 @@ import SwiftUI
 struct PullsHistoryPage: View {
     @Binding var channel: SignalChannel
     let importHistory: () -> Void
-    @State private var picks = 0
     @Environment(PublicStation.self) private var station
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let board = PullsHistoryBoard(station.inputs, channel: channel, receipt: station.pullSyncReceipt)
@@ -52,17 +50,9 @@ struct PullsHistoryPage: View {
     }
 
     private var picker: some View {
-        Picker("Channel", selection: Binding(get: { channel }, set: { selection in
-            guard selection != channel else { return }
-            withAnimation(PublicMotion.reducedToFade(PublicMotion.channelSwitch, reduceMotion)) { channel = selection }
-            picks += 1
-        })) {
-            ForEach(SignalChannel.importOrder, id: \.self) { channel in
-                Text(channel.pullsTitle).tag(channel)
-            }
-        }
-        .pickerStyle(.segmented)
-        .sensoryFeedback(PublicHaptics.segment, trigger: picks)
+        StationSegments(title: "Channel", options: SignalChannel.importOrder.map {
+            .init(value: $0, title: $0.pullsTitle)
+        }, selection: $channel, style: .channel)
     }
 
     private func overview(_ board: PullsHistoryBoard) -> some View {

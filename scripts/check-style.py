@@ -65,6 +65,7 @@ ui_regression_rules = {
          "sidebar Account: present directly from the Account button"),
     ),
 }
+pulls_segmented = re.compile(r'\.\s*pickerStyle\s*\(\s*\.segmented\b')
 glass_effect = re.compile(r'\bglassEffect\s*\(')
 painted_surface = re.compile(r'\bPublic(?:Morph)?Surface\b|\.\s*publicSurface\s*\(')
 painted_glass = "Liquid Glass gets no painted wash; delete the PublicSurface background"
@@ -575,6 +576,10 @@ def ui_regression_problems(filename, source):
             line = source.count("\n", 0, match.start()) + 1
             yield (f"{filename}:{line}: strict-3-font-law: Tektur is reserved for CRT poster headings. "
                    "Use StationTypography for SF Pro or StationDrawerHeader in a drawer.")
+    if filename.startswith(public_ui + "Pulls/"):
+        for match in pulls_segmented.finditer(source):
+            line = source.count("\n", 0, match.start()) + 1
+            yield f"{filename}:{line}: stock segmented picker: use StationSegments"
     if "/Pulls/" in filename:
         return
     for prefixes, ruleset in ui_regression_rules.items():

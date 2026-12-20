@@ -6,11 +6,8 @@ struct PullsGoalKinds: View {
     @Binding var kind: PullsGoalDraft.Kind
 
     var body: some View {
-        Picker("Pull for", selection: $kind) {
-            ForEach(PullsGoalDraft.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }
-        .pickerStyle(.segmented)
-        .sensoryFeedback(PublicHaptics.segment, trigger: kind)
+        StationSegments(title: "Pull for", options: PullsGoalDraft.Kind.allCases.map { .init(value: $0, title: $0.rawValue) },
+                        selection: $kind, style: .goal)
     }
 }
 
@@ -42,12 +39,10 @@ struct PullsGoalEditor: View {
                     if draft.kind == .both {
                         if draft.agentCopies > 1 {
                             Text("AFTER THE FIRST AGENT").publicText(PullsStyle.kicker)
-                            Picker("After the first agent", selection: $draft.priority) {
-                                Text("Engine first").tag(PullOrderPreset.engineFirst)
-                                Text("Mindscapes first").tag(PullOrderPreset.mindscapesFirst)
-                            }
-                            .pickerStyle(.segmented)
-                            .sensoryFeedback(PublicHaptics.segment, trigger: draft.priority)
+                            StationSegments(title: "After the first agent", options: [
+                                .init(value: PullOrderPreset.engineFirst, title: "Engine first"),
+                                .init(value: PullOrderPreset.mindscapesFirst, title: "Mindscapes first"),
+                            ], selection: $draft.priority, style: .goal)
                         }
                         preview
                     } else if draft.kind == .engine {

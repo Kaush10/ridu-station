@@ -542,6 +542,8 @@ struct PullsPhase4BTests {
         let disabled = await PullsBoard(inputs)
         let without = try #require(disabled.odds)
         let futureWithout = try #require(without.horizon)
+        #expect(without.refunds == withCashback.refunds)
+        #expect(withCashback.refunds.median == withCashback.now.bonus)
         #expect(without.now.bonus == 0)
         #expect(futureWithout.bonus == 0)
         #expect(without.now.probability < withCashback.now.probability)
@@ -551,6 +553,37 @@ struct PullsPhase4BTests {
         #expect(without.outcome.expectedPullsSpent <= 1)
         #expect(disabled.readout == "1 · " + PullsFormat.odds(without.now.probability))
         #expect(disabled.overview.horizon == futureWithout)
+    }
+
+    @Test func refundBarsShowTheCurrentBudgetEvenWithCashbackOff() async throws {
+        var inputs = try await openScene(.pulls).inputs
+        inputs.archive.plans.update(for: inputs.uid) { $0.setCashback(enabled: false) }
+        let odds = try #require(await PullsBoard(inputs).odds)
+        let refunds = odds.refunds
+        #expect(odds.now.budget == 84)
+        #expect([refunds.median, refunds.low, refunds.high, refunds.signal] == [10, 7, 12, 200])
+        #expect(refunds.bars.map(\.pulls) == Array(6...14))
+        #expect(odds.goals.map(\.copy) == ["M0", "W1", "M0"])
+    }
+
+    @Test func zeroBudgetPadsTheRefundBarsWithoutNegativePulls() throws {
+        let report = try PullSimulationEngine().solve(goals: [.generic(channel: .exclusive)], budget: 0)
+        let refunds = PullsBoard.Odds.Refunds(report.refundDistribution)
+        #expect(refunds.bars.map(\.pulls) == Array(0...8))
+        #expect(refunds.bars.first?.probability == 1)
+        #expect(refunds.bars.dropFirst().allSatisfy { $0.probability == 0 })
+    }
+
+    @Test func oddsKeepUnreleasedCopyLevelsAfterMarkingPulled() async throws {
+        let station = try await openScene(.pullsColdStart)
+        await station.setWallet(PullWallet(polychromes: 0, encryptedMasterTapes: 20)!)
+        let goals = PullsPlanPreset.goals(agent: nil, label: "Unreleased", mindscape: 1, engine: 2)
+        await station.savePlan(id: nil, name: "Next", goals: goals, avatar: .none)
+        let before = try #require(await PullsBoard(station.inputs).odds)
+        #expect(before.goals.map(\.copy) == ["M0", "M1", "W1", "W2"])
+        await station.markPulled(goalID: goals[0].id, pityAtPull: 5)
+        let after = try #require(await PullsBoard(station.inputs).odds)
+        #expect(after.goals.map(\.copy) == ["M1", "W1", "W2"])
     }
 
     @Test func todayUsesOnlyTheWalletWithoutCreatingAForecastMarker() async throws {

@@ -32,6 +32,7 @@ private struct PullsDialColumn: View {
     let edit: () -> Void
     let step: (Int) -> Void
     let toggle: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -42,35 +43,40 @@ private struct PullsDialColumn: View {
                 .onTapGesture(perform: edit)
                 .accessibilityAction(.default, edit)
                 .accessibilityHint("Double tap to enter pity or swipe to adjust")
+            if typeSize.publicStacks { guarantee }
             HStack(spacing: 4) {
                 PullsStepKey(symbol: "minus", label: "One fewer \(dial.title) pull",
                              enabled: dial.pity > dial.range.lowerBound, size: 44) { step(-1) }
-                Button(action: toggle) {
-                    VStack(spacing: 4) {
-                        Text(dial.keyTitle)
-                            .publicText(dial.guaranteed ? PullsStyle.keyLabel : PullsStyle.keyLabelOff)
-                            .lineLimit(1).minimumScaleFactor(0.65)
-                            .contentTransition(reduceMotion ? .opacity : .numericText())
-                        Capsule().fill(dial.guaranteed ? PublicColor.lampGreen : PublicColor.unlit)
-                            .frame(width: 26, height: 3)
-                            .publicGlow(PublicColor.lampGreen.opacity(dial.guaranteed ? 0.5 : 0), radius: 4)
-                    }
-                    .padding(.horizontal, 3)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .publicSurface(.well())
-                    .publicChromeSink()
-                    .contentShape(.rect)
-                    .animation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion), value: dial.guaranteed)
-                }
-                .buttonStyle(PublicChromePressStyle())
-                .accessibilityLabel("\(dial.title) next S-rank")
-                .accessibilityValue(dial.keyTitle)
-                .accessibilityHint("Switches between guaranteed and \(dial.odds)")
+                if typeSize.publicStacks { Spacer() } else { guarantee }
                 PullsStepKey(symbol: "plus", label: "One more \(dial.title) pull",
                              enabled: dial.pity < dial.range.upperBound, size: 44) { step(1) }
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var guarantee: some View {
+        Button(action: toggle) {
+            VStack(spacing: 4) {
+                Text(dial.keyTitle)
+                    .publicText(dial.guaranteed ? PullsStyle.keyLabel : PullsStyle.keyLabelOff)
+                    .lineLimit(1).minimumScaleFactor(0.65)
+                    .contentTransition(reduceMotion ? .opacity : .numericText())
+                Capsule().fill(dial.guaranteed ? PublicColor.lampGreen : PublicColor.unlit)
+                    .frame(width: 26, height: 3)
+                    .publicGlow(PublicColor.lampGreen.opacity(dial.guaranteed ? 0.5 : 0), radius: 4)
+            }
+            .padding(.horizontal, 3)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .publicSurface(.well())
+            .publicChromeSink()
+            .contentShape(.rect)
+            .animation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion), value: dial.guaranteed)
+        }
+        .buttonStyle(PublicChromePressStyle())
+        .accessibilityLabel("\(dial.title) next S-rank")
+        .accessibilityValue(dial.keyTitle)
+        .accessibilityHint("Switches between guaranteed and \(dial.odds)")
     }
 }
 
@@ -122,14 +128,11 @@ struct PullsDial: View {
                           warm: warm)
                 .animation(PublicMotion.unlessReduced(TodayMotion.pace(PublicMotion.tabSnap),
                                                       reduceMotion || travel != nil), value: dial.pity)
-            VStack(spacing: 0) {
-                Text("\(dial.pity)")
-                    .publicText(PullsStyle.dialFigure, color: ink)
-                    .publicGlow(glow.opacity(dial.pity == 0 ? 0 : 0.25), radius: 14)
-                    .publicRoll(number: Double(dial.pity))
-                    .transaction { if travel != nil { $0.animation = nil } }
+            VStack(spacing: 2) {
+                StationDotMatrix(text: "\(dial.pity)", metrics: PullsStyle.dialNumeral, height: 38, ink: ink,
+                                 glow: dial.pity == 0 ? nil : glow.opacity(0.25), glowRadius: 7, diamondZero: true)
                 Text(dial.caption)
-                    .publicText(PullsStyle.muted, color: warm ? PullsStyle.amber : PublicColor.muted)
+                    .publicText(PullsStyle.dialCaption, color: warm ? PullsStyle.amber : PublicColor.muted)
             }
         }
         .aspectRatio(1, contentMode: .fit)

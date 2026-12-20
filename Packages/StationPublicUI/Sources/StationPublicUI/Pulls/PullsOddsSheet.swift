@@ -4,6 +4,7 @@ import SwiftUI
 
 struct PullsOddsSheet: View {
     let board: PullsBoard
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         StationNavigationDrawer(heroHeight: 548) {
@@ -27,6 +28,8 @@ struct PullsOddsSheet: View {
                             .frame(minHeight: 44).contentShape(.rect)
                         }
                         .buttonStyle(EventsPressStyle(feel: PublicHaptics.glassKey))
+                        PullsRefundsFace(refunds: odds.refunds, included: odds.includesCashback)
+                            .publicSurface(.well())
                     }
                     .padding(22)
                 }
@@ -38,20 +41,29 @@ struct PullsOddsSheet: View {
 
     private func row(_ goal: PullsBoard.Goal) -> some View {
         HStack(spacing: 12) {
-            if let target = board.targets.first(where: { $0.name == goal.name }) {
+            if let target = board.targets.first(where: { $0.target == goal.target }) {
                 AgentsPortrait(name: target.name, art: target.art, attribute: target.attribute, radius: 22, monogram: 15)
                     .frame(width: 44, height: 44)
             } else {
                 Image(systemName: "scope").foregroundStyle(PublicColor.detail)
                     .frame(width: 44, height: 44).publicSurface(.well())
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(goal.name).publicText(PullsStyle.rowTitle)
-                Text(goal.detail).publicText(PullsStyle.muted)
+            VStack(alignment: .leading, spacing: 4) {
+                let layout = typeSize.publicStacks
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                layout {
+                    Text("\(goal.name) \(goal.copy)").publicText(PullsStyle.rowTitle)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(PullsProbabilityScale.percent(goal.nowProbability))
+                        .publicText(PullsStyle.scopeFigure).fixedSize()
+                }
+                let marks = goal.milestones
+                Text("50% by \(marks.p50) · 75% by \(marks.p75) · 95% by \(marks.p95)")
+                    .publicText(PullsStyle.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 0)
-            Text(PullsProbabilityScale.percent(goal.nowProbability))
-                .publicText(PullsStyle.rowTitle, color: PublicColor.lcdInk)
         }
         .accessibilityElement(children: .combine)
     }

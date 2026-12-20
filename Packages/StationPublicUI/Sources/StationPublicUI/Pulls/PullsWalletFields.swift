@@ -11,14 +11,11 @@ struct PullsWalletFields: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker("Available pulls", selection: $draft.manual) {
-                Text("Resources").tag(false)
-                Text("Pull total").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .controlSize(.large)
+            StationSegments(title: "Available pulls", options: [
+                .init(value: false, title: "Resources"),
+                .init(value: true, title: "Pull total"),
+            ], selection: $draft.manual)
             .disabled(draft.wallet == nil)
-            .sensoryFeedback(PublicHaptics.segment, trigger: draft.manual)
             .onChange(of: draft.manual) { focused = nil }
             .padding(.bottom, 8)
 

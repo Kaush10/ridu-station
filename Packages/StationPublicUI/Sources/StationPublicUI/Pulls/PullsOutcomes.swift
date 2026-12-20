@@ -57,12 +57,16 @@ struct PullsOutcomes: View {
                 .publicText(PullsStyle.muted)
             DisclosureGroup("Where you stop") {
                 VStack(spacing: 7) {
-                    ForEach(Array(odds.outcome.milestoneStopProbabilities.enumerated()), id: \.offset) { count, chance in
-                        HStack {
-                            Text("\(count) of \(odds.goals.count) goals").publicText(PullsStyle.detail)
-                            Spacer()
-                            Text(PullsFormat.odds(chance)).publicText(PullsStyle.detail)
+                    ForEach(Array(odds.outcome.milestoneStopProbabilities.enumerated().reversed()), id: \.offset) { count, chance in
+                        VStack(spacing: 4) {
+                            HStack {
+                                Text("\(count) of \(odds.goals.count) goals").publicText(PullsStyle.detail)
+                                Spacer()
+                                Text(PullsProbabilityScale.percent(chance)).publicText(PullsStyle.detail)
+                            }
+                            PullsMeter(fraction: chance, tone: count == odds.goals.count ? .green : .text)
                         }
+                        .accessibilityElement(children: .combine)
                     }
                 }
                 .padding(.top, 8)
