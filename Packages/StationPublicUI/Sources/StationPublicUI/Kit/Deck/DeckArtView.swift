@@ -7,6 +7,9 @@ enum DeckStyle {
     static let codexName = PublicTextStyle(13, .semibold, maxScale: 1.2)
     static let meta = PublicTextStyle(12, tabular: true, color: PublicColor.figureDim, maxScale: 1.2)
     static let selectedMeta = PublicTextStyle(13, tabular: true, color: PublicColor.inactiveMetal, maxScale: 1.2)
+    /// A codex plate's wearer line may run into the plate's 10 pt trailing padding (05.3: "On Miyabi · R1" ends 7 pt
+    /// from the edge), so a short name and refinement read whole. Longer lines still end in an ellipsis.
+    static let metaOverhang: CGFloat = 6
     static let grade = PublicTextStyle(13, .heavy, expanded: true, maxScale: 1.2)
     static let rowName = PublicTextStyle(16, .semibold, maxScale: 1.2)
     static let bossRowName = PublicTextStyle(15, .semibold, maxScale: 1.2)

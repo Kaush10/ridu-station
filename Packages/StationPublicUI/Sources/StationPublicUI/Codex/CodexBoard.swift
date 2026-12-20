@@ -113,6 +113,8 @@ public struct CodexBoard: Hashable, Sendable {
         public let faction: String?
         public let portrait: URL?
         public let face: AgentArtFace?
+        /// Server-day start of the catalog's expected release; nil while the catalog doesn't know it.
+        public let opens: Date?
     }
 
     /// The live Deadly Assault cycle and the account's runs in it.
@@ -151,6 +153,12 @@ public struct CodexBoard: Hashable, Sendable {
     public let region: ServerRegion
     public let currentCycleBuffCount: Int
 
+    /// Codex's board and its search engine, built together from one snapshot.
+    struct Projection {
+        let board: CodexBoard
+        let engine: CodexSearchEngine
+    }
+
     struct Input: Equatable {
         let catalog: PublicCatalog
         let roster: AgentRoster
@@ -160,7 +168,6 @@ public struct CodexBoard: Hashable, Sendable {
         let engineIntel: [Int: WEngineCodexEntry]
         let discIntel: [Int: DriveDiscCodexEntry]
         let assaultCycles: [AssaultCycle]
-        let facts: CodexBoardFacts
         let remoteArt: Bool
         let region: ServerRegion
 
@@ -173,23 +180,25 @@ public struct CodexBoard: Hashable, Sendable {
             engineIntel = inputs.companion.wEnginesByID
             discIntel = inputs.companion.driveDiscsByID
             assaultCycles = inputs.uid.map { inputs.archive.endgame.assaultCycles(of: $0).map(\.cycle) } ?? []
-            facts = CodexBoardFacts(catalog: catalog, roster: roster, currentCycle: currentBrief,
-                                    bossIntel: bossIntel.values.sorted { $0.name < $1.name }, engineIntel: engineIntel,
-                                    archive: inputs.archive.endgame, uid: inputs.uid)
             remoteArt = inputs.remoteArt
             region = inputs.region
         }
     }
 
     public init(_ inputs: PublicInputs) {
-        self.init(Input(inputs))
+        self.init(Input(inputs), inputs: inputs)
     }
 
-    init(_ input: Input) {
+    /// `input` comes from `inputs`. The facts read the archive only through the UID's assault cycles, which `input`
+    /// already holds, so a memo builds them here, on a miss, instead of for every key it compares.
+    init(_ input: Input, inputs: PublicInputs) {
+        let facts = CodexBoardFacts(catalog: input.catalog, roster: input.roster, currentCycle: input.currentBrief,
+                                    bossIntel: input.bossIntel.values.sorted { $0.name < $1.name },
+                                    engineIntel: input.engineIntel, archive: inputs.archive.endgame, uid: inputs.uid)
         currentCycleBuffCount = input.currentBrief?.selectableBuffs.count ?? 0
-        bosses = Self.buildBosses(input)
-        wEngines = Self.buildWEngines(input)
-        driveDiscs = Self.buildDriveDiscs(input)
+        bosses = Self.buildBosses(input, facts: facts)
+        wEngines = Self.buildWEngines(input, facts: facts)
+        driveDiscs = Self.buildDriveDiscs(input, facts: facts)
         bangboos = Self.buildBangboos(catalog: input.catalog, roster: input.roster, remoteArt: input.remoteArt)
         agents = Self.buildAgents(input)
         coming = Self.buildComing(input)
@@ -197,7 +206,7 @@ public struct CodexBoard: Hashable, Sendable {
         region = input.region
     }
 
-    private static func buildBosses(_ input: Input) -> [BossRow] {
+    private static func buildBosses(_ input: Input, facts: CodexBoardFacts) -> [BossRow] {
         var orderedKeys: [String] = []
         var namesByKey: [String: String] = [:]
 
@@ -270,7 +279,7 @@ public struct CodexBoard: Hashable, Sendable {
             for run in cycle.hardChallenges { recordRun(run) }
         }
 
-        let factsByKey = Dictionary(input.facts.bosses.map { (bossKey($0.name), $0) }, uniquingKeysWith: { first, _ in first })
+        let factsByKey = Dictionary(facts.bosses.map { (bossKey($0.name), $0) }, uniquingKeysWith: { first, _ in first })
 
         return orderedKeys.compactMap { key -> BossRow? in
             guard let fallbackName = namesByKey[key] else { return nil }
@@ -360,7 +369,8 @@ public struct CodexBoard: Hashable, Sendable {
             return ComingRow(name: entry.name, agentID: agent?.id, rarity: entry.rarity ?? agent?.rarity,
                              attribute: entry.attribute ?? agent?.attribute, faction: entry.faction ?? agent?.faction,
                              portrait: input.remoteArt ? agent?.portrait : nil,
-                             face: input.remoteArt ? agent.flatMap { catalog.artFace(for: $0.id) } : nil)
+                             face: input.remoteArt ? agent.flatMap { catalog.artFace(for: $0.id) } : nil,
+                             opens: entry.expectedRelease.map { input.region.clock.start(of: $0) })
         }
         return rows.filter { $0.agentID != nil } + rows.filter { $0.agentID == nil }
     }
@@ -376,8 +386,8 @@ public struct CodexBoard: Hashable, Sendable {
                      rankPercent: played?.rankPercent)
     }
 
-    private static func buildWEngines(_ input: Input) -> [WEngineRow] {
-        let factsByID = Dictionary(input.facts.wEngines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    private static func buildWEngines(_ input: Input, facts: CodexBoardFacts) -> [WEngineRow] {
+        let factsByID = Dictionary(facts.wEngines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let agentNameByID = Dictionary(input.catalog.agents.map { ($0.id, $0.name) },
                                        uniquingKeysWith: { first, _ in first })
         return input.catalog.wEngines
@@ -403,8 +413,8 @@ public struct CodexBoard: Hashable, Sendable {
             }
     }
 
-    private static func buildDriveDiscs(_ input: Input) -> [DriveDiscRow] {
-        let factsByID = Dictionary(input.facts.driveDiscs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    private static func buildDriveDiscs(_ input: Input, facts: CodexBoardFacts) -> [DriveDiscRow] {
+        let factsByID = Dictionary(facts.driveDiscs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let setsByDomain = Dictionary(grouping: input.catalog.discSets, by: \.routineCleanup)
         return input.catalog.discSets
             .sorted { $0.name < $1.name }

@@ -33,6 +33,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
     private var crossfadeIdentity: CodexListLayout? { reduceMotion ? drawn : nil }
 
     var body: some View {
+        let tracksPage = marks != nil
         LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
             top()
             Color.clear
@@ -42,9 +43,14 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
                 let bands = DeckBandCards.bands(in: section)
                 Section {
                     ForEach(bands) { band in
+                        let edge = band.isFirst || band.isLast
                         self.band(band, section: section)
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView(axis: .vertical)) } action: {
-                                visible.bands[band.id] = $0
+                            .onGeometryChange(for: CGRect.self) {
+                                tracksPage ? $0.frame(in: NamedCoordinateSpace.deckPage) : $0.frame(in: .scrollView(axis: .vertical))
+                            } action: { visible.bands[band.id] = $0 }
+                            .onGeometryChange(for: CGRect.self) {
+                                edge ? $0.frame(in: .scrollView(axis: .vertical)) : .zero
+                            } action: {
                                 fades.update(band, frame: $0, section: section, ledger: drawn == .ledger)
                             }
                             .onDisappear {
@@ -226,10 +232,14 @@ final class DeckPageMark<Item> {
 final class UnobservedScrollMarks {
     var cards: Set<String> = []
     var pinned: Set<String> = []
-    /// Each drawn band's frame from the pin line, where a scroll to `.top` lands a view.
+    /// Each drawn band's frame in the page's content (`deckPage`), where the head's recede does not move it.
     var bands: [String: CGRect] = [:]
     /// The page's height between its insets (its container), the span a scroll anchor is measured in.
     var viewport: CGFloat = 0
+    /// How far the page is scrolled from its top, in the space `ScrollPosition.scrollTo(y:)` takes.
+    var top: CGFloat = 0
+    /// Where the page last came to rest. The head scales the page while it is open, so a place read then is off.
+    var settled: DeckPlace?
 
     /// Keep the visible cards under their heading when changing layouts, even deep in a long section.
     func anchor(in sections: [DeckSection]) -> DeckPlace? {
@@ -242,8 +252,8 @@ final class UnobservedScrollMarks {
     func bandToReveal(in sections: [DeckSection], ledger: Bool, matching matches: (DeckCard) -> Bool) -> String? {
         for section in sections {
             for band in DeckBandCards.bands(in: section) where band.cards.contains(where: matches) {
-                if let frame = bands[band.id], frame.minY >= section.headerHeight(ledger: ledger) - 1,
-                   frame.maxY <= viewport + 1 { return nil }
+                if let frame = bands[band.id], frame.minY >= top + section.headerHeight(ledger: ledger) - 1,
+                   frame.maxY <= top + viewport + 1 { return nil }
                 return band.id
             }
         }
@@ -253,15 +263,20 @@ final class UnobservedScrollMarks {
     /// The first band whose top is in view, and the anchor that lands it back at the same offset.
     func place(in sections: [DeckSection]) -> DeckPlace? {
         let ids = Set(sections.flatMap { DeckBandCards.bands(in: $0).map(\.id) })
-        guard let (id, frame) = bands.filter({ ids.contains($0.key) && $0.value.minY >= 0 })
+        guard let (id, frame) = bands.filter({ ids.contains($0.key) && $0.value.minY >= top })
                 .min(by: { $0.value.minY < $1.value.minY }),
               viewport > frame.height
         else { return nil }
-        return DeckPlace(id: id, anchor: UnitPoint(x: 0.5, y: frame.minY / (viewport - frame.height)))
+        return DeckPlace(id: id, anchor: UnitPoint(x: 0.5, y: (frame.minY - top) / (viewport - frame.height)))
     }
 }
 
-struct DeckPlace: Equatable {
+extension NamedCoordinateSpace {
+    /// A page that keeps its place names its scroll content's root with this, so a deck measures its bands in content.
+    nonisolated static var deckPage: NamedCoordinateSpace { .named("deck.page") }
+}
+
+struct DeckPlace: Hashable {
     let id: String
     let anchor: UnitPoint
 }

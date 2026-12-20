@@ -786,6 +786,47 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertEqual(log.last { $0.hasPrefix("ground.") }, "ground.solid", "\(log)")
     }
 
+    /// 07.2, 01b.3b S1: a drawer lands solid on full however it is raised. A content pan carries the sheet to full and
+    /// scrolls on, so the selection arrives after the sheet has stopped. A grabber drag raises the sheet alone. Each
+    /// lands on full before the ground turns solid, an interrupted pull stays glass, and a pull back down lands on the
+    /// half on glass. Build (04.6) and Boss (06) are the controls.
+    @MainActor func testFullDrawerLandsSolidFromAContentPanOrTheGrabber() {
+        let cases = [(Self.disc, "content"), (Self.disc, "grabber"), (Self.build, "content"), (Self.boss, "content")]
+        for (route, input) in cases {
+            let name = "\(route) by \(input)"
+            open("agents", route: route, extra: ["-StationDrawerTrace"])
+            let trace = drawerTrace()
+            var log = waitFor("land.half", in: trace)
+            let half = trace.frame.minY
+
+            drag(from: half + 220, by: -90, speed: .slow, hold: 0.4)
+            XCTAssertEqual(trace.frame.minY, half, accuracy: 3, "\(name): an interrupted pull did not settle back")
+            XCTAssertFalse(events(trace).contains("ground.solid"), "\(name): an interrupted pull turned solid")
+
+            var mark = events(trace).count
+            if input == "content" {
+                drag(from: half + 220, by: -(half + 160), speed: .slow, hold: 0.3)
+            } else {
+                drag(from: half + 5, by: -(half - 30), speed: .slow)
+            }
+            log = waitFor("ground.solid", in: trace, after: mark)
+            let raised = Array(log[mark...])
+            XCTAssertLessThan(raised.lastIndex(of: "land.large") ?? .max, raised.lastIndex(of: "ground.solid") ?? -1,
+                              "\(name): the ground turned solid before the sheet landed on full: \(raised)")
+            RunLoop.current.run(until: Date.now.addingTimeInterval(1))
+            XCTAssertEqual(events(trace).last { $0.hasPrefix("ground.") }, "ground.solid", "\(name): \(events(trace))")
+            let top = trace.frame.minY
+
+            mark = events(trace).count
+            drag(from: top + 5, by: half - top + 40, speed: .slow)
+            log = waitFor("land.half", in: trace, after: mark)
+            let lowered = Array(log[mark...])
+            XCTAssertFalse(lowered.contains("ground.solid"), "\(name): the ground turned solid on the way down: \(lowered)")
+            XCTAssertEqual(lowered.last { $0.hasPrefix("ground.") }, "ground.glass", "\(name): \(lowered)")
+            XCTAssertEqual(trace.frame.minY, half, accuracy: 3, "\(name): the pull down did not land on the half")
+        }
+    }
+
     /// A drawer that opens straight at full is solid from its first frame.
     @MainActor func testFullBuildOpensSolid() {
         open("agents", route: Self.build, extra: ["-StationDrawerTrace", "-AgentDrawerBoard", "04.6"])
@@ -795,7 +836,36 @@ nonisolated final class DrawerInteractionTests: XCTestCase {
         XCTAssertFalse(log.contains("ground.glass"), "A full launch showed glass: \(log)")
     }
 
+    /// The lip remains interactive, and a tap below the open drawer closes it without reaching the page.
+    @MainActor func testOpenTopDrawerKeepsItsHandleAndScrim() {
+        open("agents", route: "agents?detent=expanded")
+        var lip = head("Expanded")
+        drag(from: lip.frame.midY, by: 150 - lip.frame.midY, speed: .fast)
+        _ = head("Compact")
+
+        open("agents", route: "agents?detent=expanded")
+        lip = head("Expanded")
+        lip.tap()
+        _ = head("Compact")
+
+        open("agents", route: "agents?detent=expanded", extra: ["-StationDrawerTrace"])
+        lip = head("Expanded")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 200, dy: lip.frame.maxY + 24)).tap()
+        _ = head("Compact")
+        XCTAssertFalse(app.descendants(matching: .any)["stationDrawer.trace"].waitForExistence(timeout: 1.5),
+                       "A tap on the scrim reached the page and opened a sheet")
+    }
+
+    @MainActor private func head(_ detent: String) -> XCUIElement {
+        // The lip's value is "<Detent>, <lamp>"; the bar's drum carries the bare detent.
+        let lip = app.buttons.matching(NSPredicate(format: "label == %@ AND value BEGINSWITH %@", "Agents", detent + ",")).firstMatch
+        XCTAssertTrue(lip.waitForExistence(timeout: 8), "The Agents head never reached \(detent): \(app.debugDescription)")
+        return lip
+    }
+
     private static let build = "agents?sheet=build&agent=1371"
+    private static let disc = "codex?sheet=driveDisc&name=Yunkui+Tales"
+    private static let boss = "codex?sheet=boss&boss=Dead+End+Butcher"
 
     @MainActor private func drawerTrace() -> XCUIElement {
         let trace = app.descendants(matching: .any)["stationDrawer.trace"]

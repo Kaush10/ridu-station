@@ -71,6 +71,23 @@ struct KitHeadGeometryTests {
         #expect(frame.top == 106)
     }
 
+    /// Paper 03.3: a Go to row the window draws down to the lip takes its own taps there; the lip keeps its row and
+    /// the reach below it, and a closed head's lip still reaches up for a 44-pt target.
+    @Test func anOpenLipLeavesTheWindowAboveItsRowToTheWindow() {
+        let lipRow = CGRect(x: 119, y: 776, width: 164, height: 28)
+        let open = LipTarget(open: true).path(in: lipRow)
+        let closed = LipTarget(open: false).path(in: lipRow)
+
+        #expect(!open.contains(CGPoint(x: 200, y: 770)))
+        #expect(!open.contains(CGPoint(x: 200, y: 775.5)))
+        #expect(open.contains(CGPoint(x: 200, y: 776.5)))
+        #expect(open.contains(CGPoint(x: 200, y: 811)))
+        #expect(open.contains(CGPoint(x: 113, y: 790)))
+        #expect(closed.contains(CGPoint(x: 200, y: 770)))
+        #expect(closed.boundingRect.height == PublicMetric.tap)
+        #expect(open.boundingRect.height == PublicHeadGeometry.lipRow + 8)
+    }
+
     @Test func slowReleaseSettlesOnTheNearestDetent() {
         #expect(head.settle(depth: 200, velocity: 0) == .compact)
         #expect(head.settle(depth: 250, velocity: 0) == .medium)

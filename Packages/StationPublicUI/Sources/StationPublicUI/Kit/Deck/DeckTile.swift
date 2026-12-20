@@ -25,7 +25,9 @@ struct DeckTile: View {
             VStack(alignment: .leading, spacing: plate == .codex ? 3 : 1) {
                 title
                 if !card.tile.meta.text.isEmpty || card.tile.meta.lead != .none || card.tile.grade != nil {
-                    meta.frame(minHeight: plate == .roster ? nil : DeckStyle.codexLine)
+                    meta
+                        .padding(.trailing, plate == .codex && card.tile.grade == nil ? -DeckStyle.metaOverhang : 0)
+                        .frame(minHeight: plate == .roster ? nil : DeckStyle.codexLine)
                 }
                 if let detail = card.tile.detail {
                     Text(detail).publicText(DeckStyle.detail).lineLimit(1).frame(height: DeckStyle.codexLine)

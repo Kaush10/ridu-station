@@ -119,6 +119,7 @@ public final class PublicStation {
     @ObservationIgnored var regionRevision = UUID()
     @ObservationIgnored private var catalogRefresh: Task<Void, Never>?
     @ObservationIgnored var assaultBriefsTask: Task<Void, Never>?
+    @ObservationIgnored var companionDetailTasks: [CompanionDetailLoadKey: Task<Void, Never>] = [:]
     var authenticatedUIDs: [GameUID] = []
     var isChangingAccount = false
     var accountChangeError: StationPublicStoreError?
@@ -133,7 +134,7 @@ public final class PublicStation {
     @ObservationIgnored var pullImportTask: Task<Void, Never>?
     @ObservationIgnored var scheduledNotifications: [PublicNotification]?
     @ObservationIgnored private(set) var todayBoardMemo = StationLiveMemo<TodayBoard.Input, TodayBoard>()
-    @ObservationIgnored private(set) var codexBoardMemo = StationLiveMemo<CodexBoard.Input, CodexBoard>()
+    @ObservationIgnored private(set) var codexBoardMemo = StationLiveMemo<CodexBoard.Input, CodexBoard.Projection>()
     @ObservationIgnored private(set) var agentsBoardMemo = StationLiveMemo<AgentsBoard.Input, AgentsBoard>()
     @ObservationIgnored private(set) var eventsBoardMemo = StationLiveMemo<EventsBoard.Input, EventsBoard>()
     @ObservationIgnored private(set) var endgameBoardMemo = StationLiveMemo<EndgameBoard.Input, EndgameBoard>()
@@ -169,10 +170,15 @@ public final class PublicStation {
         }
     }
 
-    var codexBoard: CodexBoard {
+    var codexBoard: CodexBoard { codex.board }
+
+    /// The search engine reads the catalog, the cycles and the boss intel, all part of the board's input.
+    var codex: CodexBoard.Projection {
+        let inputs = inputs
         let input = CodexBoard.Input(inputs)
         return codexBoardMemo.value(for: input) {
-            StationPerf.boardBuild.withIntervalSignpost("CodexBoard") { CodexBoard(input) }
+            let board = StationPerf.boardBuild.withIntervalSignpost("CodexBoard") { CodexBoard(input, inputs: inputs) }
+            return CodexBoard.Projection(board: board, engine: CodexSearchEngine(inputs))
         }
     }
 
@@ -669,6 +675,7 @@ public final class PublicStation {
     /// A renewed session invalidates the old requests, but rewards belong to the linked Proxy.
     func invalidateAccountWork(for next: PublicAccount) {
         accountRevision = UUID()
+        cancelCompanionDetailLoads()
         if next.isLinked, next.hoYoLABID == inputs.account.hoYoLABID, next.role?.uid == inputs.uid {
             redeemQueue.sessionRenewed()
         } else {
