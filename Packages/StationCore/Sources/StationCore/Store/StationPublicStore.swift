@@ -287,7 +287,9 @@ public actor StationPublicStore {
             archive.absorbGuestScratchpad()
             return (archive, data, .loaded)
         }
-        let aside = try fileStep { () throws(StoreFileError) in try setAside(archiveURL, at: now) }
+        let aside = try fileStep { () throws(StoreFileError) in
+            try StoreFiles.quarantineCorruptFile(archiveURL, at: now)
+        }
         StationLog.record(.store(.archiveSetAside))
         return (PublicArchive(), nil, .setAsideCorruptFile(aside))
     }
@@ -297,10 +299,6 @@ public actor StationPublicStore {
         if let snapshot = try? PublicWidgetSnapshot.decode(data) { return snapshot }
         _ = try? StoreFiles.quarantineCorruptFile(url, at: now)
         return nil
-    }
-
-    private static func setAside(_ url: URL, at now: Date) throws(StoreFileError) -> URL {
-        try StoreFiles.quarantineCorruptFile(url, at: now)
     }
 
     private static func write(_ widget: PublicWidgetSnapshot, in folder: URL) throws(StationPublicStoreError) {

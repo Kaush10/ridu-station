@@ -18,7 +18,6 @@ nonisolated public enum PublicColor {
     public static let bezel = Color(hex: 0x26282C)
     public static let inactiveMetal = Color(hex: 0x4A4D53)
     public static let dimMetal = Color(hex: 0x5A5E64)
-    public static let heroShadow = Color(hex: 0x0B0905)
     public static let verifyDetail = Color(hex: 0xA8ABB0)
     public static let verifyCode = Color(hex: 0x5E6166)
     static let keyBezel = Color(hex: 0x5A5D63)
@@ -99,7 +98,6 @@ nonisolated public enum PublicColor {
     public static let machined = Color(hex: 0x3A3D42)
     public static let slabTop = Color(hex: 0x2C2E32)
     public static let artGround = Color(hex: 0x121315)
-    public static let goldScreen = Color(hex: 0x5A4210)
     public static let hairline = Color.white.opacity(0.06)
     /// The cross cut into the search field's clear button.
     public static let clearGlyph = Color(hex: 0x232528)
@@ -295,7 +293,6 @@ nonisolated public enum PublicRadius {
     public static let instrument: CGFloat = 14
     public static let lcd: CGFloat = 10
     public static let iconWell: CGFloat = 8
-    static let displayStamp: CGFloat = 8
     public static let head: CGFloat = 36
     public static let tile: CGFloat = 18
     public static let banner: CGFloat = 20

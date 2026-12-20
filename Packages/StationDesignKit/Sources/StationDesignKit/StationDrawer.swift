@@ -463,32 +463,6 @@ public extension StationDrawer where Footer == EmptyView {
     }
 }
 
-public struct StationHeroAction<Content: View>: View {
-    private let content: Content
-
-    public init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    public var body: some View {
-        let actions = HStack(spacing: 4) {
-            content
-        }
-        .frame(height: 34)
-        .padding(.horizontal, 4)
-        .stationInteractiveGlass(in: Capsule())
-        #if os(iOS)
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer { actions }
-        } else {
-            actions
-        }
-        #else
-        actions
-        #endif
-    }
-}
-
 public extension View {
     @ViewBuilder
     func stationInteractiveGlass(in shape: some Shape) -> some View {

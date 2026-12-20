@@ -12,22 +12,18 @@ public struct BuildDiff: Hashable, Sendable {
 
     public var buildChanged: Bool { baseline.contentHash != current.contentHash }
 
-    public var effectiveRollsDelta: Double? { delta(\.effectiveRolls) }
-
-    public var scoreDelta: Double? { delta(\.score) }
-
     public var tierDelta: Int? {
         guard let before = baseline.numbers, let after = current.numbers else { return nil }
         return after.tier.rank - before.tier.rank
     }
 
-    public var effectiveRollsDeltaLabel: String? { effectiveRollsDelta.map(GradingFormat.signedOneDecimal) }
-
-    private func delta(_ value: KeyPath<BuildSnapshot.Numbers, Double>) -> Double? {
+    public var effectiveRollsDelta: Double? {
         guard let before = baseline.numbers, let after = current.numbers else { return nil }
-        let change = after[keyPath: value] - before[keyPath: value]
+        let change = after.effectiveRolls - before.effectiveRolls
         return change.isFinite ? change : nil
     }
+
+    public var effectiveRollsDeltaLabel: String? { effectiveRollsDelta.map(GradingFormat.signedOneDecimal) }
 }
 
 extension BuildDiff {

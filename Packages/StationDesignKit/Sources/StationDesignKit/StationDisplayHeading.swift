@@ -63,35 +63,3 @@ enum Tektur {
         return CTFontCreateWithFontDescriptor(varied, size, nil)
     }
 }
-
-private struct StationDisplayStamp: ViewModifier {
-    @ScaledMetric(relativeTo: .caption) private var size: CGFloat = 11
-    @Environment(\.stationTypography) private var typography
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: PublicRadius.displayStamp, style: .continuous)
-        let label = content
-            .font(typography.font(.lcd(size, .medium)))
-            .tracking(size * 0.10)
-            .foregroundStyle(PublicColor.white)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-        #if os(iOS)
-        if #available(iOS 26.0, *) {
-            label.glassEffect(.station, in: shape)
-        } else {
-            label.background(.thinMaterial, in: shape)
-        }
-        #else
-        label.background(.thinMaterial, in: shape)
-        #endif
-    }
-}
-
-public extension View {
-    func stationDisplayStamp() -> some View {
-        modifier(StationDisplayStamp())
-    }
-}

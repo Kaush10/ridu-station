@@ -10,17 +10,10 @@ extension KeyedDecodingContainer {
         Set(try decodeIfPresent([String].self, forKey: key)?.compactMap(T.init(rawValue:)) ?? [])
     }
 
-    func knownArray<T: RawRepresentable>(_ type: T.Type, forKey key: Key) throws -> [T] where T.RawValue == String {
-        try decodeIfPresent([String].self, forKey: key)?.compactMap(T.init(rawValue:)) ?? []
-    }
-
     /// Decodes a JSON array while dropping individual elements that fail to decode (for example, items introducing
     /// unrecognized future patch values). A structural type mismatch on the key itself still throws.
     func lossyArray<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> [T] {
-        guard contains(key) else { return [] }
-        if try decodeNil(forKey: key) { return [] }
-        var unkeyed = try nestedUnkeyedContainer(forKey: key)
-        return unkeyed.decodeLossyElements(of: T.self)
+        try lossyArrayIfPresent(type, forKey: key) ?? []
     }
 
     func lossyArrayIfPresent<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> [T]? {

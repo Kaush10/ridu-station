@@ -50,7 +50,6 @@ nonisolated public enum PublicType {
     public static let figureLarge = PublicTextStyle(22, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.3)
     public static let figureRow = PublicTextStyle(20, .bold, expanded: true, tabular: true, maxScale: 1.3)
     public static let figureCard = PublicTextStyle(18, .bold, expanded: true, tabular: true, maxScale: 1.3)
-    public static let figureMeta = PublicTextStyle(12, .bold, expanded: true, tabular: true, color: PublicColor.figureDim, maxScale: 1.3)
 
     public static let unit = PublicTextStyle(13, color: PublicColor.muted)
     public static let unitLarge = PublicTextStyle(15, color: PublicColor.muted)

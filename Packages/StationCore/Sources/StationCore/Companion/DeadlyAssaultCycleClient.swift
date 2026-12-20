@@ -53,7 +53,8 @@ extension DeadlyAssaultCycleBrief {
     }
 
     static func countdown(endingAt endsAt: Date, at now: Date, region: ServerRegion) -> String {
-        let end = CachedFormatters.shared.referenceDate(endsAt, format: "EEE HH:mm", timeZone: region.timeZone).uppercased()
+        let end = CachedFormatters.shared.date(endsAt, format: "EEE HH:mm", locale: Locale(identifier: "en_US_POSIX"),
+                                               timeZone: region.timeZone).uppercased()
         guard now < endsAt else { return "ENDED \(end)" }
         let rawMinutes = endsAt.timeIntervalSince(now) / 60
         let minutes: Int
