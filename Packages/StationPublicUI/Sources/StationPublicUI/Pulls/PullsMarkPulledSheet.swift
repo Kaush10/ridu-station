@@ -292,12 +292,10 @@ private struct PullsResultForm: View {
     @ViewBuilder
     private func outcomeControl(_ result: PullsMarkPulled.Entry) -> some View {
         if result.mark.canLose {
-            Picker("Result", selection: Binding(get: { result.outcome }, set: { outcome = $0 })) {
-                Text("Got it").tag(PullsMarkPulled.Outcome.got)
-                Text("Lost \(result.mark.resetOdds)").tag(PullsMarkPulled.Outcome.lost)
-            }
-            .pickerStyle(.segmented)
-            .sensoryFeedback(PublicHaptics.segment, trigger: outcome)
+            StationSegments(title: "Result", options: [
+                .init(value: PullsMarkPulled.Outcome.got, title: "Got it"),
+                .init(value: PullsMarkPulled.Outcome.lost, title: "Lost \(result.mark.resetOdds)"),
+            ], selection: Binding(get: { result.outcome }, set: { outcome = $0 }))
         } else {
             Text("This S-rank is guaranteed.")
                 .publicText(PullsStyle.detail.colored(PullsStyle.green))

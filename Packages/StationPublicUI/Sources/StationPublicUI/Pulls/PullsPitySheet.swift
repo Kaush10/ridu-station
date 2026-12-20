@@ -74,12 +74,10 @@ struct PullsPitySheet: View {
             .padding(16)
             .publicSurface(.well())
             Text("Next S-rank").publicText(PullsStyle.rowTitle)
-            Picker("Next S-rank", selection: $draft.guaranteed) {
-                Text(dial.odds).tag(false)
-                Text("Guaranteed").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .sensoryFeedback(PublicHaptics.segment, trigger: draft.guaranteed)
+            StationSegments(title: "Next S-rank", options: [
+                .init(value: false, title: dial.odds),
+                .init(value: true, title: "Guaranteed"),
+            ], selection: $draft.guaranteed)
             HStack {
                 Text("Source")
                 Spacer()

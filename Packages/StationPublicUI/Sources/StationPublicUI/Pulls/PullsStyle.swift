@@ -43,6 +43,31 @@ enum PullsStyle {
     static let amber = PublicColor.amber
     static let well = PublicColor.lampOff
 
+    // The plan avatar's machined bezel and its CRT screen.
+    static let bezelLight = Color(hex: 0x5C6067)
+    static let bezelDark = Color(hex: 0x2A2C30)
+    static let bezelMid = Color(hex: 0x4E5158)
+    static let bezelDeep = Color(hex: 0x222428)
+    static let bezelPale = Color(hex: 0x575B62)
+    static let collarTop = Color(hex: 0x1B1C1F)
+    static let collarBottom = Color(hex: 0x2E3035)
+    static let screenGlow = Color(hex: 0x2A2410)
+    static let screenMid = Color(hex: 0x121108)
+    static let screenEdge = Color(hex: 0x08090A)
+
+    static let dialNumeral = StationDotMatrix.Metrics(dot: 3.6, step: 4.4, gap: 6, corner: 0.5)
+    static let dialCaption = PublicTextStyle(12, tabular: true, color: PublicColor.muted, maxScale: 1.2)
+    static let cashbackHigh = Color(hex: 0xE4FF4D)
+    static let cashbackLow = Color(hex: 0x8FAE00)
+    static let barLow = Color(hex: 0x2E3136)
+    static let barMid = Color(hex: 0x4A4E55)
+    static let barHigh = Color(hex: 0x5A5F67)
+    static let refundFigure = PublicTextStyle(34, .light, expanded: true, tracking: -0.03, tabular: true,
+                                              color: cashback, maxScale: 1.2)
+    static let scopeNumeral = StationDotMatrix.Metrics(dot: 3.6, step: 4.4, gap: 5, corner: 0.5, pointCorner: 0.7)
+    static let scopeFigure = PublicTextStyle(15, .semibold, axes: .init(width: 112, weight: 650), tabular: true,
+                                             color: PublicColor.lcdInk, maxScale: 1.3)
+
     static func color(_ tone: PullsBoard.Tone) -> Color {
         switch tone {
         case .green: green

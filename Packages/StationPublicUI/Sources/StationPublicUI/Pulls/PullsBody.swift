@@ -14,10 +14,13 @@ struct PullsBody: View {
     @State private var draft: (input: PullsBoard.Simulation, odds: PullsBoard.Odds?)?
 
     var body: some View {
+        let minimumHeight: CGFloat = typeSize.publicStacks ? 720 : 600
         GeometryReader { proxy in
             let inset = min(22, max(12, (proxy.size.width - 336) / 2))
+            // At large sizes each guarantee gets its own row above the step keys.
+            let controlsHeight: CGFloat = typeSize.publicStacks ? 444 : 392
             let diameter = min(164, max(0, proxy.size.width - inset * 2 - 14) / 2,
-                               max(122, (proxy.size.height - 392) * 0.54))
+                               max(122, (proxy.size.height - controlsHeight) * 0.54))
             VStack(spacing: 0) {
                 header.padding(.horizontal, inset)
                 display
@@ -40,7 +43,7 @@ struct PullsBody: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .containerRelativeFrame(.vertical) { height, _ in max(600, height) }
+        .containerRelativeFrame(.vertical) { height, _ in max(minimumHeight, height) }
         .sensoryFeedback(trigger: board.plans.active?.id) { _, id in
             id == nil ? nil : PublicHaptics.passOpen
         }

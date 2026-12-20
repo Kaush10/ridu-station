@@ -159,6 +159,18 @@ StationDrawer(.heroPeek) {
 '''})
         self.assertEqual(allowed.returncode, 0, allowed.stderr)
 
+    def test_pulls_custom_segments_leave_menu_and_date_pickers_available(self):
+        path = PUBLIC_UI + "Pulls/PullsHistorySheet.swift"
+        result = self.run_check({path: 'Picker("Channel", selection: $channel) { }\n    .pickerStyle(.segmented)\n'})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{path}:2: stock segmented picker: use StationSegments", result.stderr)
+        allowed = self.run_check({
+            path: 'StationSegments(title: "Channel", options: options, selection: $channel)\n'
+                  'Picker("Goal", selection: $goal) { }.pickerStyle(.menu)\nDatePicker("Save until", selection: $date)\n',
+            PUBLIC_UI + "Agents/AgentsScreen.swift": 'Picker("Sort", selection: $sort) { }.pickerStyle(.segmented)\n',
+        })
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+
     def test_top_drawer_rejects_the_plan_editor_save_action(self):
         button = 'SwiftUI.Button(planID == nil ? "Start Plan" : "Save Avatar", action: save)'
         path = PUBLIC_UI + "Pulls/PullsInstrument.swift"

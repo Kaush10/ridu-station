@@ -337,12 +337,11 @@ struct PullsPlanEditor: View {
     private var avatarEditor: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Picker("Avatar", selection: $draft.mode) {
-                    Text("None").tag(Mode.empty)
-                    Text("Agent").tag(Mode.catalog)
-                    Text("Chibi").tag(Mode.chibi)
-                }
-                .pickerStyle(.segmented)
+                StationSegments(title: "Avatar", options: [
+                    .init(value: Mode.empty, title: "None"),
+                    .init(value: Mode.catalog, title: "Agent"),
+                    .init(value: Mode.chibi, title: "Chibi"),
+                ], selection: $draft.mode)
                 if creating && draft.entry != .unreleased && draft.mode == .catalog && draft.agent != nil {
                     Toggle("Use generic targets", isOn: $draft.generic).publicText(PullsStyle.rowTitle)
                 }

@@ -41,10 +41,15 @@ private struct ProbabilityInstrument: View {
                 HStack(alignment: .top, spacing: 5) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("ALL GOALS").publicText(PullsStyle.kicker, color: PublicColor.detail)
-                        Text(percent)
-                            .publicText(PublicTextStyle(40, .bold, expanded: true, tracking: -0.035,
-                                                        tabular: true, maxScale: 1.1), color: PublicColor.lcdInk)
-                            .contentTransition(.identity)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .bottom, spacing: 3) {
+                                StationDotMatrix(text: String(percent.dropLast()), metrics: PullsStyle.scopeNumeral,
+                                                 height: 40, diamondZero: true)
+                                Text("%").publicText(PublicTextStyle(24, .light, color: PublicColor.lcdInk, maxScale: 1.1))
+                            }
+                            Text(percent).publicText(PullsStyle.incomeFigure, color: PublicColor.lcdInk)
+                        }
+                        .contentTransition(.identity)
                     }
                     Spacer(minLength: 0)
                     VStack(alignment: .trailing, spacing: 2) {

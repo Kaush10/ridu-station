@@ -148,12 +148,9 @@ struct PullsGoalCatalog: View {
             .frame(minHeight: 46)
             .publicSurface(.well(radius: 23))
             if !engine && station.inputs.roster?.agents != nil {
-                Picker("Ownership", selection: $filter) {
-                    ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .sensoryFeedback(PublicHaptics.segment, trigger: filter)
-                .padding(.top, 14)
+                StationSegments(title: "Ownership", options: Filter.allCases.map { .init(value: $0, title: $0.rawValue) },
+                                selection: $filter)
+                    .padding(.top, 14)
             }
             Button { choose(nil) } label: {
                 HStack(spacing: 14) {
