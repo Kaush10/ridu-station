@@ -42,10 +42,6 @@ BUNDLED_CATALOG_JSONS = (
     Path("Packages/StationCore/Sources/StationCore/Bundled/Catalog/codex-art-sources.json"),
 )
 BUNDLED_ENKA_DIR = Path("Packages/StationCore/Sources/StationCore/Bundled/Enka")
-# Pre-existing placeholder video on base main; Release archives and Xcode target resources reject it unconditionally.
-TEMP_MEDIA_BASELINE = frozenset({
-    Path("Packages/StationPublicUI/Sources/StationPublicUI/Bundled/Welcome/FirstSignal-temp.mp4"),
-})
 OTHER_DEBUG_NAMES = (
     r"RIDU_WATCH_(?:FIXTURE|PAGE)|PublicFixture\w*|WatchFixture\w*|"
     r"Public(?:Kit|Head|Widget)Lab\w*|PublicKitSamples|Lab(?:Moment|Page|Section)|StationPerfHUD|"
@@ -269,17 +265,15 @@ def source_problems():
                     yield f"{relative}: app.paper.design URL in Release resource"
             elif path.suffix.lower() == ".png" and TICKET.search(str(path.relative_to(ROOT / folder))):
                 yield f"{relative}: bundled Inter-Knot ticket PNG (Q13)"
-            if path.is_file() and TEMP_MEDIA.search(path.name) and relative not in TEMP_MEDIA_BASELINE:
+            if path.is_file() and TEMP_MEDIA.search(path.name):
                 yield f"{relative}: leftover temp media in Release resources"
 
 
-def temp_media_problems(root, *, allow_baseline=False):
+def temp_media_problems(root):
     for path in sorted(root.rglob("*")):
         if not path.is_file():
             continue
         relative = path.relative_to(root)
-        if allow_baseline and relative in TEMP_MEDIA_BASELINE:
-            continue
         if TEMP_MEDIA.search(path.name):
             yield f"{relative}: leftover temp media"
 

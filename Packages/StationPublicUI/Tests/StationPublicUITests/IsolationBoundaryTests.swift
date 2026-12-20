@@ -17,7 +17,7 @@ struct IsolationBoundaryTests {
                          "Metal", "MetalKit", "MetalPerformanceShaders", "QuartzCore",
                          // Share cards set type at weights between SwiftUI's named ones.
                          "CoreText"],
-        allowedMedia: Set(cues + ["StationPublicUI/Bundled/Welcome/FirstSignal-temp.mp4",
+        allowedMedia: Set(cues + ["StationPublicUI/Bundled/Welcome/FirstSignal.mp4",
                                   "StationPublicUI/Bundled/Welcome/Glass.png", "StationPublicUI/Bundled/Welcome/Poster.jpg"]
             + wordmarks.map { "StationPublicUI/Bundled/Wordmarks/\($0).png" }))
     static let repository = packageRoot.deletingLastPathComponent().deletingLastPathComponent()
@@ -71,11 +71,15 @@ struct IsolationBoundaryTests {
 
     @Test func uiSourcesBundleExactlyTheWordmarksSoundCuesAndWelcome() throws {
         #expect(try Self.boundary.unlistedMedia(packageRoot: Self.packageRoot) == [])
-        #expect(try PublicBoundary(allowedImports: []).unlistedMedia(packageRoot: Self.packageRoot).sorted() == [
+        let film = "StationPublicUI/Bundled/Welcome/FirstSignal.mp4"
+        let media = try PublicBoundary(allowedImports: []).unlistedMedia(packageRoot: Self.packageRoot)
+        #if os(iOS)
+        #expect(media.contains(film) == (FirstSignalAssets.movie != nil))
+        #endif
+        #expect(media.filter { $0 != film }.sorted() == [
             "StationPublicUI/Bundled/Sounds/latch.wav", "StationPublicUI/Bundled/Sounds/pass.wav",
             "StationPublicUI/Bundled/Sounds/receipt.wav", "StationPublicUI/Bundled/Sounds/resolve.wav",
             "StationPublicUI/Bundled/Sounds/softError.wav",
-            "StationPublicUI/Bundled/Welcome/FirstSignal-temp.mp4",
             "StationPublicUI/Bundled/Welcome/Glass.png", "StationPublicUI/Bundled/Welcome/Poster.jpg",
             "StationPublicUI/Bundled/Wordmarks/agents.png", "StationPublicUI/Bundled/Wordmarks/codex.png",
             "StationPublicUI/Bundled/Wordmarks/endgame.png",

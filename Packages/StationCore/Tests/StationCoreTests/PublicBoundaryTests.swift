@@ -220,7 +220,7 @@ private enum RepositoryBoundary {
         let png = images.contains(path) && data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10])
         let wave = sounds.contains(path) && data.starts(with: "RIFF".utf8) && data.dropFirst(8).starts(with: "WAVEfmt ".utf8)
         let poster = path == welcome + "Poster.jpg" && data.starts(with: [0xff, 0xd8, 0xff])
-        let film = path == welcome + "FirstSignal-temp.mp4" && data.dropFirst(4).starts(with: "ftypisom".utf8)
+        let film = path == welcome + "FirstSignal.mp4" && data.dropFirst(4).starts(with: "ftypisom".utf8)
         if png || wave || poster || film {
             text = String(decoding: data, as: UTF8.self)
         } else if let source = String(data: data, encoding: .utf8), !source.contains("\0") {

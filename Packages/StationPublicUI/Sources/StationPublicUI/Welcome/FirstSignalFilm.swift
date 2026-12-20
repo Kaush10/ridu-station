@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 
 enum FirstSignalAssets {
-    static let movie = Bundle.module.url(forResource: "FirstSignal-temp", withExtension: "mp4", subdirectory: "Bundled/Welcome")
+    nonisolated static let movie = Bundle.module.url(forResource: "FirstSignal", withExtension: "mp4", subdirectory: "Bundled/Welcome")
     static let poster = image("Poster.jpg")
     static let glass = image("Glass.png")
 

@@ -148,7 +148,7 @@ plutil -lint \
   Extensions/RiduStationWatchWidgets/PrivacyInfo.xcprivacy
 ```
 
-> **Pre-submission archive blocker note:** Ensure any placeholder media named `*-temp.*` (specifically `Packages/StationPublicUI/Sources/StationPublicUI/Bundled/Welcome/FirstSignal-temp.mp4` on base `main`) is replaced with its final production asset name before cutting the Release `.xcarchive`. `scripts/check-release-hygiene.py --archive` rejects `*-temp.*` files unconditionally.
+The welcome screen uses its poster when no film is bundled. For a video build, place the approved silent `FirstSignal.mp4` and matching `Poster.jpg` in `Packages/StationPublicUI/Sources/StationPublicUI/Bundled/Welcome/`. Check playback and the Reduce Motion poster before submission. The source and bundle checks reject temporary media.
 
 ---
 

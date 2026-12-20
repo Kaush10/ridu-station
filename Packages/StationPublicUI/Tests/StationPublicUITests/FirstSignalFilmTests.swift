@@ -6,7 +6,14 @@ import UIKit
 
 @MainActor
 struct FirstSignalFilmTests {
-    @Test func theFilmHasNoAudioAndMatchesItsPosterAndGlass() async throws {
+    @Test func thePosterFitsTheGlassWithOrWithoutPlayback() throws {
+        let poster = try #require(FirstSignalAssets.poster)
+        let glass = try #require(FirstSignalAssets.glass)
+        #expect(poster.size.width * glass.size.height == poster.size.height * glass.size.width)
+    }
+
+    @Test(.enabled(if: FirstSignalAssets.movie != nil))
+    func theFilmHasNoAudioAndMatchesItsPosterAndGlass() async throws {
         let url = try #require(FirstSignalAssets.movie)
         let film = AVURLAsset(url: url)
         let videos = try await film.loadTracks(withMediaType: .video)
@@ -21,7 +28,8 @@ struct FirstSignalFilmTests {
         #expect(size.width * glass.size.height == size.height * glass.size.width)
     }
 
-    @Test func theTemporaryFilmShowsContentThroughoutTheCheckInShot() async throws {
+    @Test(.enabled(if: FirstSignalAssets.movie != nil))
+    func theFilmShowsContentThroughoutThePreview() async throws {
         let url = try #require(FirstSignalAssets.movie)
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.maximumSize = CGSize(width: 160, height: 240)
