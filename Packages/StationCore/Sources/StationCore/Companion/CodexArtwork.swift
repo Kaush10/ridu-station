@@ -408,18 +408,6 @@ public struct CodexArtwork: Sendable {
         discFaceURLs(for: set, detail: detail, tables: tables, manifest: manifestOverlay).first
     }
 
-    public static func agentPortrait(for agent: CatalogAgent) -> URL? {
-        agentPortraitURLs(for: agent, manifest: manifestOverlay).first
-    }
-
-    public static func agentCircleIcon(for agent: CatalogAgent) -> URL? {
-        agentCircleIconURLs(for: agent, manifest: manifestOverlay).first
-    }
-
-    public static func wEngineIcon(for engine: CatalogWEngine) -> URL? {
-        wEngineIconURLs(for: engine, manifest: manifestOverlay).first
-    }
-
     public static func bossPortrait(named name: String, fallback: URL? = nil) -> URL? {
         bossPortraitURLs(named: name, fallback: fallback, manifest: manifestOverlay).first
     }
@@ -451,15 +439,27 @@ public struct CodexArtwork: Sendable {
     }
 
     public func agentPortraitURLs(for agent: CatalogAgent) -> [URL] {
-        Self.agentPortraitURLs(for: agent, manifest: activeManifest)
+        let manifest = activeManifest
+        let keys = [String(agent.id.rawValue), agent.name, agent.fullName]
+        var urls = manifest?.urls(in: manifest?.agents ?? [:], keys: keys) ?? []
+        urls.append(agent.portrait)
+        return Self.deduplicatedHTTPS(urls)
     }
 
     public func agentCircleIconURLs(for agent: CatalogAgent) -> [URL] {
-        Self.agentCircleIconURLs(for: agent, manifest: activeManifest)
+        let agents = activeManifest?.agents
+        let keys = [String(agent.id.rawValue), agent.name, agent.fullName]
+        var urls = keys.compactMap { agents?[$0]?.circleIcon }
+        urls.append(agent.circleIcon)
+        return Self.deduplicatedHTTPS(urls)
     }
 
     public func wEngineIconURLs(for engine: CatalogWEngine) -> [URL] {
-        Self.wEngineIconURLs(for: engine, manifest: activeManifest)
+        let manifest = activeManifest
+        let keys = [String(engine.id), engine.name]
+        var urls = manifest?.urls(in: manifest?.wEngines ?? [:], keys: keys) ?? []
+        urls.append(engine.icon)
+        return Self.deduplicatedHTTPS(urls)
     }
 
     public func discFaceURLs(for set: DiscSet, detail: DriveDiscCodexEntry? = nil,
@@ -619,34 +619,6 @@ public struct CodexArtwork: Sendable {
     private static func materialIconURLs(named name: String, manifest: ArtManifest?) -> [URL] {
         var urls = manifest?.urls(in: manifest?.materials ?? [:], keys: [name]) ?? []
         if let bundled = sources?.materials[name] { urls.append(bundled) }
-        return deduplicatedHTTPS(urls)
-    }
-
-    private static func agentPortraitURLs(for agent: CatalogAgent, manifest: ArtManifest?) -> [URL] {
-        let keys = [String(agent.id.rawValue), agent.name, agent.fullName]
-        var urls = manifest?.urls(in: manifest?.agents ?? [:], keys: keys) ?? []
-        urls.append(agent.portrait)
-        return deduplicatedHTTPS(urls)
-    }
-
-    private static func agentCircleIconURLs(for agent: CatalogAgent, manifest: ArtManifest?) -> [URL] {
-        let keys = [String(agent.id.rawValue), agent.name, agent.fullName]
-        var urls: [URL] = []
-        if let agents = manifest?.agents {
-            for key in keys {
-                if let icon = agents[key]?.circleIcon {
-                    urls.append(icon)
-                }
-            }
-        }
-        urls.append(agent.circleIcon)
-        return deduplicatedHTTPS(urls)
-    }
-
-    private static func wEngineIconURLs(for engine: CatalogWEngine, manifest: ArtManifest?) -> [URL] {
-        let keys = [String(engine.id), engine.name]
-        var urls = manifest?.urls(in: manifest?.wEngines ?? [:], keys: keys) ?? []
-        urls.append(engine.icon)
         return deduplicatedHTTPS(urls)
     }
 

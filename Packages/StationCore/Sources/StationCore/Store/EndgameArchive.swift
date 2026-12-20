@@ -226,10 +226,6 @@ public struct EndgameArchive: Hashable, Codable, Sendable {
         afterglow[uid]?[cycleID]
     }
 
-    public mutating func seedAssaultAfterglow(_ record: EndgameAfterglowRecord, for uid: GameUID) {
-        afterglow[uid, default: [:]][record.cycleID] = record
-    }
-
     public mutating func acknowledgeAssaultBeat(boss: String, stars: Int, score: Int, isNewBest: Bool,
                                                 deltaScore: Int = 0, cycleID: Int, for uid: GameUID) {
         let key = EndgameAfterglowRecord.bossKey(boss)

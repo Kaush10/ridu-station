@@ -83,10 +83,6 @@ public struct PullGoalBreakdown: Hashable, Sendable, Identifiable {
     private let rawCDF: [Double]
     private let cashbackCDF: [Double]
 
-    public var rawQuantiles: PullQuantiles {
-        PullQuantiles(fifty: rawMilestones.p50, eighty: rawMilestones.p80, ninetyFive: rawMilestones.p95)
-    }
-
     public var cashbackQuantiles: PullQuantiles {
         PullQuantiles(fifty: cashbackMilestones.p50, eighty: cashbackMilestones.p80, ninetyFive: cashbackMilestones.p95)
     }

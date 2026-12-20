@@ -208,11 +208,6 @@ extension BuildGrade {
             return (nextFloor - discScore) * calibratedCeiling
         }
 
-        public var kitAttainment: Double? {
-            guard !kitTargets.isEmpty else { return nil }
-            return kitTargets.map(\.progress).reduce(0, +) / Double(kitTargets.count)
-        }
-
         public var allKitTargetsMet: Bool {
             !kitTargets.isEmpty && kitTargets.allSatisfy(\.isMet)
         }

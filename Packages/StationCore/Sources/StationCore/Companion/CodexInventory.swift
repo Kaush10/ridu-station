@@ -53,21 +53,3 @@ public struct CodexInventory: Sendable {
         }
     }
 }
-
-extension CatalogBangboo {
-    public func ownedPartners(in roster: AgentRoster, catalog: PublicCatalog) -> (faction: Int?, attribute: Int?) {
-        let agents = roster.ownedIDs.compactMap(catalog.agent)
-        return (faction.map { faction in agents.count { $0.faction == faction } },
-                attribute.map { attribute in agents.count { $0.attribute == attribute } })
-    }
-}
-
-extension PublicCatalog {
-    public func fourPieceWearers(in domain: DiscSet.CleanupDomain, roster: AgentRoster) -> Int {
-        let sets = Set(discSets(in: domain).map(\.id))
-        return roster.preferredBuilds.count { build in
-            let pieces = Dictionary(grouping: build.discs, by: \.setID)
-            return sets.contains { (pieces[$0]?.count ?? 0) >= 4 }
-        }
-    }
-}

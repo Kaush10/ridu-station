@@ -429,7 +429,7 @@ actor InterKnotTicketCutoutCache {
                 recordNegative(stem)
                 return nil
             }
-            clearNegative(stem)
+            negativeFailures.removeValue(forKey: stem)
             if maxDiskBytes > 0,
                CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: now()) {
                 pruneDiskIfNeeded(keeping: url)
@@ -487,10 +487,6 @@ actor InterKnotTicketCutoutCache {
     private func recordNegative(_ stem: String) {
         guard negativeCacheTTL > 0 else { return }
         negativeFailures[stem] = now()
-    }
-
-    private func clearNegative(_ stem: String) {
-        negativeFailures.removeValue(forKey: stem)
     }
 
     private func pruneDiskIfNeeded(keeping protectedURL: URL) {

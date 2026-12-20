@@ -54,10 +54,6 @@ public final class CachedFormatters: Sendable {
         }
     }
 
-    func referenceDate(_ date: Date, format: String, timeZone: TimeZone) -> String {
-        self.date(date, format: format, locale: Locale(identifier: "en_US_POSIX"), timeZone: timeZone)
-    }
-
     public func number(_ number: NSNumber, style: NumberFormatter.Style, locale: Locale = .current) -> String? {
         let key = NumberKey(style: style, locale: locale)
         return storage.withLock { cache in
