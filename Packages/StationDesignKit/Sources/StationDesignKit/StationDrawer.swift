@@ -18,32 +18,45 @@ nonisolated public enum StationDrawerKind: Hashable, Sendable {
 
     public func detents(accessibility: Bool, measured: CGFloat? = nil, bottomSafeArea: CGFloat = 0,
                         screenHeight: CGFloat? = nil) -> Set<PresentationDetent> {
-        if accessibility { return [.large] }
-        switch self {
-        case .heroPeek, .overhang:
-            if let height = normalizedHeight(measured, bottomSafeArea: bottomSafeArea, screenHeight: screenHeight) {
-                return [.height(height), .large]
-            }
-            return [.medium, .large]
-        case .fitted:
-            if let height = normalizedHeight(measured, bottomSafeArea: bottomSafeArea) {
-                return [.height(height)]
-            }
-            return [.medium]
-        case .workspace:
-            return [.large]
-        }
+        presentation(accessibility: accessibility, measured: measured, bottomSafeArea: bottomSafeArea,
+                     screenHeight: screenHeight).stops
     }
 
     public func preferredDetent(accessibility: Bool, measured: CGFloat? = nil, prefersFull: Bool = false,
                                 bottomSafeArea: CGFloat = 0, screenHeight: CGFloat? = nil) -> PresentationDetent {
-        if accessibility || self == .workspace || prefersFull {
-            return .large
+        presentation(accessibility: accessibility, measured: measured, bottomSafeArea: bottomSafeArea,
+                     screenHeight: screenHeight).selection(prefersFull: prefersFull)
+    }
+
+    nonisolated struct Presentation {
+        let stops: Set<PresentationDetent>
+        let primary: PresentationDetent
+
+        func selection(prefersFull: Bool) -> PresentationDetent {
+            prefersFull && stops.contains(.large) ? .large : primary
         }
-        if let height = normalizedHeight(measured, bottomSafeArea: bottomSafeArea, screenHeight: screenHeight) {
-            return .height(height)
+
+        func selectionBinding(_ selectedLarge: Binding<Bool>) -> Binding<PresentationDetent> {
+            Binding(get: { selection(prefersFull: selectedLarge.wrappedValue) }, set: { stop, transaction in
+                // Only a two-stop hero drawer can change the user's full-height choice.
+                guard primary != .large, stops.contains(.large), stops.contains(stop) else { return }
+                selectedLarge.transaction(transaction).wrappedValue = stop == .large
+            })
         }
-        return .medium
+    }
+
+    func presentation(accessibility: Bool, measured: CGFloat? = nil, bottomSafeArea: CGFloat = 0,
+                      screenHeight: CGFloat? = nil, previousFit: PresentationDetent? = nil) -> Presentation {
+        if accessibility || self == .workspace { return Presentation(stops: [.large], primary: .large) }
+        let height = normalizedHeight(measured, bottomSafeArea: bottomSafeArea, screenHeight: screenHeight)
+        let compact = height.map { PresentationDetent.height($0) } ?? .medium
+        var stops: Set<PresentationDetent> = [compact]
+        if self != .fitted {
+            stops.insert(.large)
+        } else if let previousFit, previousFit != .large {
+            stops.insert(previousFit)
+        }
+        return Presentation(stops: stops, primary: compact)
     }
 
     /// Solid on the large stop, at accessibility sizes and in a workspace; glass at the half and between stops.
@@ -70,12 +83,18 @@ nonisolated public enum StationDrawerKind: Hashable, Sendable {
         case .heroPeek, .overhang:
             let fitted = max(Self.minimumHeroPeekHeight, (measured + Self.heroPeekBottomPadding - safeArea).rounded(.up))
             guard let screenHeight, screenHeight.isFinite, screenHeight > 0 else { return fitted }
-            return min(fitted, (Self.heroPeekScreenCap * screenHeight).rounded() - safeArea)
+            let cap = (Self.heroPeekScreenCap * screenHeight).rounded() - safeArea
+            return cap > 0 ? min(fitted, cap) : nil
         case .fitted:
             return max(Self.minimumFittedHeight, (measured - safeArea).rounded(.up))
         case .workspace:
             return nil
         }
+    }
+
+    static func roundedMeasurement(_ value: CGFloat) -> Int? {
+        guard value.isFinite else { return nil }
+        return Int(exactly: value.rounded(.up))
     }
 }
 
@@ -136,10 +155,10 @@ private struct StationHeroMarker: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: Int.self) { proxy in
-                Int(proxy.frame(in: .named(StationDrawerSpace.content)).maxY.rounded(.up))
+            .onGeometryChange(for: Int?.self) { proxy in
+                StationDrawerKind.roundedMeasurement(proxy.frame(in: .named(StationDrawerSpace.content)).maxY)
             } action: { bottom in
-                guard bottom > 0 else { return }
+                guard let bottom, bottom > 0 else { return }
                 reporter?.report(CGFloat(bottom))
             }
             .padding(.bottom, (heroSurface ?? sheetSurface) == .glass ? StationDrawerKind.heroPeekBottomPadding : 0)
@@ -159,7 +178,8 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     private let footerStyle: StationDrawerFooterStyle
     private let footer: Footer
 
-    @State private var detent: PresentationDetent
+    // Keep the user's choice as the measured stop moves or accessibility temporarily forces .large.
+    @State private var selectedLarge: Bool
     @State private var measuredHeight: CGFloat?
     @State private var previousFit: PresentationDetent?
     @State private var viewport: CGFloat = 0
@@ -194,7 +214,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         let height = kind == .heroPeek || kind == .overhang ? heroHeight : nil
         self._measuredHeight = State(initialValue: height)
         let detent = kind.preferredDetent(accessibility: false, measured: height, prefersFull: prefersFull)
-        self._detent = State(initialValue: detent)
+        self._selectedLarge = State(initialValue: prefersFull)
         self._track = State(initialValue: StationOverhang(presenting: detent == .large ? .large : .half))
     }
 
@@ -218,11 +238,9 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         reduceTransparency ? .solid : kind.surface(onLarge: tracksFrame && track.onLarge, accessibility: accessibility)
     }
 
-    private var regularDetents: Set<PresentationDetent> {
-        var stops = kind.detents(accessibility: accessibility, measured: effectiveMeasured, bottomSafeArea: bottomSafeArea,
-                                 screenHeight: screenHeight)
-        if let previousFit, !accessibility { stops.insert(previousFit) }
-        return stops
+    private var presentation: StationDrawerKind.Presentation {
+        kind.presentation(accessibility: accessibility, measured: effectiveMeasured, bottomSafeArea: bottomSafeArea,
+                          screenHeight: screenHeight, previousFit: previousFit)
     }
 
     private var tracksFrame: Bool { kind == .heroPeek || kind == .overhang }
@@ -239,14 +257,13 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         }
     }
 
-    private var backgroundInteraction: PresentationBackgroundInteraction {
-        guard kind == .overhang, !accessibility,
-              let half = regularDetents.first(where: { $0 != .large }) else { return .automatic }
-        return .enabled(upThrough: half)
-    }
-
     public var body: some View {
         let _ = (heroReporter.onReport = reportHeroBottom)
+        let sheet = presentation
+        let regularDetents = sheet.stops
+        let detent = sheet.selection(prefersFull: selectedLarge)
+        let backgroundInteraction: PresentationBackgroundInteraction = kind == .overhang && !accessibility
+            ? .enabled(upThrough: sheet.primary) : .automatic
         drawerContent
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom.rounded() } action: { inset in
                 // A fitted detent already sits above the keyboard. Subtract only the window inset.
@@ -267,7 +284,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             .environment(\.stationDock, kind == .overhang ? track.dock : 1)
             .environment(\.stationDrawerLandedLarge, landedLarge)
             .preferredColorScheme(.dark)
-            .presentationDetents(regularDetents, selection: $detent)
+            .presentationDetents(regularDetents, selection: sheet.selectionBinding($selectedLarge))
             .presentationDragIndicator(.visible)
             .presentationBackgroundInteraction(backgroundInteraction)
             .onAppear {
@@ -275,21 +292,12 @@ public struct StationDrawer<Content: View, Footer: View>: View {
                 screenHeight = window?.height
                 var next = track
                 next.largeEstimate = window?.largeHeight
+                if tracksFrame && accessibility { next.select(.large) }
                 publish(next)
-                syncDetentAfterMeasurement()
-                if accessibility || prefersFull {
-                    detent = .large
-                }
+                if prefersFull { selectedLarge = true }
             }
             .onChange(of: prefersFull) { _, full in
-                if full {
-                    detent = .large
-                }
-            }
-            .onChange(of: accessibility) { _, isAccessibility in
-                if isAccessibility {
-                    detent = .large
-                }
+                selectedLarge = full
             }
             .onChange(of: detent) { _, selected in
                 guard tracksFrame else { return }
@@ -327,10 +335,10 @@ public struct StationDrawer<Content: View, Footer: View>: View {
                     .frame(maxWidth: .infinity, minHeight: fillHeight, idealHeight: fillHeight,
                            alignment: .topLeading)
                     .coordinateSpace(name: StationDrawerSpace.content)
-                    .onGeometryChange(for: Int.self) { proxy in
-                        Int(proxy.size.height.rounded(.up))
+                    .onGeometryChange(for: Int?.self) { proxy in
+                        StationDrawerKind.roundedMeasurement(proxy.size.height)
                     } action: { height in
-                        guard kind == .fitted, height > 0 else { return }
+                        guard kind == .fitted, let height, height > 0 else { return }
                         applyMeasurement(CGFloat(height))
                     }
                 }
@@ -361,14 +369,12 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             bodyView
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     footer
-                        .onGeometryChange(for: Int.self) { proxy in
-                            Int(proxy.size.height.rounded(.up))
+                        .onGeometryChange(for: Int?.self) { proxy in
+                            StationDrawerKind.roundedMeasurement(proxy.size.height)
                         } action: { height in
+                            guard let height else { return }
                             let value = CGFloat(max(0, height))
-                            if value != footerHeight {
-                                footerHeight = value
-                                syncDetentAfterMeasurement()
-                            }
+                            if value != footerHeight { footerHeight = value }
                         }
                 }
         }
@@ -403,6 +409,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private func applyMeasurement(_ raw: CGFloat) {
+        let detent = presentation.selection(prefersFull: selectedLarge)
         guard kind.acceptsMeasurement(at: detent, accessibility: accessibility) else { return }
         guard abs((measuredHeight ?? 0) - raw) >= 1 else { return }
         // The system can animate between two heights only while both are valid stops.
@@ -411,28 +418,17 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             previousFit = from
             withAnimation(PublicMotion.reveal, completionCriteria: .removed) {
                 measuredHeight = raw
-                syncDetentAfterMeasurement()
             } completion: {
                 if previousFit == from { previousFit = nil }
             }
         } else {
             measuredHeight = raw
-            syncDetentAfterMeasurement()
         }
     }
 
     private func applyBottomSafeArea(_ inset: CGFloat) {
         guard abs(bottomSafeArea - inset) >= 1 else { return }
         bottomSafeArea = inset
-        syncDetentAfterMeasurement()
-    }
-
-    private func syncDetentAfterMeasurement() {
-        guard kind.acceptsMeasurement(at: detent, accessibility: accessibility), !prefersFull else { return }
-        if let height = kind.normalizedHeight(effectiveMeasured, bottomSafeArea: bottomSafeArea,
-                                              screenHeight: screenHeight) {
-            detent = .height(height)
-        }
     }
 }
 
