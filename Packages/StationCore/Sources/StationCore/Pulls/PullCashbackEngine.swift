@@ -108,6 +108,7 @@ public struct ChannelCashbackModel: Hashable, Codable, Sendable {
 
 public enum ResidualSignalPayout {
     public static let perTape = PullWallet.residualSignalPerPull
+    static let aRankNonM6 = 8
     public static let sRankFirstAgent = 0
     public static let sRankNonM6 = 40
 }
