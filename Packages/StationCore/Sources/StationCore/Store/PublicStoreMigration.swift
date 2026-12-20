@@ -107,10 +107,14 @@ enum PublicStoreMigration {
         target.appendingPathExtension("migration.tmp")
     }
 
-    private static func publish(_ data: Data, to target: URL,
-                                excludeFromBackup: Bool = false) throws(StoreFileError) {
+    static func publish(_ data: Data, to target: URL, excludeFromBackup: Bool = false) throws(StoreFileError) {
         let staging = stagingFile(for: target)
         try StoreFiles.write(data, to: staging, excludeFromBackup: excludeFromBackup)
-        try StoreFiles.rename(staging, to: target)
+        do throws(StoreFileError) {
+            try StoreFiles.rename(staging, to: target)
+        } catch {
+            try? StoreFiles.remove(staging)
+            throw error
+        }
     }
 }

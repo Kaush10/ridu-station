@@ -38,8 +38,19 @@ public struct InterKnotMembershipHistory: Codable, Hashable, Sendable {
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             firstReadAt = try c.decode(Date.self, forKey: .firstReadAt)
-            claims = try c.decodeIfPresent([GameDay: Claim].self, forKey: .claims) ?? [:]
-            expiryReads = try c.decodeIfPresent([GameDay: Date].self, forKey: .expiryReads) ?? [:]
+            guard firstReadAt.timeIntervalSinceReferenceDate.isFinite else {
+                throw DecodingError.dataCorruptedError(forKey: .firstReadAt, in: c, debugDescription: "Invalid first read")
+            }
+            // Decode raw keys so one unsupported day doesn't discard the rest of the account.
+            for (key, claim) in try c.decodeIfPresent([String: Claim].self, forKey: .claims) ?? [:] {
+                guard let day = GameDay(key), GameClock.supportedDays.contains(day) else { continue }
+                claims[day] = claims[day].map { Claim.strongest($0, claim) } ?? claim
+            }
+            for (key, date) in try c.decodeIfPresent([String: Date].self, forKey: .expiryReads) ?? [:] {
+                guard let day = GameDay(key), GameClock.supportedDays.contains(day),
+                      date.timeIntervalSinceReferenceDate.isFinite else { continue }
+                expiryReads[day] = min(expiryReads[day] ?? date, date)
+            }
         }
 
         mutating func record(_ snapshot: TodaySnapshot, clock: GameClock) {
@@ -75,12 +86,14 @@ public struct InterKnotMembershipHistory: Codable, Hashable, Sendable {
         }
         var furthestExpiry: GameDay?
         var result: [Renewal] = []
-        for (expiry, readAt) in reads {
+        let bounds = GameClock.supportedDays
+        for (day, readAt) in reads {
+            let expiry = min(max(day, bounds.lowerBound), bounds.upperBound)
             let observedOn = clock.day(containing: readAt)
             if let furthestExpiry, expiry <= furthestExpiry { continue }
             let baseline = max(furthestExpiry ?? observedOn, observedOn)
-            let addedDays = expiry.index - baseline.index
-            if (furthestExpiry != nil || readAt > account.firstReadAt), addedDays >= Self.minimumRenewalJumpDays {
+            let (addedDays, overflow) = expiry.index.subtractingReportingOverflow(baseline.index)
+            if !overflow, addedDays >= Self.minimumRenewalJumpDays, furthestExpiry != nil || readAt > account.firstReadAt {
                 result.append(Renewal(observedOn: observedOn, lastClaimDay: expiry.adding(days: -1),
                                       addedDays: addedDays))
             }

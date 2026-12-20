@@ -26,21 +26,9 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
         }
     }
 
-    struct Track: Hashable, Sendable {
-        private(set) var snapshots: [BuildSnapshot]
+    private struct Track: Hashable, Codable, Sendable {
+        private(set) var snapshots: [BuildSnapshot] = []
         private(set) var pin: Pin?
-
-        init() {
-            snapshots = []
-            pin = nil
-        }
-
-        init?(snapshots: [BuildSnapshot], pin: Pin?) {
-            let ordered = Self.ordered(snapshots)
-            guard pin.map({ pin in ordered.contains(where: pin.matches) }) ?? true else { return nil }
-            self.snapshots = ordered
-            self.pin = pin
-        }
 
         var latest: BuildSnapshot? { snapshots.last }
 
@@ -50,9 +38,14 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
         }
 
         mutating func record(_ snapshot: BuildSnapshot) -> Bool {
-            guard latest?.contentHash != snapshot.contentHash else { return false }
+            if let latest, latest.takenAt < snapshot.takenAt {
+                guard latest.contentHash != snapshot.contentHash else { return false }
+                snapshots.append(snapshot)
+                return true
+            }
             let before = snapshots
-            snapshots = Self.ordered(snapshots + [snapshot])
+            snapshots.append(snapshot)
+            normalize(for: snapshot.agentID)
             return snapshots != before
         }
 
@@ -66,18 +59,28 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
             pin = nil
         }
 
-        func merging(_ other: Track) -> Track {
+        func merging(_ other: Track, for agent: AgentID) -> Track {
             var merged = self
-            merged.snapshots = Self.ordered(snapshots + other.snapshots)
+            merged.snapshots += other.snapshots
             merged.pin = pin ?? other.pin
+            merged.normalize(for: agent)
             return merged
         }
 
-        private static func ordered(_ snapshots: [BuildSnapshot]) -> [BuildSnapshot] {
-            var seen: Set<Pin> = []
-            return snapshots
-                .filter { seen.insert(Pin($0)).inserted }
-                .sorted { ($0.takenAt, $0.contentHash) < ($1.takenAt, $1.contentHash) }
+        mutating func normalize(for agent: AgentID) {
+            snapshots.removeAll { $0.agentID != agent || ($0.build?.agentID ?? agent) != agent }
+            if let pin, !snapshots.contains(where: pin.matches) { self.pin = nil }
+            snapshots.sort { ($0.takenAt, $0.contentHash) < ($1.takenAt, $1.contentHash) }
+            // Collapse consecutive reads only. A switch back to a former build is a real change.
+            var changes: [BuildSnapshot] = []
+            for snapshot in snapshots {
+                if let last = changes.last, last.contentHash == snapshot.contentHash {
+                    guard last.takenAt != snapshot.takenAt, pin?.matches(snapshot) == true else { continue }
+                    changes.removeLast()
+                }
+                changes.append(snapshot)
+            }
+            snapshots = changes
         }
     }
 
@@ -85,6 +88,25 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
 
     public init() {
         tracks = [:]
+    }
+
+    private enum CodingKeys: String, CodingKey { case tracks }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let decoded = try c.decode([GameUID: [AgentID: Track]].self, forKey: .tracks)
+        tracks = try decoded.compactMapValues { agents in
+            var valid: [AgentID: Track] = [:]
+            for (agent, stored) in agents {
+                var track = stored
+                if let pin = track.pin, !track.snapshots.contains(where: pin.matches) {
+                    throw DecodingError.dataCorruptedError(forKey: .tracks, in: c, debugDescription: "Pin without snapshot")
+                }
+                track.normalize(for: agent)
+                if !track.snapshots.isEmpty { valid[agent] = track }
+            }
+            return valid.isEmpty ? nil : valid
+        }
     }
 
     @discardableResult
@@ -124,26 +146,11 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
     func merging(_ other: BuildSnapshotHistory) -> BuildSnapshotHistory {
         var merged = self
         for (uid, agents) in other.tracks {
-            merged.tracks[uid, default: [:]].merge(agents) { $0.merging($1) }
+            for (agent, track) in agents {
+                let local = merged.tracks[uid]?[agent] ?? Track()
+                merged.tracks[uid, default: [:]][agent] = local.merging(track, for: agent)
+            }
         }
         return merged
-    }
-}
-
-extension BuildSnapshotHistory.Track: Codable {
-    private enum CodingKeys: String, CodingKey { case snapshots, pin }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        guard let track = Self(snapshots: try c.decode([BuildSnapshot].self, forKey: .snapshots),
-                               pin: try c.decodeIfPresent(BuildSnapshotHistory.Pin.self, forKey: .pin))
-        else { throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Pin without snapshot")) }
-        self = track
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(snapshots, forKey: .snapshots)
-        try c.encodeIfPresent(pin, forKey: .pin)
     }
 }

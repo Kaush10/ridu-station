@@ -74,6 +74,10 @@ public actor StationPublicStore {
         self.widget = widget
     }
 
+    deinit {
+        for subscriber in changeSubscribers.values { subscriber.finish() }
+    }
+
     public static let appGroupInfoKey = "StationPublicAppGroup"
 
     public static func appGroupIdentifier(in bundle: Bundle) -> String? {
@@ -109,7 +113,7 @@ public actor StationPublicStore {
         }
     }
 
-    /// Yields after each commit that changes the archive. Each call is its own subscription.
+    /// Yields when a commit or reload changes the archive. Each call is its own subscription.
     public func changes() -> AsyncStream<Void> {
         let (stream, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         let id = UUID()
@@ -122,6 +126,10 @@ public actor StationPublicStore {
 
     private func unsubscribe(_ id: UUID) {
         changeSubscribers[id] = nil
+    }
+
+    private func notifyChangeSubscribers() {
+        for subscriber in changeSubscribers.values { subscriber.yield() }
     }
 
     @discardableResult
@@ -222,7 +230,7 @@ public actor StationPublicStore {
         let facts = widget?.facts(for: next.profiles.selectedUID, linkChanged: linkChanged) ?? .none
         archive = next
         archiveData = data
-        for subscriber in changeSubscribers.values { subscriber.yield() }
+        notifyChangeSubscribers()
         do {
             try refreshWidget(facts: facts)
         } catch {
@@ -255,8 +263,10 @@ public actor StationPublicStore {
         guard let data, data != saved else { return }
         guard var current = try StoreFiles.decodeArchive(data) else { throw .unreadableArchive(url) }
         current.absorbGuestScratchpad()
-        archive = current
         archiveData = data
+        guard current != archive else { return }
+        archive = current
+        notifyChangeSubscribers()
     }
 
     private func refreshWidget(facts: PublicWidgetFacts) throws(StationPublicStoreError) {
@@ -311,9 +321,14 @@ public actor StationPublicStore {
         let inode: ino_t
     }
 
+    private struct FolderLock {
+        let lock = NSLock()
+        var users = 0
+    }
+
     /// One lock per folder, shared by every handle in this process. Only the app opens the store. A file lock in the
     /// App Group container would get the app killed if iOS suspended it while holding one (0xdead10cc).
-    private static let folderLocks = Mutex<[FolderID: NSLock]>([:])
+    private static let folderLocks = Mutex<[FolderID: FolderLock]>([:])
 
     private static func withArchiveLock<T>(in folder: URL, _ work: () throws(StationPublicStoreError) -> T)
         throws(StationPublicStoreError) -> T {
@@ -321,13 +336,20 @@ public actor StationPublicStore {
         guard stat(folder.path, &info) == 0 else { throw .fileSystem(StoreFileError(posix: errno, at: folder)) }
         let id = FolderID(device: info.st_dev, inode: info.st_ino)
         let lock = folderLocks.withLock { locks in
-            if let lock = locks[id] { return lock }
-            let lock = NSLock()
-            locks[id] = lock
-            return lock
+            // Count waiters before they block so nobody can replace a lock they still need.
+            var entry = locks[id] ?? FolderLock()
+            entry.users += 1
+            locks[id] = entry
+            return entry.lock
         }
         lock.lock()
-        defer { lock.unlock() }
+        defer {
+            lock.unlock()
+            folderLocks.withLock { locks in
+                locks[id]?.users -= 1
+                if locks[id]?.users == 0 { locks[id] = nil }
+            }
+        }
         return try work()
     }
 
