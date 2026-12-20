@@ -196,7 +196,14 @@ struct PublicImageCacheTests {
         #expect(cache.cachedImage(for: b, maxPixelSize: 128) != nil)
         #expect(cache.cachedImage(for: c, maxPixelSize: 128) != nil)
 
+        // A synchronous first-frame read also keeps that image recent for async loads.
+        #expect(cache.cachedImage(for: b, maxPixelSize: 128) != nil)
+        _ = try #require(await cache.image(for: a, maxPixelSize: 128))
+        #expect(cache.cachedImage(for: b, maxPixelSize: 128) != nil)
+        #expect(cache.cachedImage(for: c, maxPixelSize: 128) == nil)
+
         await cache.clearMemory()
+        #expect(cache.cachedImage(for: a, maxPixelSize: 128) == nil)
         #expect(cache.cachedImage(for: b, maxPixelSize: 128) == nil)
         #expect(cache.cachedImage(for: c, maxPixelSize: 128) == nil)
     }
@@ -463,7 +470,7 @@ struct PublicImageCacheTests {
         )
         let center = NotificationCenter()
         let warningName = Notification.Name("PublicImageCacheTests.MemoryWarning")
-        await cache.installMemoryWarningObserver(center: center, name: warningName)
+        cache.installMemoryWarningObserver(center: center, name: warningName)
 
         let first = URL(string: "https://images.example.invalid/mem-first.png")!
         let second = URL(string: "https://images.example.invalid/mem-second.png")!
@@ -479,8 +486,6 @@ struct PublicImageCacheTests {
         center.post(name: warningName, object: nil)
         #expect(cache.cachedImage(for: second, maxPixelSize: 128) == nil)
 
-        // Allow the async actor clear to settle and confirm the actor dictionary was also evicted.
-        try await Task.sleep(for: .milliseconds(30))
         for file in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
             try FileManager.default.removeItem(at: file)
         }
@@ -750,8 +755,8 @@ struct PublicImageCacheTests {
         let secondCenter = NotificationCenter()
         let warningName = Notification.Name("PublicImageCacheTests.ReplacedMemoryWarning")
 
-        await cache.installMemoryWarningObserver(center: firstCenter, name: warningName)
-        await cache.installMemoryWarningObserver(center: secondCenter, name: warningName)
+        cache.installMemoryWarningObserver(center: firstCenter, name: warningName)
+        cache.installMemoryWarningObserver(center: secondCenter, name: warningName)
 
         let url = URL(string: "https://images.example.invalid/reinstalled-warning.png")!
         _ = try #require(await cache.image(for: url, maxPixelSize: 64))
@@ -759,7 +764,6 @@ struct PublicImageCacheTests {
 
         // The detached first center must no longer evict cached entries.
         firstCenter.post(name: warningName, object: nil)
-        try await Task.sleep(for: .milliseconds(20))
         #expect(cache.cachedImage(for: url, maxPixelSize: 64) != nil)
 
         // The active second center evicts cached entries immediately.

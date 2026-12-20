@@ -226,7 +226,7 @@ public actor PublicImageCache {
         var framing = ""
     }
 
-    private struct MemoryEntry {
+    nonisolated private struct MemoryEntry: Sendable {
         let image: CGImage
         let cost: Int
         var lastUse: UInt64
@@ -334,28 +334,31 @@ public actor PublicImageCache {
         }
     }
 
-    nonisolated private final class FastMemoryCache: @unchecked Sendable {
-        private let storage = NSCache<NSString, CGImage>()
+    // First-frame reads and asynchronous loads share one eviction order and byte budget.
+    nonisolated private struct Memory {
+        var entries: [MemoryKey: MemoryEntry] = [:]
+        var clock: UInt64 = 0
+        var bytes = 0
 
-        init(countLimit: Int, totalCostLimit: Int) {
-            storage.countLimit = countLimit
-            storage.totalCostLimit = totalCostLimit
+        mutating func image(for key: MemoryKey) -> CGImage? {
+            guard let entry = entries[key] else { return nil }
+            clock &+= 1
+            entries[key]?.lastUse = clock
+            return entry.image
         }
 
-        func image(forKey key: String) -> CGImage? {
-            storage.object(forKey: key as NSString)
-        }
-
-        func setImage(_ image: CGImage, forKey key: String, cost: Int) {
-            storage.setObject(image, forKey: key as NSString, cost: cost)
-        }
-
-        func removeImage(forKey key: String) {
-            storage.removeObject(forKey: key as NSString)
-        }
-
-        func removeAll() {
-            storage.removeAllObjects()
+        mutating func insert(_ image: CGImage, for key: MemoryKey, countLimit: Int, byteLimit: Int) {
+            let cost = max(1, image.bytesPerRow * image.height)
+            guard cost <= byteLimit else { return }
+            if let previous = entries.removeValue(forKey: key) { bytes -= previous.cost }
+            while entries.count >= countLimit || bytes > byteLimit - cost {
+                guard let oldest = entries.min(by: { $0.value.lastUse < $1.value.lastUse }) else { break }
+                entries.removeValue(forKey: oldest.key)
+                bytes -= oldest.value.cost
+            }
+            clock &+= 1
+            entries[key] = MemoryEntry(image: image, cost: cost, lastUse: clock)
+            bytes += cost
         }
     }
 
@@ -370,11 +373,8 @@ public actor PublicImageCache {
     private let negativeCacheTTL: TimeInterval
     private let now: @Sendable () -> Date
     private let downloadLimiter: ConcurrencyLimiter
-    nonisolated private let fastCache: FastMemoryCache
+    nonisolated private let memory = Mutex(Memory())
     nonisolated private let memoryWarningObserver = MemoryWarningObserver()
-    private var memory: [MemoryKey: MemoryEntry] = [:]
-    private var memoryClock: UInt64 = 0
-    private var memoryBytes = 0
     private var inFlight: [MemoryKey: Task<CGImage?, Never>] = [:]
     private var inFlightDownloads: [URL: Task<DownloadOutcome, Never>] = [:]
     private var negativeCache: [URL: Date] = [:]
@@ -401,13 +401,10 @@ public actor PublicImageCache {
         negativeCacheTTL: TimeInterval = PublicImageCache.defaultNegativeCacheTTL,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
-        let entryLimit = max(1, maxMemoryEntries)
-        let byteLimit = max(1, maxMemoryBytes)
-        let fast = FastMemoryCache(countLimit: entryLimit, totalCostLimit: byteLimit)
         self.directory = directory
         self.session = session
-        self.maxMemoryEntries = entryLimit
-        self.maxMemoryBytes = byteLimit
+        self.maxMemoryEntries = max(1, maxMemoryEntries)
+        self.maxMemoryBytes = max(1, maxMemoryBytes)
         self.maxDiskBytes = max(0, maxDiskBytes)
         self.maxDownloadBytes = max(1, maxDownloadBytes)
         self.maxRetryAttempts = max(0, maxRetryAttempts)
@@ -415,24 +412,18 @@ public actor PublicImageCache {
         self.negativeCacheTTL = negativeCacheTTL.isFinite ? max(0, negativeCacheTTL) : 0
         self.now = now
         self.downloadLimiter = ConcurrencyLimiter(limit: max(1, maxConcurrentDownloads))
-        self.fastCache = fast
         if let warningName = Self.defaultMemoryWarningNotification {
-            memoryWarningObserver.observe(center: .default, name: warningName) { [weak self] in
-                fast.removeAll()
-                Task { [weak self] in
-                    await self?.clearMemory()
-                }
-            }
+            installMemoryWarningObserver(center: .default, name: warningName)
         }
     }
 
-    internal func installMemoryWarningObserver(center: NotificationCenter, name: Notification.Name) {
-        let fast = fastCache
+    nonisolated private func purgeImages() {
+        memory.withLock { $0 = Memory() }
+    }
+
+    nonisolated internal func installMemoryWarningObserver(center: NotificationCenter, name: Notification.Name) {
         memoryWarningObserver.observe(center: center, name: name) { [weak self] in
-            fast.removeAll()
-            Task { [weak self] in
-                await self?.clearMemory()
-            }
+            self?.purgeImages()
         }
     }
 
@@ -551,19 +542,17 @@ public actor PublicImageCache {
 
     nonisolated public func cachedImage(for url: URL, maxPixelSize: Int) -> CGImage? {
         let limit = max(1, maxPixelSize)
-        return fastCache.image(forKey: Self.fastKey(MemoryKey(url: url, maxPixelSize: limit)))
+        return memory.withLock { $0.image(for: MemoryKey(url: url, maxPixelSize: limit)) }
     }
 
     nonisolated public func cachedFramedImage(for url: URL, canvas: PublicPixelSize, framing: String,
                                               fade: PublicEdgeFade? = nil) -> CGImage? {
-        fastCache.image(forKey: Self.fastKey(MemoryKey(url: url, maxPixelSize: canvas.longEdge,
-                                                       framing: canvas.key(framing, fade: fade))))
+        let key = MemoryKey(url: url, maxPixelSize: canvas.longEdge, framing: canvas.key(framing, fade: fade))
+        return memory.withLock { $0.image(for: key) }
     }
 
     public func clearMemory() {
-        memory.removeAll()
-        memoryBytes = 0
-        fastCache.removeAll()
+        purgeImages()
     }
 
     public func image(for url: URL, maxPixelSize: Int) async -> CGImage? {
@@ -586,11 +575,7 @@ public actor PublicImageCache {
     }
 
     private func image(for key: MemoryKey, render: @escaping @Sendable (Data) async -> CGImage?) async -> CGImage? {
-        if let cached = memory[key] {
-            touchMemoryKey(key)
-            fastCache.setImage(cached.image, forKey: Self.fastKey(key), cost: cached.cost)
-            return cached.image
-        }
+        if let cached = memory.withLock({ $0.image(for: key) }) { return cached }
         if let running = inFlight[key] {
             return await running.value
         }
@@ -843,31 +828,7 @@ public actor PublicImageCache {
     }
 
     private func storeInMemory(_ image: CGImage, for key: MemoryKey) {
-        let cost = max(1, image.bytesPerRow * image.height)
-        if let existing = memory.removeValue(forKey: key) {
-            memoryBytes = max(0, memoryBytes - existing.cost)
-            fastCache.removeImage(forKey: Self.fastKey(key))
-        }
-        if cost > maxMemoryBytes { return }
-        while memory.count + 1 > maxMemoryEntries || memoryBytes + cost > maxMemoryBytes {
-            guard let oldest = memory.min(by: { $0.value.lastUse < $1.value.lastUse }) else { break }
-            memory.removeValue(forKey: oldest.key)
-            memoryBytes = max(0, memoryBytes - oldest.value.cost)
-            fastCache.removeImage(forKey: Self.fastKey(oldest.key))
-        }
-        memoryClock &+= 1
-        memory[key] = MemoryEntry(image: image, cost: cost, lastUse: memoryClock)
-        memoryBytes += cost
-        fastCache.setImage(image, forKey: Self.fastKey(key), cost: cost)
-    }
-
-    private func touchMemoryKey(_ key: MemoryKey) {
-        memoryClock &+= 1
-        memory[key]?.lastUse = memoryClock
-    }
-
-    nonisolated private static func fastKey(_ key: MemoryKey) -> String {
-        "\(key.maxPixelSize)|\(key.framing)|\(key.url.absoluteString)"
+        memory.withLock { $0.insert(image, for: key, countLimit: maxMemoryEntries, byteLimit: maxMemoryBytes) }
     }
 
     private func diskURL(for url: URL) -> URL {
