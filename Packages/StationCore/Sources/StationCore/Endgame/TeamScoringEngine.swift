@@ -1,14 +1,17 @@
 public struct TeamScoringEngine: Sendable {
     private let agents: [AgentID: CatalogAgent]
     private let profiles: [AgentID: AgentCombatProfile]
+    private let standardAgents: Set<AgentID>
     typealias NamedBoss = (name: String, profile: BossMatchupProfile)
     let bosses: [String: NamedBoss]
     private let bossAliases: [String: String]
 
     var agentIDs: Set<AgentID> { Set(agents.keys) }
+    var limitedAgentIDs: Set<AgentID> { Set(agents.keys.filter(isLimited)) }
 
     public init(catalog: PublicCatalog = .bundled, overrides: TeamCombatCatalog = .init()) {
         agents = Dictionary(catalog.agents.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        standardAgents = Set(catalog.standardPool.agents)
         let supported = catalog.teamCombat.agents.filter { $0.value.role != .unknown && $0.value.fieldTime != .unknown }
         profiles = TeamCombatCatalog.bundled.agents.merging(supported) { _, remote in remote }
             .merging(overrides.agents) { _, override in override }
@@ -73,6 +76,13 @@ public struct TeamScoringEngine: Sendable {
         let slots = TeamSlots(team.isEmpty ? 0 : 1, team.count < 2 ? 0 : 2, team.count < 3 ? 0 : 3)
         let deployment = team.compactMap { id in roster.units.firstIndex { $0.id == id } }
         return roster.breakdown(slots, against: roster.prepare(boss), mode: mode, deployment: deployment)
+    }
+
+    public func profile(for id: AgentID) -> AgentCombatProfile? { profiles[id] }
+
+    func isLimited(_ id: AgentID) -> Bool {
+        guard let agent = agents[id] else { return false }
+        return agent.rarity == .s && !standardAgents.contains(id) && !TeamCombatCatalog.nonBannerAgents.contains(id)
     }
 
     func contains(_ id: AgentID) -> Bool { agents[id] != nil }
@@ -562,6 +572,7 @@ struct ScoringRoster {
         let filled = (a == 0 ? 0 : 1) + (b == 0 ? 0 : 1) + (c == 0 ? 0 : 1)
         var result = Evaluation(reasons: explain ? [] : nil)
         var carries = 0
+        var damageDealers = 0
         var primaryQuality = (eligible: -1, points: Int.min)
         var defensive = 0
         var onField = 0
@@ -585,6 +596,7 @@ struct ScoringRoster {
             }
             if unit.profile.assist == .defensive { defensive += 1 }
             if unit.profile.fieldTime == .onField { onField += 1 }
+            if unit.profile.role.dealsDamage { damageDealers += 1 }
             guard unit.profile.role == .carry else { continue }
             carries += 1
             let matchup = matchup(for: index)
@@ -682,7 +694,8 @@ struct ScoringRoster {
                 let fieldTimePoints = unit.profile.fieldTime == .onField && onField > 1 ? 2 : 6
                 let missed = reacts ? nil : unit.reaction
                 if missed != nil { result.ceiling = TeamScoreBreakdown.Grade.excellentMinimum - 1 }
-                let points = fieldTimePoints + (missed == nil ? unit.strength.partner : 0)
+                let partnerPoints = damageDealers == 3 ? (unit.strength.partner * 3 + 1) / 4 : unit.strength.partner
+                let points = fieldTimePoints + (missed == nil ? partnerPoints : 0)
                 result.add(points, .secondaryCarry, missed.map {
                     "\(unit.name) has no Anomaly teammate to trigger \($0.rawValue) with, so the team tops out at Great."
                 } ?? "\(unit.name) adds secondary damage.", consumer: unit.id)
@@ -838,6 +851,7 @@ struct ScoringRoster {
         var primaryIdx = 0
         var ceiling = Int.max
         var carries = 0
+        var damageDealers = 0
         var primaryEligible = -1
         var primaryPoints = Int.min
         var defensive = 0
@@ -864,6 +878,7 @@ struct ScoringRoster {
             }
             if unit.isDefensive { defensive &+= 1 }
             if unit.isOnField { onField &+= 1 }
+            if unit.dealsDamage { damageDealers &+= 1 }
             guard unit.isCarry else { return }
             carries &+= 1
             if matchup.shill == .stronglyOpposes {
@@ -994,7 +1009,8 @@ struct ScoringRoster {
                 let fieldTimePoints = (unit.isOnField && onField > 1) ? 2 : 6
                 let missed = !reacts && unit.hasReaction
                 if missed { ceiling = TeamScoreBreakdown.Grade.excellentMinimum - 1 }
-                let points = fieldTimePoints &+ (missed ? 0 : unit.partnerStrength)
+                let partnerPoints = damageDealers == 3 ? (unit.partnerStrength &* 3 &+ 1) / 4 : unit.partnerStrength
+                let points = fieldTimePoints &+ (missed ? 0 : partnerPoints)
                 score &+= points
                 if matchup.affinity == .resistance { score &-= points }
             }

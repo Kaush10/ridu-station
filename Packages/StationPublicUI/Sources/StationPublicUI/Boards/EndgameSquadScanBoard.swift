@@ -6,13 +6,15 @@ nonisolated public enum EndgameSquadScanGrade: String, CaseIterable, Hashable, S
     case great
     case good
     case ok
+    case weak
 
     public init(_ grade: TeamScoreBreakdown.Grade) {
         switch grade {
         case .excellent: self = .excellent
         case .great: self = .great
         case .good: self = .good
-        case .ok, .weak: self = .ok
+        case .ok: self = .ok
+        case .weak: self = .weak
         }
     }
 
@@ -22,6 +24,7 @@ nonisolated public enum EndgameSquadScanGrade: String, CaseIterable, Hashable, S
         case .great: "GREAT"
         case .good: "GOOD"
         case .ok: "OK"
+        case .weak: "WEAK"
         }
     }
 
@@ -31,6 +34,7 @@ nonisolated public enum EndgameSquadScanGrade: String, CaseIterable, Hashable, S
         case .great: "Great fit"
         case .good: "Good fit"
         case .ok: "OK fit"
+        case .weak: "Weak fit"
         }
     }
 }

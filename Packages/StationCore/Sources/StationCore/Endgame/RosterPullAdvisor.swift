@@ -30,9 +30,9 @@ public struct RosterPullAdvisor: Sendable {
         recommendations(for: roster.ownedIDs, candidates: candidates)
     }
 
-    /// Each unowned candidate is a separate hypothetical pull. Omit candidates to consider the whole catalog.
+    /// Each unowned candidate is a separate hypothetical pull. Omit candidates to consider limited banner agents.
     public func recommendations(for owned: Set<AgentID>, candidates: Set<AgentID>? = nil) -> [PullRecommendation] {
-        let eligible = (candidates ?? scorer.agentIDs).subtracting(owned).filter(scorer.contains)
+        let eligible = (candidates ?? scorer.limitedAgentIDs).subtracting(owned).filter(scorer.contains)
         guard !eligible.isEmpty else { return [] }
         let roster = scorer.prepare(owned.union(eligible))
         let indices = roster.units.indices.dropFirst()
@@ -57,6 +57,41 @@ public struct RosterPullAdvisor: Sendable {
             if let element = roster.units[carry].agent?.attribute {
                 bestByElement[element] = max(bestByElement[element] ?? score, score)
             }
+        }
+        let ownedCarries = profiled.count { roster.units[$0].profile.role == .carry }
+        let ownedSCarries = profiled.count {
+            let unit = roster.units[$0]
+            return unit.profile.role == .carry && unit.agent?.rarity == .s
+        }
+        let ownedLimitedSupports = profiled.count {
+            let unit = roster.units[$0]
+            return unit.profile.role == .support && unit.id.map(scorer.isLimited) == true
+        }
+        let ownedLimitedStunners = profiled.count {
+            let unit = roster.units[$0]
+            return unit.profile.role == .stunner && unit.id.map(scorer.isLimited) == true
+        }
+        let ownedSupplies = profiled.reduce(into: Set<CombatEffect>()) { result, slot in
+            let profile = roster.units[slot].profile
+            result.formUnion(profile.supplies)
+            result.formUnion(profile.joinedSupplies)
+        }
+        var unmetRequires: Set<CombatEffect> = []
+        for slot in profiled where roster.units[slot].profile.role == .carry && !roster.units[slot].profile.requires.isEmpty {
+            let teammateSupplies = profiled.reduce(into: Set<CombatEffect>()) { result, other in
+                guard other != slot else { return }
+                let profile = roster.units[other].profile
+                result.formUnion(profile.supplies)
+                result.formUnion(profile.joinedSupplies)
+            }
+            unmetRequires.formUnion(roster.units[slot].profile.requires.subtracting(teammateSupplies))
+        }
+        let (breadthNum, breadthDen): (Int, Int) = if ownedSCarries >= 3 {
+            (4, 5)
+        } else if ownedSCarries == 2 {
+            (3, 4)
+        } else {
+            (1, 1)
         }
         let ranked = indices.compactMap { index -> RankedPull? in
             let unit = roster.units[index]
@@ -84,22 +119,45 @@ public struct RosterPullAdvisor: Sendable {
                 let before = max(TeamScoreBreakdown.Grade.okMinimum, ownedTeams[carry] ?? 0)
                 return max(0, min(score, TeamScoreBreakdown.Grade.excellentMinimum) - before)
             }
-            let breadth: Int
+            let rawBreadth: Int
             if let score = teams[index], let family = unit.archetype?.family, let element = unit.agent?.attribute {
                 let ceiling = min(score, TeamScoreBreakdown.Grade.excellentMinimum)
                 let floor = TeamScoreBreakdown.Grade.okMinimum
                 let familyGain = max(0, ceiling - max(floor, bestByFamily[family] ?? floor))
                 let elementGain = max(0, ceiling - max(floor, bestByElement[element] ?? floor))
-                breadth = familyGain + elementGain / 2
+                rawBreadth = familyGain + elementGain / 2
             } else {
-                breadth = 0
+                rawBreadth = 0
             }
             let gaps = unit.coverage.filter { !coverage.contains($0) }
             let pick = PullRecommendation(agentID: id, gapsFilled: gaps, openedMatchups: opened,
                                           improvedMatchups: improved, hasCombatProfile: unit.hasProfile)
-            // A new carry can add a team even when an owned carry already clears the same bosses.
+            let unmetSelfRequires = !unit.profile.requires.isEmpty && !unit.profile.requires.isSubset(of: ownedSupplies)
+            let breadth: Int = if pick.lift == .overlap {
+                0
+            } else if unmetSelfRequires {
+                rawBreadth / 4
+            } else {
+                rawBreadth
+            }
+            // A new carry can add a team even when an owned carry already clears the same bosses,
+            // while support/stunner bottlenecks and mandatory enablers keep multi-team rosters balanced.
             let partnerGain = upgrades.sorted(by: >).prefix(2).reduce(0, +)
-            let impact = (partnerGain + breadth) * bosses.count + gain
+            let hasTeamLift = partnerGain > 0 || gain > 0
+            var scarcity = 0
+            if ownedCarries >= 2 && hasTeamLift {
+                if unit.profile.role == .support && ownedLimitedSupports < 2 {
+                    scarcity += (2 - ownedLimitedSupports) * 14
+                } else if unit.profile.role == .stunner && ownedLimitedStunners < 2 {
+                    scarcity += (2 - ownedLimitedStunners) * 4
+                }
+            }
+            let candidateSupplies = unit.profile.supplies.union(unit.profile.joinedSupplies)
+            let enablerBonus = hasTeamLift && !unmetRequires.isDisjoint(with: candidateSupplies) ? 45 : 0
+            let impact = partnerGain * bosses.count
+                + (breadth * breadthNum * bosses.count) / breadthDen
+                + (scarcity + enablerBonus) * bosses.count
+                + gain
             return RankedPull(pick: pick, impact: impact, tier: unit.hasProfile ? unit.strength.rank : 0)
         }
         return ranked.sorted { lhs, rhs in

@@ -303,6 +303,12 @@ struct EndgameSquadGradeLamp: View {
                 paints: [.vertical([(0x26282CFF, 0), (0x3A3D42FF, 0.55), (0x4A4D53FF, 1)])],
                 shadows: [.inset(0, 1, 1, 0, 0x000000B3), bezel, .outer(0, 1, 0, 0, 0xFFFFFF1A)]
             )
+        case .weak:
+            return PublicSurface(
+                shape: .rounded(EndgameStyle.scanLampRadius),
+                paints: [.horizontal([(0xB5342BFF, 0), (0xE5534BFF, 0.5), (0xB5342BFF, 1)])],
+                shadows: [bezel, .outer(0, 0, 8, 0, 0xE5534B8C)]
+            )
         }
     }
 }
