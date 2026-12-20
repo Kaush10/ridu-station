@@ -25,7 +25,8 @@ public struct BuildDiff: Hashable, Sendable {
 
     private func delta(_ value: KeyPath<BuildSnapshot.Numbers, Double>) -> Double? {
         guard let before = baseline.numbers, let after = current.numbers else { return nil }
-        return after[keyPath: value] - before[keyPath: value]
+        let change = after[keyPath: value] - before[keyPath: value]
+        return change.isFinite ? change : nil
     }
 }
 
@@ -55,18 +56,21 @@ extension BuildDiff {
 
         public var effectiveRollsDelta: Double? {
             guard let after = effectiveRollsAfter else { return nil }
-            return after - (effectiveRollsBefore ?? 0)
+            let change = after - (effectiveRollsBefore ?? 0)
+            return change.isFinite ? change : nil
         }
     }
 
     /// The profile's valued stats that moved, most valued first. Empty when either snapshot predates stored builds.
     public func statChanges(profile: AgentBuildProfile) -> [StatChange] {
         guard let before = baseline.build, let after = current.build else { return [] }
-        return profile.substatWeights.filter { $0.value > 0 }
+        return profile.substatWeights.filter { $0.value.isFinite && $0.value > 0 }
             .sorted { ($1.value, $0.key.order) < ($0.value, $1.key.order) }
             .compactMap { stat, _ in
                 guard let old = before.valuedTotal(stat), let new = after.valuedTotal(stat),
-                      abs(new - old) >= 0.05 else { return nil }
+                      old.isFinite, new.isFinite else { return nil }
+                let change = new - old
+                guard change.isFinite, abs(change) >= 0.05 else { return nil }
                 return StatChange(stat: stat, before: old, after: new)
             }
     }
@@ -105,17 +109,20 @@ extension AgentBuild {
             var total: Double = 0
             for disc in discs {
                 if disc.main.stat == stat {
+                    guard disc.main.value.isFinite else { return nil }
                     total += disc.main.value
                 }
                 for substat in disc.subs where substat.amount.stat == stat {
+                    guard substat.amount.value.isFinite else { return nil }
                     total += substat.amount.value
                 }
             }
-            return total
+            return total.isFinite ? total : nil
         case .flatATK, .flatHP, .flatDEF:
             return nil
         default:
-            return stats[stat]
+            guard let value = stats[stat], value.isFinite else { return nil }
+            return value
         }
     }
 }

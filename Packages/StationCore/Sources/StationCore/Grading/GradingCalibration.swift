@@ -14,7 +14,7 @@ enum GradingCalibration {
     static let twoPieceRollEquivalent = 10.0 / 3.0
 
     static func slotCeiling(_ weights: [Double]) -> Double {
-        let topFour = weights.sorted(by: >).prefix(4)
+        let topFour = weights.filter { $0.isFinite && $0 > 0 }.sorted(by: >).prefix(4)
         let upgrades = Double(DiscRollSteps.maximumLevel(of: .s) / 3)
         return topFour.reduce(0, +) + upgrades * (topFour.first ?? 0)
     }
@@ -36,7 +36,7 @@ enum GradingCalibration {
     }
 
     static func idealTwoPieceWeight(for profile: AgentBuildProfile) -> Double {
-        let substatMax = profile.substatWeights.values.max() ?? 0
+        let substatMax = profile.substatWeights.values.filter { $0.isFinite && $0 > 0 }.max() ?? 0
         let optimalMains = profile.slotFour.optimal.union(profile.slotFive.optimal).union(profile.slotSix.optimal)
         let valuedMainOnly = optimalMains.contains(where: isMainOnlyTwoPieceStat)
             || profile.coreStats.contains(where: hasMainOnlyTwoPieceStat)

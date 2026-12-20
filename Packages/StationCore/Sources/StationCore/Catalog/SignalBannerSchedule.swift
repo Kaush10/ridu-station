@@ -22,7 +22,10 @@ public struct SignalBannerSchedule: Hashable, Sendable {
         self.now = now
         let phases = Dictionary(grouping: banners) { PhaseKey(version: $0.version, number: $0.phase) }
             .compactMap { key, banners in Self.phase(key, banners, on: region) }
-            .sorted { $0.interval.start < $1.interval.start }
+            .sorted {
+                ($0.interval.start, $0.interval.end, $0.version, $0.number)
+                    < ($1.interval.start, $1.interval.end, $1.version, $1.number)
+            }
         current = phases.last { $0.interval.start <= now && now < $0.interval.end }
         next = phases.first { $0.interval.start > now }
         versionEnds = current.flatMap { active in

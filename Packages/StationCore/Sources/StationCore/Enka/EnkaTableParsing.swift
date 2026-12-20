@@ -8,12 +8,21 @@ enum EnkaTableFile: String, CaseIterable, Sendable {
 
     var fileName: String { "\(rawValue).json" }
 
+    private static let rawGitHub: URL = {
+        guard let url = URL(string: "https://raw.githubusercontent.com") else {
+            preconditionFailure("Invalid static GitHub URL")
+        }
+        return url
+    }()
+    private static let docs = rawGitHub.appending(path: "EnkaNetwork/API-docs/master/store/zzz")
+    private static let assets = rawGitHub.appending(path: "seriaati/enka-py-assets/main/data/zzz")
+
     var remoteURL: URL {
         switch self {
         case .avatars, .weapons, .equipments, .property, .locs:
-            URL(string: "https://raw.githubusercontent.com/EnkaNetwork/API-docs/master/store/zzz/\(fileName)")!
+            Self.docs.appending(path: fileName)
         case .weaponLevel, .weaponStar, .equipmentLevel:
-            URL(string: "https://raw.githubusercontent.com/seriaati/enka-py-assets/main/data/zzz/\(fileName)")!
+            Self.assets.appending(path: fileName)
         }
     }
 }
