@@ -157,7 +157,8 @@ public struct AgentRoster: Hashable, Codable, Sendable {
             merged.buildsReadAt = incoming
         }
         merged.builds.merge(other.builds) { $0.merging($1) }
-        merged.starred += other.starred.filter { !starred.contains($0) }
+        var seen = Set(starred)
+        merged.starred += other.starred.filter { seen.insert($0).inserted }
         merged.supportSkills.merge(other.supportSkills) { current, _ in current }
         return merged
     }
@@ -253,13 +254,17 @@ extension AgentBuild {
         guard engine?.id == other.engine?.id, engine?.level == other.engine?.level,
               engine?.refinement == other.engine?.refinement, discs.count == other.discs.count
         else { return false }
-        return zip(discs, other.discs).allSatisfy { mine, theirs in
-            mine.slot == theirs.slot && mine.setID == theirs.setID && mine.level == theirs.level
+        func substats(_ disc: DriveDisc) -> [StatKind: Double] {
+            disc.subs.reduce(into: [:]) { values, sub in
+                let value = sub.amount.value
+                values[sub.amount.stat] = value.isFinite ? (value * 10).rounded() : 0
+            }
+        }
+        return discs.allSatisfy { mine in
+            guard let theirs = other.disc(in: mine.slot) else { return false }
+            return mine.setID == theirs.setID && mine.level == theirs.level
                 && mine.main.stat == theirs.main.stat
-                && Dictionary(mine.subs.map { ($0.amount.stat, ($0.amount.value * 10).rounded()) },
-                              uniquingKeysWith: { _, latest in latest })
-                == Dictionary(theirs.subs.map { ($0.amount.stat, ($0.amount.value * 10).rounded()) },
-                              uniquingKeysWith: { _, latest in latest })
+                && substats(mine) == substats(theirs)
         }
     }
 }

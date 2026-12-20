@@ -140,9 +140,13 @@ struct CloudKitPrivateDatabase: CloudKitPrivateRecordStore {
 
     /// A record carrying only the server's system fields, so a save names the change tag it read.
     static func record(at version: CloudRecordVersion) throws(BackupSyncError) -> CKRecord {
-        guard let coder = try? NSKeyedUnarchiver(forReadingFrom: version.token),
-              let record = CKRecord(coder: coder), record.recordID == recordID
-        else { throw .cloud(.serverConflict) }
+        guard let coder = try? NSKeyedUnarchiver(forReadingFrom: version.token) else {
+            throw .cloud(.serverConflict)
+        }
+        defer { coder.finishDecoding() }
+        guard let record = CKRecord(coder: coder), record.recordID == recordID else {
+            throw .cloud(.serverConflict)
+        }
         return record
     }
 }
@@ -178,13 +182,13 @@ extension BackupSyncError {
         case .missingEntitlement, .badContainer:
             self = .unavailable(.entitlementMissing)
         case .partialFailure:
-            guard let partial = error.partialErrorsByItemID, !partial.isEmpty else {
+            guard let partial = error.partialErrorsByItemID,
+                  let preferred = partial[CloudKitPrivateDatabase.recordID]
+                    ?? partial.values.first(where: { ($0 as? CKError)?.code != .batchRequestFailed })
+                    ?? partial.values.first else {
                 self = .cloud(.rejected(code: error.errorCode))
                 return
             }
-            let preferred = partial[CloudKitPrivateDatabase.recordID]
-                ?? partial.values.first { ($0 as? CKError)?.code != .batchRequestFailed }
-                ?? partial.values.first!
             self = BackupSyncError(cloudKit: preferred)
         default:
             self = .cloud(.rejected(code: error.errorCode))

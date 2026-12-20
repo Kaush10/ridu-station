@@ -60,13 +60,10 @@ public struct EndgameAfterglowRecord: Hashable, Codable, Sendable {
         var runs: [String: RunBaseline] = [:]
         for run in cycle.runs {
             let key = bossKey(run.boss)
-            let incoming = RunBaseline(stars: run.stars, score: run.score)
-            if let existing = runs[key] {
-                runs[key] = RunBaseline(stars: max(existing.stars, incoming.stars),
-                                        score: max(existing.score, incoming.score))
-            } else {
-                runs[key] = incoming
-            }
+            guard !key.isEmpty else { continue }
+            let existing = runs[key]
+            runs[key] = RunBaseline(stars: max(0, existing?.stars ?? 0, run.stars),
+                                    score: max(0, existing?.score ?? 0, run.score))
         }
         return EndgameAfterglowRecord(cycleID: cycle.id, baselineRuns: runs, newBestBosses: [], newBestDeltas: [:],
                                       cycleCompleteRevealed: cycle.stars >= AssaultCycle.maxStars)
@@ -142,8 +139,10 @@ public struct EndgameArchive: Hashable, Codable, Sendable {
                 keep(Entry(cycle: cycle, readAt: readAt, firstReadAt: readAt), now: now)
             }
             guard readAt.replacesRead(at: latestRead?.readAt, now: now) else { return }
-            let observed = Set(cycles.map(\.id))
-            let available = complete ? observed : observed.union(latestRead?.cycleIDs ?? [])
+            var available = Set(cycles.map(\.id))
+            if !complete, let latestRead, latestRead.readAt <= now {
+                available.formUnion(latestRead.cycleIDs)
+            }
             latestRead = LatestRead(cycleIDs: available, readAt: readAt)
         }
 
@@ -233,12 +232,13 @@ public struct EndgameArchive: Hashable, Codable, Sendable {
 
     public mutating func acknowledgeAssaultBeat(boss: String, stars: Int, score: Int, isNewBest: Bool,
                                                 deltaScore: Int = 0, cycleID: Int, for uid: GameUID) {
-        var record = afterglow[uid]?[cycleID] ?? EndgameAfterglowRecord(cycleID: cycleID)
         let key = EndgameAfterglowRecord.bossKey(boss)
+        guard !key.isEmpty else { return }
+        var record = afterglow[uid]?[cycleID] ?? EndgameAfterglowRecord(cycleID: cycleID)
         let existing = record.baselineRuns[key]
         record.baselineRuns[key] = EndgameAfterglowRecord.RunBaseline(
-            stars: max(existing?.stars ?? 0, stars),
-            score: max(existing?.score ?? 0, score)
+            stars: max(0, existing?.stars ?? 0, stars),
+            score: max(0, existing?.score ?? 0, score)
         )
         if isNewBest {
             record.newBestBosses.insert(key)
