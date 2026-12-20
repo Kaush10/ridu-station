@@ -77,6 +77,70 @@ struct StationPerfGuardTests {
         #expect(station.codexBoardMemo.buildCount == 1)
     }
 
+    @Test func codexReusesItsBoardAndSearchUntilACodexInputChanges() async throws {
+        let station = try await openScene(.codex)
+        await station.loadBossIntel(named: "Dead End Butcher")
+        await station.loadWEngine(id: nil, name: "Deep Sea Visitor")
+        await station.loadDriveDisc(id: nil, name: "Astral Voice")
+        let uid = try #require(station.inputs.uid)
+        let agent = try #require(station.inputs.roster?.agents?.value.first?.id)
+        #expect(!station.inputs.companion.bossesByKey.isEmpty)
+        #expect(!station.inputs.companion.wEnginesByID.isEmpty)
+        #expect(!station.inputs.companion.driveDiscsByID.isEmpty)
+        #expect(!station.inputs.companion.recentAssaultBriefs.isEmpty)
+        #expect(station.inputs.companion.currentAssaultBrief != nil)
+        #expect(!station.inputs.archive.endgame.assaultCycles(of: uid).isEmpty)
+
+        let queries = [CodexSearchQuery(category: .bosses), CodexSearchQuery(category: .bosses, text: "Butcher"),
+                       CodexSearchQuery(category: .wEngines, text: "Deep Sea"),
+                       CodexSearchQuery(category: .driveDiscs, text: "Monster Duet")]
+        func results(_ engine: CodexSearchEngine) -> [String] {
+            queries.map { let found = engine.search($0); return "\(found.totalCount) \(found.matches)" }
+        }
+        _ = station.codex
+        var builds = station.codexBoardMemo.buildCount
+        func expectCodex(rebuilt: Bool, _ change: Comment) {
+            let codex = station.codex
+            builds += rebuilt ? 1 : 0
+            #expect(station.codexBoardMemo.buildCount == builds, change)
+            #expect(station.codexBoard == codex.board, change)
+            #expect(codex.board == CodexBoard(station.inputs), change)
+            #expect(results(codex.engine) == results(CodexSearchEngine(station.inputs)), change)
+        }
+
+        expectCodex(rebuilt: false, "a second read")
+        station.inputs.now.addTimeInterval(60)
+        expectCodex(rebuilt: false, "the clock")
+        station.inputs.companion.wEnginesByID.removeAll()
+        expectCodex(rebuilt: true, "W-Engine intel")
+        station.inputs.companion.driveDiscsByID.removeAll()
+        expectCodex(rebuilt: true, "Drive Disc intel")
+        station.inputs.companion.bossesByKey.removeAll()
+        expectCodex(rebuilt: true, "boss intel")
+        station.inputs.remoteArt.toggle()
+        expectCodex(rebuilt: true, "remote art")
+        station.inputs.companion.isOffline = true
+        expectCodex(rebuilt: false, "offline")
+        station.inputs.archive.roster.setStarred(!(station.inputs.roster?.isStarred(agent) ?? false), agent: agent, for: uid)
+        expectCodex(rebuilt: true, "the roster")
+        station.inputs.companion.recentAssaultBriefs.removeAll()
+        expectCodex(rebuilt: true, "recent cycles")
+        station.inputs.companion.currentAssaultBrief = nil
+        expectCodex(rebuilt: true, "the current cycle")
+        station.inputs.archive.endgame = EndgameArchive()
+        expectCodex(rebuilt: true, "this account's archived cycles")
+        let catalog = station.inputs.catalog
+        station.inputs.catalog = try PublicCatalog(generatedAt: catalog.generatedAt.addingTimeInterval(1), agents: catalog.agents,
+                                                   wEngines: catalog.wEngines, bangboos: catalog.bangboos,
+                                                   discSets: catalog.discSets, coming: catalog.coming,
+                                                   codes: catalog.codes, endgame: catalog.endgame)
+        expectCodex(rebuilt: true, "the catalog")
+        station.inputs.account = .none
+        expectCodex(rebuilt: true, "signing out")
+        station.inputs.fallbackRegion = station.inputs.region == .asia ? .europe : .asia
+        expectCodex(rebuilt: true, "the region")
+    }
+
     @Test func agentsMemoReusesRosterUntilAnUpcomingBannerOpens() async throws {
         let station = try await openScene(.pulls)
         station.inputs.now.addTimeInterval(-60)

@@ -83,14 +83,38 @@ public struct ListRestore: Codable, Equatable, Sendable {
         case codex([CodexSearchToken])
     }
 
-    public var anchor: String?
+    public var anchor: String? {
+        didSet {
+            if anchor != oldValue { anchorY = nil }
+        }
+    }
+    public private(set) var anchorY: Double?
     public var text: String
     public var filters: Filters?
 
-    public init(anchor: String? = nil, text: String = "", filters: Filters? = nil) {
+    public init(anchor: String? = nil, anchorY: Double? = nil, text: String = "", filters: Filters? = nil) {
         self.anchor = anchor
         self.text = text
         self.filters = filters
+        setAnchor(anchor, y: anchorY)
+    }
+
+    public mutating func setAnchor(_ anchor: String?, y: Double? = nil) {
+        self.anchor = anchor
+        // A partially visible band can start below the point where its bottom would align with the viewport.
+        anchorY = if anchor != nil, let y, y.isFinite, y >= 0 { y } else { nil }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case anchor, anchorY, text, filters
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(anchor: try values.decodeIfPresent(String.self, forKey: .anchor),
+                  anchorY: try? values.decode(Double.self, forKey: .anchorY),
+                  text: try values.decode(String.self, forKey: .text),
+                  filters: try values.decodeIfPresent(Filters.self, forKey: .filters))
     }
 }
 

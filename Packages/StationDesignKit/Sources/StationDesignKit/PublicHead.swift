@@ -132,6 +132,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     @State private var model = PublicHeadModel()
     @State private var readoutStatus: PublicHeadReadout?
     @State private var latchedTop: CGFloat?
+    @State private var expandedScroll = ScrollPosition(edge: .top)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// `pinned` stays put under the lip while the page scrolls, and the page's pinned section headers pin under it.
@@ -334,6 +335,9 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.expandedHeight = $0 }
         }
         .scrollIndicators(.hidden)
+        // A root's `.scrollPosition` on the head reaches every scroll view under it. The instrument keeps its own, so
+        // the page's restored band never scrolls it to its end or pins it against a drag.
+        .scrollPosition($expandedScroll)
         .onScrollGeometryChange(for: CGFloat.self) {
             PublicHeadGeometry.frostScrollRise(offset: $0.contentOffset.y, topInset: $0.contentInsets.top)
         } action: { _, rise in
@@ -849,9 +853,9 @@ struct PublicHeadScrim: View {
 
     var body: some View {
         PublicColor.black
-            .ignoresSafeArea()
             .modifier(PublicHeadTrack(model: model, part: .scrim))
             .contentShape(Rectangle())
+            .ignoresSafeArea()
             .allowsHitTesting(model.detent != .compact)
             .accessibilityHidden(true)
     }
@@ -945,6 +949,19 @@ struct PublicHeadDrumProjection: GeometryEffect {
     }
 }
 
+/// The lip reaches past its own row on every side except up into an open window: a row the window draws down to the
+/// lip takes its taps there, and the lip keeps its own row and the reach below it.
+nonisolated struct LipTarget: Shape {
+    static let reach: CGFloat = 8
+    var open: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let up = open ? 0 : Self.reach
+        return Path(CGRect(x: rect.minX - Self.reach, y: rect.minY - up,
+                           width: rect.width + 2 * Self.reach, height: rect.height + Self.reach + up))
+    }
+}
+
 struct PublicHeadLip: View {
     let model: PublicHeadModel
     let tone: LipTone
@@ -959,7 +976,7 @@ struct PublicHeadLip: View {
                 .padding(.top, 6)
                 .padding(.bottom, 2)
                 .frame(width: LipLamp.slot.width + PublicMetric.tap)
-                .contentShape(Rectangle().inset(by: -8))
+                .contentShape(LipTarget(open: model.detent != .compact))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(name)

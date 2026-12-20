@@ -91,6 +91,7 @@ struct AgentsScreen: View {
                 .animation(PublicMotion.headFade, value: state)
                 .animation(PublicMotion.unlessReduced(PublicMotion.land, reduceMotion), value: searched)
                 .stationSearchResults()
+                .coordinateSpace(.deckPage)
             }
             .scrollPosition($position)
             .scrollDismissesKeyboard(.immediately)
@@ -138,6 +139,7 @@ struct AgentsScreen: View {
         .sheet(item: navigation.codexSheetBinding(of: .agents)) { route in
             CodexPresentedSheet(route: route, root: .agents)
         }
+        .onDisappear { navigation.dropJump(from: .agents) }
         .onAppear {
             guard CodexListPreferences.restoresLists, navigation.extras(of: .agents).isEmpty else { return }
             let store = CodexListPreferences()
@@ -406,16 +408,17 @@ struct AgentsScreen: View {
 
     private func go(_ place: AgentsDrawerPlace) {
         opens += 1
-        switch place {
-        case .build(let agent): navigation.presentBuild(of: agent, on: .agents)
-        case .bangboos:
-            navigation.setDetent(.compact, of: .agents)
-            withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
-                list = .bangboos
+        navigation.jump(from: .agents, reduceMotion: reduceMotion) {
+            switch place {
+            case .build(let agent): navigation.presentBuild(of: agent, on: .agents)
+            case .bangboos:
+                withAnimation(reduceMotion ? PublicMotion.wellReduced : PublicMotion.land) {
+                    list = .bangboos
+                }
+            case .domains: present(.discDomains)
+            case .kit(let name): navigation.present(CodexSheetRoute.agentKit(name: name), on: .agents)
+            case .account: present(.account)
             }
-        case .domains: present(.discDomains)
-        case .kit(let name): navigation.present(CodexSheetRoute.agentKit(name: name), on: .agents)
-        case .account: present(.account)
         }
     }
 

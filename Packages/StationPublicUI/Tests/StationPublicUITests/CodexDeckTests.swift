@@ -232,11 +232,20 @@ struct CodexDeckTests {
     }
 
     @Test func aDiscTileSaysWhoWearsItAndItsShortTwoPiece() async throws {
-        let deck = try await deck(.driveDiscs)
+        let loaded = try await inputs()
+        let deck = try await deck(.driveDiscs, inputs: loaded)
 
         let astral = try card("Astral Voice", in: deck)
         #expect(astral.tile.meta == .yours("On 5 agents"))
+        #expect(astral.row.sub == .lamp("On 5 agents"))
         #expect(astral.tile.detail == "2pc ATK +10%")
+        let roster = try #require(loaded.roster)
+        let pieces = roster.preferredBuilds.map { build in build.discs.count { $0.setID == 32800 } }
+        #expect(pieces.filter { $0 > 0 }.sorted() == [1, 2, 4, 4, 4])
+        let detail = DriveDiscInspectBoard(loaded, id: 32800, name: "Astral Voice")
+        #expect(detail.wearers.map(\.pieces) == [4, 4, 4, 2])
+        #expect(PublicLink(path: "codex?sheet=driveDisc&id=32800&name=Astral+Voice")?.codexSheet
+            == .driveDisc(id: 32800, name: "Astral Voice"))
         let bloom = try card("Dawn's Bloom", in: deck)
         #expect(bloom.tile.meta == DeckMeta(text: "Not in use", lead: .hollowLamp, isDim: true))
         #expect(bloom.tile.detail == "2pc Basic ATK DMG +15%")

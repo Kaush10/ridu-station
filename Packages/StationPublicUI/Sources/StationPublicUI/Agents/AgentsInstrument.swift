@@ -312,7 +312,7 @@ private extension View {
     }
 }
 
-private struct DrawerChevron: View {
+struct DrawerChevron: View {
     var body: some View {
         Image(systemName: "chevron.right").publicText(DrawerStyle.chevron).accessibilityHidden(true)
     }

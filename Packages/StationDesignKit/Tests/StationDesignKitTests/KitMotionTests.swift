@@ -205,4 +205,16 @@ struct KitMotionTests {
         #expect(PublicImpulse.startVelocity(response: 1e-308, dampingRatio: 1.0, peak: 1.0) == 0)
         #expect(PublicImpulse.startVelocity(response: 0.32, dampingRatio: 1e200, peak: 1.0).isFinite)
     }
+
+    /// 08.14: a jump presents its sheet when a head closing from medium or expanded has landed on compact.
+    @Test func aJumpWaitsUntilAClosingHeadHasLanded() {
+        let landing = PublicMotion.headLanding(reduceMotion: false)
+        #expect(landing > 0.1 && landing < 0.9)
+        for open in [CGFloat(220), 428, 640] {
+            let close = PublicHeadSettle(from: open, to: 28, velocity: 0, endStop: true, reduceMotion: false)
+            #expect(abs(close.depth(from: open, to: 28, after: landing) - 28) <= 1.0)
+            #expect(abs(close.depth(from: open, to: 28, after: landing * 0.5) - 28) > 1.0)
+        }
+        #expect(PublicMotion.headLanding(reduceMotion: true) == 0)
+    }
 }

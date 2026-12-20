@@ -60,7 +60,7 @@ nonisolated public struct StationOverhang: Equatable, Sendable {
     public var sheetTop: CGFloat? { sheetFrame?.minY }
     public var landedLarge: Bool { landed == .large }
     /// True once the drawer lands on its large stop, or while it presents straight onto it, until it lands on its half.
-    /// A selection alone never changes it.
+    /// A selection changes it only when the sheet already rests on the selected stop.
     public var onLarge: Bool { (landed ?? settling) == .large }
     /// `onLarge` while the sheet stays up on its large stop. A drag or a settle that moves it down turns it false at
     /// once, and a frame back up there turns it true again.
@@ -133,15 +133,11 @@ nonisolated public struct StationOverhang: Equatable, Sendable {
         return animates
     }
 
-    /// The detent selection changed: the sheet is now settling onto `stop`.
+    /// The detent selection changed: the sheet is now settling onto `stop`. A content pan can carry the sheet onto that
+    /// stop's rest frame before the selection arrives, and then no frame follows, so a sheet already resting there lands.
     public mutating func select(_ stop: Stop) {
         settling = stop
-        // On a slow drag UIKit can deliver the last frame before the detent selection.
-        guard let frame = sheetFrame, !left else { return }
-        let target = stop == .large ? largeRest?.height ?? largeEstimate : halfRest?.height
-        if let target, abs(frame.height - target) <= Self.restTolerance {
-            completeSettle()
-        }
+        if let sheetFrame, !left, rests(sheetFrame, on: stop) { completeSettle() }
     }
 
     /// The settle's animation finished: the drawer lands and learns that stop's rest frame. A settle onto the half
@@ -159,10 +155,20 @@ nonisolated public struct StationOverhang: Equatable, Sendable {
     }
 
     private func onRest(_ frame: CGRect) -> Bool {
-        [halfRest, largeRest].contains { rest in
-            guard let rest else { return false }
-            return abs(frame.minY - rest.minY) <= Self.restTolerance && abs(frame.height - rest.height) <= Self.restTolerance
+        [halfRest, largeRest].contains { rest in rest.map { matches(frame, $0) } ?? false }
+    }
+
+    /// Before its first landing there, the large stop is known only by `largeEstimate`, its height.
+    private func rests(_ frame: CGRect, on stop: Stop) -> Bool {
+        switch stop {
+        case .half: halfRest.map { matches(frame, $0) } ?? false
+        case .large: largeRest.map { matches(frame, $0) }
+            ?? largeEstimate.map { abs(frame.height - $0) <= Self.restTolerance } ?? false
         }
+    }
+
+    private func matches(_ frame: CGRect, _ rest: CGRect) -> Bool {
+        abs(frame.minY - rest.minY) <= Self.restTolerance && abs(frame.height - rest.height) <= Self.restTolerance
     }
 
     private static func clamp(_ value: CGFloat) -> CGFloat {
