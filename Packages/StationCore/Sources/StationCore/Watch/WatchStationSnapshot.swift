@@ -41,9 +41,11 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
                       fullAt: reading.current < reading.max ? reading.fullAt : nil, observedAt: observedAt)
         }
 
+        /// Keep the wire values intact, but never project negative charge or charge toward an invalid cap.
         public func projectedBattery(at date: Date) -> Int {
-            guard let fullAt else { return current }
-            return BatteryReading(current: current, max: max, fullAt: fullAt, provenance: .live(readAt: observedAt))
+            let charge = Swift.max(0, current)
+            guard max > 0, let fullAt else { return charge }
+            return BatteryReading(current: charge, max: max, fullAt: fullAt, provenance: .live(readAt: observedAt))
                 .estimated(at: date).current
         }
 
@@ -60,8 +62,9 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
 
         public func level(at date: Date) -> Level {
             let value = projectedBattery(at: date)
-            if value > max { return .overflow(value - max) }
-            if value == max { return .full }
+            let capacity = Swift.max(0, max)
+            if value > capacity { return .overflow(value - capacity) }
+            if value == capacity { return .full }
             guard let fullAt, fullAt.timeIntervalSince(date) <= Self.nearCapWindow else { return .charging }
             return .nearCap
         }
