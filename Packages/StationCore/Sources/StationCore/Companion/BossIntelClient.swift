@@ -77,6 +77,7 @@ public struct BossIntelClient: Sendable {
                 return try await loadBoss(title: requested)
             }
         }
+        try Task.checkCancellation()
         var boss = cached.value
         boss.savedAt = cached.fetchedAt
         return boss

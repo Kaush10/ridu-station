@@ -31,8 +31,8 @@ public struct WikiCondition: Hashable, Codable, Sendable {
         else { return (nil, mechanic) }
         let label = String(prefix.dropLast())
         let counts = label.firstMatch(of: /\b([1-9][0-9]*(?:\/[1-9][0-9]*)*)\s/)
-            .map { $0.1.split(separator: "/").compactMap { Int($0) } } ?? [1]
-        return (Self(text: label, match: qualification(in: label), minimumCounts: counts),
+            .map { $0.1.split(separator: "/").compactMap { Int($0) } } ?? []
+        return (Self(text: label, match: qualification(in: label), minimumCounts: counts.isEmpty ? [1] : counts),
                 mechanic.droppingPrefix(prefix.count))
     }
 
@@ -49,7 +49,7 @@ public struct WikiCondition: Hashable, Codable, Sendable {
 
 extension StructuredMechanic {
     func droppingPrefix(_ count: Int) -> Self {
-        guard let first = paragraphs.first else { return self }
+        guard count > 0, let first = paragraphs.first, !first.spans.isEmpty else { return self }
         var remaining = count
         var spans: [Span] = []
         for span in first.spans {

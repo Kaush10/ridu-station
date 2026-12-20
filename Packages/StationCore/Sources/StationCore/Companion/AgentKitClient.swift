@@ -87,6 +87,14 @@ public struct AgentKitCodexEntry: Hashable, Codable, Sendable {
     public internal(set) var savedAt: Date?
 }
 
+protocol AgentKitWiki: Sendable {
+    func article(_ title: String) async throws -> WikiArticle?
+    func expand(_ template: WikiTemplateParser.Template, defaultSubject: String?) async throws -> String
+    func imageURL(_ file: String?) async throws -> URL?
+}
+
+extension MediaWikiClient: AgentKitWiki {}
+
 public struct AgentKitClient: Sendable {
     private let wiki: MediaWikiClient
     private let catalog: PublicCatalog
@@ -108,7 +116,7 @@ public struct AgentKitClient: Sendable {
         let title = known?.fullName ?? requested
         let cached = try await kits.entry(for: "\(wiki.apiURL.absoluteString)|\(title.lowercased())",
                                           staleWhileRevalidate: true) {
-            try await loadKit(title: title, known: known)
+            try await Self.loadKit(title: title, known: known, wiki: wiki)
         }
         try Task.checkCancellation()
         var kit = cached.value
@@ -116,11 +124,12 @@ public struct AgentKitClient: Sendable {
         return kit
     }
 
-    private func loadKit(title: String, known: CatalogAgent?) async throws -> AgentKitCodexEntry {
+    static func loadKit(title: String, known: CatalogAgent?, wiki: some AgentKitWiki) async throws -> AgentKitCodexEntry {
         let infoboxName = "Agent Infobox"
         var article = try await wiki.article(title)
         if article.flatMap({ WikiTemplateParser.templates(in: $0.markup, named: infoboxName).first }) == nil,
            let alternate = known?.name, alternate != title {
+            try Task.checkCancellation()
             article = try await wiki.article(alternate) ?? article
         }
         guard let article else { throw EncounterWikiError.missingArticle(title) }
@@ -130,6 +139,7 @@ public struct AgentKitClient: Sendable {
 
         var tableSkills: [WikiSkillTable] = []
         if let table = WikiTemplateParser.templates(in: article.markup, named: "Skill Table").first {
+            try Task.checkCancellation()
             tableSkills = try await WikiSkillTable.skills(in: wiki.expand(table, defaultSubject: article.title))
         }
         var moves: [AgentSkillCategory: [AgentSkillSummary]] = [:]
@@ -148,6 +158,7 @@ public struct AgentKitClient: Sendable {
                                   lore: mindscape?["mindscapeDesc\(level)"].flatMap { WikiLore(markup: $0) })
         }
 
+        try Task.checkCancellation()
         let portrait = try? await wiki.imageURL(box["image"])
         try Task.checkCancellation()
         return AgentKitCodexEntry(
