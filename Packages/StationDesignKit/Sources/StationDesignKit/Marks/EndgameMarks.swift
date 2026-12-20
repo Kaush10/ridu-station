@@ -4,6 +4,7 @@ nonisolated public struct AssaultSeal: Shape {
     public init() {}
 
     public func path(in rect: CGRect) -> Path {
+        guard rect.isDrawableRect else { return Path() }
         let scale = min(rect.width, rect.height) / 64
         var seal = Path(ellipseIn: CGRect(x: 5.8, y: 5.8, width: 52.4, height: 52.4))
             .strokedPath(StrokeStyle(lineWidth: 5.2))
@@ -35,7 +36,7 @@ public struct AssaultMedallion: View {
 
     public init(earned: Bool = true, size: CGFloat = 14, monochrome: Bool = false) {
         self.earned = earned
-        self.size = size
+        self.size = size.isFinite ? max(0, size) : 0
         self.monochrome = monochrome
     }
 
@@ -66,7 +67,7 @@ public struct ShiyuMark: View {
 
     public init(_ rank: String, size: CGFloat = 20, monochrome: Bool = false) {
         self.rank = rank
-        self.size = size
+        self.size = size.isFinite ? max(0, size) : 0
         self.monochrome = monochrome
     }
 
