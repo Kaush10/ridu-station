@@ -9,22 +9,24 @@
   <img src="docs/assets/hero-light.svg" width="860" alt="Ridu Station drawn as a metal desk instrument. Battery Charge reads 214 of 240 and fills at 12:17 PM. Three daily rituals are done and the check-in is due. Deadly Assault and Shiyu Defense show results and time left.">
 </picture>
 
-[Website](https://kaushrajesh.com/ridu-station/) · [Privacy](PRIVACY.md) · [Support](https://kaushrajesh.com/ridu-station/support.html) · [Report a bug](https://github.com/Kaush10/ridu-station/issues/new/choose)
+[Website](https://kaushrajesh.com/ridu-station/) · [Case study](https://kaushrajesh.com/projects/ridu-station/) · [Privacy](PRIVACY.md) · [Support](https://kaushrajesh.com/ridu-station/support.html) · [Report a bug](https://github.com/Kaush10/ridu-station/issues/new/choose)
 
 </div>
 
-Open it as a guest for events, codes, the Codex and pull planning. Link HoYoLAB to see your own Battery Charge, scores and builds. The app is free and open source.
+Browse events, copy redemption codes, search the Codex and plan pulls without signing in. Link HoYoLAB to see when your Battery Charge will be full, check your endgame scores and review your builds.
+
+Ridu Station is free and open source. There are no in-app purchases in v1.0.
 
 ## What it does
 
-| Screen | What you get |
+| Screen | What you can do |
 | --- | --- |
-| **Today** | Battery Charge, daily rituals and deadlines on one screen. One tap stamps the HoYoLAB check-in. |
-| **Events** | What's running, what closes next, and redemption codes to copy or redeem. |
-| **Endgame** | Shiyu Defense and Deadly Assault scores and closing times. Squad Scan builds three squads from your roster, never repeats an agent, and shows the reason behind every point. |
-| **Agents** | Drive Disc grades and full build breakdowns. Look up any public showcase by UID. |
-| **Codex** | Agents, W-Engines, Bangboo and boss dossiers. |
-| **Pulls** | Exact odds at the published rates, and your Signal Search history. |
+| **Today** | Track Battery Charge, daily rituals and deadlines. Check in to HoYoLAB with one tap. |
+| **Events** | See which events end next and copy or redeem codes. |
+| **Endgame** | Check scores and deadlines for Shiyu Defense and Deadly Assault. Squad Scan builds three squads from your roster without reusing agents and explains how it scores each squad. |
+| **Agents** | Review Drive Disc grades and build breakdowns, or look up a public showcase by UID. |
+| **Codex** | Look up agents, W-Engines, Bangboo and bosses. |
+| **Pulls** | Calculate exact odds using the published rates and import your Signal Search history. |
 
 ## At a glance
 
@@ -49,16 +51,15 @@ Open it as a guest for events, codes, the Codex and pull planning. Link HoYoLAB 
   <img src="docs/assets/flow-light.svg" width="860" alt="HoYoLAB, Enka.Network and public feeds connect straight to the iPhone. The HoYoLAB session stops at the iPhone Keychain. Widgets, Live Activities and Apple Watch receive game records only.">
 </picture>
 
-- **No server.** Your iPhone talks directly to HoYoLAB, Enka.Network and the public sources in the [third-party notices](THIRD_PARTY_NOTICES.md).
+- **No Ridu Station server.** Your iPhone connects directly to HoYoLAB, Enka.Network and the public sources listed in the [third-party notices](THIRD_PARTY_NOTICES.md).
 - **No ads, analytics or tracking.** The app's privacy manifest declares no collected data and no tracking domains.
-- **Your session stays in the Keychain.** You sign in on HoYoLAB's own page. The session cookies stay in this iPhone's Keychain and never reach widgets, the Watch or exported backups.
-- **You can check.** The code behind every network request is in this repository under GPLv3.
+- **Your session stays on your iPhone.** You sign in on HoYoLAB's own page. Ridu Station stores session cookies in the iPhone Keychain and never shares them with widgets, Apple Watch or exported backups.
 
-The [privacy policy](PRIVACY.md) covers the rest, and the [security notes](SECURITY.md) say how to report a problem.
+See the [privacy policy](PRIVACY.md) for details on data storage and network requests. To report a vulnerability, follow the [security policy](SECURITY.md).
 
 ## Architecture
 
-Four Swift packages, an iPhone app and a Watch app. The interface is SwiftUI.
+The iPhone and Apple Watch apps use SwiftUI. Four Swift packages organize the code.
 
 | Part | Role |
 | --- | --- |
