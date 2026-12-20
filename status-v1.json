@@ -12,8 +12,8 @@
     },
     "catalog": {
       "file": "catalog-v1.json",
-      "generatedAt": "2026-12-17T00:01:28Z",
-      "sha256": "b6daed797c511cd356dccb7714be1295f7ef6d6d3fa25ace3817c2962285d1fc"
+      "generatedAt": "2026-12-20T12:07:17Z",
+      "sha256": "a936b82cb2a9127903137a70228fe9828226b68a0ec2f431f6b4b8c12803eaa9"
     },
     "enka": {
       "file": "enka-v1.json",
@@ -39,7 +39,7 @@
     "useOTAEnkaTables": true,
     "useOTAEvents": true
   },
-  "generatedAt": "2026-12-19T12:02:24Z",
+  "generatedAt": "2026-12-20T12:07:18Z",
   "latestCatalogVersion": "3.4",
   "minSupportedVersion": "1.0.0",
   "notices": [],
