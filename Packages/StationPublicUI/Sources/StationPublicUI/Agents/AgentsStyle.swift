@@ -70,31 +70,12 @@ enum AgentsStyle {
     static let codexNoteTitle = PublicTextStyle(15, .semibold, maxScale: 1.3)
     static let codexNote = PublicTextStyle(13, color: PublicColor.detail, maxScale: 1.3)
 
-    static let emptyTitle = PublicTextStyle(19, .bold)
-    static let emptyDetail = PublicTextStyle(15, color: PublicColor.detail)
-    static let cardTitle = PublicTextStyle(20, .bold, tracking: -0.01)
-    static let cardDetail = PublicTextStyle(15, color: PublicColor.detail)
-    static let key = PublicTextStyle(16, .bold)
-
-    static let buildWellTop = Color(hex: 0x34363B)
-    static let buildWellBottom = Color(hex: 0x232528)
     static let drawerAvatarRing = Color(hex: 0x25272B)
     static let lcdCellOff = Color(hex: 0x171B18)
     static let lcdCountOff = Color(hex: 0x3A3F3B)
 
     static func discTint(_ hue: Double) -> Color {
         Color(hue: hue, saturation: 0.45, brightness: 0.85)
-    }
-
-    /// Core stats.
-    static let gold = PublicColor.sidebarAmber
-
-    static func rarity(_ rarity: Rarity?) -> PublicRarity? {
-        switch rarity {
-        case .s: .s
-        case .a: .a
-        case .b, .unknown, nil: nil
-        }
     }
 
     /// Sampled from each official attribute icon, keyed by attribute or sub-attribute name.
@@ -120,8 +101,6 @@ enum AgentsStyle {
 
     static let attributes: [Attribute] = [.physical, .fire, .ice, .electric, .ether, .wind]
     static let specialties: [Specialty] = [.attack, .stun, .anomaly, .support, .defense, .rupture]
-
-    static let card = PublicSurface.slab(shape: .continuous(PublicRadius.slab))
 }
 
 struct AgentsAttributeMark: View {

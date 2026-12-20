@@ -97,7 +97,7 @@ private struct EndgameShiyuSection: View {
                 }
             }
             switch panel {
-            case .live(let live): EndgameShiyuCard(live: live, now: now, format: format)
+            case .live(let live): EndgameShiyuCard(live: live, now: now)
             case .resets(_, let closes): EndgameShiyuResets(closes: closes, now: now, format: format)
             case .unknown: EndgameNotRead(isLinked: isLinked, read: read)
             }
@@ -109,7 +109,6 @@ private struct EndgameShiyuSection: View {
 private struct EndgameShiyuCard: View {
     let live: EndgameBoard.ShiyuLive
     let now: Date
-    let format: EndgameFormat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 

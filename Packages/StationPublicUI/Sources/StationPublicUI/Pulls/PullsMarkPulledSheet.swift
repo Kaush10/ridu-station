@@ -152,30 +152,11 @@ extension PublicStation {
     }
 }
 
+// Separate the slider from the probability work used to seed a result.
 struct PullsMarkPulledSheet: View {
     let target: PullTarget?
-    var goalID: UUID? = nil
-
-    var body: some View {
-        PullsResultSource(target: target, goalID: goalID, pushed: false)
-    }
-}
-
-/// The same form as a step inside the plan editor, which owns the sheet and the back button.
-struct PullsMarkPulledPage: View {
-    let target: PullTarget?
     let goalID: UUID?
-
-    var body: some View {
-        PullsResultSource(target: target, goalID: goalID, pushed: true)
-    }
-}
-
-// Separate the slider from the probability work used to seed a result.
-private struct PullsResultSource: View {
-    let target: PullTarget?
-    let goalID: UUID?
-    let pushed: Bool
+    var pushed = false
     @Environment(PublicStation.self) private var station
 
     var body: some View {

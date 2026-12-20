@@ -43,7 +43,6 @@ enum EndgameStyle {
     static let ceremonyCycleScore = PublicTextStyle(48, .semibold, expanded: true, tracking: -0.03, tabular: true, color: PublicColor.text, maxScale: 1.1)
     static let ceremonyCompletion = PublicTextStyle(28, .black, tabular: true, color: PublicColor.white, maxScale: 1.1)
     static let ceremonyTrophyMark = PublicTextStyle(15, .black, tabular: true, color: PublicColor.white, maxScale: 1.1)
-    static let ceremonyCycleDelta = PublicTextStyle(17, .bold, tabular: true, color: PublicColor.up, maxScale: 1.15)
     static let ceremonyTriptychScore = PublicTextStyle(17, .semibold, expanded: true, tabular: true, color: PublicColor.white, maxScale: 1.1)
     static let ceremonyShelfTileMark = PublicTextStyle(15, .black, italic: true, color: PublicColor.figureDim, maxScale: 1.1)
     static let ceremonyShelfTileScore = PublicTextStyle(13, .semibold, tabular: true, color: PublicColor.figureDim, maxScale: 1.1)
@@ -75,7 +74,6 @@ enum EndgameStyle {
     static let legend = PublicTextStyle(12, color: PublicColor.figureDim)
     static let month = PublicTextStyle(10.5, .semibold, tracking: 0.06, color: PublicColor.muted, maxScale: 1.2)
     static let chartEnd = PublicTextStyle(12, .bold, tabular: true, maxScale: 1.2)
-    static let keyLabel = PublicTextStyle(14, .bold)
     static let glyph = PublicTextStyle(30, .black, expanded: true, italic: true, maxScale: 1.2)
     static let gridDate = PublicTextStyle(8.5, .bold, tabular: true, color: faint, maxScale: 1.1)
     static let chevron = PublicTextStyle(13, .semibold, color: faint)
@@ -90,10 +88,8 @@ enum EndgameStyle {
     static let buffTitle = PublicTextStyle(15, .semibold)
     static let buffInitial = PublicTextStyle(14, .heavy, expanded: true, italic: true, color: PublicColor.muted, maxScale: 1)
     static let bestGlyph = PublicTextStyle(26, .black, expanded: true, italic: true, maxScale: 1.2)
-    static let shareGlyph = PublicTextStyle(24, .black, expanded: true, italic: true, maxScale: 1)
     static let shareIcon = PublicTextStyle(15, .medium, color: PublicColor.muted)
     static let divider = PublicTextStyle(11, .semibold, tracking: 0.04, color: PublicColor.detail, maxScale: 1.3)
-    static let toggle = PublicTextStyle(15)
     static let gridDay = PublicTextStyle(10, .bold, tabular: true, color: faint, maxScale: 1.1)
 
     static let scanMenuCompact = PublicTextStyle(15, .medium, color: PublicColor.detail, maxScale: 1.25)
@@ -116,7 +112,6 @@ enum EndgameStyle {
     static let scanCounterHint = PublicTextStyle(13, color: PublicColor.muted, maxScale: 1.2)
     static let scanThinRoster = PublicTextStyle(12.5, color: PublicColor.glassDetail, maxScale: 1.15)
     static let scanWhyTitle = PublicTextStyle(22, .bold, tracking: -0.01, color: PublicColor.text, maxScale: 1.25)
-    static let scanWhyLead = PublicTextStyle(15, .semibold, color: PublicColor.text, maxScale: 1.3)
     static let scanWhyBody = PublicTextStyle(15, color: PublicColor.detail, maxScale: 1.3)
 
     static let scanScopeRadius: CGFloat = 28
@@ -127,7 +122,6 @@ enum EndgameStyle {
     static let scanMiniSliceRadius: CGFloat = 6
     static let scanChipRadius: CGFloat = 6
     static let scanGradePillRadius: CGFloat = 13
-    static let scanLockBadgeRadius: CGFloat = 10
     static let scanDotRadius: CGFloat = 3
     static let scanLampRadius: CGFloat = 2
 
@@ -136,9 +130,6 @@ enum EndgameStyle {
     static let scanHintIcon = Color(hex: 0x6E7278)
     static let scanAmberDot = Color(hex: 0xFFB020)
     static let scanActiveGradeFill = Color(rgba: 0xFFFFFF17)
-    static let scanActiveGradeRing = Color(rgba: 0xFFFFFF12)
-    static let scanFoldedTop = Color(hex: 0x232528)
-    static let scanFoldedBottom = Color(hex: 0x1C1D20)
     static let scanPhosphorSweep = Color(rgba: 0x8DFF9ECC)
     static let scanLampGood = Color(hex: 0xD0D2D6)
     static let scanLampSweep = Color(rgba: 0xF5F5F566)
@@ -146,11 +137,6 @@ enum EndgameStyle {
     static let dim = PublicColor.dimMetal
     static let openSilver = Color(hex: 0xB9BCC1)
     static let keyBottom = Color(hex: 0x1C1D20)
-    static let shareStops: [Gradient.Stop] = [
-        .init(color: Color(hex: 0x202226), location: 0),
-        .init(color: Color(hex: 0x141517), location: 0.55),
-        .init(color: Color(hex: 0x101113), location: 1),
-    ]
     static let shareRadius: CGFloat = 20
     static let trophyInnerRadius: CGFloat = 16
     static let socketRadius: CGFloat = 8
@@ -177,25 +163,18 @@ enum EndgameStyle {
     static let rail = Color(rgba: 0xFFFFFF14)
     static let unlitStarWhite = Color(rgba: 0xFFFFFF26)
     static let socketAmberInk = Color(hex: 0x5A4618)
-    static let socketAmberGlow = Color(rgba: 0xFFB40026)
     static let socketAmberHalo = Color(rgba: 0xFFB40066)
     static let lcdSubInk = Color(hex: 0x5FBF72)
     static let lcdDigitGlow = Color(rgba: 0x50FF7899)
     static let sheetTop = Color(hex: 0x1C1D20)
     static let sheetMid = Color(hex: 0x141517)
     static let sheetBottom = Color(hex: 0x121315)
-    static let grabberInk = Color(rgba: 0xFFFFFF4D)
-    static let ceremonyCloseTop = Color(rgba: 0x464A50D9)
-    static let ceremonyCloseBottom = Color(rgba: 0x26282CD9)
     static let litStarHalo = Color(rgba: 0xFFFFFF73)
     static let litPipGlow = Color(rgba: 0xFFFFFFB3)
     static let stageBorder = Color(rgba: 0xFFFFFF2E)
-    static let stageOuterLine = Color(rgba: 0x00000040)
     static let trophyBackdropCenter = Color(hex: 0x1A1C4A)
     static let trophyDrawerGround = Color(hex: 0x1C1C1E)
     static let trophyActionGroup = Color(hex: 0x2C2C2E)
-    static let trophyCloseButton = Color(rgba: 0xFFFFFF1F)
-    static let trophyCloseIcon = Color(hex: 0xAEAEB2)
     static let trophyDivider = Color(rgba: 0xFFFFFF1A)
     static let trophySheetMuted = Color(hex: 0x8E8E93)
     static let trophySlabTop = Color(hex: 0x22243A)
@@ -208,7 +187,6 @@ enum EndgameStyle {
     static let trophyFooterMuted = Color(hex: 0x7D82A6)
     static let trophyPillGround = Color(rgba: 0xFFFFFF0F)
     static let trophyPillHighlight = Color(rgba: 0xFFFFFF1F)
-    static let trophyPillBorder = Color(rgba: 0xFFFFFF14)
     static let chromaDividerStops: [Gradient.Stop] = [
         .init(color: Color(rgba: 0x9AA6FF00), location: 0),
         .init(color: Color(hex: 0xC9D0FF), location: 0.20),

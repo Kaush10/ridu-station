@@ -64,13 +64,6 @@ enum PublicNotifyPlan {
         return early > now ? (threshold, early) : (battery.max, battery.fullAt)
     }
 
-    static func nextDoubleDrop(_ inputs: PublicInputs) -> (event: GameEvent, starts: Date)? {
-        inputs.feedEvents.filter(\.isDoubleDrop)
-            .map { ($0, $0.window.interval(on: inputs.region).start) }
-            .filter { $0.1 > inputs.now }
-            .min { $0.1 < $1.1 }
-    }
-
     static func requests(_ inputs: PublicInputs) -> [PublicNotification] {
         let settings = inputs.notify
         let format = TodayFormat(zone: inputs.region.timeZone)

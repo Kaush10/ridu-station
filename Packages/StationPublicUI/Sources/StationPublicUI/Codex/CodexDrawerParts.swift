@@ -4,7 +4,6 @@ import SwiftUI
 
 enum CodexSheetStyle {
     static let kicker = PublicTextStyle(10, tracking: 0.08, color: PublicColor.muted)
-    static let title = PublicTextStyle(24, .heavy, tracking: -0.01)
     static let cardTitle = PublicTextStyle(20, .bold)
     static let prose = PublicTextStyle(15, color: PublicColor.figureDim)
     static let cardRadius: CGFloat = 24

@@ -24,25 +24,14 @@ enum PullsStyle {
     static let dialFigure = PublicTextStyle(38, .bold, expanded: true, tabular: true, color: PublicColor.lcdInk,
                                             maxScale: 1.2)
     static let clockFigure = PublicTextStyle(52, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.15)
-    static let clockUnit = PublicTextStyle(20, .medium, color: PublicColor.muted, maxScale: 1.15)
-    static let clockSide = PublicTextStyle(17, .semibold, tabular: true)
     static let pullsFigure = PublicTextStyle(34, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
     static let pullsUnit = PublicTextStyle(15, color: PublicColor.muted)
     static let incomeFigure = PublicTextStyle(28, .bold, expanded: true, tabular: true, color: green, maxScale: 1.2)
-    static let incomeTitle = PublicTextStyle(15, .semibold)
-    static let incomeRule = PublicTextStyle(13, tabular: true, color: PublicColor.muted)
-    static let incomeAmount = PublicTextStyle(15, .bold, tabular: true)
     static let walletFigure = PublicTextStyle(20, .bold, expanded: true, tabular: true, maxScale: 1.3)
     static let percent = PublicTextStyle(22, .bold, expanded: true, tabular: true, maxScale: 1.3)
     static let percentUnit = PublicTextStyle(13, .semibold)
     static let statFigure = PublicTextStyle(20, .bold, expanded: true, tabular: true, maxScale: 1.3)
-    static let bigStat = PublicTextStyle(32, .bold, expanded: true, tabular: true, maxScale: 1.2)
-    static let pityFigure = PublicTextStyle(22, .bold, expanded: true, tabular: true, maxScale: 1.3)
-    static let date = PublicTextStyle(11, .bold, tracking: 0.04, color: PublicColor.text, maxScale: 1.3)
-    static let year = PublicTextStyle(10, tabular: true, color: PublicColor.muted, maxScale: 1.3)
     static let rulerLabel = PublicTextStyle(11, tabular: true, color: PublicColor.muted, maxScale: 1.2)
-    static let chipName = PublicTextStyle(15, .semibold)
-    static let chipDetail = PublicTextStyle(12, color: PublicColor.muted)
 
     static let dialLight = Color(hex: 0x112016)
     static let dialShade = Color(hex: 0x070807)
@@ -52,8 +41,6 @@ enum PullsStyle {
     static let coinInk = Color(hex: 0x2A1A00)
     static let green = PublicColor.up
     static let amber = PublicColor.amber
-    static let red = PublicColor.red
-    static let silver = PublicColor.figureDim
     static let well = PublicColor.lampOff
 
     static func color(_ tone: PullsBoard.Tone) -> Color {
@@ -174,33 +161,6 @@ struct PullsDot: View {
         Circle().fill(color).frame(width: size, height: size)
             .publicCastShadow(color == PublicColor.unlit ? .clear : color.opacity(0.6), radius: 3, shape: .capsule)
             .accessibilityHidden(true)
-    }
-}
-
-struct PullsTrackLabels: Layout {
-    let fractions: [Double]
-    var gap: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let height = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
-        return CGSize(width: proposal.width ?? 0, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var taken: [ClosedRange<CGFloat>] = []
-        for (index, subview) in subviews.enumerated() {
-            let size = subview.sizeThatFits(.unspecified)
-            let fraction = index < fractions.count ? fractions[index] : 0
-            let center: CGFloat = bounds.minX + bounds.width * CGFloat(fraction)
-            let x: CGFloat = min(max(bounds.minX, center - size.width / 2), bounds.maxX - size.width)
-            let span: ClosedRange<CGFloat> = (x - gap)...(x + size.width + gap)
-            if taken.contains(where: { $0.overlaps(span) }) {
-                subview.place(at: CGPoint(x: -10_000, y: bounds.minY), proposal: .unspecified)
-                continue
-            }
-            taken.append(span)
-            subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(size))
-        }
     }
 }
 

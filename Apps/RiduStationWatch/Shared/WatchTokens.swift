@@ -1,7 +1,7 @@
 import StationCore
 import SwiftUI
 
-/// OLED black, anodized charcoal wells and one phosphor accent, with amber and red reserved for warnings.
+/// OLED black, anodized charcoal wells and one phosphor accent, with amber reserved for warnings.
 nonisolated enum WatchColor {
     static let ground = Color.black
     static let lime = Color(rgb: 0xDAFF38)
@@ -18,14 +18,11 @@ nonisolated enum WatchColor {
     static let muted = Color(rgb: 0x8A8A8A)
     static let phosphor = Color(rgb: 0x8DFF9E)
     static let amber = Color(rgb: 0xFFB400)
-    static let red = Color(rgb: 0xFF5466)
-    static let onPhosphor = Color(rgb: 0x0B2A12)
 }
 
 /// SF text styles, so every size follows the wearer's Dynamic Type setting.
 nonisolated enum WatchType {
     static let hero = Font.system(.title, weight: .semibold).monospacedDigit()
-    static let heroUnit = Font.system(.headline, weight: .semibold).monospacedDigit()
     static let kicker = Font.system(.caption2, weight: .bold)
     static let row = Font.system(.footnote, weight: .medium)
     static let value = Font.system(.footnote, weight: .semibold).monospacedDigit()

@@ -62,14 +62,10 @@ struct PublicWidgetEntryView: View {
     @Environment(\.widgetRenderingMode) private var mode
 
     var body: some View {
-        PublicWidgetFaceView(kind: kind, face: entry.face, size: size, preset: entry.preset,
-                             image: entry.image, monochrome: mode != .fullColor, liveClock: true)
+        PublicWidgetFaceView(kind: kind, face: entry.face, size: PublicWidgetProvider.widgetSize(for: family),
+                             preset: entry.preset, image: entry.image, monochrome: mode != .fullColor, liveClock: true)
             .containerBackground(for: .widget) { Color.clear }
             .widgetURL(kind == .station ? PublicWidgetLinks.battery : PublicWidgetLinks.endgame)
-    }
-
-    private var size: PublicWidgetSize {
-        PublicWidgetProvider.widgetSize(for: family)
     }
 }
 

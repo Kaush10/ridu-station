@@ -53,36 +53,3 @@ extension CompanionDetail {
         return nil
     }
 }
-
-struct CodexSkillSection: View {
-    let title: String
-    let rows: [CodexSkillRow]
-
-    var body: some View {
-        if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(title).publicText(CodexStyle.sectionTitle).accessibilityAddTraits(.isHeader)
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(rows) { row in
-                        if row.id != rows.first?.id { EndgameHairline() }
-                        DisclosureGroup {
-                            StructuredMechanicVerbatim(mechanic: row.description)
-                                .padding(.top, 8)
-                                .padding(.bottom, 6)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(row.label).publicText(CodexStyle.muted)
-                                Text(row.name).publicText(CodexStyle.cardTitle)
-                            }
-                            .frame(minHeight: PublicMetric.tap, alignment: .leading)
-                        }
-                        .tint(PublicColor.detail)
-                        .padding(.vertical, 4)
-                    }
-                }
-                .padding(.horizontal, PublicMetric.slabPadding)
-                .publicSurface(.drawerGroup(radius: PublicRadius.drawerGroup))
-            }
-        }
-    }
-}

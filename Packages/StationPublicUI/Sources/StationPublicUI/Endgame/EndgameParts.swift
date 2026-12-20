@@ -642,25 +642,6 @@ struct EndgameAttributeGlyph: View {
     }
 }
 
-struct EndgameTag<Icon: View>: View {
-    let title: String
-    let icon: Icon
-
-    init(_ title: String, @ViewBuilder icon: () -> Icon) {
-        self.title = title
-        self.icon = icon()
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            icon.frame(width: 14, height: 14)
-            Text(title).publicText(EndgameStyle.tag).lineLimit(1).fixedSize()
-        }
-        .padding(EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 7))
-        .background(EndgameStyle.tagGround, in: .rect(cornerRadius: 6))
-    }
-}
-
 struct EndgameFrontierStrip: View {
     let frontier: Int
 
