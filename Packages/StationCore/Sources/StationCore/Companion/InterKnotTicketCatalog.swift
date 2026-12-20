@@ -107,6 +107,6 @@ public enum InterKnotTicketCatalog {
     }
 
     public static func ticket(at now: Date, clock: GameClock) -> Ticket {
-        tickets[clock.day(containing: now).month - 1]
+        ticket(forMonth: clock.day(containing: now).month) ?? tickets[0]
     }
 }

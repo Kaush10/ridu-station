@@ -536,11 +536,14 @@ public struct CodexArtwork: Sendable {
         guard let https = CompanionURL.https(url) else { throw URLError(.unsupportedURL) }
         let session = session
         let retryPolicy = retryPolicy
-        return try await manifests.value(for: https.absoluteString, staleWhileRevalidate: true) {
+        let manifest = try await manifests.value(for: https.absoluteString, staleWhileRevalidate: true) {
             var request = URLRequest(url: https, cachePolicy: .reloadIgnoringLocalCacheData)
             request.httpShouldHandleCookies = false
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             let (data, response) = try await CompanionHTTP.data(for: request, session: session, retryPolicy: retryPolicy)
+            guard let finalURL = response.url, CompanionURL.https(finalURL) != nil else {
+                throw URLError(.unsupportedURL)
+            }
             guard (200..<300).contains(response.statusCode) else {
                 throw CompanionAssetError.httpStatus(response.statusCode)
             }
@@ -556,6 +559,8 @@ public struct CodexArtwork: Sendable {
                 throw CompanionAssetError.invalidPayload
             }
         }
+        try Task.checkCancellation()
+        return manifest
     }
 
     public func purgeMemoryCache() async {
@@ -668,12 +673,17 @@ public struct CodexArtwork: Sendable {
     }
 
     static func allowed(_ url: URL) -> Bool {
-        guard CompanionURL.https(url) != nil else { return false }
-        return HoYoWikiArtwork.isCDN(url) || [
+        guard CompanionURL.https(url) != nil, let host = url.host()?.lowercased() else { return false }
+        if [
             "enka.network",
             "static.wikia.nocookie.net",
             "fastcdn.hoyoverse.com",
             "upload-os-bbs.hoyolab.com",
-        ].contains(url.host())
+        ].contains(host) { return true }
+
+        // Keep the CDN host list in HoYoWikiArtwork and give it the same case-insensitive match.
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: true)
+        components?.host = host
+        return components?.url.map(HoYoWikiArtwork.isCDN) == true
     }
 }

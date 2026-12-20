@@ -70,22 +70,37 @@ enum WikiHTMLTable {
         var rows: [[Cell]] = []
         var row: [Cell] = []
         var cell: (start: String.Index, header: Bool, span: Int)?
+
+        func finishCell(at end: String.Index) {
+            guard let opened = cell else { return }
+            row.append(Cell(markup: String(markup[opened.start..<end]), isHeader: opened.header, span: opened.span))
+            cell = nil
+        }
+
+        func finishRow(at end: String.Index) {
+            finishCell(at: end)
+            if !row.isEmpty { rows.append(row) }
+            row = []
+        }
+
         for match in markup.matches(of: tag) {
             let closing = !match.1.isEmpty
             let name = match.2.lowercased()
             if name == "table" {
-                if closing, depth == 1 { break }
-                depth += closing ? -1 : 1
+                if closing {
+                    if depth == 1 {
+                        finishRow(at: match.range.lowerBound)
+                        break
+                    }
+                    if depth > 0 { depth -= 1 }
+                } else {
+                    depth += 1
+                }
             } else if depth == 1, name == "tr" {
-                if closing, !row.isEmpty { rows.append(row) }
-                row = []
-                cell = nil
+                finishRow(at: match.range.lowerBound)
             } else if depth == 1, name == "td" || name == "th" {
-                if closing, let opened = cell {
-                    row.append(Cell(markup: String(markup[opened.start..<match.range.lowerBound]),
-                                    isHeader: opened.header, span: opened.span))
-                    cell = nil
-                } else if !closing {
+                finishCell(at: match.range.lowerBound)
+                if !closing {
                     let span = match.3.firstMatch(of: /(?i)\bcolspan\s*=\s*["']?([0-9]+)/)
                         .flatMap { Int($0.1) } ?? 1
                     cell = (match.range.upperBound, name == "th", max(1, span))
