@@ -160,6 +160,90 @@ struct UIGFPullImportTests {
         #expect(summary.added == [.exclusive: 1, .wEngine: 0, .stable: 0, .bangboo: 0])
     }
 
+    /// Three pulls saved under a localized name at base+1000, base+3000 and base+4000, and a file listed out of ID
+    /// order with base, base+2000, base+3000 and base+5000. A pull's time is one second per 1000 IDs after base's.
+    private static func backfill() throws -> (store: PullHistoryStore, file: Data, base: UInt64) {
+        let base = PullID(pullID)!.rawValue
+        let start = instant("2026-11-20T23:48:11Z")
+        let saved = [1, 3, 4].map { (step: UInt64) in
+            PullRecord(id: PullID(rawValue: base + step * 1000), channel: .exclusive, itemID: 12001, name: "月相",
+                       kind: .wEngine, rarity: .b, time: start.addingTimeInterval(Double(step)))
+        }
+        let rows = [5, 0, 3, 2].map { (step: UInt64) in
+            row(["id": String(base + step * 1000), "item_id": "12001", "rank_type": "2", "name": "Lunar",
+                 "time": "2026-11-20 18:48:\(11 + step)"])
+        }
+        var store = PullHistoryStore()
+        store.merge(saved, for: america)
+        let data = try file([account(rows)])
+        return (store, data, base)
+    }
+
+    @Test func backfillsBetweenSavedPullsAndKeepsTheirNames() throws {
+        let (saved, data, base) = try Self.backfill()
+        let summary = try Self.read(data, archive: saved.history(of: Self.america))
+        let newIDs: [UInt64] = [base, base + 2000, base + 5000]
+        let ids: [UInt64] = [base, base + 1000, base + 2000, base + 3000, base + 4000, base + 5000]
+        #expect(summary.newRecords.map(\.id.rawValue) == newIDs)
+        #expect(summary.history.records.map(\.id.rawValue) == ids)
+        #expect(summary.history.records.map(\.name) == ["Lunar", "月相", "Lunar", "月相", "月相", "Lunar"])
+        #expect(summary.added == [.exclusive: 3, .wEngine: 0, .stable: 0, .bangboo: 0])
+
+        var store = saved
+        #expect(!store.conflicts(with: summary.newRecords, for: Self.america))
+        let added = store.merge(summary.newRecords, for: Self.america)
+        #expect(added == 3)
+        #expect(store.history(of: Self.america) == summary.history)
+        #expect(store.history(of: Self.europe).isEmpty)
+    }
+
+    @Test func importingTheBackfillAgainAddsNothing() throws {
+        let (saved, data, _) = try Self.backfill()
+        let first = try Self.read(data, archive: saved.history(of: Self.america))
+        var store = saved
+        store.merge(first.newRecords, for: Self.america)
+        let again = try Self.read(data, archive: store.history(of: Self.america))
+        #expect(again.addedCount == 0)
+        #expect(again.newRecords.isEmpty)
+        #expect(again.history == store.history(of: Self.america))
+
+        let before = store
+        let added = store.merge(again.newRecords, for: Self.america)
+        let renamed = before.history(of: Self.america).records.reversed().map {
+            PullRecord(id: $0.id, channel: $0.channel, itemID: $0.itemID, name: "Lunar", kind: $0.kind,
+                       rarity: $0.rarity, time: $0.time)
+        }
+        let addedAgain = store.merge(renamed, for: Self.america)
+        #expect(added == 0)
+        #expect(addedAgain == 0)
+        #expect(store == before)
+    }
+
+    @Test func aSaveBetweenPreviewAndCommitIsKept() throws {
+        let (saved, data, base) = try Self.backfill()
+        let preview = try Self.read(data, archive: saved.history(of: Self.america))
+        let time = Self.instant("2026-11-20T23:48:13Z")
+        let localized = PullRecord(id: PullID(rawValue: base + 2000), channel: .exclusive, itemID: 12001,
+                                   name: "月相", kind: .wEngine, rarity: .b, time: time)
+        let unseen = PullRecord(id: PullID(rawValue: base + 2500), channel: .exclusive, itemID: 12001, name: "月相",
+                                kind: .wEngine, rarity: .b, time: time)
+        var store = saved
+        store.merge([localized, unseen], for: Self.america)
+        #expect(!store.conflicts(with: preview.newRecords, for: Self.america))
+        let added = store.merge(preview.newRecords, for: Self.america)
+        #expect(added == 2)
+        let history = store.history(of: Self.america)
+        let ids: [UInt64] = [base, base + 1000, base + 2000, base + 2500, base + 3000, base + 4000, base + 5000]
+        #expect(history.records.map(\.id.rawValue) == ids)
+        #expect(history.records[2].name == "月相")
+        #expect(history != preview.history)
+
+        var changed = saved
+        changed.merge([PullRecord(id: localized.id, channel: .exclusive, itemID: 1091, name: "Miyabi", kind: .agent,
+                                  rarity: .s, time: time)], for: Self.america)
+        #expect(changed.conflicts(with: preview.newRecords, for: Self.america))
+    }
+
     @Test(arguments: [(-5, "2026-11-20T23:48:11Z"), (0, "2026-11-20T23:48:11Z"), (8, "2026-11-20T10:48:11Z")])
     func readsTimesInTheFilesTimeZone(timezone: Int, expected: String) throws {
         let summary = try Self.read(Self.file([Self.account(timezone: timezone, [Self.row()])]))
