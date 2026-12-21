@@ -183,8 +183,9 @@ enum StoreFiles {
 
         let limit = max(1, maxBackups)
         let quarantined = (try? contents(of: folder)) ?? []
-        let ranked = quarantined.compactMap { file -> (url: URL, parsed: QuarantineStamp)? in
-            guard let parsed = parseQuarantineStamp(file.lastPathComponent, prefix: prefix, suffixExt: suffixExt) else {
+        let others = quarantined.compactMap { file -> (url: URL, parsed: QuarantineStamp)? in
+            guard file.lastPathComponent != name,
+                  let parsed = parseQuarantineStamp(file.lastPathComponent, prefix: prefix, suffixExt: suffixExt) else {
                 return nil
             }
             return (file, parsed)
@@ -194,14 +195,10 @@ enum StoreFiles {
             case let (left?, right?) where left != right: return left > right
             case (nil, _?): return true
             case (_?, nil): return false
-            default: break
+            default: return lhs.url.lastPathComponent > rhs.url.lastPathComponent
             }
-            let leftIsAside = lhs.url.lastPathComponent == name
-            let rightIsAside = rhs.url.lastPathComponent == name
-            if leftIsAside != rightIsAside { return leftIsAside }
-            return lhs.url.lastPathComponent > rhs.url.lastPathComponent
         }
-        for stale in ranked.dropFirst(limit) {
+        for stale in others.dropFirst(limit - 1) {
             try? remove(stale.url)
         }
         return aside

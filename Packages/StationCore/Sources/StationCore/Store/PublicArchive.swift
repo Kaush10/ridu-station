@@ -76,10 +76,8 @@ public struct PublicArchive: Hashable, Sendable {
                                                    at now: Date) throws(PublicArchiveError) {
         let day = try profile(uid).clock.day(containing: now)
         guard value > 0 else { return }
-        let checkpoint = EngagementCheckpoint(day: day, value: value)
-        engagementCheckpoints[uid] = engagementCheckpoints[uid].map {
-            EngagementCheckpoint.latest($0, checkpoint)
-        } ?? checkpoint
+        if let kept = engagementCheckpoints[uid], kept.day == day, kept.value >= value { return }
+        engagementCheckpoints[uid] = EngagementCheckpoint(day: day, value: value)
     }
 
     public mutating func setNotoriousHuntClears(_ clears: Int, for uid: GameUID, at now: Date) throws(PublicArchiveError) {

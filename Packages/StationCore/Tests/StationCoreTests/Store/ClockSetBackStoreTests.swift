@@ -30,6 +30,16 @@ struct ClockSetBackStoreTests {
         #expect(archive.endgame.shiyuCycles(of: uid).map(\.availability) == [.onThisPhoneAndHoYoLAB])
     }
 
+    @Test func playbackNowReplacesACheckpointStampedAhead() throws {
+        var archive = StoreFixtures.archiveWithProfile()
+        try archive.recordEngagementPresented(300, for: uid, at: ahead)
+
+        try archive.recordEngagementPresented(200, for: uid, at: now)
+
+        #expect(archive.engagementLastPresented(for: uid, at: now) == 200)
+        #expect(archive.engagementLastPresented(for: uid, at: ahead) == 0)
+    }
+
     @Test func discsHoYoLABReadsNowWinOverAShowcaseStampedAhead() throws {
         let showcased = try GradingFixtures.build(1371)
         let worn = try #require(GradingFixtures.withoutRollCounts(try StoreFixtures.weakerYixuan()))

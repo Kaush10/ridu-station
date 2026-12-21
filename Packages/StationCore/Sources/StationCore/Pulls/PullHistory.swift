@@ -53,23 +53,66 @@ public struct PullHistory: Hashable, Sendable {
 
     public var isEmpty: Bool { storage.records.isEmpty }
 
-    public func contains(_ id: PullID) -> Bool {
+    subscript(id: PullID) -> PullRecord? {
         let records = storage.records
         var lo = 0
         var hi = records.count
         while lo < hi {
             let mid = lo + (hi - lo) / 2
-            let current = records[mid].id
-            if current == id { return true }
-            if current < id { lo = mid + 1 } else { hi = mid }
+            let current = records[mid]
+            if current.id == id { return current }
+            if current.id < id { lo = mid + 1 } else { hi = mid }
         }
-        return false
+        return nil
+    }
+
+    public func contains(_ id: PullID) -> Bool {
+        self[id] != nil
     }
 
     public func merging(_ imported: [PullRecord]) -> PullHistory {
-        guard !imported.isEmpty else { return self }
-        if storage.records.isEmpty { return PullHistory(records: imported) }
-        return PullHistory(records: storage.records + imported)
+        merge(PullHistory(records: imported)).history
+    }
+
+    struct Merge {
+        let history: PullHistory
+        let added: [PullRecord]
+        let contradictsSaved: Bool
+    }
+
+    func merge(_ incoming: PullHistory) -> Merge {
+        let saved = storage.records
+        let offered = incoming.records
+        if offered.isEmpty { return Merge(history: self, added: [], contradictsSaved: false) }
+        if saved.isEmpty { return Merge(history: incoming, added: offered, contradictsSaved: false) }
+        var merged: [PullRecord] = []
+        merged.reserveCapacity(saved.count + offered.count)
+        var added: [PullRecord] = []
+        var contradictsSaved = false
+        var savedIndex = 0
+        var offeredIndex = 0
+        while savedIndex < saved.count && offeredIndex < offered.count {
+            let old = saved[savedIndex]
+            let new = offered[offeredIndex]
+            if old.id < new.id {
+                merged.append(old)
+                savedIndex += 1
+            } else if new.id < old.id {
+                merged.append(new)
+                added.append(new)
+                offeredIndex += 1
+            } else {
+                merged.append(old)
+                if !old.isSamePull(as: new) { contradictsSaved = true }
+                savedIndex += 1
+                offeredIndex += 1
+            }
+        }
+        merged.append(contentsOf: saved[savedIndex...])
+        merged.append(contentsOf: offered[offeredIndex...])
+        added.append(contentsOf: offered[offeredIndex...])
+        let history = added.isEmpty ? self : PullHistory(validatedSortedUnique: merged)
+        return Merge(history: history, added: added, contradictsSaved: contradictsSaved)
     }
 
     public func records(on channel: SignalChannel) -> [PullRecord] {

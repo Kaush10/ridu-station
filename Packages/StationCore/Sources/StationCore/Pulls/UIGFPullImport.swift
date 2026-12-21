@@ -64,22 +64,20 @@ public enum UIGFPullImport {
         let accounts = file.accounts.filter { !$0.pulls.isEmpty }
         guard !accounts.isEmpty else { throw ImportError.noPulls }
         let (uid, region) = try account(in: accounts, selected: selected)
-        let (records, sortedRecords, skipped) = try records(of: accounts.filter { $0.uid == uid.rawValue },
-                                                            region: region, now: now)
-        guard !records.isEmpty else { throw ImportError.unsupportedChannel }
-        for saved in archive.records {
-            if let record = records[saved.id], !record.isSamePull(as: saved) { throw ImportError.conflictsWithSavedPulls }
-        }
+        let (sortedRecords, skipped) = try records(of: accounts.filter { $0.uid == uid.rawValue }, region: region,
+                                                   now: now)
+        guard !sortedRecords.isEmpty else { throw ImportError.unsupportedChannel }
+        let merged = archive.merge(PullHistory(validatedSortedUnique: sortedRecords))
+        guard !merged.contradictsSaved else { throw ImportError.conflictsWithSavedPulls }
 
-        let newRecords = archive.isEmpty ? sortedRecords : sortedRecords.filter { !archive.contains($0.id) }
         var added = SignalChannel.allCases.reduce(into: [SignalChannel: Int]()) { $0[$1] = 0 }
-        for record in newRecords {
+        for record in merged.added {
             added[record.channel, default: 0] += 1
         }
         var progress = SignalSearchImporter.Progress()
         progress.count(sortedRecords)
-        return SignalSearchImporter.Summary(uid: uid, importedAt: now, history: archive.merging(newRecords),
-                                            added: added, newRecords: newRecords, progress: progress,
+        return SignalSearchImporter.Summary(uid: uid, importedAt: now, history: merged.history,
+                                            added: added, newRecords: merged.added, progress: progress,
                                             pityEvidence: [:], skippedReruns: skipped)
     }
 
@@ -100,7 +98,7 @@ public enum UIGFPullImport {
     }
 
     private static func records(of accounts: [UIGFAccount], region: ServerRegion,
-                                now: Date) throws(ImportError) -> ([PullID: PullRecord], [PullRecord], Int) {
+                                now: Date) throws(ImportError) -> ([PullRecord], Int) {
         let totalRows = accounts.reduce(0) { $0 + $1.pulls.count }
         guard totalRows <= maximumPullsPerAccount else { throw .tooLarge }
         var skipped = 0
@@ -132,7 +130,7 @@ public enum UIGFPullImport {
             }
             lastTimeByChannel[record.channel] = record.time
         }
-        return (records, sortedRecords, skipped)
+        return (sortedRecords, skipped)
     }
 }
 
