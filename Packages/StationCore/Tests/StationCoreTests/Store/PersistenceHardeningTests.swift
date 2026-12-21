@@ -115,6 +115,26 @@ struct PersistenceHardeningTests {
         #expect(folder.bytes("archive.corrupt-\(stamp)-3.json") == Data("truncated-3".utf8))
     }
 
+    @Test func archiveQuarantineKeepsTheNewBackupWhenTheClockRanAheadForTheOthers() throws {
+        let folder = TemporaryFolder()
+        try StoreFiles.createFolder(folder.url)
+
+        for daysAhead in [2, 1, 0] {
+            let payload = Data("{\"corrupt\":\(daysAhead)".utf8)
+            try payload.write(to: folder.file(StationPublicStore.archiveFileName))
+            let stamp = StoreFixtures.now.addingTimeInterval(Double(daysAhead * 86_400))
+            let store = try StationPublicStore(folder: folder.url, now: { stamp })
+            guard case .setAsideCorruptFile(let aside) = store.opening else {
+                Issue.record("Expected corrupt archive to be quarantined \(daysAhead) days ahead")
+                return
+            }
+            #expect(folder.bytes(aside.lastPathComponent) == payload)
+        }
+
+        let corruptFiles = folder.names().filter { $0.hasPrefix("archive.corrupt-") }
+        #expect(corruptFiles.count == 2)
+    }
+
     @Test func corruptWidgetSnapshotIsQuarantinedAndRegeneratedBoundedToTwo() async throws {
         let folder = TemporaryFolder()
         let store = try StationPublicStore(folder: folder.url, now: { StoreFixtures.now })
