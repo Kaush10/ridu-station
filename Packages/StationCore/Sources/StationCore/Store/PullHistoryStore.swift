@@ -19,16 +19,15 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
 
     @discardableResult
     public mutating func merge(_ imported: [PullRecord], for uid: GameUID) -> Int {
-        let before = history(of: uid)
-        let after = before.merging(imported)
-        histories[uid] = after
-        return after.records.count - before.records.count
+        let merged = history(of: uid).merge(PullHistory(records: imported))
+        histories[uid] = merged.history
+        return merged.added.count
     }
 
     /// Whether a file disagrees with a saved pull, or adds one inside a streak HoYo sent without a break.
     /// That streak is complete, so the extra pull would overcount pity.
     public func conflicts(with imported: [PullRecord], for uid: GameUID) -> Bool {
-        let saved = Dictionary(history(of: uid).records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let saved = history(of: uid)
         let streaks = pityEvidence?[uid] ?? [:]
         return imported.contains { record in
             if let saved = saved[record.id] { return !saved.isSamePull(as: record) }
@@ -81,7 +80,7 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
     func merging(_ other: PullHistoryStore) -> PullHistoryStore {
         var merged = self
         merged.histories.merge(other.histories) { local, incoming in
-            local == incoming ? local : local.merging(incoming.records)
+            local == incoming ? local : local.merge(incoming).history
         }
         for (uid, date) in other.syncDates ?? [:] {
             let previous = merged.lastSyncedAt(for: uid)
