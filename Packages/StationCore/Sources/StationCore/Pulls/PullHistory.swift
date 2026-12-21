@@ -76,13 +76,10 @@ public struct PullHistory: Hashable, Sendable {
 
     struct Merge {
         let history: PullHistory
-        /// The incoming pulls the history lacked, oldest first.
         let added: [PullRecord]
-        /// Whether an incoming pull has a saved pull's ID but other details. The saved pull is kept.
         let contradictsSaved: Bool
     }
 
-    /// One pass over both sorted histories. A saved pull wins over an incoming pull with its ID, so its name is kept.
     func merge(_ incoming: PullHistory) -> Merge {
         let saved = storage.records
         let offered = incoming.records

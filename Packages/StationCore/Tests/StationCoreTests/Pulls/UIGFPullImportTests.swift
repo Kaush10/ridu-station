@@ -160,8 +160,6 @@ struct UIGFPullImportTests {
         #expect(summary.added == [.exclusive: 1, .wEngine: 0, .stable: 0, .bangboo: 0])
     }
 
-    /// Three pulls saved under a localized name at base+1000, base+3000 and base+4000, and a file listed out of ID
-    /// order with base, base+2000, base+3000 and base+5000. A pull's time is one second per 1000 IDs after base's.
     private static func backfill() throws -> (store: PullHistoryStore, file: Data, base: UInt64) {
         let base = PullID(pullID)!.rawValue
         let start = instant("2026-11-20T23:48:11Z")
