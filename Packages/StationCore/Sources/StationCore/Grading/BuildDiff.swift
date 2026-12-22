@@ -51,8 +51,9 @@ extension BuildDiff {
         public let effectiveRollsAfter: Double?
 
         public var effectiveRollsDelta: Double? {
-            guard let after = effectiveRollsAfter else { return nil }
-            let change = after - (effectiveRollsBefore ?? 0)
+            guard let after = effectiveRollsAfter, let earlier = before == nil ? 0 : effectiveRollsBefore
+            else { return nil }
+            let change = after - earlier
             return change.isFinite ? change : nil
         }
     }
