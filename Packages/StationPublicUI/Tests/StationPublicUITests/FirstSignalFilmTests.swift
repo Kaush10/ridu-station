@@ -12,7 +12,7 @@ struct FirstSignalFilmTests {
         #expect(poster.size.width * glass.size.height == poster.size.height * glass.size.width)
     }
 
-    @Test(.enabled(if: FirstSignalAssets.movie != nil))
+    @Test(.enabled { await FirstSignalAssets.movie != nil })
     func theFilmHasNoAudioAndMatchesItsPosterAndGlass() async throws {
         let url = try #require(FirstSignalAssets.movie)
         let film = AVURLAsset(url: url)
@@ -28,7 +28,7 @@ struct FirstSignalFilmTests {
         #expect(size.width * glass.size.height == size.height * glass.size.width)
     }
 
-    @Test(.enabled(if: FirstSignalAssets.movie != nil))
+    @Test(.enabled { await FirstSignalAssets.movie != nil })
     func theFilmShowsContentThroughoutThePreview() async throws {
         let url = try #require(FirstSignalAssets.movie)
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
