@@ -4,18 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#f2f3f5" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0c0e" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Ridu Station is a free, local-first unofficial Zenless Zone Zero companion for iPhone and Apple Watch. No Ridu account, no ads, no in-app purchases in v1.0, no tracking. Open source under GPLv3.">
+  <meta name="description" content="Ridu Station is a free, local-first unofficial Zenless Zone Zero companion for iPhone and Apple Watch. No Ridu account, no ads, no in-app purchases in v1.0, and no tracking. Open source under GPLv3.">
   <meta name="referrer" content="no-referrer">
-  <title>Ridu Station · A local-first Zenless Zone Zero companion</title>
+  <title>Ridu Station | Local-first Zenless Zone Zero companion</title>
   <link rel="canonical" href="https://kaushrajesh.com/ridu-station/">
-  <meta property="og:title" content="Ridu Station · A local-first Zenless Zone Zero companion">
-  <meta property="og:description" content="Ridu Station is a free, local-first unofficial Zenless Zone Zero companion for iPhone and Apple Watch. No Ridu account, no ads, no in-app purchases in v1.0, no tracking. Open source under GPLv3.">
+  <meta property="og:title" content="Ridu Station | Local-first Zenless Zone Zero companion">
+  <meta property="og:description" content="Ridu Station is a free, local-first unofficial Zenless Zone Zero companion for iPhone and Apple Watch. No Ridu account, no ads, no in-app purchases in v1.0, and no tracking. Open source under GPLv3.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kaushrajesh.com/ridu-station/">
-  <meta name="twitter:card" content="summary">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0c0e'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%231fdc4a'/%3E%3C/svg%3E">
+  <meta property="og:image" content="https://kaushrajesh.com/ridu-station/assets/social.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0c0e'/%3E%3Cg fill='none' stroke='%238dff9e' stroke-width='2.6'%3E%3Cellipse cx='10.5' cy='16' rx='3.4' ry='5'/%3E%3Cellipse cx='21.5' cy='16' rx='3.4' ry='5'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="preload" href="assets/tektur.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -23,7 +27,7 @@
 
   <header class="site-header">
     <div class="wrap">
-      <a class="brand" href="./"><span class="lamp" aria-hidden="true"></span>Ridu Station</a>
+      <a class="brand" href="./">Ridu Station</a>
       <nav class="site-nav" aria-label="Site">
         <ul>
           <li><a href="#features">Features</a></li>
@@ -36,121 +40,132 @@
   </header>
 
   <main id="main">
-    <section class="wrap hero" aria-labelledby="hero-title">
-      <p class="eyebrow"><span>iPhone</span><span>Apple Watch</span><span>Open source</span></p>
-      <h1 id="hero-title">Your Proxy's desk,<br>kept on your phone.</h1>
-      <p class="lede">A free, local-first unofficial companion for Zenless Zone Zero on iPhone and Apple Watch. No Ridu account, no in-app purchases in v1.0, no ads, no tracking.</p>
-      <div class="actions">
-        <a class="button primary" href="https://github.com/Kaush10/ridu-station">View the source</a>
-        <a class="button" href="privacy.html">Read the privacy policy</a>
+    <section class="wrap" aria-labelledby="hero-title">
+      <div class="station">
+        <div class="screen">
+          <div class="pitch">
+            <ul class="eyebrow"><li>iPhone</li><li>Apple Watch</li><li>Open source</li></ul>
+            <h1 id="hero-title">Your Proxy's desk, kept on your phone.</h1>
+            <p class="lede">A free, local-first unofficial companion for Zenless Zone Zero on iPhone and Apple Watch. No Ridu account, no <span class="nb">in-app</span> purchases in v1.0, no ads, and no tracking.</p>
+            <div class="actions">
+              <a class="key lit" href="https://github.com/Kaush10/ridu-station">View source on GitHub</a>
+              <a class="key" href="privacy.html">Read privacy policy</a>
+            </div>
+          </div>
+          <img class="welcome" src="assets/welcome.jpg" width="804" height="1200" alt="Ridu Station on iPhone. Two green eyes glow on its display above a Battery reading of 96 out of 240 and the HoYoLAB check-in.">
+          <dl class="readout">
+            <div><dt>Server</dt><dd>None</dd></div>
+            <div><dt>Trackers</dt><dd>0</dd></div>
+            <div><dt>Session</dt><dd>Device Keychain</dd></div>
+            <div><dt>License</dt><dd>GPL-3.0-only</dd></div>
+          </dl>
+        </div>
       </div>
-
-      <figure class="hero-media">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
-          <img src="assets/hero-light.svg" width="1280" height="690" alt="Ridu Station drawn as a metal desk instrument. Battery Charge reads 214 of 240 and fills at 12:17 PM. Three daily rituals are done and the check-in is due. Deadly Assault and Shiyu Defense show results and time left.">
-        </picture>
-      </figure>
-
-      <ul class="readout" aria-label="At a glance">
-        <li><span class="label">Server</span><span class="value">None</span></li>
-        <li><span class="label">Trackers</span><span class="value">0</span></li>
-        <li><span class="label">Session</span><span class="value">Keychain</span></li>
-        <li><span class="label">License</span><span class="value">GPL-3.0</span></li>
-      </ul>
     </section>
 
     <section class="wrap" id="features" aria-labelledby="features-title">
       <div class="section-head">
         <h2 id="features-title">Free and open source</h2>
-        <p>Open the app as a guest for events, codes, the Codex and pull planning. Link HoYoLAB to see your own numbers.</p>
+        <p>Use guest mode for events, redemption codes, the Codex, and pull planning. Link HoYoLAB when you want your own live Battery Charge, endgame scores, and builds.</p>
       </div>
-      <div class="grid">
-        <article class="card">
-          <span class="tag">TODAY</span>
-          <h3>Your day on one screen</h3>
-          <p>Battery Charge, daily rituals and deadlines. One tap stamps the HoYoLAB check-in.</p>
+      <div class="channels">
+        <article class="channel today">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="assets/instrument-dark.svg">
+            <img src="assets/instrument-light.svg" width="1280" height="690" loading="lazy" alt="Ridu Station drawn as a metal desk instrument. Battery Charge reads 214 of 240 and fills at 12:17 PM. Three daily rituals are done and the check-in is due. Deadly Assault and Shiyu Defense show results and time left.">
+          </picture>
+          <div>
+            <span class="tag">TODAY</span>
+            <h3>Your day on one screen</h3>
+            <p>Battery Charge, daily rituals, and deadlines. Tap once to claim the HoYoLAB daily check-in.</p>
+          </div>
         </article>
-        <article class="card">
-          <span class="tag">EVENTS</span>
-          <h3>What closes next</h3>
-          <p>A timeline of running events, and redemption codes to copy or redeem.</p>
-        </article>
-        <article class="card">
+        <article class="channel half">
+          <svg class="scope" viewBox="0 0 500 150" fill="none" aria-hidden="true"><rect x="40" y="34" width="128" height="82" rx="12" fill="none" stroke="rgb(255 255 255 / .13)" stroke-width="1.5"/><circle cx="70" cy="64" r="11" fill="none" stroke="#8dff9e" stroke-width="3"/><circle cx="104" cy="64" r="11" fill="none" stroke="#8dff9e" stroke-width="3"/><circle cx="138" cy="64" r="11" fill="none" stroke="#8dff9e" stroke-width="3"/><rect x="56" y="94" width="96" height="6" rx="2" fill="#8dff9e"/><rect x="186" y="34" width="128" height="82" rx="12" fill="none" stroke="rgb(255 255 255 / .13)" stroke-width="1.5"/><circle cx="216" cy="64" r="11" fill="none" stroke="#8dff9e" stroke-width="3"/><circle cx="250" cy="64" r="11" fill="none" stroke="#8dff9e" stroke-width="3"/><circle cx="284" cy="64" r="11" fill="none" stroke="#8dff9e" stroke-width="3"/><rect x="202" y="94" width="82" height="6" rx="2" fill="#8dff9e"/><rect x="332" y="34" width="128" height="82" rx="12" fill="none" stroke="rgb(255 255 255 / .13)" stroke-width="1.5"/><circle cx="362" cy="64" r="11" fill="none" stroke="#8dff9e" stroke-width="3"/><circle cx="396" cy="64" r="11" fill="none" stroke="#8dff9e" stroke-width="3"/><circle cx="430" cy="64" r="11" fill="none" stroke="#8dff9e" stroke-width="3"/><rect x="348" y="94" width="58" height="6" rx="2" fill="#ffb400"/></svg>
           <span class="tag">ENDGAME</span>
           <h3>Scores and Squad Scan</h3>
-          <p>Shiyu Defense and Deadly Assault scores and closing times. Squad Scan builds three squads from your roster, never repeats an agent, and shows the reason behind every point.</p>
+          <p>Shiyu Defense and Deadly Assault results and closing times. Squad Scan builds three non-overlapping squads from your roster and explains each score.</p>
         </article>
-        <article class="card">
-          <span class="tag">AGENTS</span>
-          <h3>Build grades</h3>
-          <p>Drive Disc grades and full build breakdowns. Look up any public showcase by UID.</p>
-        </article>
-        <article class="card">
-          <span class="tag">CODEX</span>
-          <h3>The reference shelf</h3>
-          <p>Agents, W-Engines, Bangboo and boss dossiers.</p>
-        </article>
-        <article class="card">
+        <article class="channel half">
+          <svg class="scope" viewBox="0 0 500 150" fill="none" aria-hidden="true"><path d="M20 48H480M20 86H480M20 124H480" stroke="rgb(255 255 255 / .13)" stroke-dasharray="3 5"/><path d="M20 120 27 120 34 119 41 119 48 118 56 118 63 117 70 116 77 115 84 114 91 113 98 111 105 110 112 108 119 106 126 103 134 101 141 98 148 95 155 92 162 88 169 85 176 81 183 77 190 73 198 69 205 65 212 61 219 58 226 54 233 51 240 48 247 45 254 43 261 40 268 38 276 36 283 35 290 33 297 32 304 31 311 30 318 29 325 28 332 28 340 27 347 27 354 26 361 26 368 26 375 25 382 25 389 25 396 25 403 25 410 25 418 25 425 24 432 24 439 24 446 24 453 24 460 24 467 24 474 24 L475 124 L20 124Z" fill="#8dff9e" fill-opacity=".1"/><path d="M20 120 27 120 34 119 41 119 48 118 56 118 63 117 70 116 77 115 84 114 91 113 98 111 105 110 112 108 119 106 126 103 134 101 141 98 148 95 155 92 162 88 169 85 176 81 183 77 190 73 198 69 205 65 212 61 219 58 226 54 233 51 240 48 247 45 254 43 261 40 268 38 276 36 283 35 290 33 297 32 304 31 311 30 318 29 325 28 332 28 340 27 347 27 354 26 361 26 368 26 375 25 382 25 389 25 396 25 403 25 410 25 418 25 425 24 432 24 439 24 446 24 453 24 460 24 467 24 474 24" fill="none" stroke="#8dff9e" stroke-width="3" stroke-linejoin="round"/><path d="M190 20V124" stroke="#f5f5f5" stroke-opacity=".6"/><circle cx="190" cy="73" r="6" fill="#ffb400"/></svg>
           <span class="tag">PULLS</span>
           <h3>Exact odds</h3>
-          <p>Plan targets at the published rates and keep your Signal Search history on your iPhone.</p>
+          <p>Plan targets at the published rates and keep your Signal Search history locally on your iPhone.</p>
+        </article>
+        <article class="channel">
+          <svg class="scope" viewBox="0 0 300 150" fill="none" aria-hidden="true"><rect x="24" y="30" width="190" height="10" rx="2" fill="#8dff9e"/><rect x="214" y="30" width="40" height="10" rx="2" fill="rgb(255 255 255 / .13)"/><rect x="70" y="56" width="150" height="10" rx="2" fill="#8dff9e"/><rect x="110" y="82" width="70" height="10" rx="2" fill="#ffb400"/><rect x="24" y="108" width="250" height="10" rx="2" fill="rgb(255 255 255 / .13)"/><path d="M150 18v114" stroke="#f5f5f5" stroke-opacity=".7"/></svg>
+          <span class="tag">EVENTS</span>
+          <h3>What closes next</h3>
+          <p>Timeline of active events plus redemption codes ready to copy or redeem.</p>
+        </article>
+        <article class="channel">
+          <svg class="scope" viewBox="0 0 300 150" fill="none" aria-hidden="true"><circle cx="64" cy="42" r="20" fill="none" stroke="rgb(255 255 255 / .13)" stroke-width="7"/><circle cx="64" cy="42" r="20" fill="none" stroke="#8dff9e" stroke-width="7" pathLength="100" stroke-dasharray="92 100" transform="rotate(-90 64 42)"/><circle cx="150" cy="42" r="20" fill="none" stroke="rgb(255 255 255 / .13)" stroke-width="7"/><circle cx="150" cy="42" r="20" fill="none" stroke="#8dff9e" stroke-width="7" pathLength="100" stroke-dasharray="80 100" transform="rotate(-90 150 42)"/><circle cx="236" cy="42" r="20" fill="none" stroke="rgb(255 255 255 / .13)" stroke-width="7"/><circle cx="236" cy="42" r="20" fill="none" stroke="#8dff9e" stroke-width="7" pathLength="100" stroke-dasharray="68 100" transform="rotate(-90 236 42)"/><circle cx="64" cy="108" r="20" fill="none" stroke="rgb(255 255 255 / .13)" stroke-width="7"/><circle cx="64" cy="108" r="20" fill="none" stroke="#8dff9e" stroke-width="7" pathLength="100" stroke-dasharray="88 100" transform="rotate(-90 64 108)"/><circle cx="150" cy="108" r="20" fill="none" stroke="rgb(255 255 255 / .13)" stroke-width="7"/><circle cx="150" cy="108" r="20" fill="none" stroke="#ffb400" stroke-width="7" pathLength="100" stroke-dasharray="34 100" transform="rotate(-90 150 108)"/><circle cx="236" cy="108" r="20" fill="none" stroke="rgb(255 255 255 / .13)" stroke-width="7"/><circle cx="236" cy="108" r="20" fill="none" stroke="#8dff9e" stroke-width="7" pathLength="100" stroke-dasharray="74 100" transform="rotate(-90 236 108)"/></svg>
+          <span class="tag">AGENTS</span>
+          <h3>Build grades</h3>
+          <p>Drive Disc grades and full stat breakdowns. Look up any public profile by UID through Enka.Network.</p>
+        </article>
+        <article class="channel last">
+          <svg class="scope" viewBox="0 0 300 150" fill="none" aria-hidden="true"><rect x="26" y="26" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="62" y="26" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="98" y="26" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="134" y="26" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="170" y="26" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="206" y="26" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="242" y="26" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="26" y="62" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="62" y="62" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="98" y="62" width="26" height="26" rx="6" fill="#8dff9e"/><rect x="134" y="62" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="170" y="62" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="206" y="62" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="242" y="62" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="26" y="98" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="62" y="98" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="98" y="98" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="134" y="98" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="170" y="98" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="206" y="98" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/><rect x="242" y="98" width="26" height="26" rx="6" fill="rgb(255 255 255 / .13)"/></svg>
+          <span class="tag">CODEX</span>
+          <h3>Reference shelf</h3>
+          <p>Agents, W-Engines, Bangboo, and boss dossiers.</p>
         </article>
       </div>
     </section>
 
     <section class="wrap" id="glance" aria-labelledby="glance-title">
       <div class="section-head">
-        <h2 id="glance-title">Check it without opening it</h2>
-        <p>Two widgets, two Live Activities and an Apple Watch app.</p>
+        <h2 id="glance-title">Check it without opening the app</h2>
+        <p>Two widgets, two Live Activities, and an Apple Watch app.</p>
       </div>
-      <figure class="plate">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="assets/glance-dark.svg">
-          <img src="assets/glance-light.svg" width="1280" height="840" loading="lazy" alt="An iPhone with the Station and Endgame widgets and Battery in the Dynamic Island, a Battery Live Activity, and the Today page on Apple Watch.">
-        </picture>
-        <figcaption>Drawings with sample data.</figcaption>
-      </figure>
-      <ul class="promise">
-        <li><strong>Station widget</strong><span>Battery Charge and four daily rituals. A 2× row appears only while a double drop is running.</span></li>
-        <li><strong>Endgame widget</strong><span>Deadly Assault and Shiyu Defense results and timers. Hidden bosses read ???, and you can mask the rest.</span></li>
-        <li><strong>Widget Studio</strong><span>Crop agent art, boss art or your own photo, or keep the plain hardware face. Your photos stay on your iPhone.</span></li>
-        <li><strong>Live Activities</strong><span>Battery appears within four hours of full. Endgame appears in the last 24 hours of an unfinished cycle. One shows at a time, and Battery goes first.</span></li>
-        <li><strong>Apple Watch</strong><span>Today, Weeklies and Endgame pages, plus complications and Smart Stack widgets. Check in from your wrist.</span></li>
-      </ul>
+      <div class="pair">
+        <figure>
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="assets/glance-dark.svg">
+            <img src="assets/glance-light.svg" width="1280" height="840" loading="lazy" alt="An iPhone with the Station and Endgame widgets and Battery in the Dynamic Island, a Battery Live Activity, and the Today page on Apple Watch.">
+          </picture>
+          <figcaption>Drawings with sample data.</figcaption>
+        </figure>
+        <ul class="facts">
+          <li><h3>Station widget</h3><p>Shows Battery Charge and four daily rituals on the Home Screen and Lock Screen. A 2x row appears while a double drop event is active.</p></li>
+          <li><h3>Endgame widget</h3><p>Shows Deadly Assault and Shiyu Defense results and timers. Hidden bosses read ???, and you can mask the rest.</p></li>
+          <li><h3>Widget Studio</h3><p>Crop agent art, boss art, or your own photo, or keep the plain hardware face. Your photos stay on your iPhone.</p></li>
+          <li><h3>Live Activities</h3><p>Battery appears within four hours of full. Endgame appears in the last 24 hours of an unfinished cycle. One shows at a time, and Battery goes first.</p></li>
+          <li><h3>Apple Watch</h3><p>Includes Today, Weeklies, and Endgame pages, watch face complications, Smart Stack widgets, and wrist check-in.</p></li>
+        </ul>
+      </div>
     </section>
 
     <section class="wrap" aria-labelledby="promise-title">
       <div class="section-head">
         <h2 id="promise-title">Your session stops at the Keychain</h2>
-        <p>Your iPhone talks to each service directly. Widgets, Live Activities and the Watch get game records and nothing that can sign in.</p>
+        <p>Your iPhone talks directly to each service. Widgets, Live Activities, and Apple Watch receive game snapshots and nothing that can sign in.</p>
       </div>
-      <figure class="plate">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="assets/flow-dark.svg">
-          <img src="assets/flow-light.svg" width="1280" height="590" loading="lazy" alt="HoYoLAB, Enka.Network and public feeds connect straight to the iPhone. The HoYoLAB session stops at the iPhone Keychain. Widgets, Live Activities and Apple Watch receive game records only.">
-        </picture>
+      <figure class="flow">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="assets/flow-dark.svg">
+            <img src="assets/flow-light.svg" width="1280" height="590" loading="lazy" alt="HoYoLAB, Enka.Network and public feeds connect straight to the iPhone. The HoYoLAB session stops at the iPhone Keychain. Widgets, Live Activities and Apple Watch receive game records only.">
+          </picture>
       </figure>
-      <ul class="promise">
-        <li><strong>No server</strong><span>Your iPhone talks directly to HoYoLAB, Enka.Network and the public sources the app credits.</span></li>
-        <li><strong>No ads, analytics or tracking</strong><span>Diagnostics stay on your iPhone unless you share them.</span></li>
-        <li><strong>Session on this iPhone only</strong><span>You sign in on HoYoLAB's own page. The session cookies never reach widgets, the Watch or exported backups.</span></li>
-        <li><strong>You can check</strong><span>The code behind every network request is public under GPLv3.</span></li>
+      <ul class="columns">
+        <li><h3>No server</h3><p>Your iPhone connects directly to HoYoLAB, Enka.Network, and the public feeds credited in the repository.</p></li>
+        <li><h3>No ads, analytics, or tracking</h3><p>Diagnostics stay on your iPhone unless you export them yourself.</p></li>
+        <li><h3>Session on this iPhone only</h3><p>You sign in on HoYoLAB's own page. The session cookies never reach widgets, the Watch or exported backups.</p></li>
+        <li><h3>Auditable source</h3><p>The code behind every network request is public under GPLv3.</p></li>
       </ul>
-      <p class="note">The <a href="privacy.html">privacy policy</a> lists the hosts the app contacts and what each one receives.</p>
     </section>
 
     <section class="wrap" aria-labelledby="source-title">
       <div class="section-head">
         <h2 id="source-title">Four Swift packages</h2>
-        <p>Build it yourself from the <a href="https://github.com/Kaush10/ridu-station#build-and-test">README</a>.</p>
+        <p>Build Ridu Station from source using the steps in the <a href="https://github.com/Kaush10/ridu-station#build-and-test">repository README</a>.</p>
       </div>
-      <ul class="packages">
-        <li><code>StationCore</code><span>Game models, HoYoLAB and Enka clients, build grading, pull odds and local storage</span></li>
-        <li><code>StationDesignKit</code><span>Color, type and motion tokens, and shared components</span></li>
-        <li><code>StationPublicUI</code><span>Screens, sheets, account flows and Widget Studio</span></li>
-        <li><code>StationPublicWidgets</code><span>Widget timelines and Live Activities</span></li>
-      </ul>
+      <dl class="packages">
+        <div><dt><code>StationCore</code></dt><dd>Game models, HoYoLAB and Enka.Network clients, build grading, pull odds, squad allocator, and local storage. No external package dependencies.</dd></div>
+        <div><dt><code>StationDesignKit</code></dt><dd>Color, type, radius, and motion tokens plus shared UI components.</dd></div>
+        <div><dt><code>StationPublicUI</code></dt><dd>Screens, sheets, account flows, and Widget Studio.</dd></div>
+        <div><dt><code>StationPublicWidgets</code></dt><dd>Widget timelines and Live Activities.</dd></div>
+      </dl>
     </section>
   </main>
 
@@ -162,7 +177,7 @@
         <li><a href="https://github.com/Kaush10/ridu-station">Source on GitHub</a></li>
         <li><a href="https://github.com/Kaush10/ridu-station/blob/main/THIRD_PARTY_NOTICES.md">Third-party notices</a></li>
       </ul>
-      <p>Ridu Station is an unofficial fan-made project and is not affiliated with, endorsed by, or sponsored by HoYoverse or COGNOSPHERE PTE. LTD. Zenless Zone Zero and HoYoLAB are trademarks of COGNOSPHERE PTE. LTD. / HoYoverse. Source code licensed under GPL-3.0-only.</p>
+      <p>Ridu Station is an unofficial fan project and is not affiliated with, endorsed by, or sponsored by HoYoverse or COGNOSPHERE PTE. LTD. Zenless Zone Zero and HoYoLAB are trademarks of COGNOSPHERE PTE. LTD. and HoYoverse. Source code is licensed under <span class="nb">GPL-3.0-only</span>.</p>
     </div>
   </footer>
 </body>
