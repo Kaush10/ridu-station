@@ -571,8 +571,8 @@ figcaption {
 }
 
 .summary li {
-  display: flex;
-  gap: 0.7rem;
+  position: relative;
+  padding-left: 1.2rem;
   font-weight: 600;
   font-size: 1rem;
   line-height: 1.5;
@@ -580,10 +580,11 @@ figcaption {
 
 .summary li::before {
   content: "";
-  flex: none;
+  position: absolute;
+  left: 0;
+  top: 0.5rem;
   width: 0.5rem;
   height: 0.5rem;
-  margin-top: 0.5rem;
   border-radius: 50%;
   background: var(--lamp);
 }
@@ -656,7 +657,8 @@ figcaption {
 }
 
 .hosts code {
-  white-space: nowrap;
+  display: inline-block;
+  max-width: 100%;
 }
 
 .hosts dd {
