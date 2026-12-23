@@ -144,9 +144,11 @@ public struct RosterPullAdvisor: Sendable {
             // while support/stunner bottlenecks and mandatory enablers keep multi-team rosters balanced.
             let partnerGain = upgrades.sorted(by: >).prefix(2).reduce(0, +)
             let hasTeamLift = partnerGain > 0 || gain > 0
+            // A Defense support answers the shortage too, but an owned one fits too few teams to end it.
+            let isSupport = unit.profile.role == .support || unit.profile.role == .defense
             var scarcity = 0
             if ownedCarries >= 2 && hasTeamLift {
-                if unit.profile.role == .support && ownedLimitedSupports < 2 {
+                if isSupport && ownedLimitedSupports < 2 {
                     scarcity += (2 - ownedLimitedSupports) * 14
                 } else if unit.profile.role == .stunner && ownedLimitedStunners < 2 {
                     scarcity += (2 - ownedLimitedStunners) * 4
