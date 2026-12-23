@@ -254,10 +254,11 @@ struct EndgameShareSheet: View {
         }
     }
 
+    /// The preview's art is sized for this screen, so it only stands in where the export's own size can't load.
     nonisolated static func exportArt(_ sizes: [URL: Int], over preview: [URL: CGImage],
                                       load: @Sendable (URL, Int) async -> CGImage?) async -> [URL: CGImage] {
         var art = preview
-        for (url, pixels) in sizes where art[url] == nil {
+        for (url, pixels) in sizes {
             if let image = await load(url, pixels) { art[url] = image }
         }
         return art
