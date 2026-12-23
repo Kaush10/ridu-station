@@ -646,6 +646,36 @@ struct SignalImportRunTests {
         #expect(store.verifiedPity(on: .wEngine, for: uid, standardPool: pool) == GachaPity(pulls: 0, guaranteed: true))
     }
 
+    /// HoYo serves six months of pulls, so the S-rank that opened a quiet channel's streak ages out between imports.
+    @Test(arguments: [(150, true), (200, false)])
+    func aQuietChannelStaysVerifiedWhileImportsOverlap(daysLater: Int, isVerified: Bool) throws {
+        let uid = StoreFixtures.uid
+        let sRank = PullRecord(id: PullID(rawValue: 880), channel: .wEngine, itemID: 14102, name: "S", kind: .wEngine,
+                               rarity: .s, time: SignalFixtures.now)
+        let streak = Self.page(3, startingAt: 890, on: .wEngine).records + [sRank]
+        var store = PullHistoryStore()
+        for (rows, days) in [(streak, 0), ([], daysLater)] {
+            let page = SignalLogPage(uid: uid, records: rows,
+                                     receivedAt: SignalFixtures.now.addingTimeInterval(Double(days) * 86_400))
+            let end = SignalLogPage(uid: uid, records: [], receivedAt: page.receivedAt)
+            let run = fetching(.wEngine, archive: store.history(of: uid), archiveSyncedAt: store.lastSyncedAt(for: uid))
+                .applying(.pageArrived(page)).applying(.pageArrived(end)).applying(.pageArrived(end))
+            guard case .completed(let summary) = run.state else {
+                Issue.record("Expected a completed import, got \(run.state)")
+                return
+            }
+            store.merge(summary.newRecords, for: uid)
+            store.recordImport(for: uid, at: summary.importedAt, pityEvidence: summary.pityEvidence)
+        }
+
+        #expect(store.history(of: uid).records.count == 4)
+        let pool = StandardPool(agents: [], wEngines: [14102])
+        #expect(store.verifiedPity(on: .wEngine, for: uid, standardPool: pool)
+            == (isVerified ? GachaPity(pulls: 3, guaranteed: true) : nil))
+        let extra = Self.page(1, startingAt: 885, on: .wEngine).records
+        #expect(store.conflicts(with: extra, for: uid) == isVerified)
+    }
+
     @Test func lastChannelEndingCompletesOrReportsEmpty() {
         let empty = fetching(.bangboo).applying(.pageArrived(Self.page(0, startingAt: 1, on: .bangboo)))
         #expect(empty.state == .failed(.emptyHistory))

@@ -111,6 +111,21 @@ struct PublicStoreMigrationTests {
         #expect(legacy.bytes("archive.json") == nil)
     }
 
+    @Test func interruptedCleanupKeepsAPlanEditedSinceItWasCopied() async throws {
+        let uid = StoreFixtures.uid
+        var copied = StoreFixtures.archiveWithProfile()
+        copied.plans.update(for: uid) { $0.createPlan(name: "Winter", at: StoreFixtures.now) }
+        try await seedLegacy(copied)
+        var edited = copied
+        let id = try #require(copied.plans.planner(of: uid).activePlanID)
+        edited.plans.update(for: uid) { $0.renamePlan(id, to: "Spring", at: StoreFixtures.now.addingTimeInterval(60)) }
+        let store = try StationPublicStore(folder: shared.url, now: now)
+        try await store.update { [edited] in $0 = edited }
+
+        #expect(try await openShared().archive == edited)
+        #expect(legacy.bytes("archive.json") == nil)
+    }
+
     @Test func settingsCopyIntoTheSharedDomainOnceAndKeepTheNewerValue() throws {
         let legacyName = "StationPublicSettings.Legacy.\(UUID().uuidString)"
         let sharedName = "StationPublicSettings.Shared.\(UUID().uuidString)"

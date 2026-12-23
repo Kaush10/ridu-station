@@ -118,6 +118,56 @@ struct PublicBackupCodecTests {
         #expect(PublicBackupCodec.applying(backup, to: phone, mode: .merge) == merged)
     }
 
+    enum PlanEdit: CaseIterable {
+        case rename, addTarget, removeTarget, reorder, finish
+    }
+
+    @Test(arguments: PlanEdit.allCases)
+    func mergingAnOlderBackupKeepsAPlansLastEdit(_ edit: PlanEdit) throws {
+        let uid = StoreFixtures.uid
+        let targets = try [1371, 1091].map { try #require(PullTarget(agent: AgentID($0), copy: .mindscape(0))) }
+        let signature = try #require(PullTarget(agent: AgentID(1371), copy: .wEngine(refinement: 1)))
+        let receipt = ArchivedPlanReceipt(completedAt: now, pullsSpent: 42, landedPity: 42,
+                                          completedGoalsSummary: "Finished", finalCashbackProbability: 1)
+        var planner = PullPlanner()
+        let id = planner.createPlan(name: "Winter", goals: targets.map { .named($0) },
+                                    at: Date(timeIntervalSince1970: 0)).id
+        var phone = PublicArchive()
+        phone.plans.update(for: uid) { $0 = planner }
+        let backup = try PublicBackupCodec.decode(PublicBackupCodec.export(phone, exportedAt: now, timeZone: .gmt).data)
+        switch edit {
+        case .rename: planner.renamePlan(id, to: "Spring", at: now)
+        case .addTarget: planner.add(signature)
+        case .removeTarget: planner.remove(targets[0])
+        case .reorder: planner.move(fromOffsets: [1], toOffset: 0)
+        case .finish: planner.archivePlan(id: id, at: now, receipt: receipt)
+        }
+        phone.plans.update(for: uid) { $0 = planner }
+
+        #expect(PublicBackupCodec.applying(backup, to: phone, mode: .merge).plans.planner(of: uid) == planner)
+    }
+
+    @Test func mergingABackupOfAFinishedPlanSelectsTheNextOne() throws {
+        let uid = StoreFixtures.uid
+        let receipt = ArchivedPlanReceipt(completedAt: now, pullsSpent: 42, landedPity: 42,
+                                          completedGoalsSummary: "Finished", finalCashbackProbability: 1)
+        var planner = PullPlanner()
+        let finished = planner.createPlan(name: "Winter", at: now.addingTimeInterval(-60)).id
+        let next = planner.createPlan(name: "Spring", select: false, at: now.addingTimeInterval(-60)).id
+        var other = PublicArchive()
+        other.plans.update(for: uid) { $0 = planner }
+        let backup = try PublicBackupCodec.decode(PublicBackupCodec.export(other, exportedAt: now, timeZone: .gmt).data)
+        planner.archivePlan(id: finished, at: now, receipt: receipt)
+        planner.deletePlan(next)
+        var phone = PublicArchive()
+        phone.plans.update(for: uid) { $0 = planner }
+
+        let merged = PublicBackupCodec.applying(backup, to: phone, mode: .merge).plans.planner(of: uid)
+        #expect(merged.plans.map(\.id) == [finished, next])
+        #expect(merged.archivedPlans.map(\.id) == [finished])
+        #expect(merged.activePlan?.id == next)
+    }
+
     @Test func aBackupNeverHoldsACookieEvenWithAFullVault() throws {
         let storage = MemorySecretStorage()
         let vault = PublicKeychainVault(storage: storage)
