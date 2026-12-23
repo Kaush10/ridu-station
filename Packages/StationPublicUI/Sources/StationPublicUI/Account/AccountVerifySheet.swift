@@ -49,7 +49,7 @@ struct AccountVerifySheet: View {
                         }
                             .buttonStyle(AccountKeyStyle(kind: .lit, size: .slab(52), phase: phase))
                             // After a failure HoYoLAB has just answered, whatever the event feed says.
-                            .disabled(retrying || (failure == nil && station.inputs.isOffline) || station.verifyPage() == nil)
+                            .disabled(retrying || (failure == nil && station.inputs.isOffline) || !station.inputs.account.isLinked)
                             .accessibilityValue(retrying ? "Refreshing HoYoLAB" : "")
                         if isPrivate {
                             Button("Open in Safari") {
