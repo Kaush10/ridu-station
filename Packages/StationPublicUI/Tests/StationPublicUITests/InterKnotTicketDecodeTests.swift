@@ -3,8 +3,10 @@ import Foundation
 import ImageIO
 import StationCore
 import StationDesignKit
+import Synchronization
 import Testing
 import UniformTypeIdentifiers
+@testable import StationPublicUI
 
 /// Runs on the iOS Simulator, where ImageIO decodes PNGs premultiplied. Build 11 lost the ticket art to that decode.
 struct InterKnotTicketDecodeTests {
@@ -16,13 +18,63 @@ struct InterKnotTicketDecodeTests {
         #expect(CGSize(width: image.width, height: image.height) == ticket.imageSize)
     }
 
+    /// The reset swaps the ticket, and each one's art comes with the frame it was measured in.
+    @Test func eachDaysArtCarriesItsOwnTicket() async throws {
+        let first = try #require(GameDay(year: 2026, month: 12, day: 1))
+        let tickets = InterKnotTicketCatalog.tickets(forMonth: 12)
+        var originals: [String: Data] = [:]
+        for ticket in tickets { originals[ticket.sourceImage.path()] = try Self.syntheticOriginal(for: ticket) }
+        let session = PublicFixtureProtocol.session { [originals] request in
+            request.url.flatMap { originals[$0.path()] }.map { FixtureReply.data($0) }
+        }
+        defer { session.invalidateAndCancel() }
+        let station = try makeStation(session)
+        var shown: TodayPassArt?
+        for (offset, ticket) in tickets.enumerated() {
+            let day = first.adding(days: offset)
+            let loaded = await station.interKnotTicketArt(on: day)
+            shown = TodayPassArt.settled(loaded, over: shown, on: day)
+            #expect(shown?.ticket == ticket)
+            #expect(shown.map { CGSize(width: $0.image.width, height: $0.image.height) } == ticket.imageSize)
+        }
+        // Offline, the ticket already up stays until its month ends.
+        #expect(TodayPassArt.settled(nil, over: shown, on: first.adding(days: 30))?.ticket == tickets.last)
+        #expect(TodayPassArt.settled(nil, over: shown, on: first.adding(days: 31))?.ticket == nil)
+    }
+
+    @Test func comingBackToTodayDoesNotAskAgainForATicketTheWikiLacks() async throws {
+        let requests = Mutex(0)
+        let session = PublicFixtureProtocol.session { _ in
+            requests.withLock { $0 += 1 }
+            return .status(404)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = try makeStation(session)
+        let day = try #require(GameDay(year: 2026, month: 12, day: 1))
+        #expect(await station.interKnotTicketArt(on: day)?.ticket == nil)
+        let asked = requests.withLock { $0 }
+        #expect(asked > 0)
+        #expect(await station.interKnotTicketArt(on: day)?.ticket == nil)
+        #expect(requests.withLock { $0 } == asked)
+    }
+
+    private func makeStation(_ session: URLSession) throws -> PublicStation {
+        let base = try PublicFixture.services(for: .account)
+        return PublicStation(services: PublicServices(
+            storeFolder: base.storeFolder, vault: base.vault, session: session, now: base.now,
+            eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI, catalogURL: nil,
+            fallbackRegion: base.fallbackRegion, loadGate: base.loadGate, saveGate: base.saveGate,
+            remoteArt: true, notifier: base.notifier, loadNotify: base.loadNotify, saveNotify: base.saveNotify,
+            webPages: base.webPages, cloudKit: .noEntitlement))
+    }
+
     /// Streams the real December ticket from the wiki. Set STATION_LIVE_TICKET=1 (TEST_RUNNER_ prefix for xcodebuild).
     @Test(.enabled(if: ProcessInfo.processInfo.environment["STATION_LIVE_TICKET"] == "1"))
     func streamsTheLiveDecemberTicket() async throws {
         let ticket = try #require(InterKnotTicketCatalog.ticket(forMonth: 12))
         let cache = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: cache) }
-        let december = try Date("2025-12-10T12:00:00Z", strategy: .iso8601)
+        let december = try Date("2025-12-01T12:00:00Z", strategy: .iso8601)
         let cutout = try #require(await InterKnotMediaClient(cacheDirectory: cache)
             .cutout(at: december, clock: ServerRegion.america.clock))
         let image = try #require(PublicImageCache.downsample(cutout, maxPixelSize: 508))

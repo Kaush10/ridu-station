@@ -59,7 +59,7 @@ struct RiduStore: View {
     }
 
     var body: some View {
-        let build = collection == .skins ? StoreCard.build(station.inputs, agentID: agentID) : nil
+        let build = collection == .skins ? StoreCard.build(station, agentID: agentID) : nil
         StationDrawer(.workspace, spacing: 16, dismissDisabled: store.operation == .purchase) {
             if collection != nil {
                 HStack {

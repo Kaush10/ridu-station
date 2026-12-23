@@ -75,7 +75,7 @@ import SwiftUI
 
     /// Puts the ceremony on `stage`, marking today played so it can't repeat. Without a stage, or with no deck frames
     /// to fly between, it only marks the day.
-    func begin(_ entry: Entry, pass: TodayPass, art: CGImage?, typography: any StationTypography,
+    func begin(_ entry: Entry, pass: TodayPass, art: TodayPassArt?, typography: any StationTypography,
                reduceMotion: Bool, on stage: PublicStage?) {
         markPlayed(pass)
         guard let stage, !frames.slot.isNull, entry == .fromNowhere || !frames.stub.isNull else { return }

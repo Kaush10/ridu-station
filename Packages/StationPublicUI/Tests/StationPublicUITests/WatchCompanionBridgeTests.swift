@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import StationCore
 import Synchronization
@@ -189,6 +190,32 @@ struct WatchCompanionBridgeTests {
         await station.setNotoriousHuntClears(2)
         try await until { watch.sent.count > count }
         #expect(watch.snapshots.last?.weeklies.notoriousHuntClears == 2)
+    }
+
+    @Test func aSnapshotChangeReusesTheCheckedInArtUntilAPresetIsSaved() async throws {
+        let (station, watch) = try watchStation(.todayCheckInSigned)
+        let library = WidgetLibrary(folder: station.services.storeFolder)
+        var preset = StationPreset(uid: PublicFixture.role.uid, name: "Daily")
+        preset.art = .mindscape
+        preset.frame = .bleed
+        let context = try #require(CGContext(data: nil, width: 32, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        try library.save(preset, image: context.makeImage())
+        await station.start()
+        watch.report()
+        try await until { watch.snapshots.last?.checkedInArt != nil }
+
+        for file in try FileManager.default.contentsOfDirectory(at: library.folder, includingPropertiesForKeys: nil)
+        where file.pathExtension == "jpg" {
+            try FileManager.default.removeItem(at: file)
+        }
+        await station.setNotoriousHuntClears(2)
+        try await until { watch.snapshots.last?.weeklies.notoriousHuntClears == 2 }
+        #expect(watch.snapshots.last?.checkedInArt != nil)
+
+        station.watchBridge.syncSelection()
+        #expect(watch.snapshots.last?.checkedInArt == nil)
     }
 
     @Test func syncNowResendsUnchangedContentButOnlyToAnInstalledWatch() async throws {

@@ -9,24 +9,50 @@ import UniformTypeIdentifiers
 
 struct InterKnotTicketTests {
     private let clock = ServerRegion.america.clock
-    private let december = StoreFixtures.time("2026-12-04T12:00:00Z")
+    private let december = StoreFixtures.time("2026-12-03T12:00:00Z")
 
-    @Test func selectsTheTwelveManifestPicksByGameMonth() {
-        let expected = [
+    @Test func opensEachMonthWithItsManifestPick() {
+        #expect((1...12).compactMap { InterKnotTicketCatalog.ticket(forMonth: $0)?.stem } == [
             "ticket-01-alt", "ticket-02-alt", "ticket-03-alt", "ticket-04-alt", "ticket-05-alt", "ticket-06-alt",
             "ticket-07-alt2", "ticket-08-alt2", "ticket-09-alt2", "ticket-10-alt2", "ticket-11-alt", "ticket-12-alt",
-        ]
-        #expect(InterKnotTicketCatalog.tickets.map(\.stem) == expected)
-        #expect(InterKnotTicketCatalog.tickets.map(\.month) == Array(1...12))
+        ])
         #expect(InterKnotTicketCatalog.ticket(forMonth: 0) == nil)
         #expect(InterKnotTicketCatalog.ticket(forMonth: 13) == nil)
-        #expect(InterKnotTicketCatalog.ticket(at: StoreFixtures.time("2026-12-01T08:59:00Z"), clock: clock).stem
-                == "ticket-11-alt")
-        #expect(InterKnotTicketCatalog.ticket(at: StoreFixtures.time("2026-12-01T09:00:00Z"), clock: clock).stem
-                == "ticket-12-alt")
+    }
 
+    @Test func holdsEveryTicketTheWikiHosts() {
+        let tickets = InterKnotTicketCatalog.tickets
+        #expect((1...12).map { InterKnotTicketCatalog.tickets(forMonth: $0).count }
+                == [2, 3, 2, 2, 2, 2, 3, 3, 3, 3, 2, 2])
+        #expect(Set(tickets.map(\.stem)).count == 29)
+        #expect(Set(tickets.map(\.sourceImage)).count == 29)
+        #expect(InterKnotTicketCatalog.tickets(forMonth: 2).map(\.sourceFile) == [
+            "Ticket_February_2026.png", "Ticket_February.png", "Festival_Edition_Ticket_2026.png",
+        ])
+    }
+
+    @Test func eachDayShowsADifferentTicketAndEveryTicketGetsATurn() throws {
+        let start = try #require(GameDay(year: 2026, month: 1, day: 1))
+        let days = (0..<1461).map { start.adding(days: $0) }
+        let shown = days.map { InterKnotTicketCatalog.ticket(for: $0) }
+        #expect(zip(shown, shown.dropFirst()).allSatisfy { $0 != $1 })
+        #expect(zip(days, shown).allSatisfy { $0.month == $1.month })
+        #expect(zip(days, shown).allSatisfy { $0.day != 1 || $1 == InterKnotTicketCatalog.ticket(forMonth: $0.month) })
+        #expect(Set(shown) == Set(InterKnotTicketCatalog.tickets))
+    }
+
+    @Test func theDailyResetBringsTheNextTicket() {
+        func stem(_ time: String) -> String {
+            InterKnotTicketCatalog.ticket(at: StoreFixtures.time(time), clock: clock).stem
+        }
+        #expect(stem("2026-12-01T08:59:00Z") == "ticket-11")
+        #expect(stem("2026-12-01T09:00:00Z") == "ticket-12-alt")
+        #expect(stem("2026-12-02T08:59:00Z") == "ticket-12-alt")
+        #expect(stem("2026-12-02T09:00:00Z") == "ticket-12")
+    }
+
+    @Test func framesTheDecemberTicketAsTheHandoffDoes() {
         let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
-        #expect(ticket.design == .year2025)
         #expect(ticket.rightEdge == .bleeds)
         #expect(ticket.imageSize == CGSize(width: 508, height: 336))
         #expect(ticket.bodyRect == CGRect(x: 3, y: 37, width: 495, height: 296))
@@ -44,7 +70,7 @@ struct InterKnotTicketTests {
 
     @Test(arguments: InterKnotTicketCatalog.tickets)
     func matchesHandoffGeometryAndKeepsStraightAlpha(_ ticket: InterKnotTicketCatalog.Ticket) throws {
-        let original = try Self.originalPNG(for: ticket)
+        let original = try Self.originalPNG(for: ticket.geometry)
         let data = try #require(InterKnotTicketCutoutProcessor.process(original, for: ticket))
         // Assert the stored channels before ImageIO premultiplies them on iOS.
         let image = try #require(StraightPNG.decode(data))
@@ -65,16 +91,54 @@ struct InterKnotTicketTests {
     /// PNG's own scanlines, so it sees the stored straight bytes on every platform.
     @Test(arguments: InterKnotTicketCatalog.tickets)
     func readsStoredStraightBytesWhateverImageIODecodesTo(_ ticket: InterKnotTicketCatalog.Ticket) throws {
-        let straight = try Self.originalImage(for: ticket)
-        let pixels = try #require(StraightPNG.decode(try Self.originalPNG(for: ticket)))
+        let straight = try Self.originalImage(for: ticket.geometry)
+        let pixels = try #require(StraightPNG.decode(try Self.originalPNG(for: ticket.geometry)))
         #expect(pixels.width == 680 && pixels.height == 472)
         #expect(pixels.rgba == Array(try #require(straight.dataProvider?.data) as Data))
+    }
+
+    /// The festival ticket's seal hangs over the body's right and bottom edges, and its art over the top.
+    @Test func measuresABodyWhoseEdgesArtCovers() throws {
+        let ticket = try #require(InterKnotTicketCatalog.tickets.first { $0.stem == "ticket-02-festival" })
+        let png = try Self.originalPNG(for: ticket.geometry, art: [
+            CGRect(x: 480, y: 310, width: 133, height: 114), CGRect(x: 160, y: 33, width: 300, height: 200),
+        ])
+        let cutout = try #require(InterKnotTicketCutoutProcessor.cutout(from: png))
+        #expect(cutout.geometry == ticket.geometry)
+        #expect(cutout.geometry.bodyRect == CGRect(x: 3, y: 69, width: 495, height: 296))
+        #expect(cutout.geometry.overhangPx.bottom == 28)
+        #expect(cutout.geometry.overhangPx.right == 43)
+    }
+
+    @Test func keepsTheMarginWhenArtRunsOffTheOriginal() throws {
+        let png = try Self.originalPNG(for: Self.geometry(top: 40), art: [CGRect(x: 500, y: 150, width: 180, height: 60)])
+        let cutout = try #require(InterKnotTicketCutoutProcessor.cutout(from: png))
+        #expect(cutout.geometry.overhangPx.right == 110)
+        let image = try #require(StraightPNG.decode(cutout.png))
+        #expect(CGSize(width: image.width, height: image.height) == cutout.geometry.imageSize)
+        let row = (Int(cutout.geometry.bodyRect.minY) + 60) * image.width
+        #expect(image.rgba[(row + image.width - 3) * 4 + 3] == 255)
+        #expect(image.rgba[(row + image.width - 2) * 4 + 3] == 0)
+    }
+
+    @Test func refusesAPictureThatIsNotATicket() throws {
+        let photo = try Self.originalPNG(for: Self.geometry(), art: [CGRect(x: 0, y: 0, width: 680, height: 472)])
+        #expect(InterKnotTicketCutoutProcessor.cutout(from: photo) == nil)
+    }
+
+    /// Cuts every real ticket out of the file the wiki hosts today. Set STATION_LIVE_TICKET=1.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["STATION_LIVE_TICKET"] == "1"),
+          arguments: InterKnotTicketCatalog.tickets)
+    func measuresTheLiveOriginal(_ ticket: InterKnotTicketCatalog.Ticket) async throws {
+        let url = ticket.sourceImage.appending(queryItems: [.init(name: "format", value: "original")])
+        let (png, _) = try await URLSession.shared.data(from: url)
+        #expect(InterKnotTicketCutoutProcessor.cutout(from: png)?.geometry == ticket.geometry)
     }
 
     @Test func rejectsOtherGeometryAndMalformedInput() throws {
         let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
         let january = try #require(InterKnotTicketCatalog.ticket(forMonth: 1))
-        let decemberPNG = try Self.originalPNG(for: ticket)
+        let decemberPNG = try Self.originalPNG(for: ticket.geometry)
         #expect(InterKnotTicketCutoutProcessor.process(decemberPNG, for: january) == nil)
         #expect(InterKnotTicketCutoutProcessor.process(Data(decemberPNG.prefix(64)), for: ticket) == nil)
         #expect(InterKnotTicketCutoutProcessor.process(Data("unavailable".utf8), for: ticket) == nil)
@@ -83,7 +147,7 @@ struct InterKnotTicketTests {
     @Test func coalescesDirectDownloadsAndReopensTheCutoutOffline() async throws {
         let folder = TemporaryFolder()
         let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
-        let png = try Self.originalPNG(for: ticket)
+        let png = try Self.originalPNG(for: ticket.geometry)
         let original = try #require(URL(string: ticket.sourceImage.absoluteString + "?format=original"))
         let server = StubServer { request in
             request.url == original ? .json(200, png) : .failure(.resourceUnavailable)
@@ -104,6 +168,37 @@ struct InterKnotTicketTests {
         #expect(await reopened.cutout(at: StoreFixtures.time("2027-01-04T12:00:00Z"), clock: clock) == nil)
     }
 
+    @Test func diskKeepsOnlyTheCutoutsThatFit() async throws {
+        let folder = TemporaryFolder()
+        let days = try (1...3).map { try #require(GameDay(year: 2026, month: 7, day: $0)) }
+        var originals: [String: Data] = [:]
+        var sizes: [Int] = []
+        for ticket in InterKnotTicketCatalog.tickets(forMonth: 7) {
+            let original = try Self.originalPNG(for: ticket.geometry)
+            originals[ticket.sourceImage.path()] = original
+            sizes.append(try #require(InterKnotTicketCutoutProcessor.process(original, for: ticket)).count)
+        }
+        let server = StubServer { [originals] request in
+            guard let original = originals[request.url.path()] else { return .failure(.resourceUnavailable) }
+            return .json(200, original)
+        }
+        let time = Mutex(december)
+        let client = InterKnotMediaClient(
+            cacheDirectory: folder.url, session: server.session, apiURL: MediaWikiClient.apiURL,
+            preprocessedCutoutBaseURL: nil, retryPolicy: .none, maxDiskBytes: sizes[1] + sizes[2], negativeCacheTTL: 90,
+            maxConcurrentLoads: 4, now: { time.withLock { $0 } }
+        )
+        for day in days {
+            time.withLock { $0 += 86_400 }
+            #expect(await client.cutout(on: day) != nil)
+        }
+        #expect(await client.diskUsageBytes() == sizes[1] + sizes[2])
+        #expect(await client.cutout(on: days[2]) != nil)
+        #expect(server.requests.count == 3)
+        #expect(await client.cutout(on: days[0]) != nil)
+        #expect(server.requests.count == 4)
+    }
+
     @Test func corruptDiskCutoutFallsBackOfflineAndIsReplacedOnline() async throws {
         let folder = TemporaryFolder()
         let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
@@ -114,7 +209,7 @@ struct InterKnotTicketTests {
         let offlineClient = InterKnotMediaClient(cacheDirectory: folder.url, session: offline.session)
         #expect(await offlineClient.cutout(at: december, clock: clock) == nil)
 
-        let original = try Self.originalPNG(for: ticket)
+        let original = try Self.originalPNG(for: ticket.geometry)
         let online = StubServer { _ in .json(200, original) }
         let onlineClient = InterKnotMediaClient(cacheDirectory: folder.url, session: online.session)
         let recovered = try #require(await onlineClient.cutout(at: december, clock: clock))
@@ -126,7 +221,7 @@ struct InterKnotTicketTests {
     @Test func fallsThroughInvalidOverrideAndDirectSourceToTheExactWikiFile() async throws {
         let folder = TemporaryFolder()
         let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
-        let png = try Self.originalPNG(for: ticket)
+        let png = try Self.originalPNG(for: ticket.geometry)
         let override = URL(string: "https://art.example/cutouts")!
         let original = try #require(URL(string: ticket.sourceImage.absoluteString + "?format=original"))
         let fallback = URL(string: "https://art.example/original.png?format=original")!
@@ -152,7 +247,7 @@ struct InterKnotTicketTests {
     @Test func acceptsASizedPreprocessedOverrideWithoutFetchingTheWiki() async throws {
         let folder = TemporaryFolder()
         let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
-        let original = try Self.originalPNG(for: ticket)
+        let original = try Self.originalPNG(for: ticket.geometry)
         let cutout = try #require(InterKnotTicketCutoutProcessor.process(original, for: ticket))
         let override = URL(string: "https://art.example/cutouts/")!
         let artURL = URL(string: "https://art.example/cutouts/ticket-12-alt.png")!
@@ -319,7 +414,7 @@ struct InterKnotTicketTests {
 
     @Test func cutoutProcessorRejectsDuplicateIHDRPolyglotAndWrongDimensions() throws {
         let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
-        let original = try Self.originalPNG(for: ticket)
+        let original = try Self.originalPNG(for: ticket.geometry)
         // Insert a second valid-CRC IHDR right after the first IHDR (offset 8 + 25 = 33).
         let secondIHDR = Self.makeChunk("IHDR", Self.makeIHDR(width: 1, height: 1))
         var polyglot = Data(original.prefix(33))
@@ -339,7 +434,7 @@ struct InterKnotTicketTests {
     @Test func cancellingSoleCutoutWaiterCancelsInFlightRetryAndAllowsSubsequentLoad() async throws {
         let folder = TemporaryFolder()
         let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
-        let png = try Self.originalPNG(for: ticket)
+        let png = try Self.originalPNG(for: ticket.geometry)
         let expectedCutout = try #require(InterKnotTicketCutoutProcessor.process(png, for: ticket))
         let original = try #require(URL(string: ticket.sourceImage.absoluteString + "?format=original"))
         let attempts = Mutex(0)
@@ -388,7 +483,7 @@ struct InterKnotTicketTests {
         let folder = TemporaryFolder()
         let current = december
         let ticket = InterKnotTicketCatalog.ticket(at: current, clock: clock)
-        let original = try Self.originalPNG(for: ticket)
+        let original = try Self.originalPNG(for: ticket.geometry)
         let cutout = try #require(InterKnotTicketCutoutProcessor.process(original, for: ticket))
         let cache = InterKnotTicketCutoutCache(directory: folder.url, now: { current })
 
@@ -435,7 +530,7 @@ struct InterKnotTicketTests {
 
         // Case 2: Both coalesced waiters cancel; cancelling the second cancels the underlying task and clears pending.
         let january = try #require(InterKnotTicketCatalog.ticket(forMonth: 1))
-        let januaryCutout = try #require(InterKnotTicketCutoutProcessor.process(try Self.originalPNG(for: january), for: january))
+        let januaryCutout = try #require(InterKnotTicketCutoutProcessor.process(try Self.originalPNG(for: january.geometry), for: january))
         let gate2 = CutoutTestGate()
         let load2Started = Mutex(false)
         let load2Cancelled = Mutex(false)
@@ -483,8 +578,14 @@ struct InterKnotTicketTests {
         #expect(fresh == januaryCutout)
     }
 
-    private static func originalPNG(for ticket: InterKnotTicketCatalog.Ticket) throws -> Data {
-        let image = try originalImage(for: ticket)
+    static func geometry(top: Int = 1, bottom: Int = 1, right: Int = 1) -> InterKnotTicketCatalog.Geometry {
+        .init(reach: .init(top: top, left: 1, bottom: bottom, right: right))
+    }
+
+    /// A 680 × 472 original printed like the real ones: the body at (75, 100), a pixel at each edge the art reaches,
+    /// and any `art` painted solid over it.
+    static func originalPNG(for geometry: InterKnotTicketCatalog.Geometry, art: [CGRect] = []) throws -> Data {
+        let image = try originalImage(for: geometry, art: art)
         let result = NSMutableData()
         let output = try #require(CGImageDestinationCreateWithData(result, UTType.png.identifier as CFString, 1, nil))
         CGImageDestinationAddImage(output, image, nil)
@@ -492,7 +593,7 @@ struct InterKnotTicketTests {
         return result as Data
     }
 
-    private static func originalImage(for ticket: InterKnotTicketCatalog.Ticket) throws -> CGImage {
+    private static func originalImage(for geometry: InterKnotTicketCatalog.Geometry, art: [CGRect] = []) throws -> CGImage {
         let width = 680
         let height = 472
         let bodyRow = Array(repeating: [80, 110, 150, 255] as [UInt8], count: 495).flatMap { $0 }
@@ -505,13 +606,18 @@ struct InterKnotTicketTests {
             let start = (y * width + x) * 4
             rgba.replaceSubrange(start..<(start + 4), with: value)
         }
-        let cropTop = 100 - Int(ticket.bodyRect.minY)
+        for area in art {
+            for y in Int(area.minY)..<Int(area.maxY) {
+                for x in Int(area.minX)..<Int(area.maxX) { paint([160, 50, 50, 255], x: x, y: y) }
+            }
+        }
+        let cropTop = 100 - Int(geometry.bodyRect.minY)
         paint([23, 23, 23, 64], x: 76, y: cropTop + 1)
         paint([24, 23, 23, 64], x: 76, y: cropTop + 2)
         paint([0, 0, 0, 65], x: 77, y: cropTop + 2)
-        paint([160, 50, 50, 128], x: 72 + Int(ticket.imageSize.width) - 3, y: cropTop + 18)
+        paint([160, 50, 50, 128], x: 72 + Int(geometry.imageSize.width) - 3, y: cropTop + 18)
         paint([160, 50, 50, 128], x: 74, y: 300)
-        paint([160, 50, 50, 128], x: 200, y: cropTop + Int(ticket.imageSize.height) - 3)
+        paint([160, 50, 50, 128], x: 200, y: cropTop + Int(geometry.imageSize.height) - 3)
         paint([0, 0, 0, 64], x: 600, y: 420)
 
         let provider = try #require(CGDataProvider(data: Data(rgba) as CFData))

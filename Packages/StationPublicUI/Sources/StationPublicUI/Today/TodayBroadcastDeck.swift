@@ -33,7 +33,7 @@ struct TodayBroadcastDeck: View {
     @State private var deck: TodayDeckSwitch
     @State private var tabFeedback = DeckTabFeedback()
     @State private var openCount = 0
-    @State private var art: CGImage?
+    @State private var art: TodayPassArt?
     /// False until the deck first appears, so its parts power on in their order rather than arriving drawn.
     @State private var lit = false
     /// Counts channel changes, each of which flickers the CRT's art.
@@ -94,13 +94,16 @@ struct TodayBroadcastDeck: View {
             .sensoryFeedback(PublicHaptics.glassKey, trigger: screenTaps)
             .sensoryFeedback(PublicHaptics.passOpen, trigger: openCount)
             .sensoryFeedback(PublicHaptics.claimLand, trigger: claim?.landings ?? 0)
-            .task(id: pass?.ticket.stem) {
-                art = nil
-                guard let ticket = pass?.ticket else { return }
-                let loaded = await station.interKnotTicketArt(ticket)
-                // A new ticket or account cancels this task; its late answer must not replace the newer art.
+            .task(id: pass?.projection.today) {
+                guard let day = pass?.projection.today else { return }
+                let loaded = await station.interKnotTicketArt(on: day)
+                // A new day cancels this task; its late answer must not replace the newer art.
                 guard !Task.isCancelled else { return }
-                art = loaded
+                let next = TodayPassArt.settled(loaded, over: art, on: day)
+                if next?.ticket != art?.ticket {
+                    withAnimation(art == nil ? nil : PublicMotion.reveal) { art = next }
+                }
+                await station.prepareInterKnotTicketArt(after: day)
             }
             // Initial too: the deck can come on screen after its state was made, with a remembered pass mode to show.
             .onChange(of: shown, initial: true) { _, shown in

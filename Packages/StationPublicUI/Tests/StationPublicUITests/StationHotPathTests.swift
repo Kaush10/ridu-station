@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import SwiftUI
 import Synchronization
 import Testing
 @testable import StationPublicUI
@@ -64,6 +65,33 @@ struct StationHotPathTests {
         #expect(station.authenticatedUIDs == [fixtureRole.uid])
         #expect(!storage.readThreads.withLock { $0.contains(true) })
     }
+
+    #if os(iOS)
+    @Test func theVerifySheetDrawsWithoutReadingTheVault() async throws {
+        let base = try PublicFixture.services(for: .todayVerify)
+        let storage = ThreadRecordingVault()
+        let vault = PublicKeychainVault(storage: storage)
+        try vault.save(#require(try base.vault.load(fixtureAccount)))
+        let services = PublicServices(storeFolder: base.storeFolder, vault: vault, session: base.session,
+                                      now: base.now, eventsFeed: base.eventsFeed, bannersAPI: base.bannersAPI,
+                                      catalogURL: nil, fallbackRegion: base.fallbackRegion,
+                                      loadGate: base.loadGate, saveGate: base.saveGate, remoteArt: false,
+                                      webPages: base.webPages)
+        let station = PublicStation(services: services)
+        await station.start()
+        try #require(station.inputs.account.isLinked && !station.inputs.isOffline)
+        storage.readThreads.withLock { $0.removeAll() }
+
+        let window = makeHostedWindow(rootView: AccountVerifySheet().environment(station),
+                                      size: CGSize(width: 402, height: 874))
+        defer { window.isHidden = true }
+        try await settleHosting(window)
+        station.inputs.now = station.inputs.now.addingTimeInterval(60)
+        try await settleHosting(window)
+
+        #expect(!storage.readThreads.withLock { $0.contains(true) })
+    }
+    #endif
 
     @Test func repeatedBodyReadsWithTheSameBoardInputs() async throws {
         let station = try await openScene(.endgame)

@@ -1,11 +1,6 @@
 import Foundation
 
 public enum InterKnotTicketCatalog {
-    public enum Design: String, Sendable {
-        case year2025 = "2025"
-        case year2026 = "2026"
-    }
-
     public enum RightEdge: String, Sendable {
         case bleeds, flush
     }
@@ -17,96 +12,129 @@ public enum InterKnotTicketCatalog {
         public let right: Value
     }
 
-    public struct Ticket: Hashable, Sendable {
-        public let stem: String
-        public let month: Int
-        public let design: Design
-        public let rightEdge: RightEdge
-        public let imageSize: CGSize
-        public let bodyRect: CGRect
-        public let overhangPx: Insets<Int>
-        public var fitWidthPt: Double { TodayPassSnapSpec().fitWidthPt }
-        public let fitScale = 0.6747
-        public var fitBodyPt: CGSize { CGSize(width: fitWidthPt, height: 199.73) }
-        public let overhangPtAtFit: Insets<Double>
-        public let sourceFile: String
-        public let sourceImage: URL
+    /// How a ticket fills its cutout. Every original prints the same body, so how far the art reaches past each side
+    /// of it settles the rest.
+    public struct Geometry: Hashable, Codable, Sendable {
+        public static let bodySize = CGSize(width: 495, height: 296)
+        static let padding = 2
 
-        fileprivate init(_ stem: String, month: Int, design: Design, rightEdge: RightEdge,
-                         imageSize: CGSize, bodyY: Int, top: Int, right: Int, fitTop: Double, fitRight: Double,
-                         sourceFile: String, imagePath: String) {
-            self.stem = stem
-            self.month = month
-            self.design = design
-            self.rightEdge = rightEdge
-            self.imageSize = imageSize
-            bodyRect = CGRect(x: 3, y: bodyY, width: 495, height: 296)
-            overhangPx = Insets(top: top, left: 0, bottom: 0, right: right)
-            overhangPtAtFit = Insets(top: fitTop, left: 0, bottom: 0, right: fitRight)
-            self.sourceFile = sourceFile
-            sourceImage = URL(string: "https://static.wikia.nocookie.net/zenless-zone-zero/images/\(imagePath)/"
-                              + "Inter-Knot_Membership_\(sourceFile)")!
+        let reach: Insets<Int>
+
+        public var bodyRect: CGRect {
+            CGRect(origin: CGPoint(x: reach.left + Self.padding, y: reach.top + Self.padding), size: Self.bodySize)
+        }
+
+        public var imageSize: CGSize {
+            CGSize(width: Self.bodySize.width + CGFloat(reach.left + reach.right + 2 * Self.padding),
+                   height: Self.bodySize.height + CGFloat(reach.top + reach.bottom + 2 * Self.padding))
+        }
+
+        /// The first two pixels past the body are its own soft edge, not art.
+        public var overhangPx: Insets<Int> {
+            func overhang(_ distance: Int) -> Int { distance > 2 ? distance : 0 }
+            return Insets(top: overhang(reach.top), left: overhang(reach.left),
+                          bottom: overhang(reach.bottom), right: overhang(reach.right))
         }
     }
 
-    /// The handoff manifest's suggested pick for each game-day month.
+    public struct Ticket: Hashable, Codable, Sendable {
+        public let stem: String
+        public let month: Int
+        public let geometry: Geometry
+        public let sourceFile: String
+        public let sourceImage: URL
+
+        public var imageSize: CGSize { geometry.imageSize }
+        public var bodyRect: CGRect { geometry.bodyRect }
+        public var overhangPx: Insets<Int> { geometry.overhangPx }
+        public var rightEdge: RightEdge { overhangPx.right > 0 ? .bleeds : .flush }
+        public var fitWidthPt: Double { TodayPassSnapSpec().fitWidthPt }
+        public var fitScale: Double { 0.6747 }
+        public var fitBodyPt: CGSize { CGSize(width: fitWidthPt, height: 199.73) }
+        public var overhangPtAtFit: Insets<Double> {
+            func points(_ pixels: Int) -> Double { (Double(pixels) * fitScale * 10).rounded() / 10 }
+            let pixels = overhangPx
+            return Insets(top: points(pixels.top), left: points(pixels.left),
+                          bottom: points(pixels.bottom), right: points(pixels.right))
+        }
+
+        init(stem: String, month: Int, geometry: Geometry, sourceFile: String, sourceImage: URL) {
+            self.stem = stem
+            self.month = month
+            self.geometry = geometry
+            self.sourceFile = sourceFile
+            self.sourceImage = sourceImage
+        }
+
+        fileprivate init(_ stem: String, month: Int, top: Int, right: Int = 1, bottom: Int = 1, _ file: String,
+                         at path: String) {
+            self.init(stem: stem, month: month,
+                      geometry: Geometry(reach: Insets(top: top, left: 1, bottom: bottom, right: right)),
+                      sourceFile: file,
+                      sourceImage: URL(string: "https://static.wikia.nocookie.net/zenless-zone-zero/images/\(path)/"
+                                       + InterKnotTicketCatalog.filePrefix + file)!)
+        }
+    }
+
+    static let filePrefix = "Inter-Knot_Membership_"
+
+    /// Every ticket the wiki hosts, by month. Each month opens with the handoff manifest's pick, its newest edition.
+    /// The Festival Edition came with Version 2.6 on February 6, 2026, so it takes its turns in February.
     public static let tickets: [Ticket] = [
-        Ticket("ticket-01-alt", month: 1, design: .year2026, rightEdge: .bleeds,
-               imageSize: CGSize(width: 517, height: 377), bodyY: 78,
-               top: 76, right: 17, fitTop: 51.3, fitRight: 11.5,
-               sourceFile: "Ticket_January_2026.png", imagePath: "e/e9"),
-        Ticket("ticket-02-alt", month: 2, design: .year2026, rightEdge: .bleeds,
-               imageSize: CGSize(width: 520, height: 360), bodyY: 61,
-               top: 59, right: 20, fitTop: 39.8, fitRight: 13.5,
-               sourceFile: "Ticket_February_2026.png", imagePath: "3/38"),
-        Ticket("ticket-03-alt", month: 3, design: .year2026, rightEdge: .bleeds,
-               imageSize: CGSize(width: 537, height: 350), bodyY: 51,
-               top: 49, right: 37, fitTop: 33.1, fitRight: 25.0,
-               sourceFile: "Ticket_March_2026.png", imagePath: "2/28"),
-        Ticket("ticket-04-alt", month: 4, design: .year2026, rightEdge: .bleeds,
-               imageSize: CGSize(width: 506, height: 375), bodyY: 76,
-               top: 74, right: 6, fitTop: 49.9, fitRight: 4.0,
-               sourceFile: "Ticket_April_2026.png", imagePath: "3/38"),
-        Ticket("ticket-05-alt", month: 5, design: .year2026, rightEdge: .flush,
-               imageSize: CGSize(width: 502, height: 364), bodyY: 65,
-               top: 63, right: 0, fitTop: 42.5, fitRight: 0.0,
-               sourceFile: "Ticket_May_2026.png", imagePath: "0/0c"),
-        Ticket("ticket-06-alt", month: 6, design: .year2026, rightEdge: .flush,
-               imageSize: CGSize(width: 501, height: 378), bodyY: 79,
-               top: 77, right: 0, fitTop: 52.0, fitRight: 0.0,
-               sourceFile: "Ticket_June_2026.png", imagePath: "e/e0"),
-        Ticket("ticket-07-alt2", month: 7, design: .year2026, rightEdge: .flush,
-               imageSize: CGSize(width: 501, height: 383), bodyY: 84,
-               top: 82, right: 0, fitTop: 55.3, fitRight: 0.0,
-               sourceFile: "Ticket_July_2026.png", imagePath: "c/c3"),
-        Ticket("ticket-08-alt2", month: 8, design: .year2026, rightEdge: .bleeds,
-               imageSize: CGSize(width: 504, height: 362), bodyY: 63,
-               top: 61, right: 4, fitTop: 41.2, fitRight: 2.7,
-               sourceFile: "Ticket_August_2026.png", imagePath: "b/b8"),
-        Ticket("ticket-09-alt2", month: 9, design: .year2026, rightEdge: .bleeds,
-               imageSize: CGSize(width: 516, height: 352), bodyY: 53,
-               top: 51, right: 16, fitTop: 34.4, fitRight: 10.8,
-               sourceFile: "Ticket_September_2026.png", imagePath: "f/fc"),
-        Ticket("ticket-10-alt2", month: 10, design: .year2026, rightEdge: .flush,
-               imageSize: CGSize(width: 501, height: 395), bodyY: 96,
-               top: 94, right: 0, fitTop: 63.4, fitRight: 0.0,
-               sourceFile: "Ticket_October_2026.png", imagePath: "e/e9"),
-        Ticket("ticket-11-alt", month: 11, design: .year2025, rightEdge: .bleeds,
-               imageSize: CGSize(width: 538, height: 382), bodyY: 83,
-               top: 81, right: 38, fitTop: 54.7, fitRight: 25.6,
-               sourceFile: "Ticket_November_2025.png", imagePath: "c/c9"),
-        Ticket("ticket-12-alt", month: 12, design: .year2025, rightEdge: .bleeds,
-               imageSize: CGSize(width: 508, height: 336), bodyY: 37,
-               top: 35, right: 8, fitTop: 23.6, fitRight: 5.4,
-               sourceFile: "Ticket_December_2025.png", imagePath: "0/0d"),
+        Ticket("ticket-01-alt", month: 1, top: 76, right: 17, "Ticket_January_2026.png", at: "e/e9"),
+        Ticket("ticket-01", month: 1, top: 81, "Ticket_January.png", at: "0/02"),
+        Ticket("ticket-02-alt", month: 2, top: 59, right: 20, "Ticket_February_2026.png", at: "3/38"),
+        Ticket("ticket-02", month: 2, top: 87, right: 10, "Ticket_February.png", at: "9/9e"),
+        Ticket("ticket-02-festival", month: 2, top: 67, right: 43, bottom: 28,
+               "Festival_Edition_Ticket_2026.png", at: "d/dd"),
+        Ticket("ticket-03-alt", month: 3, top: 49, right: 37, "Ticket_March_2026.png", at: "2/28"),
+        Ticket("ticket-03", month: 3, top: 70, "Ticket_March.png", at: "d/d6"),
+        Ticket("ticket-04-alt", month: 4, top: 74, right: 6, "Ticket_April_2026.png", at: "3/38"),
+        Ticket("ticket-04", month: 4, top: 56, "Ticket_April.png", at: "f/f0"),
+        Ticket("ticket-05-alt", month: 5, top: 63, right: 2, "Ticket_May_2026.png", at: "0/0c"),
+        Ticket("ticket-05", month: 5, top: 32, right: 29, "Ticket_May.png", at: "c/cf"),
+        Ticket("ticket-06-alt", month: 6, top: 77, "Ticket_June_2026.png", at: "e/e0"),
+        Ticket("ticket-06", month: 6, top: 42, "Ticket_June.png", at: "c/ce"),
+        Ticket("ticket-07-alt2", month: 7, top: 82, "Ticket_July_2026.png", at: "c/c3"),
+        Ticket("ticket-07-alt", month: 7, top: 62, "Ticket_July_2025.png", at: "5/5c"),
+        Ticket("ticket-07", month: 7, top: 26, right: 37, "Ticket_July.png", at: "b/b7"),
+        Ticket("ticket-08-alt2", month: 8, top: 61, right: 4, "Ticket_August_2026.png", at: "b/b8"),
+        Ticket("ticket-08-alt", month: 8, top: 40, "Ticket_August_2025.png", at: "b/bd"),
+        Ticket("ticket-08", month: 8, top: 51, right: 43, "Ticket_August.png", at: "f/fd"),
+        Ticket("ticket-09-alt2", month: 9, top: 51, right: 16, "Ticket_September_2026.png", at: "f/fc"),
+        Ticket("ticket-09-alt", month: 9, top: 57, right: 29, "Ticket_September_2025.png", at: "c/cc"),
+        Ticket("ticket-09", month: 9, top: 45, right: 34, "Ticket_September.png", at: "9/91"),
+        Ticket("ticket-10-alt2", month: 10, top: 94, "Ticket_October_2026.png", at: "e/e9"),
+        Ticket("ticket-10-alt", month: 10, top: 36, bottom: 5, "Ticket_October_2025.png", at: "e/eb"),
+        Ticket("ticket-10", month: 10, top: 36, "Ticket_October.png", at: "c/c3"),
+        Ticket("ticket-11-alt", month: 11, top: 81, right: 38, "Ticket_November_2025.png", at: "c/c9"),
+        Ticket("ticket-11", month: 11, top: 21, "Ticket_November.png", at: "b/b4"),
+        Ticket("ticket-12-alt", month: 12, top: 35, right: 8, "Ticket_December_2025.png", at: "0/0d"),
+        Ticket("ticket-12", month: 12, top: 56, "Ticket_December.png", at: "c/c5"),
     ]
 
+    private static let byMonth = Dictionary(grouping: tickets, by: \.month)
+
+    /// The month's tickets in the order they take their turns.
+    public static func tickets(forMonth month: Int) -> [Ticket] {
+        byMonth[month] ?? []
+    }
+
+    /// The month's opening ticket.
     public static func ticket(forMonth month: Int) -> Ticket? {
-        guard (1...tickets.count).contains(month) else { return nil }
-        return tickets[month - 1]
+        tickets(forMonth: month).first
+    }
+
+    /// The month's tickets take turns by day, the opening one on the 1st. `discovered` holds uploads newer than the
+    /// catalog, which join after its own.
+    public static func ticket(for day: GameDay, discovered: [Ticket] = []) -> Ticket {
+        let turns = tickets(forMonth: day.month) + discovered
+        return turns[(day.day - 1) % turns.count]
     }
 
     public static func ticket(at now: Date, clock: GameClock) -> Ticket {
-        ticket(forMonth: clock.day(containing: now).month) ?? tickets[0]
+        ticket(for: clock.day(containing: now))
     }
 }
+
+extension InterKnotTicketCatalog.Insets: Codable where Value: Codable {}

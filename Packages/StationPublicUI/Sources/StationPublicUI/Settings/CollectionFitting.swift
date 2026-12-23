@@ -69,7 +69,7 @@ struct CollectionFitting: View {
     }
 
     @ViewBuilder private var share: some View {
-        let agents = AgentsBoard(station.inputs).agents
+        let agents = station.agentsBoard.agents
         if let board = build {
             StoreCard(board: board, skin: skin).frame(height: 210)
             HStack {
@@ -107,10 +107,10 @@ struct StoreCard: View {
     let skin: Skin
     var portrait: CGImage?
 
-    static func build(_ inputs: PublicInputs, agentID: AgentID?) -> BuildBoard? {
-        let agents = AgentsBoard(inputs).agents
+    static func build(_ station: PublicStation, agentID: AgentID?) -> BuildBoard? {
+        let agents = station.agentsBoard.agents
         let agent = agents.first { $0.id == agentID } ?? agents.first { $0.build?.value != nil } ?? agents.first
-        return agent.flatMap { BuildBoard(inputs, agent: $0.id) }
+        return agent.flatMap { BuildBoard(station.inputs, agent: $0.id) }
     }
 
     func export(using store: StationIconStore) -> RenderedSharePNG {

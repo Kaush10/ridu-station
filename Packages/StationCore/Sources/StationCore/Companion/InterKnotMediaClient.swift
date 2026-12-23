@@ -8,6 +8,12 @@ public struct InterKnotTicket: Hashable, Codable, Sendable {
     public let imageURL: URL
 }
 
+/// A day's cutout with the ticket it shows, whose geometry frames it.
+public struct InterKnotPassCutout: Hashable, Sendable {
+    public let ticket: InterKnotTicketCatalog.Ticket
+    public let png: Data
+}
+
 public struct InterKnotMediaClient: Sendable {
     private enum DownloadOutcome: Sendable {
         case data(Data)
@@ -17,6 +23,7 @@ public struct InterKnotMediaClient: Sendable {
 
     private let wiki: MediaWikiClient
     private let cache: CompanionCache<InterKnotTicket>
+    private let discoveries: CompanionCache<[InterKnotTicketCatalog.Ticket]>
     private let cutouts: InterKnotTicketCutoutCache
     private let preprocessedCutoutBaseURL: URL?
     private let retryPolicy: CompanionRetryPolicy
@@ -39,7 +46,7 @@ public struct InterKnotMediaClient: Sendable {
             apiURL: apiURL,
             preprocessedCutoutBaseURL: preprocessedCutoutBaseURL,
             retryPolicy: .default,
-            maxDiskBytes: CompanionCacheLimits.mediaMaxDiskBytes,
+            maxDiskBytes: InterKnotTicketCutoutCache.maxDiskBytes,
             negativeCacheTTL: CompanionCacheLimits.defaultNegativeCacheTTL,
             maxConcurrentLoads: CompanionCacheLimits.defaultMaxConcurrentLoads,
             now: now
@@ -59,6 +66,8 @@ public struct InterKnotMediaClient: Sendable {
         wiki = MediaWikiClient(session: session, apiURL: apiURL, retryPolicy: retryPolicy)
         cache = CompanionCache(directory: cacheDirectory, namespace: "inter-knot-ticket-v1", freshFor: 86_400,
                                negativeCacheTTL: negativeCacheTTL, maxConcurrentLoads: maxConcurrentLoads, now: now)
+        discoveries = CompanionCache(directory: cacheDirectory, namespace: "inter-knot-discovery-v1", freshFor: 86_400,
+                                     negativeCacheTTL: negativeCacheTTL, maxConcurrentLoads: maxConcurrentLoads, now: now)
         cutouts = InterKnotTicketCutoutCache(
             directory: cacheDirectory,
             maxDiskBytes: maxDiskBytes,
@@ -70,10 +79,76 @@ public struct InterKnotMediaClient: Sendable {
         self.now = now
     }
 
-    /// Returns the selected sidecar's transparent cutout or nil when no usable art is available.
+    /// The day's transparent cutout, or nil when no usable art is available.
     public func cutout(at date: Date? = nil, clock: GameClock) async -> Data? {
-        let ticket = InterKnotTicketCatalog.ticket(at: date ?? now(), clock: clock)
-        return await cutouts.data(for: ticket) {
+        await cutout(on: clock.day(containing: date ?? now()))?.png
+    }
+
+    /// The day's turn among the catalog's tickets and the uploads `prepare(after:)` has found, or nil when no usable
+    /// art is available.
+    public func cutout(on day: GameDay) async -> InterKnotPassCutout? {
+        let ticket = InterKnotTicketCatalog.ticket(for: day, discovered: await discovered(in: day.month))
+        return await png(for: ticket).map { InterKnotPassCutout(ticket: ticket, png: $0) }
+    }
+
+    /// Readies the next day's pass. Call it once the day's own is up: it asks the wiki, once a day, for uploads newer
+    /// than the catalog, then saves the next cutout so the reset swaps straight to it.
+    public func prepare(after day: GameDay) async {
+        let next = day.adding(days: 1)
+        await discover(in: next.month)
+        _ = await cutout(on: next)
+    }
+
+    /// The month's uploads as last found, without asking the wiki. A failed load returns what the cache holds.
+    private func discovered(in month: Int) async -> [InterKnotTicketCatalog.Ticket] {
+        let found = try? await discoveries.value(for: discoveryKey(month)) { throw CatalogError.offline }
+        return (found ?? []).filter { ticket in
+            !InterKnotTicketCatalog.tickets.contains { $0.sourceFile == ticket.sourceFile }
+        }
+    }
+
+    private func discover(in month: Int) async {
+        let known = await discovered(in: month)
+        do {
+            _ = try await discoveries.value(for: discoveryKey(month)) {
+                var tickets: [InterKnotTicketCatalog.Ticket] = []
+                for upload in try await wiki.ticketUploads(in: Self.monthNames[month - 1]) {
+                    if let ticket = known.first(where: { $0.stem == upload.stem }) {
+                        tickets.append(ticket)
+                    } else if let ticket = try await measure(upload, month: month) {
+                        tickets.append(ticket)
+                    }
+                }
+                return tickets
+            }
+        } catch {
+            if !Task.isCancelled { StationLog.record(.media(.ticketLookupFailed)) }
+        }
+    }
+
+    private func discoveryKey(_ month: Int) -> String { "\(wiki.apiURL.absoluteString)|\(month)" }
+
+    /// Cuts out and saves a new upload. Nil when its art can't be used.
+    private func measure(_ upload: InterKnotTicketUpload, month: Int) async throws -> InterKnotTicketCatalog.Ticket? {
+        switch await download(Self.original(upload.url)) {
+        case .data(let data):
+            guard let cutout = InterKnotTicketCutoutProcessor.cutout(from: data) else {
+                StationLog.record(.media(.ticketCutoutFailed))
+                return nil
+            }
+            let ticket = InterKnotTicketCatalog.Ticket(stem: upload.stem, month: month, geometry: cutout.geometry,
+                                                       sourceFile: upload.file, sourceImage: upload.url)
+            _ = await cutouts.data(for: ticket) { .success(cutout.png) }
+            return ticket
+        case .negativeFailure:
+            return nil
+        case .transientFailure:
+            throw CatalogError.offline
+        }
+    }
+
+    private func png(for ticket: InterKnotTicketCatalog.Ticket) async -> Data? {
+        await cutouts.data(for: ticket) {
             var sawTransientFailure = false
             if let base = preprocessedCutoutBaseURL {
                 switch await download(base.appending(path: ticket.stem + ".png")) {
@@ -98,7 +173,7 @@ public struct InterKnotMediaClient: Sendable {
                 sawTransientFailure = true
             }
             if Task.isCancelled { return .transientFailure }
-            let file = "Inter-Knot_Membership_" + ticket.sourceFile
+            let file = InterKnotTicketCatalog.filePrefix + ticket.sourceFile
             let fallback: URL?
             do {
                 fallback = try await wiki.imageURL(file)
@@ -133,10 +208,7 @@ public struct InterKnotMediaClient: Sendable {
         guard let year = components.year, let month = components.month, (1...12).contains(month) else {
             throw CatalogError.malformed
         }
-        calendar.locale = Locale(identifier: "en_US_POSIX")
-        let names = calendar.monthSymbols
-        let monthName = names[month - 1]
-        let prefix = "File:Inter-Knot Membership Ticket \(monthName)"
+        let prefix = "File:Inter-Knot Membership Ticket \(Self.monthNames[month - 1])"
         return try await cache.value(for: "\(wiki.apiURL.absoluteString)|\(year)-\(month)", staleWhileRevalidate: true) {
             for title in ["\(prefix) \(year).png", "\(prefix).png"] {
                 if let url = try await wiki.imageURL(title) {
@@ -147,18 +219,24 @@ public struct InterKnotMediaClient: Sendable {
         }
     }
 
+    private static let monthNames: [String] = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        return calendar.monthSymbols
+    }()
+
     public func purgeMemoryCache() async {
         await cache.purgeMemoryCache()
+        await discoveries.purgeMemoryCache()
         await cutouts.purgeMemoryCache()
     }
 
     public func diskUsageBytes() async -> Int {
-        await cache.diskUsageBytes() + cutouts.diskUsageBytes()
+        await cache.diskUsageBytes() + discoveries.diskUsageBytes() + cutouts.diskUsageBytes()
     }
 
     private func downloadOriginal(_ url: URL, for ticket: InterKnotTicketCatalog.Ticket) async -> DownloadOutcome {
-        let original = url.appending(queryItems: [.init(name: "format", value: "original")])
-        switch await download(original) {
+        switch await download(Self.original(url)) {
         case .data(let data):
             guard let cutout = InterKnotTicketCutoutProcessor.process(data, for: ticket) else {
                 StationLog.record(.media(.ticketCutoutFailed))
@@ -170,6 +248,10 @@ public struct InterKnotMediaClient: Sendable {
         case .transientFailure:
             return .transientFailure
         }
+    }
+
+    private static func original(_ url: URL) -> URL {
+        url.appending(queryItems: [.init(name: "format", value: "original")])
     }
 
     private func download(_ url: URL) async -> DownloadOutcome {
@@ -345,6 +427,9 @@ private final class InFlightCutoutLoad: Sendable {
 }
 
 actor InterKnotTicketCutoutCache {
+    /// Room for every ticket in the catalog and years of new ones.
+    static let maxDiskBytes = 16 * 1024 * 1024
+
     private let directory: URL
     private let maxDiskBytes: Int
     private let negativeCacheTTL: TimeInterval
@@ -354,7 +439,7 @@ actor InterKnotTicketCutoutCache {
     private var negativeFailures: [String: Date] = [:]
 
     init(directory: URL,
-         maxDiskBytes: Int = CompanionCacheLimits.mediaMaxDiskBytes,
+         maxDiskBytes: Int = InterKnotTicketCutoutCache.maxDiskBytes,
          negativeCacheTTL: TimeInterval = CompanionCacheLimits.defaultNegativeCacheTTL,
          maxConcurrentLoads: Int = CompanionCacheLimits.defaultMaxConcurrentLoads,
          now: @escaping @Sendable () -> Date = { Date() }) {

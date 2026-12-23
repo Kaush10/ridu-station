@@ -17,6 +17,25 @@ struct StationPerfGuardTests {
         #expect(forbidden.filter { token in sources.contains { $0.contains(token) } } == [])
     }
 
+    /// `PublicStation` keeps each board until its input changes. A view that builds its own repeats the work every redraw.
+    @Test func onlyTheStationBuildsTheBoardsItKeeps() throws {
+        let builds = ["Today", "Agents", "Events", "Endgame"].flatMap { ["\($0)Board(inputs)", "\($0)Board(station.inputs)"] }
+        let offenders = try sources().filter { file in
+            file.name != "PublicStation.swift" && builds.contains { file.text.contains($0) }
+        }
+        #expect(offenders.map(\.name) == [])
+    }
+
+    private func sources() throws -> [(name: String, text: String)] {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Sources/StationPublicUI")
+        let files = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+        return try files.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }.map { file in
+            (name: file.lastPathComponent, text: try String(contentsOf: file, encoding: .utf8))
+        }
+    }
+
     @Test func revisitingAFreshRosterDoesNotPublishLoadingChanges() async throws {
         let station = try await openScene(.agents)
         await station.readAgents()

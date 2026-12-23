@@ -68,12 +68,11 @@ struct TodayClaimTests {
 
     /// A drawn ticket's first frame sits exactly on the tab it replaces: same width, the body's foot on the art's
     /// clip line, the print where the tab prints it. It lands on the slot at the deck's own scale.
-    @Test(arguments: [CGFloat(1), 1.1]) func theDrawnTicketStartsOnTheStubAndLandsOnTheSlot(fit: CGFloat) throws {
-        let ticket = try pass(claimed: true).ticket
+    @Test(arguments: [CGFloat(1), 1.1]) func theDrawnTicketStartsOnTheStubAndLandsOnTheSlot(fit: CGFloat) {
         let stub = CGRect(x: 20 + 12 * fit, y: 700, width: TodayDeckTab.width * fit, height: TodayDeckTab.height * fit)
         let slot = CGRect(x: 20 + 18 * fit, y: 180, width: TodayPassTicket.fitWidth * fit, height: 222 * fit)
         let frames = TodayClaimStage.Frames(slot: slot, stub: stub, slab: .null)
-        let plan = TodayClaimPlan(frames: frames, ticket: ticket, screen: CGRect(x: 0, y: 0, width: 440, height: 956))
+        let plan = TodayClaimPlan(frames: frames, screen: CGRect(x: 0, y: 0, width: 440, height: 956))
 
         let top = plan.stubCenter.y - plan.stubScale * TodayPassTicket.height / 2
         #expect(abs(plan.stubScale * TodayPassTicket.fitWidth - stub.width) < 1e-9)
