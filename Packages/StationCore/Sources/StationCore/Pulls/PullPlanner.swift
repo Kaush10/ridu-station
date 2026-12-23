@@ -108,6 +108,12 @@ public struct SavedPullPlan: Hashable, Codable, Sendable, Identifiable {
         copy.updatedAt = other.updatedAt
         return copy == other
     }
+
+    /// Whether `other` is this plan before its last edit. Only a random (version 4) ID names one plan: every phone uses
+    /// the same default plan ID, and a merge derives the same new ID for different plans.
+    fileprivate func isLaterEdit(of other: Self) -> Bool {
+        id == other.id && id.uuid.6 >> 4 == 4 && updatedAt > other.updatedAt
+    }
 }
 
 public struct PullPlanner: Hashable, Sendable {
@@ -203,6 +209,7 @@ public struct PullPlanner: Hashable, Sendable {
         for (index, plan) in plans.enumerated() { indexByID[plan.id] = index }
         let incomingIDs = Set(other.plans.map(\.id))
         for incoming in other.plans {
+            if let index = indexByID[incoming.id], merged.plans[index].isLaterEdit(of: incoming) { continue }
             var plan = incoming
             var collision = 0
             while let index = indexByID[plan.id], !merged.plans[index].hasSameContent(as: incoming) {
@@ -219,12 +226,13 @@ public struct PullPlanner: Hashable, Sendable {
                 merged.activePlanID = plan.id
             }
         }
+        if merged.activePlanID == nil { merged.selectFirstActivePlan() }
         return merged
     }
 
     func containsSavedPlans(from other: Self) -> Bool {
         var unmatched = plans
-        for incoming in other.plans {
+        for incoming in other.plans where !plans.contains(where: { $0.isLaterEdit(of: incoming) }) {
             guard let index = unmatched.firstIndex(where: { $0.hasSameContent(as: incoming) }) else { return false }
             unmatched.remove(at: index)
         }
@@ -267,18 +275,20 @@ public struct PullPlanner: Hashable, Sendable {
     }
 
     /// Queues `target` once; a copy already queued stays where it is.
-    public mutating func add(_ target: PullTarget) {
+    public mutating func add(_ target: PullTarget, at now: Date = Date()) {
         guard !queue.contains(target) else { return }
-        let index = ensureActivePlanIndex(at: Self.legacyEpoch)
+        let index = ensureActivePlanIndex(at: now)
         plans[index].goals.append(.named(target))
+        plans[index].updatedAt = now
     }
 
-    public mutating func remove(_ target: PullTarget) {
-        guard let index = activePlanIndex else { return }
+    public mutating func remove(_ target: PullTarget, at now: Date = Date()) {
+        guard queue.contains(target), let index = activePlanIndex else { return }
         plans[index].goals.removeAll { $0.namedTarget == target }
+        plans[index].updatedAt = now
     }
 
-    public mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+    public mutating func move(fromOffsets source: IndexSet, toOffset destination: Int, at now: Date = Date()) {
         guard let index = activePlanIndex else { return }
         let goals = plans[index].goals
         let named = goals.filter { $0.namedTarget != nil }
@@ -292,6 +302,7 @@ public struct PullPlanner: Hashable, Sendable {
         kept.insert(contentsOf: moving, at: boundedDestination - before)
         var reordered = kept.makeIterator()
         plans[index].goals = goals.map { $0.namedTarget == nil ? $0 : reordered.next()! }
+        plans[index].updatedAt = now
     }
 
     @discardableResult
