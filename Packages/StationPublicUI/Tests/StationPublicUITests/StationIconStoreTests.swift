@@ -28,7 +28,7 @@ struct StationIconStoreTests {
     @Test func cardExportsKeepStandardFreeAndVerifyTheFinishAtTransferTime() async throws {
         let station = try await openScene(.agents)
         await station.readAgents()
-        let board = try #require(StoreCard.build(station.inputs, agentID: nil))
+        let board = try #require(StoreCard.build(station, agentID: nil))
         let locked = StationIconStore(ceremonyLab: CeremonyLabIconState.buy.script)
         let owner = StationIconStore(ceremonyLab: CeremonyLabIconState.unlocked.script)
         for skin in StoreCard.Skin.allCases {
