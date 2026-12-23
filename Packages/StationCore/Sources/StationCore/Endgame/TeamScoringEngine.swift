@@ -36,7 +36,8 @@ public struct TeamScoringEngine: Sendable {
         for entry in entries {
             let key = TeamCombatCatalog.bossKey(entry.name)
             let known = pool[key]?.profile ?? .init()
-            pool[key] = (entry.name, known.forRotation(weaknesses: Set(entry.weaknesses), resistances: known.resistances))
+            let weaknesses = entry.weaknesses.isEmpty ? known.weaknesses : Set(entry.weaknesses)
+            pool[key] = (entry.name, known.forRotation(weaknesses: weaknesses, resistances: known.resistances))
         }
         merge(catalog.teamCombat)
         merge(overrides)

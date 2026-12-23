@@ -82,6 +82,16 @@ struct EndgameMatchupTests {
         }
     }
 
+    @Test func aCatalogBossWithoutWeaknessesKeepsTheKnownOnes() throws {
+        let name = "Newborn Chain - Nameless Kelim"
+        let catalog = try PublicCatalog.decode(CatalogSample.json(endgame: [
+            "bosses": [["name": name]], "assaultLineups": [], "shiyuWindows": [],
+        ]))
+        let boss = try #require(TeamScoringEngine(catalog: catalog).boss(named: name))
+        #expect(boss.weaknesses == [.fire])
+        #expect(boss == TeamScoringEngine().boss(named: name))
+    }
+
     @Test func liveStagesKeepTheirOwnAffinitiesAndKnownBossMechanics() {
         let engine = TeamScoringEngine()
         let mechanic = StructuredMechanic(paragraphs: [])

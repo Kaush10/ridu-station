@@ -28,13 +28,13 @@ public struct AgentRoster: Hashable, Codable, Sendable {
         var enka: Read<AgentBuild>?
         var hoyolab: Read<AgentBuild>?
 
-        /// Enka's exact rolls unless HoYoLAB has read different discs since. Enka shows the in-game showcase, which
-        /// can lag the account, so HoYoLAB wins when both answered at once and disagree.
+        /// Enka's exact rolls unless HoYoLAB has since read different discs, or the agent raised further. Enka shows the
+        /// in-game showcase, which can lag the account, so HoYoLAB wins when both answered at once and disagree.
         var preferred: Read<AgentBuild>? {
             guard let enka else { return hoyolab }
-            guard let hoyolab, hoyolab.readAt >= enka.readAt, !hoyolab.value.wears(sameLoadoutAs: enka.value) else {
-                return enka
-            }
+            guard let hoyolab, hoyolab.readAt >= enka.readAt,
+                  !hoyolab.value.wears(sameLoadoutAs: enka.value) || hoyolab.value.isRaised(past: enka.value)
+            else { return enka }
             return hoyolab
         }
 
@@ -248,6 +248,12 @@ public struct RosterArchive: Hashable, Codable, Sendable {
 }
 
 extension AgentBuild {
+    /// These never go down in the game, and Enka and HoYoLAB count them alike.
+    func isRaised(past other: AgentBuild) -> Bool {
+        if let core = skills[.core], let otherCore = other.skills[.core], core > otherCore { return true }
+        return level > other.level || mindscape > other.mindscape
+    }
+
     /// The same discs and W-Engine, whichever source read them: Enka and HoYoLAB round main stats and count skill
     /// levels differently, so those are left out.
     func wears(sameLoadoutAs other: AgentBuild) -> Bool {

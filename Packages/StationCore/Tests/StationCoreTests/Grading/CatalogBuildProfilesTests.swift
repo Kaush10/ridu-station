@@ -85,6 +85,24 @@ struct CatalogBuildProfilesTests {
         #expect(invalidMain.buildProfiles[AgentID(1091)]?.slotSix.fit(.atkPercent) == .optimal)
     }
 
+    @Test func anUpdateThatRestatesAProfileLeavesItAlone() throws {
+        for agent in PublicCatalog.bundled.agents {
+            guard let base = AgentBuildProfiles.standard[agent.id] else { continue }
+            let row = AgentBuildProfileOverride(preferredFourPiece: base.preferredFourPiece)
+            #expect(row.profile(over: base, specialty: agent.specialty) == base, "\(agent.name)")
+        }
+    }
+
+    @Test func anUpdateKeepsAnAgentsOwnCRITCap() throws {
+        let data = CatalogSample.json(agents: [CatalogSample.agent(1431, "Ye Shunguang")])
+        let catalog = try decode(data, overrides: ["1431": ["preferredFourPiece": [33500]]])
+        let build = try GradingFixtures.build(1431)
+        let report = try #require(DiscGradingEngine.grade(build, profile: catalog.buildProfiles[build.agentID]).report)
+        #expect(report.diagnostics.contains { diagnostic in
+            if case .overcapped(.critRate, _, let limit, _) = diagnostic { limit == 50 } else { false }
+        })
+    }
+
     private func decode(_ base: Data, overrides: Any) throws -> PublicCatalog {
         var document = try #require(try JSONSerialization.jsonObject(with: base) as? [String: Any])
         document["buildProfiles"] = overrides

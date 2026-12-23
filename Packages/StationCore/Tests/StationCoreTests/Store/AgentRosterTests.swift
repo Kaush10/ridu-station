@@ -44,6 +44,24 @@ struct AgentRosterTests {
         #expect(archive.builds.snapshots(of: yixuanID, for: uid).map { $0.numbers?.tier } == [.sss, .ss])
     }
 
+    @Test(arguments: [(50, 1, 7), (60, 0, 7), (60, 1, 6)])
+    func anAgentRaisedSinceTheShowcaseIsGradedFromHoYoLAB(level: Int, mindscape: Int, core: Int) throws {
+        let worn = try GradingFixtures.build(1371)
+        func yixuan(_ source: BuildSource, level: Int, mindscape: Int, core: Int) throws -> AgentBuild {
+            try #require(AgentBuild(agentID: yixuanID, source: source, level: level, mindscape: mindscape,
+                                    engine: worn.engine, discs: worn.discs,
+                                    skills: worn.skills.merging([.core: core]) { _, new in new }, stats: worn.stats))
+        }
+        let showcased = try yixuan(.enka, level: level, mindscape: mindscape, core: core)
+        let current = try yixuan(.hoyolab, level: 60, mindscape: 1, core: 7)
+        var archive = StoreFixtures.archiveWithProfile()
+
+        archive.recordBuilds([showcased], for: uid, readAt: monday)
+        archive.recordBuilds([current], for: uid, readAt: wednesday)
+        #expect(archive.roster[uid].build(of: yixuanID)?.value == current)
+        #expect(archive.builds.snapshots(of: yixuanID, for: uid).map(\.takenAt) == [monday])
+    }
+
     @Test func aShowcaseKeepsItsPlayerOrderAndRefreshTime() async throws {
         let showcase = try await EnkaFixtures.showcase("showcase-oracle.json")
         var archive = StoreFixtures.archiveWithProfile()
