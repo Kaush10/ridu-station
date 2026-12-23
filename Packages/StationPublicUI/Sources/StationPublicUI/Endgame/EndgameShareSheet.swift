@@ -229,20 +229,13 @@ struct EndgameShareSheet: View {
         let exportScale = EndgameTrophyCardView.exportScale
         let bossPixels = Self.bossMaxPixels(scale: exportScale)
         let stickerPixels = Self.stickerMaxPixels(scale: exportScale)
-        let existingArt = art
-        let artURLs = card.artURLs
-        return RenderedSharePNG {
-            var resolved = existingArt
-            for url in artURLs where resolved[url] == nil {
-                if let cgImage = await PublicImageCache.shared.image(for: url, maxPixelSize: bossPixels) {
-                    resolved[url] = cgImage
-                }
+        let preview = art
+        var sizes = Dictionary(card.artURLs.map { ($0, bossPixels) }, uniquingKeysWith: max)
+        if let stickerURL { sizes[stickerURL] = stickerPixels }
+        return RenderedSharePNG { [sizes] in
+            let finalArt = await Self.exportArt(sizes, over: preview) {
+                await PublicImageCache.shared.image(for: $0, maxPixelSize: $1)
             }
-            if let stickerURL, resolved[stickerURL] == nil,
-               let cgImage = await PublicImageCache.shared.image(for: stickerURL, maxPixelSize: stickerPixels) {
-                resolved[stickerURL] = cgImage
-            }
-            let finalArt = resolved
             return await MainActor.run {
                 let images = finalArt.mapValues { Image(decorative: $0, scale: exportScale) }
                 let face = EndgameTrophyCardView(
@@ -259,6 +252,15 @@ struct EndgameShareSheet: View {
                 return renderer.cgImage
             }
         }
+    }
+
+    nonisolated static func exportArt(_ sizes: [URL: Int], over preview: [URL: CGImage],
+                                      load: @Sendable (URL, Int) async -> CGImage?) async -> [URL: CGImage] {
+        var art = preview
+        for (url, pixels) in sizes where art[url] == nil {
+            if let image = await load(url, pixels) { art[url] = image }
+        }
+        return art
     }
 
     private func filename(_ card: EndgameShareCard) -> String {
