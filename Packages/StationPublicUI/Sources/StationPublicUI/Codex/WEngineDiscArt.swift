@@ -49,6 +49,7 @@ private struct WEnginePlayback: View {
     @Environment(\.accessibilityPlayAnimatedImages) private var playAnimatedImages
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.gradeLightVisible) private var onShownPage
     @State private var frame = Frame.loading
     @State private var visible = true
 
@@ -63,7 +64,7 @@ private struct WEnginePlayback: View {
     }
 
     var body: some View {
-        let animated = !reduceMotion && playAnimatedImages
+        let animated = !reduceMotion && playAnimatedImages && onShownPage
         let active = visible && scenePhase == .active
         let pixels = Int((artSize * displayScale).rounded(.up))
         ZStack {
@@ -86,7 +87,8 @@ private struct WEnginePlayback: View {
         .animation(reduceMotion ? nil : PublicMotion.unfold, value: frame.isDisc)
         .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
         .task(id: Playback(pixels: pixels, animated: animated, active: active)) {
-            guard active, pixels > 0, !Task.isCancelled else { return }
+            // A hidden drawer page loads one frame, so paging to it skips the loading ring, then holds what it has.
+            guard active, pixels > 0, onShownPage || !frame.isDisc, !Task.isCancelled else { return }
             if engine != nil && !frame.isDisc { frame = .loading }
             if let engine, let asset = try? await Self.artwork.wEngineDisc(for: engine), !Task.isCancelled {
                 await PublicAnimatedFrames.play(bytes: asset.bytes, maxPixels: pixels, animated: animated,
