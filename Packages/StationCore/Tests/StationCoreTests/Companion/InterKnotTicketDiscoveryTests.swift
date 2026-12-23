@@ -125,8 +125,8 @@ struct InterKnotTicketDiscoveryTests {
         ])
     }
 
-    /// Reads the live listing for every month. Set STATION_LIVE_TICKET=1.
-    @Test(.enabled(if: true))
+    /// Reads the live listing for three months. Set STATION_LIVE_TICKET=1.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["STATION_LIVE_TICKET"] == "1"))
     func readsTheLiveListings() async throws {
         let wiki = MediaWikiClient(session: .shared, apiURL: MediaWikiClient.apiURL)
         for month in ["January", "May", "December"] {
