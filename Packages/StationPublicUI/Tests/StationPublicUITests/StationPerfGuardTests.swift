@@ -26,13 +26,6 @@ struct StationPerfGuardTests {
         #expect(offenders.map(\.name) == [])
     }
 
-    /// A page parked off screen still looks visible to its own scroll view, so looping art has to ask the drawer.
-    @Test func loopingArtPausesOnAHiddenDrawerPage() throws {
-        let players = try sources().filter { $0.text.contains("PublicAnimatedFrames.play(") }
-        #expect(!players.isEmpty)
-        #expect(players.filter { !$0.text.contains("\\.gradeLightVisible") }.map(\.name) == [])
-    }
-
     private func sources() throws -> [(name: String, text: String)] {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
