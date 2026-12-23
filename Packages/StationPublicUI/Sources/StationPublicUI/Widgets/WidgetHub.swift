@@ -63,6 +63,7 @@ private extension StationPreset {
 struct WidgetHub: View {
     @Environment(PublicStation.self) private var station
     @State private var presets: [StationPreset] = []
+    @State private var reads = 0
     @State private var installed = 0
     @State private var editor: StationPreset?
     @State private var handoff = false
@@ -96,8 +97,8 @@ struct WidgetHub: View {
             ForEach(presets) { preset in
                 SettingsWell {
                     HStack(spacing: 14) {
-                        WidgetPreview(preset: preset.forDisplay,
-                                      image: library.image(for: preset, maxPixelSize: WidgetLibrary.hubPreviewMaxPixelSize))
+                        SavedWidgetPreview(preset: preset.forDisplay, library: library, read: reads,
+                                           maxPixelSize: WidgetLibrary.hubPreviewMaxPixelSize)
                             .frame(width: 112)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(preset.name).publicText(PublicType.rowTitle)
@@ -136,7 +137,10 @@ struct WidgetHub: View {
         }
     }
 
-    private func reload() { presets = library.presets.filter { $0.uid == station.inputs.uid } }
+    private func reload() {
+        presets = library.presets.filter { $0.uid == station.inputs.uid }
+        reads += 1
+    }
 
     private func duplicate(_ preset: StationPreset) {
         var copy = preset.forDisplay
@@ -160,6 +164,25 @@ struct WidgetPreview: View {
     }
 }
 
+/// Reads a saved preset's art off the main thread, once per `read` instead of on every redraw.
+private struct SavedWidgetPreview: View {
+    let preset: StationPreset
+    let library: WidgetLibrary
+    let read: Int
+    let maxPixelSize: Int
+    var size: PublicWidgetSize = .medium
+    @State private var image: CGImage?
+
+    var body: some View {
+        WidgetPreview(preset: preset, image: image, size: size)
+            .task(id: [read, maxPixelSize]) {
+                guard maxPixelSize > 0 else { return }
+                let art = await library.loadImage(for: preset, maxPixelSize: maxPixelSize)
+                if !Task.isCancelled { image = art }
+            }
+    }
+}
+
 struct WidgetHandoff: View {
     @Environment(PublicStation.self) private var station
     var library = WidgetLibrary()
@@ -167,7 +190,8 @@ struct WidgetHandoff: View {
     @State private var selected: StationPreset?
     @State private var installed: PublicWidgetSize?
     @State private var editor: StationPreset?
-    private var list: [StationPreset] { library.presets.filter { $0.uid == station.inputs.uid } }
+    @State private var list: [StationPreset] = []
+    @State private var reads = 0
 
     var body: some View {
         let preset = selected ?? list.first
@@ -182,9 +206,11 @@ struct WidgetHandoff: View {
                         VStack {
                             let previewSize: PublicWidgetSize = home ? .small : .rectangular
                             let display = preset.forDisplay
-                            WidgetPreview(preset: display,
-                                          image: library.image(for: display, size: previewSize),
-                                          size: previewSize).frame(width: 170)
+                            SavedWidgetPreview(preset: display, library: library, read: reads,
+                                               maxPixelSize: previewSize.backdropMaxPixelSize,
+                                               size: previewSize)
+                                .id(display.id)
+                                .frame(width: 170)
                             if home { Text("Ridu Station").dial(12) }
                         }
                     }
@@ -219,7 +245,8 @@ struct WidgetHandoff: View {
                                 : "Hold the Lock Screen, tap Customize, then tap below the clock and choose Ridu Station.")
         }
         .scrollEdgeEffectHidden(true, for: .top)
-        .sheet(item: $editor, onDismiss: { selected = list.first }) { WidgetStudio(preset: $0, library: library) }
+        .onAppear(perform: reload)
+        .sheet(item: $editor, onDismiss: { reload(); selected = list.first }) { WidgetStudio(preset: $0, library: library) }
         .task(id: [home.description, preset?.kind.rawValue ?? ""]) {
             installed = nil
             let widgets = try? await WidgetCenter.shared.currentConfigurations()
@@ -237,6 +264,11 @@ struct WidgetHandoff: View {
             default: nil
             }
         }
+    }
+
+    private func reload() {
+        list = library.presets.filter { $0.uid == station.inputs.uid }
+        reads += 1
     }
 
     @ViewBuilder private func assignment(_ preset: StationPreset?) -> some View {

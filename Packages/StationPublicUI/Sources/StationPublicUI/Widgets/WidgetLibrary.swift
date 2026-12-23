@@ -103,6 +103,10 @@ nonisolated public struct WidgetLibrary: Sendable {
         return PublicImageCache.downsample(at: artwork(preset.id), maxPixelSize: maxPixelSize)
     }
 
+    @concurrent func loadImage(for preset: StationPreset, maxPixelSize: Int) async -> CGImage? {
+        image(for: preset, maxPixelSize: maxPixelSize)
+    }
+
     public func image(for preset: StationPreset?, size: PublicWidgetSize) -> CGImage? {
         let maxPixels = size.backdropMaxPixelSize
         guard let preset, preset.frame != .stock, maxPixels > 0 else { return nil }
