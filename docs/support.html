@@ -4,18 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#f2f3f5" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0c0e" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Help with Ridu Station: guest mode, public Enka UID lookup, optional HoYoLAB sign-in, widgets, Live Activities, Apple Watch, backups, and bug reports.">
+  <meta name="description" content="Help with Ridu Station: guest mode, public Enka.Network UID lookup, optional HoYoLAB sign-in, widgets, Live Activities, Apple Watch, backups, and bug reports.">
   <meta name="referrer" content="no-referrer">
-  <title>Support · Ridu Station</title>
+  <title>Support | Ridu Station</title>
   <link rel="canonical" href="https://kaushrajesh.com/ridu-station/support.html">
-  <meta property="og:title" content="Support · Ridu Station">
-  <meta property="og:description" content="Help with Ridu Station: guest mode, public Enka UID lookup, optional HoYoLAB sign-in, widgets, Live Activities, Apple Watch, backups, and bug reports.">
+  <meta property="og:title" content="Support | Ridu Station">
+  <meta property="og:description" content="Help with Ridu Station: guest mode, public Enka.Network UID lookup, optional HoYoLAB sign-in, widgets, Live Activities, Apple Watch, backups, and bug reports.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kaushrajesh.com/ridu-station/support.html">
   <meta name="twitter:card" content="summary">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0c0e'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%231fdc4a'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0c0e'/%3E%3Cg fill='none' stroke='%238dff9e' stroke-width='2.6'%3E%3Cellipse cx='10.5' cy='16' rx='3.4' ry='5'/%3E%3Cellipse cx='21.5' cy='16' rx='3.4' ry='5'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -23,7 +23,7 @@
 
   <header class="site-header">
     <div class="wrap">
-      <a class="brand" href="./"><span class="lamp" aria-hidden="true"></span>Ridu Station</a>
+      <a class="brand" href="./">Ridu Station</a>
       <nav class="site-nav" aria-label="Site">
         <ul>
           <li><a href="./#features">Features</a></li>
@@ -36,53 +36,91 @@
   </header>
 
   <main id="main">
-    <article class="wrap prose">
-      <p class="eyebrow"><span>Support</span></p>
-      <h1 class="page-title">How can we help?</h1>
-      <p class="lede">Answers about guest mode, HoYoLAB, widgets, Live Activities, Apple Watch, and backups. If something's still wrong, report it on GitHub.</p>
+    <article class="wrap doc">
+      <header class="doc-head">
+        <p class="eyebrow">Support</p>
+        <h1>How can we help?</h1>
+        <p class="lede">Answers about guest mode, HoYoLAB, widgets, Live Activities, Apple Watch, and backups. If something is still broken, report it on GitHub.</p>
+      </header>
 
-      <h2>Is Ridu Station free? Are there in-app purchases?</h2>
-      <p>Ridu Station v1.0 is 100% free with no in-app purchases, no subscriptions, no ads, and no tracking. You do not need to create a Ridu Station account.</p>
+      <nav class="toc" aria-label="Support">
+        <ul>
+          <li><a href="#cost">Is Ridu Station free? Are there <span class="nb">in-app</span> purchases?</a></li>
+          <li><a href="#guest">What can I do as a guest?</a></li>
+          <li><a href="#import">How do I import my pull history?</a></li>
+          <li><a href="#hoyolab">How do I link or disconnect HoYoLAB?</a></li>
+          <li><a href="#widgets">How do I set up a widget?</a></li>
+          <li><a href="#live-activities">Why is my Live Activity not showing?</a></li>
+          <li><a href="#watch">Why is my Apple Watch missing a reading?</a></li>
+          <li><a href="#backups">How do I back up or delete my data?</a></li>
+          <li><a href="#bugs">How do I report a bug?</a></li>
+          <li><a href="#license">Where can I find the license and credits?</a></li>
+        </ul>
+      </nav>
 
-      <h2>What can I do as a guest?</h2>
-      <p>Open the app and use <strong>Menu</strong> to browse Events, search the Codex, or create a plan in Pulls. You can copy available redemption codes as a guest. Redeeming a code in the app, claiming a daily check-in, and reading your live Battery Charge or personal endgame results require an optional linked HoYoLAB session.</p>
-      <p>To view public agent builds without signing in, open <strong>Menu</strong> and tap the profile header at the top to open Account. Choose <strong>Use a showcase UID</strong>, enter a public game UID, and tap <strong>Look up</strong>. If Enka.Network finds the profile, tap <strong>Add Proxy</strong>. The Agents screen can show the builds that player shares publicly.</p>
+      <div class="prose">
+        <section id="cost">
+          <h2>Is Ridu Station free? Are there <span class="nb">in-app</span> purchases?</h2>
+          <p>Ridu Station v1.0 is free with no <span class="nb">in-app</span> purchases, no subscriptions, no ads, and no tracking. You do not need a Ridu Station account.</p>
+        </section>
 
-      <h2>How do I bring in my pulls?</h2>
-      <p>On PC, export your Zenless Zone Zero records from a compatible tracker as <strong>UIGF v4 JSON</strong>. A HoYoLAB stats page or share image cannot be used as a history export.</p>
-      <p>If you use <strong>Starward 0.19.5 on Windows</strong>, open <strong>Signal Search Records</strong>. Check that your latest pulls appear there. If needed, choose <strong>Update Records</strong> first. Then choose <strong>Setting → Import &amp; Export → UIGF v4.2</strong>. On the <strong>Export</strong> tab, select the row for your Zenless Zone Zero account and click <strong>Export</strong>. Skip the older generic JSON button, which saves a different format. Starward is a separate app with no affiliation to Ridu Station.</p>
-      <p>To check the file, open it in a text editor on your PC. The right one has a version starting with <code>v4.</code> and a section named <code>nap</code>, which holds Zenless Zone Zero pulls. If Ridu Station says the file can't be read or isn't in the UIGF v4 format, go back and export it as UIGF v4.</p>
-      <p>Save the file to iCloud Drive, or another private location you can open in <strong>Files</strong> on your iPhone. It contains your UID and pull history, so don't post it or attach it to a bug report. Ridu Station reads it on your iPhone and does not upload it.</p>
-      <p>Open <strong>Pulls → History → Import history</strong> and tap <strong>Choose UIGF file</strong>. If you already have history, use the menu in the top corner. Check the UID ending and new pull counts before saving. Saving adds missing records to History and leaves Plan unchanged.</p>
-      <p>Files must include each pull's ID, name, rank, and time. The supported channels are Exclusive, W-Engine, Stable, and Bangboo. The review shows how many rerun pulls are excluded because those channels track pity separately. Other unknown channels stop the import.</p>
+        <section id="guest">
+          <h2>What can I do as a guest?</h2>
+          <p>Open <strong>Menu</strong> to browse Events, search the Codex, plan pulls, and copy redemption codes without signing in. Redeeming codes in the app, claiming daily check-in, and reading live Battery Charge or personal endgame scores require an optional linked HoYoLAB session.</p>
+          <p>To view public agent builds without signing in, open <strong>Menu</strong>, tap the profile header to open Account, choose <strong>Use a showcase UID</strong>, enter a public UID, and tap <strong>Look up</strong>. When Enka.Network finds the profile, tap <strong>Add Proxy</strong>.</p>
+        </section>
 
-      <h2>How do I link or disconnect HoYoLAB?</h2>
-      <p>Open Account from the profile header in <strong>Menu</strong>. On a fresh install, tap <strong>Sign in with HoYoLAB</strong>. If you already added a showcase, use the HoYoLAB row under <strong>Sources</strong>. Complete sign-in on HoYoLAB's page. If prompted, choose your Zenless Zone Zero profile.</p>
-      <p>HoYoLAB handles your password and verification inside a temporary browser window. Ridu Station saves the session cookies only in your iPhone's device-only Keychain and sends requests directly to HoYoLAB without any intermediary server. To disconnect, open Account, tap <strong>Sign out of HoYoLAB</strong>, and confirm. Your saved records stay on your phone.</p>
+        <section id="import">
+          <h2>How do I import my pull history?</h2>
+          <p>Export your Zenless Zone Zero records on PC from a compatible tracker as UIGF v4 JSON. A HoYoLAB stats page or share image cannot be imported.</p>
+          <p>In Starward 0.19.5 on Windows, open <strong>Signal Search Records</strong>, choose <strong>Update Records</strong> if needed, then open Setting, Import and Export, and <strong>UIGF v4.2</strong>. On the Export tab, select your Zenless Zone Zero account and click Export. Skip the older generic JSON button. Starward is a separate app with no affiliation to Ridu Station.</p>
+          <p>Verify the file in a text editor: it should contain a version starting with <code>v4.</code> and a section named <code>nap</code>. Save the file to iCloud Drive or another private location reachable in Files on your iPhone, and do not attach it to public bug reports. Ridu Station reads the file locally and never uploads it.</p>
+          <p>In Ridu Station, open <strong>Pulls</strong>, then <strong>History</strong>, then <strong>Import history</strong>, and tap <strong>Choose UIGF file</strong>. Check the UID ending and new pull counts before saving.</p>
+          <p>Files must include each pull's ID, name, rank, and time. The supported channels are Exclusive, W-Engine, Stable, and Bangboo. The review shows how many rerun pulls are excluded because those channels track pity separately. Other unknown channels stop the import.</p>
+        </section>
 
-      <h2>How do I set up a widget?</h2>
-      <p>Hold the Home Screen, then tap <strong>Edit → Add Widget → Ridu Station</strong>. Choose <strong>Station</strong> for Battery Charge and daily rituals, or <strong>Endgame</strong> for Deadly Assault and Shiyu Defense. For the Lock Screen, hold it, tap <strong>Customize</strong>, then tap below the clock.</p>
-      <p>To add your own art, open <strong>Settings → Widgets</strong> and tap <strong>New Preset</strong>. Then hold the widget, tap <strong>Edit Widget</strong>, and choose your Proxy and the preset.</p>
-      <p>If a widget from an older version went blank, remove it and add Station or Endgame.</p>
+        <section id="hoyolab">
+          <h2>How do I link or disconnect HoYoLAB?</h2>
+          <p>Open Account from the profile header in Menu. Tap <strong>Sign in with HoYoLAB</strong>, or use the HoYoLAB row under <strong>Sources</strong> if you already added a public UID. Complete sign-in on HoYoLAB's page and pick your Zenless Zone Zero profile if prompted.</p>
+          <p>HoYoLAB handles your password and verification inside a temporary browser window. Ridu Station keeps session cookies in your iPhone's device-only Keychain and talks directly to HoYoLAB. To disconnect, open Account, tap <strong>Sign out of HoYoLAB</strong>, and confirm. Saved records stay on your phone.</p>
+        </section>
 
-      <h2>Why isn't my Live Activity showing?</h2>
-      <p>Live Activities need a linked profile. Battery appears within four hours of full. Endgame appears in the last 24 hours of a cycle you haven't finished. One shows at a time, and Battery goes first. If you swipe one away, it stays away until the next one is due.</p>
-      <p>Turn on <strong>Settings → Live Activities</strong>, then choose Battery, Endgame, or both. Check that iOS allows Live Activities for Ridu Station.</p>
+        <section id="widgets">
+          <h2>How do I set up a widget?</h2>
+          <p>Press and hold the Home Screen, tap Edit, choose <strong>Add Widget</strong>, and pick Ridu Station. Choose Station for Battery Charge and daily rituals, or Endgame for Deadly Assault and Shiyu Defense. For the Lock Screen, press and hold it, tap <strong>Customize</strong>, and tap below the clock.</p>
+          <p>To add custom artwork, open Settings, choose Widgets, and tap <strong>New Preset</strong>. Then press and hold the widget, tap <strong>Edit Widget</strong>, and choose your Proxy and preset.</p>
+          <p>If a widget from an older version went blank, remove it and add Station or Endgame.</p>
+        </section>
 
-      <h2>Why is my Apple Watch missing a reading?</h2>
-      <p>Install the companion on your paired Watch. With both devices connected, open Ridu Station on iPhone, then open it on the Watch. You can also tap <strong>Sync</strong> under <strong>Settings → Apple Watch</strong>. The Watch shows the last snapshot it received, so check that the selected Proxy has a current reading on iPhone.</p>
-      <p>Turn the Digital Crown to move between Today, Weeklies, and Endgame. Add <strong>Battery</strong> or <strong>Endgame</strong> to a compatible watch face, and <strong>Station</strong> to the Smart Stack. If check-in asks for verification, complete it on iPhone.</p>
+        <section id="live-activities">
+          <h2>Why is my Live Activity not showing?</h2>
+          <p>Live Activities require a linked profile. Battery appears within four hours of full. Endgame appears in the last 24 hours of an unfinished cycle. One shows at a time, and Battery goes first. If you swipe one away, it stays hidden until the next trigger.</p>
+          <p>Open Settings, choose <strong>Live Activities</strong>, and enable Battery, Endgame, or both. Confirm that iOS allows Live Activities for Ridu Station.</p>
+        </section>
 
-      <h2>How do I back up or delete my data?</h2>
-      <p>Open <strong>Settings → Backups</strong> to export or import a JSON backup file using the iOS Files picker (local storage or iCloud Drive). Backups never include HoYoLAB session cookies, passwords, or Signal Search authorization links.</p>
-      <p>To remove your HoYoLAB session, open <strong>Account → Sign out of HoYoLAB</strong>. To erase all saved records, caches, and Keychain items, uninstall Ridu Station from your iPhone (and Apple Watch, if installed). See the <a href="privacy.html">privacy policy</a> for full details.</p>
+        <section id="watch">
+          <h2>Why is my Apple Watch missing a reading?</h2>
+          <p>Install Ridu Station on your paired Apple Watch. With both devices connected, open the app on iPhone and then on Watch, or tap <strong>Sync</strong> under Settings and Apple Watch. The Watch displays the latest snapshot from your iPhone.</p>
+          <p>Turn the Digital Crown to move between Today, Weeklies, and Endgame. Add Battery or Endgame to a compatible watch face and Station to the Smart Stack. If a check-in requires verification, complete it on iPhone.</p>
+        </section>
 
-      <h2>How do I report a bug?</h2>
-      <p>Include the app version, your iOS or watchOS version, the steps you took, and what happened. Say whether you were browsing as a guest or using a linked profile. Reports are public. Remove UIDs and account details from screenshots. Keep passwords, cookies, backups, and Signal Search links out of the report. <a href="https://github.com/Kaush10/ridu-station/issues/new/choose">Report a Ridu Station issue</a>.</p>
-      <p>If the problem could expose a HoYoLAB session or account data, <a href="https://github.com/Kaush10/ridu-station/security/advisories/new">report it privately</a> instead.</p>
+        <section id="backups">
+          <h2>How do I back up or delete my data?</h2>
+          <p>Open Settings and choose <strong>Backups</strong> to export or import a JSON backup file through the iOS Files picker. Backups never include HoYoLAB session cookies, passwords, or Signal Search authorization links.</p>
+          <p>To clear your HoYoLAB session, open Account and tap <strong>Sign out of HoYoLAB</strong>. To erase all local records, caches, and Keychain items, uninstall Ridu Station from your iPhone and Apple Watch.</p>
+        </section>
 
-      <h2>Where can I find the license and credits?</h2>
-      <p>Ridu Station is an unofficial fan-made companion for <em>Zenless Zone Zero</em> and is not affiliated with, endorsed by, or sponsored by HoYoverse or COGNOSPHERE PTE. LTD. The app's code uses the <a href="https://github.com/Kaush10/ridu-station/blob/main/LICENSE">GNU General Public License version 3 only</a>. For game data, streamed artwork sources, software references, and fonts, read the <a href="https://github.com/Kaush10/ridu-station/blob/main/THIRD_PARTY_NOTICES.md">third-party notices</a>.</p>
+        <section id="bugs">
+          <h2>How do I report a bug?</h2>
+          <p>Include the app version, your iOS or watchOS version, the steps you took, what happened, and whether you used guest mode or a linked profile. Reports at <a href="https://github.com/Kaush10/ridu-station/issues/new/choose">https://github.com/Kaush10/ridu-station/issues/new/choose</a> are public, so remove UIDs, cookies, backups, and Signal Search links.</p>
+          <p>If a bug could expose a HoYoLAB session or account data, report it privately at <a href="https://github.com/Kaush10/ridu-station/security/advisories/new">https://github.com/Kaush10/ridu-station/security/advisories/new</a>.</p>
+        </section>
+
+        <section id="license">
+          <h2>Where can I find the license and credits?</h2>
+          <p>Ridu Station is an unofficial fan-made companion for <em>Zenless Zone Zero</em> and is not affiliated with, endorsed by, or sponsored by HoYoverse or COGNOSPHERE PTE. LTD. The app's code uses the <a href="https://github.com/Kaush10/ridu-station/blob/main/LICENSE">GNU General Public License version 3 only</a>. For game data, streamed artwork sources, software references, and fonts, read the <a href="https://github.com/Kaush10/ridu-station/blob/main/THIRD_PARTY_NOTICES.md">third-party notices</a>.</p>
+        </section>
+      </div>
     </article>
   </main>
 
@@ -93,8 +131,9 @@
         <li><a href="privacy.html">Privacy</a></li>
         <li><a href="support.html">Support</a></li>
         <li><a href="https://github.com/Kaush10/ridu-station">Source on GitHub</a></li>
+        <li><a href="https://github.com/Kaush10/ridu-station/blob/main/THIRD_PARTY_NOTICES.md">Third-party notices</a></li>
       </ul>
-      <p>Ridu Station is an unofficial fan-made project and is not affiliated with, endorsed by, or sponsored by HoYoverse or COGNOSPHERE PTE. LTD. Zenless Zone Zero and HoYoLAB are trademarks of COGNOSPHERE PTE. LTD. / HoYoverse. Source code licensed under GPL-3.0-only.</p>
+      <p>Ridu Station is an unofficial fan project and is not affiliated with, endorsed by, or sponsored by HoYoverse or COGNOSPHERE PTE. LTD. Zenless Zone Zero and HoYoLAB are trademarks of COGNOSPHERE PTE. LTD. and HoYoverse. Source code is licensed under <span class="nb">GPL-3.0-only</span>.</p>
     </div>
   </footer>
 </body>
