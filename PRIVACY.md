@@ -1,6 +1,6 @@
 # Ridu Station privacy policy
 
-Last updated December 17, 2026.
+Last updated December 22, 2026.
 
 Ridu Station is a free, open-source, unofficial fan-made companion for *Zenless Zone Zero* on iPhone and Apple Watch. It is not affiliated with, endorsed by, or sponsored by HoYoverse or COGNOSPHERE PTE. LTD.
 
