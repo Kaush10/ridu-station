@@ -4,12 +4,25 @@ import ImageIO
 import UniformTypeIdentifiers
 
 public enum InterKnotTicketCutoutProcessor {
-    private static let originalSize = CGSize(width: 680, height: 472)
-    private static let padding = 2
+    public struct Cutout: Hashable, Sendable {
+        public let png: Data
+        public let geometry: InterKnotTicketCatalog.Geometry
+    }
 
+    static let originalSize = CGSize(width: 680, height: 472)
+
+    /// Cuts a cataloged ticket out of its original. Nil when the original no longer matches the catalog's geometry.
+    public static func process(_ sourcePNG: Data, for ticket: InterKnotTicketCatalog.Ticket) -> Data? {
+        guard let measured = cutout(from: sourcePNG), measured.geometry == ticket.geometry else { return nil }
+        return measured.png
+    }
+
+    /// Cuts any ticket out of its original, clearing the drop shadow, and measures it. Nil for an image that isn't a
+    /// ticket.
+    ///
     /// The shadow threshold is tuned on the PNG's straight bytes, so they are read from its scanlines rather than
     /// from ImageIO: iOS decodes PNGs premultiplied, which rounds low-alpha colour across the threshold.
-    public static func process(_ sourcePNG: Data, for ticket: InterKnotTicketCatalog.Ticket) -> Data? {
+    public static func cutout(from sourcePNG: Data) -> Cutout? {
         guard pngSource(sourcePNG, expectedSize: originalSize) != nil,
               let pixels = StraightPNG.decode(sourcePNG),
               pixels.width == Int(originalSize.width),
@@ -19,14 +32,10 @@ public enum InterKnotTicketCutoutProcessor {
         let width = pixels.width
         let height = pixels.height
         let stride = width * 4
-        var artLeft = width
-        var artTop = height
-        var artRight = -1
-        var artBottom = -1
-        var bodyLeft = width
-        var bodyTop = height
-        var bodyRight = -1
-        var bodyBottom = -1
+        var artAcross = Span()
+        var artDown = Span()
+        var rows = [Span](repeating: Span(), count: height)
+        var columns = [Span](repeating: Span(), count: width)
         for y in 0..<height {
             for x in 0..<width {
                 let pixel = y * stride + x * 4
@@ -39,51 +48,75 @@ public enum InterKnotTicketCutoutProcessor {
                     continue
                 }
                 if alpha >= 64 {
-                    artLeft = min(artLeft, x)
-                    artTop = min(artTop, y)
-                    artRight = max(artRight, x)
-                    artBottom = y
+                    artAcross.add(x)
+                    artDown.add(y)
                 }
-                // The handoff probes the body below the printed artwork and along two columns.
                 if alpha >= 250 {
-                    if y == 350 {
-                        bodyLeft = min(bodyLeft, x)
-                        bodyRight = x
-                    }
-                    if x == 100 { bodyTop = min(bodyTop, y) }
-                    if x == 300 { bodyBottom = y }
+                    rows[y].add(x)
+                    columns[x].add(y)
                 }
             }
         }
-        guard artRight >= artLeft, artBottom >= artTop, bodyRight >= bodyLeft, bodyBottom >= bodyTop else { return nil }
-        let left = max(artLeft - padding, 0)
-        let top = max(artTop - padding, 0)
-        let right = min(artRight + padding, width - 1)
-        let bottom = min(artBottom + padding, height - 1)
-        let size = CGSize(width: right - left + 1, height: bottom - top + 1)
-        let body = CGRect(x: bodyLeft - left, y: bodyTop - top,
-                          width: bodyRight - bodyLeft + 1, height: bodyBottom - bodyTop + 1)
-        let overhang = InterKnotTicketCatalog.Insets(top: overhangPixels(bodyTop - artTop),
-                                                   left: overhangPixels(bodyLeft - artLeft),
-                                                   bottom: overhangPixels(artBottom - bodyBottom),
-                                                   right: overhangPixels(artRight - bodyRight))
-        guard size == ticket.imageSize, body == ticket.bodyRect, overhang == ticket.overhangPx else { return nil }
-
-        let rowBytes = Int(size.width) * 4
-        var crop = Data(capacity: rowBytes * Int(size.height))
-        for y in top...bottom {
-            let start = y * stride + left * 4
-            crop.append(contentsOf: rgba[start..<(start + rowBytes)])
+        guard let art = artAcross.range, let artRows = artDown.range,
+              let body = printedBody(rows: rows.compactMap(\.range), columns: columns.compactMap(\.range)) else {
+            return nil
         }
-        return encode(crop, size: size)
+        let geometry = InterKnotTicketCatalog.Geometry(reach: .init(
+            top: body.y.lowerBound - artRows.lowerBound, left: body.x.lowerBound - art.lowerBound,
+            bottom: artRows.upperBound - body.y.upperBound, right: art.upperBound - body.x.upperBound
+        ))
+
+        // Art that touches the original's edge still gets its margin, left clear.
+        let padding = InterKnotTicketCatalog.Geometry.padding
+        let cropWidth = Int(geometry.imageSize.width)
+        let left = art.lowerBound - padding
+        let top = artRows.lowerBound - padding
+        let kept = max(left, 0)...min(art.upperBound + padding, width - 1)
+        var crop = [UInt8](repeating: 0, count: cropWidth * Int(geometry.imageSize.height) * 4)
+        for y in max(top, 0)...min(artRows.upperBound + padding, height - 1) {
+            let source = y * stride + kept.lowerBound * 4
+            let target = ((y - top) * cropWidth + kept.lowerBound - left) * 4
+            crop.replaceSubrange(target..<(target + kept.count * 4), with: rgba[source..<(source + kept.count * 4)])
+        }
+        return encode(Data(crop), size: geometry.imageSize).map { Cutout(png: $0, geometry: geometry) }
     }
 
     static func matchesCutout(_ data: Data, for ticket: InterKnotTicketCatalog.Ticket) -> Bool {
         pngSource(data, expectedSize: ticket.imageSize) != nil
     }
 
-    private static func overhangPixels(_ distance: Int) -> Int {
-        distance > 2 ? distance : 0
+    /// The first and last position seen along a line of pixels.
+    private struct Span {
+        private var first = Int.max
+        private var last = -1
+
+        mutating func add(_ position: Int) {
+            first = min(first, position)
+            last = max(last, position)
+        }
+
+        var range: ClosedRange<Int>? { first <= last ? first...last : nil }
+    }
+
+    /// The printed body. Art covers parts of its edges and the notches cut into them, so its left and bottom edges are
+    /// the ones most rows and columns share. The other two then have a known place, and an eighth of their length
+    /// must show there.
+    private static func printedBody(rows: [ClosedRange<Int>],
+                                    columns: [ClosedRange<Int>]) -> (x: ClosedRange<Int>, y: ClosedRange<Int>)? {
+        guard let left = mostCommon(rows.map(\.lowerBound)), let bottom = mostCommon(columns.map(\.upperBound)) else {
+            return nil
+        }
+        let width = Int(InterKnotTicketCatalog.Geometry.bodySize.width)
+        let height = Int(InterKnotTicketCatalog.Geometry.bodySize.height)
+        let right = left + width - 1
+        let top = bottom - height + 1
+        guard rows.count(where: { $0.upperBound == right }) >= height / 8,
+              columns.count(where: { $0.lowerBound == top }) >= width / 8 else { return nil }
+        return (left...right, top...bottom)
+    }
+
+    private static func mostCommon(_ positions: [Int]) -> Int? {
+        Dictionary(grouping: positions, by: \.self).max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key
     }
 
     private static func pngSource(_ data: Data, expectedSize: CGSize) -> CGImageSource? {
