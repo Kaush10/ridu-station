@@ -34,6 +34,8 @@ public final class WatchCompanionBridge: WatchSessionHandler {
     private var published: WatchStationSnapshot?
     private var sentRevision: UInt64?
     private var lastSentSnapshot: WatchStationSnapshot?
+    /// Reading this decodes and re-encodes a JPEG, so it's kept until a preset or the account changes.
+    private var checkedInArt: (uid: GameUID, data: Data?)?
 
     public init(transport: (any WatchSessionTransport)?,
                 maxContextBytes: Int = WatchCompanionBridge.maxApplicationContextBytes) {
@@ -70,6 +72,7 @@ public final class WatchCompanionBridge: WatchSessionHandler {
     public func syncNow() {
         sentRevision = nil
         lastSentSnapshot = nil
+        checkedInArt = nil
         sendCurrent(force: true)
     }
 
@@ -93,6 +96,7 @@ public final class WatchCompanionBridge: WatchSessionHandler {
     }
 
     func syncSelection() {
+        checkedInArt = nil
         if let offer = station?.currentWatchOffer { send(offer) }
     }
 
@@ -218,8 +222,10 @@ public final class WatchCompanionBridge: WatchSessionHandler {
         var snapshot = offer.snapshot.keepingUnread(from: previous, eventsKnown: offer.eventsKnown,
                                                     preserveCheckIn: offer.isLinked)
         if let uid = snapshot.uid, snapshot.dailies?.checkInSignedToday == true, let station {
-            let library = WidgetLibrary(folder: station.services.storeFolder)
-            snapshot.checkedInArt = library.watchArt(for: uid)
+            if checkedInArt?.uid != uid {
+                checkedInArt = (uid, WidgetLibrary(folder: station.services.storeFolder).watchArt(for: uid))
+            }
+            snapshot.checkedInArt = checkedInArt?.data
         }
         snapshot.revision = (previous?.revision ?? 0) + 1
         if let prepared = Self.preparedApplicationContext(for: snapshot, maxBytes: maxContextBytes) {
