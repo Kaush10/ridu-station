@@ -1,6 +1,19 @@
+import CoreGraphics
 import Foundation
 import StationCore
 import StationDesignKit
+
+/// A day's ticket art with the ticket it shows, so art still up while the next day's loads keeps its own framing.
+nonisolated struct TodayPassArt: Sendable {
+    let image: CGImage
+    let ticket: InterKnotTicketCatalog.Ticket
+
+    /// What the deck shows once the day's load returns. With nothing loaded, the art already up stays through the
+    /// month it prints.
+    static func settled(_ loaded: Self?, over shown: Self?, on day: GameDay) -> Self? {
+        loaded ?? (shown?.ticket.month == day.month ? shown : nil)
+    }
+}
 
 /// The active Inter-Knot Pass as the deck draws it. Nil without an active pass, which keeps the deck in battery mode.
 struct TodayPass: Equatable {
@@ -10,7 +23,6 @@ struct TodayPass: Equatable {
     }
 
     let projection: InterKnotPassProjection
-    let ticket: InterKnotTicketCatalog.Ticket
     let daysLeft: Int
     let nextReset: Date
 
@@ -18,15 +30,9 @@ struct TodayPass: Equatable {
         guard inputs.account.isLinked, let uid = inputs.uid, let snapshot = inputs.today,
               let projection = inputs.archive.interKnotPassProjection(for: uid, at: inputs.now),
               let daysLeft = snapshot.interKnotPass.daysLeft(at: inputs.now) else { return nil }
-        self.init(projection: projection, ticket: InterKnotTicketCatalog.ticket(at: inputs.now, clock: inputs.clock),
-                  daysLeft: daysLeft, nextReset: inputs.clock.nextDailyReset(after: inputs.now))
-    }
-
-    init(projection: InterKnotPassProjection, ticket: InterKnotTicketCatalog.Ticket, daysLeft: Int, nextReset: Date) {
         self.projection = projection
-        self.ticket = ticket
         self.daysLeft = daysLeft
-        self.nextReset = nextReset
+        nextReset = inputs.clock.nextDailyReset(after: inputs.now)
     }
 
     /// The last game day the pass pays out, queued passes included.

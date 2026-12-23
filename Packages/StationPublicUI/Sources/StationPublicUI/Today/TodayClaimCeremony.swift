@@ -22,7 +22,7 @@ struct TodayClaimCeremony: View {
     let stage: TodayClaimStage
     let entry: TodayClaimStage.Entry
     let pass: TodayPass
-    let art: CGImage?
+    let art: TodayPassArt?
     let frames: TodayClaimStage.Frames
     let reduceMotion: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -56,7 +56,7 @@ struct TodayClaimCeremony: View {
 
     private enum Phase { case arriving, focused, claiming }
 
-    init(stage: TodayClaimStage, entry: TodayClaimStage.Entry, pass: TodayPass, art: CGImage?,
+    init(stage: TodayClaimStage, entry: TodayClaimStage.Entry, pass: TodayPass, art: TodayPassArt?,
          frames: TodayClaimStage.Frames, reduceMotion: Bool) {
         self.stage = stage
         self.entry = entry
@@ -66,7 +66,7 @@ struct TodayClaimCeremony: View {
         self.reduceMotion = reduceMotion
         // A drawn ticket's first frame is the stub it replaces, so the swap can't be seen.
         let drawn = entry == .drawn && !reduceMotion
-        let plan = TodayClaimPlan(frames: frames, ticket: pass.ticket, screen: .zero)
+        let plan = TodayClaimPlan(frames: frames, screen: .zero)
         _center = State(initialValue: drawn ? plan.stubCenter : plan.slotCenter)
         _scale = State(initialValue: drawn ? plan.stubScale : plan.slotScale)
         _opacity = State(initialValue: drawn ? 1 : 0)
@@ -97,7 +97,7 @@ struct TodayClaimCeremony: View {
             .task {
                 let frame = proxy.frame(in: .global)
                 screen = frame
-                await arrive(TodayClaimPlan(frames: frames, ticket: pass.ticket, screen: frame))
+                await arrive(TodayClaimPlan(frames: frames, screen: frame))
             }
         }
         .task(id: shouldFloat) { if shouldFloat { await hold() } }
@@ -114,7 +114,7 @@ struct TodayClaimCeremony: View {
         .accessibilityAction { claim() }
     }
 
-    private var plan: TodayClaimPlan { TodayClaimPlan(frames: frames, ticket: pass.ticket, screen: screen) }
+    private var plan: TodayClaimPlan { TodayClaimPlan(frames: frames, screen: screen) }
 
     // MARK: Ticket
 
@@ -506,15 +506,13 @@ struct TodayClaimPlan {
     /// The perforation's notches span 169–199 px of the 296 px body: the tear runs through their centre.
     static let tearFraction: CGFloat = 184 / 296
 
-    init(frames: TodayClaimStage.Frames, ticket: InterKnotTicketCatalog.Ticket, screen: CGRect) {
+    init(frames: TodayClaimStage.Frames, screen: CGRect) {
         slot = frames.slot
         stub = frames.stub
         slab = frames.slab
         self.screen = screen
-        let width = TodayPassTicket.fitWidth
-        let height = width * ticket.bodyRect.height / ticket.bodyRect.width
-        body = CGRect(x: 0, y: TodayPassTicket.bodyInset, width: width, height: height)
-        tear = body.minY + height * Self.tearFraction
+        body = CGRect(x: 0, y: TodayPassTicket.bodyInset, width: TodayPassTicket.fitWidth, height: TodayPassTicket.bodyHeight)
+        tear = body.minY + body.height * Self.tearFraction
     }
 
     /// The deck's own scale: its slot is the ticket's frame at rest.

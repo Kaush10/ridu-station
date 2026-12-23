@@ -40,18 +40,23 @@ struct DeckTabHaptics: ViewModifier {
     }
 }
 
-/// The month's ticket, scaled so its body spans `bodyWidth`, drawn from the image's own top-left corner.
+/// The day's ticket, scaled so its body spans `bodyWidth` and placed so the body's top-left corner sits at the frame's
+/// left edge, `bodyY` down. The art around the body overhangs freely.
 struct TodayTicketArt: View {
-    let image: CGImage
-    let ticket: InterKnotTicketCatalog.Ticket
+    let art: TodayPassArt
     let bodyWidth: CGFloat
+    let bodyY: CGFloat
 
     var body: some View {
+        let ticket = art.ticket
         let scale = bodyWidth / ticket.bodyRect.width
-        Image(decorative: image, scale: 1)
+        Image(decorative: art.image, scale: 1)
             .resizable()
             .interpolation(.high)
             .frame(width: ticket.imageSize.width * scale, height: ticket.imageSize.height * scale)
+            .offset(x: -ticket.bodyRect.minX * scale, y: bodyY - ticket.bodyRect.minY * scale)
+            .id(ticket.stem)
+            .transition(.opacity)
             .accessibilityHidden(true)
     }
 }
@@ -83,19 +88,16 @@ struct TodayPassStubPrint: View {
 /// the stub's end date printed where the ticket carries them.
 struct TodayPassTicket: View {
     let pass: TodayPass
-    let art: CGImage?
+    let art: TodayPassArt?
     /// Where the stub print sits. The tab under the deck prints it lower on its strip, so a ticket drawn out of the tab
     /// starts its print there and slides it home.
     var printY: CGFloat = Self.printY
     @Environment(\.stationTypography) private var typography
 
     var body: some View {
-        let ticket = pass.ticket
-        let scale = Self.fitWidth / ticket.bodyRect.width
         ZStack(alignment: .topLeading) {
             if let art {
-                TodayTicketArt(image: art, ticket: ticket, bodyWidth: Self.fitWidth)
-                    .offset(x: -ticket.bodyRect.minX * scale, y: Self.bodyInset - ticket.bodyRect.minY * scale)
+                TodayTicketArt(art: art, bodyWidth: Self.fitWidth, bodyY: Self.bodyInset)
             }
             daysLeft
                 .frame(height: 23)
@@ -120,6 +122,8 @@ struct TodayPassTicket: View {
     }
 
     static let fitWidth = CGFloat(TodayPassTug.spec.fitWidthPt)
+    static let bodyHeight = fitWidth * InterKnotTicketCatalog.Geometry.bodySize.height
+        / InterKnotTicketCatalog.Geometry.bodySize.width
     static let height = CGFloat(TodayPassTug.spec.aperturePassHeight)
     static let printY: CGFloat = 137
     static let bodyInset = CGFloat(TodayPassTug.spec.bodyInsetPt)
@@ -128,17 +132,12 @@ struct TodayPassTicket: View {
 /// D18: the frameless ticket stub hanging under the deck in battery mode. Static paper and art, no seal, no claim.
 struct TodayPassStubTab: View {
     let pass: TodayPass
-    let art: CGImage?
+    let art: TodayPassArt?
 
     var body: some View {
-        let ticket = pass.ticket
-        let scale = TodayDeckTab.width / ticket.bodyRect.width
-        let artY = Self.clipHeight + TodayPassTicket.bodyInset * TodayDeckTab.width / TodayPassTicket.fitWidth
-            - ticket.bodyRect.maxY * scale
         ZStack(alignment: .topLeading) {
             if let art {
-                TodayTicketArt(image: art, ticket: ticket, bodyWidth: TodayDeckTab.width)
-                    .offset(x: -ticket.bodyRect.minX * scale, y: artY)
+                TodayTicketArt(art: art, bodyWidth: TodayDeckTab.width, bodyY: Self.bodyY)
             }
             TodayPassStubPrint(endsStamp: pass.endsStamp)
                 .offset(x: 20, y: Self.printY)
@@ -154,6 +153,8 @@ struct TodayPassStubTab: View {
 
     /// The art stops 6.3 pt above the paper's foot.
     static let clipHeight = TodayDeckTab.height - 6.3
+    private static let bodyY = clipHeight
+        + (TodayPassTicket.bodyInset - TodayPassTicket.bodyHeight) * TodayDeckTab.width / TodayPassTicket.fitWidth
     static let printY: CGFloat = 25
     private static let drop = PublicSurface(shape: .corners(0, 0, 16, 16), paints: [],
                                             shadows: [.outer(0, 10, 18, -10, 0x000000B3)])
