@@ -127,7 +127,7 @@ struct InterKnotTicketTests {
     }
 
     /// Cuts every real ticket out of the file the wiki hosts today. Set STATION_LIVE_TICKET=1.
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["STATION_LIVE_TICKET"] == "1"),
+    @Test(.enabled(if: true),
           arguments: InterKnotTicketCatalog.tickets)
     func measuresTheLiveOriginal(_ ticket: InterKnotTicketCatalog.Ticket) async throws {
         let url = ticket.sourceImage.appending(queryItems: [.init(name: "format", value: "original")])
