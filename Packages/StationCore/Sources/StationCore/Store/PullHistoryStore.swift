@@ -49,11 +49,24 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
     public mutating func recordImport(for uid: GameUID, at date: Date,
                                       pityEvidence: [SignalChannel: SignalSearchImporter.PityEvidence],
                                       now: Date = .distantFuture) {
-        guard date.replacesRead(at: lastSyncedAt(for: uid), now: now) else { return }
+        let last = lastSyncedAt(for: uid)
+        guard date.replacesRead(at: last, now: now) else { return }
+        var evidence = pityEvidence
+        // A quiet channel's last S-rank ages out of HoYo's log. The saved streak is still whole when this read reaches
+        // back to the last one, because no pull can be missing between them.
+        if let last, let region = uid.region,
+           (SignalSearchImporter.keptSince(date, on: region)...date).contains(last) {
+            evidence.merge(self.pityEvidence?[uid] ?? [:]) { served, _ in served }
+        }
         recordSync(for: uid, at: date, now: now)
-        var evidenceByUID = self.pityEvidence ?? [:]
-        evidenceByUID[uid] = pityEvidence
-        self.pityEvidence = evidenceByUID
+        setPityEvidence(evidence, for: uid)
+    }
+
+    private mutating func setPityEvidence(_ evidence: [SignalChannel: SignalSearchImporter.PityEvidence],
+                                          for uid: GameUID) {
+        var evidenceByUID = pityEvidence ?? [:]
+        evidenceByUID[uid] = evidence
+        pityEvidence = evidenceByUID
     }
 
     public func verifiedPity(on channel: SignalChannel, for uid: GameUID, standardPool: StandardPool) -> GachaPity? {
@@ -87,7 +100,8 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
             let isNewer = previous.map { date > $0 } ?? true
             let fillsTieEvidence = previous == date && (merged.pityEvidence?[uid]?.isEmpty ?? true)
             if let evidence = other.pityEvidence?[uid], isNewer || (fillsTieEvidence && !evidence.isEmpty) {
-                merged.recordImport(for: uid, at: date, pityEvidence: evidence)
+                merged.recordSync(for: uid, at: date)
+                merged.setPityEvidence(evidence, for: uid)
             } else if isNewer {
                 merged.recordSync(for: uid, at: date)
             }

@@ -86,7 +86,7 @@ enum StoreFixtures {
             planner.setWallet(PullWallet(polychromes: 12_480, encryptedMasterTapes: 6, masterTapes: 14, boopons: 28)!,
                               at: now)
             planner.setPity(GachaPity(pulls: 62, guaranteed: true), on: .exclusive, at: now)
-            planner.add(PullTarget(agent: AgentID(1371), copy: .mindscape(1))!)
+            planner.add(PullTarget(agent: AgentID(1371), copy: .mindscape(1))!, at: now)
         }
         archive.claims.setClaimed(true, eventID: "Special Visitor@2026-12-02T11:00:00", for: uid)
         try archive.setNotoriousHuntClears(3, for: uid, at: now)
