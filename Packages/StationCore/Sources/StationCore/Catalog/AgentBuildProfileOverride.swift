@@ -35,12 +35,13 @@ public struct AgentBuildProfileOverride: Hashable, Codable, Sendable {
         else { return nil }
         let requirements = kitRequirements ?? base?.kitRequirements ?? []
         let hasOver100CritTarget = requirements.contains { $0.stat == .critRate && $0.target > 100 }
+        let critCap = base?.overcaps.first { $0.stat == .critRate } ?? .critRate
         return AgentBuildProfile(
             roleClass: role, substatWeights: weights, slotFour: four, slotFive: five, slotSix: six,
             preferredFourPiece: preferredFourPiece ?? base?.preferredFourPiece ?? [],
             preferredTwoPiece: preferredTwoPiece ?? base?.preferredTwoPiece ?? [],
             coreStats: coreStats, kitRequirements: requirements,
-            overcaps: specialty != .armorer && !hasOver100CritTarget && (weights[.critRate] ?? 0) > 0 ? [.critRate] : [])
+            overcaps: specialty != .armorer && !hasOver100CritTarget && (weights[.critRate] ?? 0) > 0 ? [critCap] : [])
     }
 }
 
