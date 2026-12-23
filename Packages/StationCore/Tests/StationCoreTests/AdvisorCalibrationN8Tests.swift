@@ -77,6 +77,16 @@ struct AdvisorCalibrationN8Tests {
         #expect(hasLimitedSupport, "Expected a limited Support in Top 3 for a roster with 0 limited supports")
     }
 
+    @Test("Two Armorers without a limited support put Robin, a Defense support, first")
+    func pullAdvisorCreditsDefenseSupportsWhenSupportStarved() throws {
+        let armorers = try roster([
+            "Sunbringer", "Claret", "Koleda", "Soukaku", "Lucy", "Pulchra", "Pan Yinhu", "Nicole", "Anby", "Billy",
+        ])
+        let picks = RosterPullAdvisor(scorer: TeamScoringEngine(catalog: catalog)).recommendations(for: armorers)
+        let names = picks.prefix(8).compactMap { catalog.agent($0.agentID)?.name }
+        #expect(names.first == "Robin", "\(names)")
+    }
+
     @Test("Pull Advisor excludes permanently free story unit Pyrois and standard/A-rank agents")
     func pullAdvisorExcludesUnpullableFreeAndStandardAgents() throws {
         let scorer = TeamScoringEngine(catalog: catalog)
