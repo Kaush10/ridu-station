@@ -41,122 +41,65 @@
 
   <main id="main">
     <section class="wrap" aria-labelledby="hero-title">
-      <div class="station">
-        <div class="screen">
-          <div class="pitch">
-            <ul class="eyebrow"><li>iPhone</li><li>Apple Watch</li><li>Open source</li></ul>
-            <h1 id="hero-title">Your Proxy's desk, kept on your phone.</h1>
-            <p class="lede">A free, local-first unofficial companion for Zenless Zone Zero on iPhone and Apple Watch. No Ridu account, no <span class="nb">in-app</span> purchases in v1.0, no ads, and no tracking.</p>
-            <div class="actions">
-              <a class="key lit" href="https://github.com/Kaush10/ridu-station">View source on GitHub</a>
-              <a class="key" href="privacy.html">Read privacy policy</a>
-            </div>
+      <div class="intro">
+        <h1 id="hero-title">Your Proxy's desk, kept on your phone.</h1>
+        <div>
+          <p class="lede">A free, local-first unofficial companion for Zenless Zone Zero on iPhone and Apple Watch. No Ridu account, no <span class="nb">in-app</span> purchases in v1.0, no ads, and no tracking.</p>
+          <div class="actions">
+            <a class="button" href="https://github.com/Kaush10/ridu-station">View source on GitHub</a>
+            <a href="privacy.html">Read privacy policy</a>
           </div>
-          <img class="welcome" src="assets/welcome.jpg" width="804" height="1200" alt="Ridu Station on iPhone. Two green eyes glow on its display above a Battery reading of 96 out of 240 and the HoYoLAB check-in.">
-          <dl class="readout">
-            <div><dt>Server</dt><dd>None</dd></div>
-            <div><dt>Trackers</dt><dd>0</dd></div>
-            <div><dt>Session</dt><dd>Device Keychain</dd></div>
-            <div><dt>License</dt><dd>GPL-3.0-only</dd></div>
-          </dl>
         </div>
       </div>
     </section>
 
-    <section class="wrap" id="features" aria-labelledby="features-title">
-      <div class="section-head">
-        <h2 id="features-title">Free and open source</h2>
-        <p>Use guest mode for events, redemption codes, the Codex, and pull planning. Link HoYoLAB when you want your own live Battery Charge, endgame scores, and builds.</p>
-      </div>
-      <div class="channels">
-        <article class="channel wide">
-          <div class="case">
-            <figure><figcaption>Today</figcaption><img src="assets/screen-today.webp" width="870" height="1806" loading="lazy" alt="Today on iPhone. The Inter-Knot pass calendar, Battery Charge at 182 of 240, and the HoYoLAB check-in on day 4."></figure>
-            <figure><figcaption>Top Drawer</figcaption><img src="assets/screen-top-drawer.webp" width="870" height="1806" loading="lazy" alt="The Top Drawer open over Today. Battery Charge at 182 of 240, Engagement at 400 of 400, and an activity grid from August to November."></figure>
-          </div>
-          <div>
-            <span class="tag">TODAY</span>
-            <h3>Your day on one screen</h3>
-            <p>Battery Charge, daily rituals, and deadlines. Tap once to claim the HoYoLAB daily check-in.</p>
-          </div>
-        </article>
-        <article class="channel wide flip">
-          <div class="case">
-            <figure><figcaption>Yixuan</figcaption><img src="assets/screen-yixuan-discs.webp" width="870" height="1806" loading="lazy" alt="Yixuan's six Drive Discs around the W-Engine. Slot 4, Yunkui Tales, is graded SSS with 48% CRIT DMG."></figure>
-            <figure><figcaption>Remielle</figcaption><img src="assets/screen-remielle-discs.webp" width="870" height="1806" loading="lazy" alt="Remielle's six Drive Discs around the W-Engine. Slot 2, Freedom Blues, is graded GOD with 316 ATK."></figure>
-          </div>
-          <div>
-            <span class="tag">AGENTS</span>
-            <h3>Build grades</h3>
-            <p>Drive Disc grades and full stat breakdowns. Look up any public profile by UID through Enka.Network.</p>
-          </div>
-        </article>
-        <article class="channel shelf">
-          <div class="case">
-            <figure><figcaption>Boss Intel</figcaption><img src="assets/screen-boss-intel.webp" width="672" height="1138" loading="lazy" alt="Boss Intel for Dead End Butcher with phase 1 stats and resistances. Ice is -20 and Ether is +40."></figure>
-            <figure><figcaption>Bangboos</figcaption><img src="assets/screen-bangboos.webp" width="672" height="1138" loading="lazy" alt="The Bangboo shelf in the Codex. 43 Bangboos, 14 of them owned."></figure>
-            <figure><figcaption>W-Engines</figcaption><img src="assets/screen-w-engine.webp" width="672" height="1138" loading="lazy" alt="The Qingming Birdcage W-Engine page with its base ATK, HP, and passive."></figure>
-          </div>
-          <div>
-            <span class="tag">CODEX</span>
-            <h3>Reference shelf</h3>
-            <p>Agents, W-Engines, Bangboo, and boss dossiers.</p>
-          </div>
-        </article>
-        <article class="channel events">
-          <svg class="scope" viewBox="0 0 300 150" preserveAspectRatio="none" fill="none" aria-hidden="true"><rect x="24" y="30" width="190" height="10" rx="2" fill="#8dff9e"/><rect x="214" y="30" width="40" height="10" rx="2" fill="rgb(255 255 255 / .13)"/><rect x="70" y="56" width="150" height="10" rx="2" fill="#8dff9e"/><rect x="110" y="82" width="70" height="10" rx="2" fill="#ffb400"/><rect x="24" y="108" width="250" height="10" rx="2" fill="rgb(255 255 255 / .13)"/><path d="M150 18v114" stroke="#f5f5f5" stroke-opacity=".7"/></svg>
-          <div>
-            <span class="tag">EVENTS</span>
-            <h3>What closes next</h3>
-            <p>Timeline of active events plus redemption codes ready to copy or redeem.</p>
-          </div>
-        </article>
+    <section class="wrap" id="features" aria-labelledby="today-title">
+      <div class="row">
+        <div>
+          <h2 id="today-title">Today</h2>
+          <p>Battery Charge, daily rituals, and deadlines. Tap once to claim the HoYoLAB daily check-in.</p>
+        </div>
+        <div class="phones">
+          <figure><img src="assets/screen-today.webp" width="786" height="1632" alt="Ridu Station opening on iPhone. Two green ring eyes glow on a round visor."><figcaption>Launch</figcaption></figure>
+          <figure><img src="assets/screen-top-drawer.webp" width="786" height="1632" alt="The Top Drawer open over Today. Battery Charge at 182 of 240, Engagement at 400 of 400, and an activity grid from August to November."><figcaption>Top Drawer</figcaption></figure>
+          <figure><img src="assets/screen-activity.webp" width="786" height="1632" alt="The Top Drawer pulled all the way down. A 6 day streak, 156 of 187 active days, and an activity grid from June to December."><figcaption>Activity</figcaption></figure>
+        </div>
       </div>
     </section>
 
-    <section class="wrap" id="glance" aria-labelledby="glance-title">
-      <div class="section-head">
-        <h2 id="glance-title">Check it without opening the app</h2>
-        <p>Two widgets, two Live Activities, and an Apple Watch app.</p>
+    <section class="wrap" aria-labelledby="agents-title">
+      <div class="row">
+        <div>
+          <h2 id="agents-title">Agents</h2>
+          <p>Drive Disc grades and full stat breakdowns. Look up any public profile by UID through Enka.Network.</p>
+        </div>
+        <div class="phones">
+          <figure><img src="assets/screen-yixuan-discs.webp" width="786" height="1632" loading="lazy" alt="Yixuan's six Drive Discs around the W-Engine. Slot 4, Yunkui Tales, is graded SSS with 48% CRIT DMG."><figcaption>Yixuan</figcaption></figure>
+          <figure><img src="assets/screen-remielle-discs.webp" width="786" height="1632" loading="lazy" alt="Remielle's six Drive Discs around the W-Engine. Slot 2, Freedom Blues, is graded GOD with 316 ATK."><figcaption>Remielle</figcaption></figure>
+          <figure><img src="assets/screen-agents.webp" width="786" height="1632" loading="lazy" alt="The Agents page. Yixuan leads the roster with an SSS build, above the starred agents."><figcaption>Roster</figcaption></figure>
+        </div>
       </div>
-      <ul class="columns">
-        <li><h3>Station widget</h3><p>Shows Battery Charge and four daily rituals on the Home Screen and Lock Screen. A 2x row appears while a double drop event is active.</p></li>
-        <li><h3>Widget Studio</h3><p>Crop agent art, boss art, or your own photo, or keep the plain hardware face. Your photos stay on your iPhone.</p></li>
-        <li><h3>Live Activities</h3><p>Battery appears within four hours of full. Endgame appears in the last 24 hours of an unfinished cycle. One shows at a time, and Battery goes first.</p></li>
-        <li><h3>Apple Watch</h3><p>Includes Today, Weeklies, and Endgame pages, watch face complications, Smart Stack widgets, and wrist check-in.</p></li>
-      </ul>
+    </section>
+
+    <section class="wrap" aria-labelledby="codex-title">
+      <div class="row">
+        <div>
+          <h2 id="codex-title">Codex</h2>
+          <p>Agents, W-Engines, Bangboo, and boss dossiers.</p>
+        </div>
+        <div class="phones">
+          <figure><img src="assets/screen-w-engines.webp" width="786" height="1632" loading="lazy" alt="The W-Engine shelf in the Codex. 106 W-Engines, 25 of them on agents."><figcaption>W-Engines</figcaption></figure>
+          <figure><img src="assets/screen-bangboos.webp" width="786" height="1632" loading="lazy" alt="The Bangboo shelf in the Codex. 43 Bangboos, 14 of them owned."><figcaption>Bangboos</figcaption></figure>
+          <figure><img src="assets/screen-drive-discs.webp" width="786" height="1632" loading="lazy" alt="The Drive Disc shelf in the Codex, sorted by domain. 32 sets, 15 of them in use."><figcaption>Drive Discs</figcaption></figure>
+        </div>
+      </div>
     </section>
 
     <section class="wrap" aria-labelledby="promise-title">
-      <div class="section-head">
+      <div class="row">
         <h2 id="promise-title">Your session stops at the Keychain</h2>
-        <p>Your iPhone talks directly to each service. Widgets, Live Activities, and Apple Watch receive game snapshots and nothing that can sign in.</p>
+        <p class="lede">Your iPhone talks directly to each service. Widgets, Live Activities, and Apple Watch receive game snapshots and nothing that can sign in.</p>
       </div>
-      <figure class="flow">
-          <picture>
-            <source media="(prefers-color-scheme: dark)" srcset="assets/flow-dark.svg">
-            <img src="assets/flow-light.svg" width="1280" height="590" loading="lazy" alt="HoYoLAB, Enka.Network and public feeds connect straight to the iPhone. The HoYoLAB session stops at the iPhone Keychain. Widgets, Live Activities and Apple Watch receive game records only.">
-          </picture>
-      </figure>
-      <ul class="columns">
-        <li><h3>No server</h3><p>Your iPhone connects directly to HoYoLAB, Enka.Network, and the public feeds credited in the repository.</p></li>
-        <li><h3>No ads, analytics, or tracking</h3><p>Diagnostics stay on your iPhone unless you export them yourself.</p></li>
-        <li><h3>Session on this iPhone only</h3><p>You sign in on HoYoLAB's own page. The session cookies never reach widgets, the Watch or exported backups.</p></li>
-        <li><h3>Auditable source</h3><p>The code behind every network request is public under GPLv3.</p></li>
-      </ul>
-    </section>
-
-    <section class="wrap" aria-labelledby="source-title">
-      <div class="section-head">
-        <h2 id="source-title">Four Swift packages</h2>
-        <p>Build Ridu Station from source using the steps in the <a href="https://github.com/Kaush10/ridu-station#build-and-test">repository README</a>.</p>
-      </div>
-      <dl class="packages">
-        <div><dt><code>StationCore</code></dt><dd>Game models, HoYoLAB and Enka.Network clients, build grading, pull odds, squad allocator, and local storage. No external package dependencies.</dd></div>
-        <div><dt><code>StationDesignKit</code></dt><dd>Color, type, radius, and motion tokens plus shared UI components.</dd></div>
-        <div><dt><code>StationPublicUI</code></dt><dd>Screens, sheets, account flows, and Widget Studio.</dd></div>
-        <div><dt><code>StationPublicWidgets</code></dt><dd>Widget timelines and Live Activities.</dd></div>
-      </dl>
     </section>
   </main>
 
@@ -167,6 +110,7 @@
         <li><a href="support.html">Support</a></li>
         <li><a href="https://github.com/Kaush10/ridu-station">Source on GitHub</a></li>
         <li><a href="https://github.com/Kaush10/ridu-station/blob/main/THIRD_PARTY_NOTICES.md">Third-party notices</a></li>
+        <li><a href="https://kaushrajesh.com/">kaushrajesh.com</a></li>
       </ul>
       <p>Ridu Station is an unofficial fan project and is not affiliated with, endorsed by, or sponsored by HoYoverse or COGNOSPHERE PTE. LTD. Zenless Zone Zero and HoYoLAB are trademarks of COGNOSPHERE PTE. LTD. and HoYoverse. Source code is licensed under <span class="nb">GPL-3.0-only</span>.</p>
     </div>
