@@ -11,7 +11,7 @@
 
 </div>
 
-Browse events, copy redemption codes, search the Codex, and plan pulls without signing in. Link HoYoLAB to check when your Battery Charge fills, view endgame scores, and review your builds. Ridu Station is free and open source under GPL-3.0-only, with no in-app purchases in v1.0.
+Browse events, copy redemption codes, and search the Codex without signing in. Link HoYoLAB to check when your Battery Charge fills, claim the daily check-in, and review your Drive Disc builds. Ridu Station is free and open source under GPL-3.0-only, with no in-app purchases in v1.0.
 
 ## What it does
 
@@ -26,20 +26,17 @@ Browse events, copy redemption codes, search the Codex, and plan pulls without s
 | --- | --- |
 | **Today** | Track Battery Charge, daily rituals, and deadlines. Claim the HoYoLAB daily check-in with one tap. |
 | **Events** | See which events close next and copy or redeem active codes. |
-| **Endgame** | Check scores and deadlines for Shiyu Defense and Deadly Assault. Squad Scan builds three squads from your roster without repeating an agent and explains each score. |
 | **Agents** | Review Drive Disc grades and build breakdowns, or look up any public profile by UID through Enka.Network. |
-| **Codex** | Look up agents, W-Engines, Bangboo, and bosses. |
-| **Pulls** | Calculate exact odds from the published rates and import Signal Search history from UIGF v4 JSON files. |
+| **Codex** | Look up agents, W-Engines, Drive Discs, and Bangboo. |
 
 ## Widgets, Live Activities, and Apple Watch
 
 | Where | What it shows |
 | --- | --- |
 | **Station widget** | Shows Battery Charge and four daily rituals on the Home Screen and Lock Screen. A `2x` row appears while a double drop event is active. |
-| **Endgame widget** | Shows Deadly Assault and Shiyu Defense results and timers. Hidden bosses read `???`, and you can mask the rest. |
-| **Widget Studio** | Crop agent art, boss art, or your own photo, or keep the plain hardware face. Your photos stay on your iPhone. |
-| **Live Activities** | Battery appears within four hours of full. Endgame appears in the last 24 hours of an unfinished cycle. One shows at a time, and Battery goes first. |
-| **Apple Watch** | Includes Today, Weeklies, and Endgame pages, watch face complications, Smart Stack widgets, and wrist check-in. |
+| **Widget Studio** | Crop agent art or your own photo, or keep the plain hardware face. Your photos stay on your iPhone. |
+| **Live Activities** | Battery Charge appears within four hours of full. |
+| **Apple Watch** | Includes Today and Weeklies pages, watch face complications, Smart Stack widgets, and wrist check-in. |
 
 ## Privacy
 
@@ -60,7 +57,7 @@ The iPhone and Apple Watch apps use SwiftUI and four local Swift packages.
 
 | Part | Role |
 | --- | --- |
-| [`StationCore`](Packages/StationCore) | Game models, HoYoLAB and Enka.Network clients, build grading, pull odds, squad allocator, and local storage. No external package dependencies. |
+| [`StationCore`](Packages/StationCore) | Game models, HoYoLAB and Enka.Network clients, build grading, and local storage. No external package dependencies. |
 | [`StationDesignKit`](Packages/StationDesignKit) | Color, type, radius, and motion tokens plus shared UI components. |
 | [`StationPublicUI`](Packages/StationPublicUI) | Screens, sheets, account flows, and Widget Studio. |
 | [`StationPublicWidgets`](Packages/StationPublicWidgets) | Widget timelines and Live Activities. |
