@@ -184,7 +184,10 @@ private enum RepositoryBoundary {
     ].map { name in
         name.contains("/") ? name : "Packages/StationPublicUI/Sources/StationPublicUI/Bundled/Wordmarks/\(name).png"
     }
-    private static let sitePhotos = ["docs/assets/welcome.jpg", "docs/assets/social.jpg"]
+    private static let sitePhotos = ["docs/assets/social.jpg"]
+    private static let siteScreens = [
+        "today", "top-drawer", "activity", "yixuan-discs", "remielle-discs", "agents", "w-engines", "bangboos", "drive-discs",
+    ].map { "docs/assets/screen-\($0).webp" }
 
     static func violations(under root: URL) throws -> [String] {
         try scan(root, prefix: "").sorted()
@@ -223,8 +226,9 @@ private enum RepositoryBoundary {
         let poster = path == welcome + "Poster.jpg" && data.starts(with: [0xff, 0xd8, 0xff])
         let film = path == welcome + "FirstSignal.mp4" && data.dropFirst(4).starts(with: "ftypisom".utf8)
         let photo = sitePhotos.contains(path) && data.starts(with: [0xff, 0xd8, 0xff])
+        let screen = siteScreens.contains(path) && data.starts(with: "RIFF".utf8) && data.dropFirst(8).starts(with: "WEBP".utf8)
         let siteFont = path == "docs/assets/tektur.woff2" && data.starts(with: "wOF2".utf8)
-        if png || wave || poster || film || photo || siteFont {
+        if png || wave || poster || film || photo || screen || siteFont {
             text = String(decoding: data, as: UTF8.self)
         } else if let source = String(data: data, encoding: .utf8), !source.contains("\0") {
             text = source

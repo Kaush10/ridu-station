@@ -16,7 +16,7 @@ Browse events, copy redemption codes, search the Codex, and plan pulls without s
 ## What it does
 
 <p align="center">
-  <img src="docs/assets/screen-top-drawer.webp" width="155" alt="The Top Drawer open over Today. Battery Charge at 182 of 240, Engagement at 400 of 400, and an activity grid from August to November.">
+  <img src="docs/assets/screen-top-drawer.webp" width="155" alt="The Top Drawer open over Today. Battery Charge at 182 of 240, Engagement at 400 of 400, and an activity grid from December to March.">
   <img src="docs/assets/screen-yixuan-discs.webp" width="155" alt="Yixuan's six Drive Discs around the W-Engine. Slot 4, Yunkui Tales, is graded SSS with 48% CRIT DMG.">
   <img src="docs/assets/screen-remielle-discs.webp" width="155" alt="Remielle's six Drive Discs around the W-Engine. Slot 2, Freedom Blues, is graded GOD with 316 ATK.">
   <img src="docs/assets/screen-w-engines.webp" width="155" alt="The W-Engine shelf in the Codex. 106 W-Engines, 25 of them on agents.">
