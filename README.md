@@ -15,6 +15,19 @@ Browse events, copy redemption codes, search the Codex, and plan pulls without s
 
 ## What it does
 
+<p align="center">
+  <img src="docs/assets/screen-today.webp" width="170" alt="Today on iPhone. The Inter-Knot pass calendar, Battery Charge at 182 of 240, and the HoYoLAB check-in on day 4.">
+  <img src="docs/assets/screen-top-drawer.webp" width="170" alt="The Top Drawer open over Today. Battery Charge at 182 of 240, Engagement at 400 of 400, and an activity grid from August to November.">
+  <img src="docs/assets/screen-yixuan-discs.webp" width="170" alt="Yixuan's six Drive Discs around the W-Engine. Slot 4, Yunkui Tales, is graded SSS with 48% CRIT DMG.">
+  <img src="docs/assets/screen-remielle-discs.webp" width="170" alt="Remielle's six Drive Discs around the W-Engine. Slot 2, Freedom Blues, is graded GOD with 316 ATK.">
+</p>
+
+<p align="center">
+  <img src="docs/assets/screen-boss-intel.webp" width="170" alt="Boss Intel for Dead End Butcher with phase 1 stats and resistances. Ice is -20 and Ether is +40.">
+  <img src="docs/assets/screen-bangboos.webp" width="170" alt="The Bangboo shelf in the Codex. 43 Bangboos, 14 of them owned.">
+  <img src="docs/assets/screen-w-engine.webp" width="170" alt="The Qingming Birdcage W-Engine page with its base ATK, HP, and passive.">
+</p>
+
 | Screen | What you can do |
 | --- | --- |
 | **Today** | Track Battery Charge, daily rituals, and deadlines. Claim the HoYoLAB daily check-in with one tap. |
@@ -25,13 +38,6 @@ Browse events, copy redemption codes, search the Codex, and plan pulls without s
 | **Pulls** | Calculate exact odds from the published rates and import Signal Search history from UIGF v4 JSON files. |
 
 ## Widgets, Live Activities, and Apple Watch
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/glance-dark.svg">
-  <img src="docs/assets/glance-light.svg" width="860" alt="An iPhone with the Station and Endgame widgets and Battery in the Dynamic Island, a Battery Live Activity, and the Today page on Apple Watch.">
-</picture>
-
-<sub>Drawings with sample data.</sub>
 
 | Where | What it shows |
 | --- | --- |
