@@ -89,14 +89,34 @@ public struct CodexBoardFacts: Hashable, Sendable {
                            stars: run?.stars, hp: phase?.hp, level: stage?.enemyLevel)
         }
 
-        let builds = Array(roster.preferredBuilds)
+        var wearersByEngine: [Int: [CodexInventory.WEngineWearer]] = [:]
+        var wearersByDiscSet: [Int: [CodexInventory.DiscSetWearer]] = [:]
+        for build in roster.preferredBuilds {
+            if let engine = build.engine {
+                let refinement = min(WEngineRefinement.r5.rawValue, max(WEngineRefinement.r1.rawValue, engine.refinement))
+                wearersByEngine[engine.id, default: []].append(
+                    CodexInventory.WEngineWearer(agentID: build.agentID, refinement: refinement, level: engine.level)
+                )
+            }
+            if !build.discs.isEmpty {
+                var counts: [Int: Int] = [:]
+                for disc in build.discs {
+                    counts[disc.setID, default: 0] += 1
+                }
+                for (setID, pieceCount) in counts {
+                    wearersByDiscSet[setID, default: []].append(
+                        CodexInventory.DiscSetWearer(agentID: build.agentID, pieceCount: pieceCount)
+                    )
+                }
+            }
+        }
         let rosterNames = Dictionary(roster.agents?.value.map { ($0.id, $0.name) } ?? [], uniquingKeysWith: { first, _ in first })
         func wearerName(_ id: AgentID) -> String {
             catalog.agent(id)?.name ?? rosterNames[id] ?? "Agent \(id.rawValue)"
         }
 
         wEngines = catalog.wEngines.map { engine in
-            let wearers = CodexInventory.wEngineWearers(for: engine.id, builds: builds)
+            let wearers = wearersByEngine[engine.id] ?? []
             let soleWearer = wearers.count == 1 ? wearers.first : nil
             let intel = engineIntel[engine.id]
             return WEngineRow(id: engine.id, name: intel?.name ?? engine.name, equippedCount: wearers.count,
@@ -106,7 +126,7 @@ public struct CodexBoardFacts: Hashable, Sendable {
         }
 
         driveDiscs = catalog.discSets.map { set in
-            let wearers = CodexInventory.discSetWearers(for: set.id, builds: builds, minimumPieces: 1)
+            let wearers = wearersByDiscSet[set.id] ?? []
             let soleWearer = wearers.count == 1 ? wearers.first : nil
             return DiscRow(id: set.id, name: set.name, equippedCount: wearers.count,
                            primaryWearerName: soleWearer.map { wearerName($0.agentID) },

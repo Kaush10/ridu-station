@@ -39,15 +39,18 @@ public struct RosterPullAdvisor: Sendable {
         let ownedSlots = indices.filter { roster.units[$0].id.map(owned.contains) == true }
         let coverage = Set(ownedSlots.flatMap { roster.units[$0].coverage })
         let profiled = ownedSlots.filter { roster.units[$0].hasProfile }
+        let neutral = roster.prepare(BossMatchupProfile())
+        var ownedTeams: [Int: Int] = [:]
+        var ownedLegalTeams = roster.structurallyLegalTeams(
+            pins: [], available: profiled, canUseBitmask: false, neutral: neutral, bestByCarry: &ownedTeams
+        )
+        ownedLegalTeams.sort { $0.neutralGraded > $1.neutralGraded }
         let matchups = bosses.compactMap { boss -> (name: String, stage: ScoringRoster.Stage, best: Int?)? in
             let stage = roster.prepare(boss.profile)
-            let best = roster.bestScore(against: stage, owned: profiled)
+            let best = roster.bestScore(against: stage, in: ownedLegalTeams)
             if let best, TeamScoreBreakdown.Grade(score: best) == .excellent { return nil }
             return (boss.name, stage, best)
         }
-
-        let neutral = roster.prepare(BossMatchupProfile())
-        let ownedTeams = roster.bestScoresByCarry(against: neutral, owned: profiled)
         var bestByFamily: [AgentCombatProfile.Archetype: Int] = [:]
         var bestByElement: [Attribute: Int] = [:]
         for (carry, score) in ownedTeams {
@@ -99,21 +102,27 @@ public struct RosterPullAdvisor: Sendable {
             var gain = 0
             var opened: [String] = []
             var improved: [String] = []
+            var teams: [Int: Int] = [:]
             if unit.hasProfile, profiled.count >= 2 {
-                for matchup in matchups {
-                    guard let score = roster.bestScore(against: matchup.stage, owned: profiled, adding: index) else { continue }
-                    let baseline = max(matchup.best ?? 0, TeamScoreBreakdown.Grade.okMinimum)
-                    gain += max(0, min(score, TeamScoreBreakdown.Grade.excellentMinimum) - baseline)
-                    if let best = matchup.best {
-                        if score > best, TeamScoreBreakdown.Grade(score: score) != TeamScoreBreakdown.Grade(score: best) {
-                            improved.append(matchup.name)
+                var candidateLegal = roster.structurallyLegalTeams(
+                    pins: [index], available: profiled, canUseBitmask: false, neutral: neutral, bestByCarry: &teams
+                )
+                if !matchups.isEmpty && !candidateLegal.isEmpty {
+                    candidateLegal.sort { $0.neutralGraded > $1.neutralGraded }
+                    for matchup in matchups {
+                        guard let score = roster.bestScore(against: matchup.stage, in: candidateLegal) else { continue }
+                        let baseline = max(matchup.best ?? 0, TeamScoreBreakdown.Grade.okMinimum)
+                        gain += max(0, min(score, TeamScoreBreakdown.Grade.excellentMinimum) - baseline)
+                        if let best = matchup.best {
+                            if score > best, TeamScoreBreakdown.Grade(score: score) != TeamScoreBreakdown.Grade(score: best) {
+                                improved.append(matchup.name)
+                            }
+                        } else {
+                            opened.append(matchup.name)
                         }
-                    } else {
-                        opened.append(matchup.name)
                     }
                 }
             }
-            let teams = unit.hasProfile ? roster.bestScoresByCarry(against: neutral, owned: profiled, adding: index) : [:]
             let upgrades = teams.compactMap { carry, score -> Int? in
                 guard carry != index else { return nil }
                 let before = max(TeamScoreBreakdown.Grade.okMinimum, ownedTeams[carry] ?? 0)
@@ -186,34 +195,19 @@ private struct RankedPull {
 }
 
 private extension ScoringRoster {
-    func bestScoresByCarry(against stage: Stage, owned: [Int], adding candidate: Int? = nil) -> [Int: Int] {
-        var best: [Int: Int] = [:]
-        forEachLegalTeam(against: stage, owned: owned, adding: candidate) { result in
-            best[result.primary] = max(best[result.primary] ?? result.graded, result.graded)
-        }
-        return best
-    }
-
-    func bestScore(against stage: Stage, owned: [Int], adding candidate: Int? = nil,
+    func bestScore(against stage: Stage, in legalTeams: [LegalTeam],
                    stopAt: Int = TeamScoreBreakdown.Grade.excellentMinimum) -> Int? {
         var best: Int?
-        TeamSlots.forEachUntil(pins: candidate.map { [$0] } ?? [], available: owned, size: 3) { slots in
-            let result = evaluate(slots, against: stage, strictOnly: true)
+        for team in legalTeams {
+            guard team.canBeStrictLegal(against: stage) else { continue }
+            let result = evaluate(team.slots, against: stage, strictOnly: true)
             if result.violations == 0 {
                 let next = max(best ?? result.graded, result.graded)
                 best = next
-                if next >= stopAt { return true }
+                if next >= stopAt { return next }
             }
-            return false
         }
         return best
-    }
-
-    private func forEachLegalTeam(against stage: Stage, owned: [Int], adding candidate: Int?, _ visit: (Evaluation) -> Void) {
-        TeamSlots.forEach(pins: candidate.map { [$0] } ?? [], available: owned, size: 3) { slots in
-            let result = evaluate(slots, against: stage, strictOnly: true)
-            if result.violations == 0 { visit(result) }
-        }
     }
 }
 

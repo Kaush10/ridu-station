@@ -280,7 +280,16 @@ public struct CodexArtwork: Sendable {
     private static let sources: Sources? = {
         guard let directory = Bundle.module.resourceURL else { return nil }
         let url = directory.appending(path: "Bundled/Catalog/codex-art-sources.json")
-        return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Sources.self, from: $0) }
+        guard let data = try? Data(contentsOf: url),
+              let raw = try? JSONDecoder().decode(Sources.self, from: data) else { return nil }
+        return Sources(
+            attributes: raw.attributes.compactMapValues(CompanionURL.https),
+            specialties: raw.specialties.compactMapValues(CompanionURL.https),
+            factions: raw.factions.compactMapValues(CompanionURL.https),
+            bangboos: raw.bangboos.compactMapValues(CompanionURL.https),
+            bangbooIcons: raw.bangbooIcons.compactMapValues(CompanionURL.https),
+            materials: raw.materials.compactMapValues(CompanionURL.https)
+        )
     }()
 
     private static let overlay = Mutex<ArtManifest?>(nil)
@@ -378,38 +387,69 @@ public struct CodexArtwork: Sendable {
     // MARK: - Static Lookups (Overlay + Bundled Fallback)
 
     public static func icon(for attribute: Attribute, subAttribute: CatalogAgent.SubAttribute? = nil) -> URL? {
-        iconURLs(for: attribute, subAttribute: subAttribute, manifest: manifestOverlay).first
+        if let manifest = manifestOverlay {
+            return iconURLs(for: attribute, subAttribute: subAttribute, manifest: manifest).first
+        }
+        if let sub = subAttribute, let bundled = sources?.attributes[sub.rawValue] {
+            return bundled
+        }
+        return sources?.attributes[attribute.rawValue]
     }
 
     public static func icon(for specialty: Specialty) -> URL? {
-        iconURLs(for: specialty, manifest: manifestOverlay).first
+        if let manifest = manifestOverlay {
+            return iconURLs(for: specialty, manifest: manifest).first
+        }
+        return sources?.specialties[specialty.rawValue]
     }
 
     public static func icon(forFaction name: String) -> URL? {
-        iconURLs(forFaction: name, manifest: manifestOverlay).first
+        if let manifest = manifestOverlay {
+            return iconURLs(forFaction: name, manifest: manifest).first
+        }
+        return sources?.factions[name]
     }
 
     public static func bangbooPortrait(_ bangboo: CatalogBangboo) -> URL? {
-        bangbooPortraitURLs(bangboo, manifest: manifestOverlay).first
+        if let manifest = manifestOverlay {
+            return bangbooPortraitURLs(bangboo, manifest: manifest).first
+        }
+        return sources?.bangboos[bangboo.name] ?? bangboo.portrait.flatMap(CompanionURL.https)
     }
 
     /// The ZZZ Wiki's circular Bangboo icons are legible at inventory size.
     public static func bangbooIcon(_ bangboo: CatalogBangboo) -> URL? {
-        bangbooIconURLs(bangboo, manifest: manifestOverlay).first
+        if let manifest = manifestOverlay {
+            return bangbooIconURLs(bangboo, manifest: manifest).first
+        }
+        return sources?.bangbooIcons[bangboo.name]
     }
 
     /// HoYoWiki's ZZZ material index (menu 14). Only the URLs ship with the catalog.
     public static func materialIcon(named name: String) -> URL? {
-        materialIconURLs(named: name, manifest: manifestOverlay).first
+        if let manifest = manifestOverlay {
+            return materialIconURLs(named: name, manifest: manifest).first
+        }
+        return sources?.materials[name]
     }
 
     public static func discFace(for set: DiscSet, detail: DriveDiscCodexEntry? = nil,
                                 tables: EnkaTables = .bundled) -> URL? {
-        discFaceURLs(for: set, detail: detail, tables: tables, manifest: manifestOverlay).first
+        if let manifest = manifestOverlay {
+            return discFaceURLs(for: set, detail: detail, tables: tables, manifest: manifest).first
+        }
+        if let setIcon = set.iconURL.flatMap(CompanionURL.https) { return setIcon }
+        if let detail, detail.id == set.id, let detailIcon = detail.iconURL.flatMap(CompanionURL.https) {
+            return detailIcon
+        }
+        return tables.discSetIconURL(id: set.id).flatMap(CompanionURL.https)
     }
 
     public static func bossPortrait(named name: String, fallback: URL? = nil) -> URL? {
-        bossPortraitURLs(named: name, fallback: fallback, manifest: manifestOverlay).first
+        if let manifest = manifestOverlay {
+            return bossPortraitURLs(named: name, fallback: fallback, manifest: manifest).first
+        }
+        return fallback.flatMap(CompanionURL.https)
     }
 
     // MARK: - Instance Candidate URL Chains

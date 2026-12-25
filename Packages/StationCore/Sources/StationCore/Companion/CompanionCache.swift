@@ -281,6 +281,8 @@ actor CompanionCache<Value: Codable & Sendable> {
     private let now: @Sendable () -> Date
     private var entries: [String: Entry] = [:]
     private var accessOrder: [String] = []
+    private var fileNameByKey: [String: String] = [:]
+    private var lastAccessByFileName: [String: Date] = [:]
     private var negativeEntries: [String: NegativeEntry] = [:]
     private var refreshes: [String: CompanionCacheInFlight<Entry>] = [:]
 
@@ -310,20 +312,26 @@ actor CompanionCache<Value: Codable & Sendable> {
 
     func entry(for key: String, staleWhileRevalidate: Bool = false,
                load: @escaping @Sendable () async throws -> Value) async throws -> Entry {
-        let url = file(for: key)
+        let currentNow = now()
         let kept: Entry?
         if let resident = entries[key] {
             kept = resident
             recordInMemory(key, entry: resident)
-            touchDiskFileIfPresent(at: url)
-        } else if let disk = read(from: url) {
-            kept = disk
-            recordInMemory(key, entry: disk)
+            if let fileName = fileNameByKey[key] {
+                lastAccessByFileName[fileName] = currentNow
+            }
         } else {
-            kept = nil
+            let url = file(for: key)
+            if let disk = read(from: url) {
+                kept = disk
+                recordInMemory(key, entry: disk)
+                lastAccessByFileName[url.lastPathComponent] = currentNow
+            } else {
+                kept = nil
+            }
         }
         let current = kept?.revision == revision
-        if let kept, current, (0..<freshFor).contains(now().timeIntervalSince(kept.fetchedAt)) {
+        if let kept, current, (0..<freshFor).contains(currentNow.timeIntervalSince(kept.fetchedAt)) {
             return kept
         }
 
@@ -337,6 +345,7 @@ actor CompanionCache<Value: Codable & Sendable> {
         if let running = refreshes[key], running.attach(background: returnsStale) {
             inFlight = running
         } else {
+            let url = file(for: key)
             let id = UUID()
             let created = CompanionCacheInFlight<Entry>(id: id, background: returnsStale) {
                 try await self.refresh(key, id: id, at: url, load: load)
@@ -399,6 +408,7 @@ actor CompanionCache<Value: Codable & Sendable> {
         recordInMemory(key, entry: entry)
         if maxDiskBytes > 0, let data = try? JSONEncoder().encode(entry) {
             if CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: entry.fetchedAt) {
+                lastAccessByFileName[url.lastPathComponent] = entry.fetchedAt
                 pruneDiskIfNeeded(keeping: url)
             }
         }
@@ -460,7 +470,9 @@ actor CompanionCache<Value: Codable & Sendable> {
         for url in urls where url.pathExtension == "json" {
             guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
             let size = values.fileSize ?? 0
-            let modifiedAt = values.contentModificationDate ?? .distantPast
+            let diskMtime = values.contentModificationDate ?? .distantPast
+            let memAccess = lastAccessByFileName[url.lastPathComponent] ?? .distantPast
+            let modifiedAt = max(diskMtime, memAccess)
             items.append(CompanionCacheDiskItem(url: url, size: size, modifiedAt: modifiedAt))
             totalBytes += size
         }
@@ -474,6 +486,7 @@ actor CompanionCache<Value: Codable & Sendable> {
         for item in candidates where totalBytes > maxDiskBytes {
             if item.url.standardizedFileURL.path(percentEncoded: false) == protectedPath { continue }
             if (try? FileManager.default.removeItem(at: item.url)) != nil {
+                lastAccessByFileName.removeValue(forKey: item.url.lastPathComponent)
                 totalBytes -= item.size
             }
         }
@@ -481,13 +494,8 @@ actor CompanionCache<Value: Codable & Sendable> {
            let protected = items.first(where: { $0.url.standardizedFileURL.path(percentEncoded: false) == protectedPath }),
            protected.size > maxDiskBytes {
             _ = try? FileManager.default.removeItem(at: protected.url)
+            lastAccessByFileName.removeValue(forKey: protected.url.lastPathComponent)
         }
-    }
-
-    private func touchDiskFileIfPresent(at url: URL) {
-        let path = url.path(percentEncoded: false)
-        guard FileManager.default.fileExists(atPath: path) else { return }
-        try? FileManager.default.setAttributes([.modificationDate: now()], ofItemAtPath: path)
     }
 
     private func read(from url: URL) -> Entry? {
@@ -500,6 +508,9 @@ actor CompanionCache<Value: Codable & Sendable> {
     }
 
     private func file(for key: String) -> URL {
+        if let cached = fileNameByKey[key] {
+            return directory.appending(path: cached)
+        }
         let digest = SHA256.hash(data: Data(key.utf8))
         var hex = [UInt8]()
         hex.reserveCapacity(64)
@@ -509,6 +520,8 @@ actor CompanionCache<Value: Codable & Sendable> {
             hex.append(table[Int(byte >> 4)])
             hex.append(table[Int(byte & 0x0F)])
         }
-        return directory.appending(path: String(decoding: hex, as: UTF8.self) + ".json")
+        let fileName = String(decoding: hex, as: UTF8.self) + ".json"
+        fileNameByKey[key] = fileName
+        return directory.appending(path: fileName)
     }
 }

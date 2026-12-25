@@ -46,6 +46,21 @@ public struct EnkaTables: Sendable {
     let engineStars: [Rarity: [Int: EngineStar]]
     let discLevelRates: [Rarity: [Int: Int]]
     let statNames: [Int: String]
+    let twoPieceStats: [Int: StatKind]
+
+    init(agents: [AgentID: Agent], engines: [Int: Engine], discs: [Int: Disc], discSets: [Int: DiscSet],
+         engineLevelRates: [Rarity: [Int: Int]], engineStars: [Rarity: [Int: EngineStar]],
+         discLevelRates: [Rarity: [Int: Int]], statNames: [Int: String]) {
+        self.agents = agents
+        self.engines = engines
+        self.discs = discs
+        self.discSets = discSets
+        self.engineLevelRates = engineLevelRates
+        self.engineStars = engineStars
+        self.discLevelRates = discLevelRates
+        self.statNames = statNames
+        twoPieceStats = discSets.compactMapValues { set in set.bonus.first.flatMap { StatKind(propertyID: $0.id) } }
+    }
 
     public func agentName(_ id: AgentID) -> String? { agents[id]?.name }
 
@@ -54,10 +69,6 @@ public struct EnkaTables: Sendable {
     public func discSetName(id: Int) -> String? { discSets[id]?.name }
 
     public func discSetIconURL(id: Int) -> URL? { discSets[id]?.iconURL ?? Self.bundled.discSets[id]?.iconURL }
-
-    var twoPieceStats: [Int: StatKind] {
-        discSets.compactMapValues { set in set.bonus.first.flatMap { StatKind(propertyID: $0.id) } }
-    }
 
     public func statName(propertyID: Int) -> String? { statNames[propertyID] }
 

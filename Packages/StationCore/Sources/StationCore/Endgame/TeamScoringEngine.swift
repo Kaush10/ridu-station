@@ -384,7 +384,21 @@ struct ScoringRoster {
         fileprivate let stunWindows: Bool
         fileprivate let dazeSlowdown: Bool
         fileprivate let buildupSlowdown: Bool
-        fileprivate let minimumDefensiveAssists: Int
+        let minimumDefensiveAssists: Int
+
+        @inline(__always)
+        func isCarryViable(_ index: Int) -> Bool {
+            let m = matchups[index]
+            return m.shill != .stronglyOpposes && m.affinity != .resistance
+        }
+
+        @inline(__always)
+        func isCarryPairViable(_ first: Int, _ second: Int) -> Bool {
+            let m1 = matchups[first]
+            let m2 = matchups[second]
+            if m1.shill == .stronglyOpposes || m2.shill == .stronglyOpposes { return false }
+            return m1.affinity != .resistance || m2.affinity != .resistance
+        }
 
         init(_ boss: BossMatchupProfile, units: [ScoringAgent]) {
             matchups = units.map { unit in
@@ -515,7 +529,96 @@ struct ScoringRoster {
         pairs = units.flatMap { supplier in units.map { Pair(supplier, $0) } }
     }
 
+    struct LegalTeam {
+        let slots: TeamSlots
+        let mask: UInt64
+        let defensive: UInt8
+        /// Non-zero carry slot indices when no Lumiflux unit is present (enables O(1) stage viability check).
+        let carry1: Int
+        let carry2: Int
+        let neutralGraded: Int
+
+        @inline(__always)
+        func canBeStrictLegal(against stage: Stage) -> Bool {
+            if Int(defensive) < stage.minimumDefensiveAssists { return false }
+            if carry1 != 0 {
+                if carry2 == 0 {
+                    return stage.isCarryViable(carry1)
+                }
+                return stage.isCarryPairViable(carry1, carry2)
+            }
+            return true
+        }
+    }
+
     func prepare(_ boss: BossMatchupProfile) -> Stage { Stage(boss, units: units) }
+
+    /// Filters all 3-slot teams for boss-independent strict legality (all profiled, all Additional Abilities active,
+    /// 1 or 2 carries). Optionally evaluates against `neutral` to record `neutralGraded` and `bestByCarry`.
+    func structurallyLegalTeams(
+        pins: [Int],
+        available: [Int],
+        canUseBitmask: Bool,
+        neutral: Stage? = nil,
+        bestByCarry: inout [Int: Int]
+    ) -> [LegalTeam] {
+        guard pins.count + available.count >= 3 else { return [] }
+        let width = fastUnits.count
+        var result: [LegalTeam] = []
+        result.reserveCapacity(pins.count == 1 ? available.count * 4 : available.count * 16)
+        fastUnits.withUnsafeBufferPointer { uBuf in
+            pairs.withUnsafeBufferPointer { pBuf in
+                guard let uPtr = uBuf.baseAddress, let pPtr = pBuf.baseAddress else { return }
+                TeamSlots.forEach(pins: pins, available: available, size: 3) { slots in
+                    let a = slots.first
+                    let b = slots.second
+                    let c = slots.third
+                    let uA = uPtr[a]
+                    let uB = uPtr[b]
+                    let uC = uPtr[c]
+                    guard uA.hasProfile && uB.hasProfile && uC.hasProfile else { return }
+                    let carries = (uA.isCarry ? 1 : 0) &+ (uB.isCarry ? 1 : 0) &+ (uC.isCarry ? 1 : 0)
+                    guard carries == 1 || carries == 2 else { return }
+                    let ab = pPtr[a &* width &+ b]
+                    let ac = pPtr[a &* width &+ c]
+                    guard uA.joinIsEmpty || ab.joins || ac.joins else { return }
+                    let ba = pPtr[b &* width &+ a]
+                    let bc = pPtr[b &* width &+ c]
+                    guard uB.joinIsEmpty || ba.joins || bc.joins else { return }
+                    let ca = pPtr[c &* width &+ a]
+                    let cb = pPtr[c &* width &+ b]
+                    guard uC.joinIsEmpty || ca.joins || cb.joins else { return }
+
+                    let defensive = UInt8((uA.isDefensive ? 1 : 0) &+ (uB.isDefensive ? 1 : 0) &+ (uC.isDefensive ? 1 : 0))
+                    var c1 = 0
+                    var c2 = 0
+                    if !(uA.isLumiflux || uB.isLumiflux || uC.isLumiflux) {
+                        if uA.isCarry { c1 = a }
+                        if uB.isCarry { if c1 == 0 { c1 = b } else { c2 = b } }
+                        if uC.isCarry { if c1 == 0 { c1 = c } else { c2 = c } }
+                    }
+                    let mask: UInt64 = canUseBitmask
+                        ? ((UInt64(1) << a) | (UInt64(1) << b) | (UInt64(1) << c))
+                        : 0
+                    let graded: Int
+                    if let neutral {
+                        let eval = evaluateFast(slots, against: neutral, strictOnly: true, lead: nil)
+                        graded = eval.graded
+                        if let existing = bestByCarry[eval.primary] {
+                            if graded > existing { bestByCarry[eval.primary] = graded }
+                        } else {
+                            bestByCarry[eval.primary] = graded
+                        }
+                    } else {
+                        graded = 0
+                    }
+                    result.append(LegalTeam(slots: slots, mask: mask, defensive: defensive,
+                                            carry1: c1, carry2: c2, neutralGraded: graded))
+                }
+            }
+        }
+        return result
+    }
 
     func archetype(at index: Int) -> AgentCombatProfile.Archetype? { units[index].archetype }
 

@@ -71,19 +71,31 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
 
     public func verifiedPity(on channel: SignalChannel, for uid: GameUID, standardPool: StandardPool) -> GachaPity? {
         guard let evidence = pityEvidence?[uid]?[channel] else { return nil }
-        let records = history(of: uid).records(on: channel)
-        guard records.last?.id == evidence.newest,
-              let reset = records.lastIndex(where: { $0.rarity == .s }),
-              records[reset].id == evidence.sRank, records.count - reset - 1 == evidence.pullsSinceS,
-              evidence.sRankItemID.map({ $0 == records[reset].itemID }) != false else { return nil }
+        let all = history(of: uid).records
+        var lastMatch: PullRecord?
+        var lastS: PullRecord?
+        var pullsSinceS = 0
+        for record in all.reversed() where record.channel == channel {
+            if lastMatch == nil {
+                guard record.id == evidence.newest else { return nil }
+                lastMatch = record
+            }
+            if record.rarity == .s {
+                lastS = record
+                break
+            }
+            pullsSinceS &+= 1
+        }
+        guard let reset = lastS, reset.id == evidence.sRank, pullsSinceS == evidence.pullsSinceS,
+              evidence.sRankItemID.map({ $0 == reset.itemID }) != false else { return nil }
         let guaranteed: Bool
         switch channel {
         case .exclusive:
             guard !standardPool.agents.isEmpty else { return nil }
-            guaranteed = standardPool.itemIDs.contains(records[reset].itemID)
+            guaranteed = standardPool.itemIDs.contains(reset.itemID)
         case .wEngine:
             guard !standardPool.wEngines.isEmpty else { return nil }
-            guaranteed = standardPool.itemIDs.contains(records[reset].itemID)
+            guaranteed = standardPool.itemIDs.contains(reset.itemID)
         case .stable, .bangboo:
             guaranteed = false
         }

@@ -59,25 +59,55 @@ public struct AgentRoster: Hashable, Codable, Sendable {
         }
     }
 
-    public private(set) var agents: Read<[HoYoLABAgentSummary]>?
-    public private(set) var bangboos: Read<[HoYoLABBangboo]>?
+    private struct State: Hashable, Sendable {
+        var agents: Read<[HoYoLABAgentSummary]>?
+        var bangboos: Read<[HoYoLABBangboo]>?
+        var stats: Read<HoYoLABAccountStats>?
+        var showcase: Showcase?
+        var buildsReadAt: Date?
+        var starred: [AgentID] = []
+        var supportSkills: [AgentID: Set<SkillKind>] = [:]
+        var builds: [AgentID: Builds] = [:]
+    }
+
+    private final class Storage: Sendable {
+        let state: State
+        init(_ state: State) { self.state = state }
+    }
+
+    private static let emptyStorage = Storage(State())
+    private var storage: Storage
+
+    public var agents: Read<[HoYoLABAgentSummary]>? { storage.state.agents }
+    public var bangboos: Read<[HoYoLABBangboo]>? { storage.state.bangboos }
     /// HoYoLAB `index`.
-    public private(set) var stats: Read<HoYoLABAccountStats>?
-    public private(set) var showcase: Showcase?
+    public var stats: Read<HoYoLABAccountStats>? { storage.state.stats }
+    public var showcase: Showcase? { storage.state.showcase }
     /// When HoYoLAB `avatar/info` last answered for this account.
-    public private(set) var buildsReadAt: Date?
-    public private(set) var starred: [AgentID]
-    public fileprivate(set) var supportSkills: [AgentID: Set<SkillKind>] = [:]
-    private var builds: [AgentID: Builds]
+    public var buildsReadAt: Date? { storage.state.buildsReadAt }
+    public var starred: [AgentID] { storage.state.starred }
+    public fileprivate(set) var supportSkills: [AgentID: Set<SkillKind>] {
+        get { storage.state.supportSkills }
+        set { mutate { $0.supportSkills = newValue } }
+    }
+    private var builds: [AgentID: Builds] { storage.state.builds }
+
+    private mutating func mutate(_ change: (inout State) -> Void) {
+        var next = storage.state
+        change(&next)
+        storage = Storage(next)
+    }
 
     public init() {
-        agents = nil
-        bangboos = nil
-        stats = nil
-        showcase = nil
-        buildsReadAt = nil
-        starred = []
-        builds = [:]
+        storage = Self.emptyStorage
+    }
+
+    public static func == (lhs: AgentRoster, rhs: AgentRoster) -> Bool {
+        lhs.storage === rhs.storage || lhs.storage.state == rhs.storage.state
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(storage.state)
     }
 
     /// The build to grade: Enka's exact rolls when they still match HoYoLAB, else HoYoLAB's read.
@@ -107,59 +137,65 @@ public struct AgentRoster: Hashable, Codable, Sendable {
 
     mutating func recordAgents(_ list: [HoYoLABAgentSummary], readAt: Date, now: Date = .distantFuture) {
         guard readAt.replacesRead(at: agents?.readAt, now: now) else { return }
-        agents = Read(list, readAt: readAt)
+        mutate { $0.agents = Read(list, readAt: readAt) }
     }
 
     mutating func recordBangboos(_ list: [HoYoLABBangboo], readAt: Date, now: Date = .distantFuture) {
         guard readAt.replacesRead(at: bangboos?.readAt, now: now) else { return }
-        bangboos = Read(list, readAt: readAt)
+        mutate { $0.bangboos = Read(list, readAt: readAt) }
     }
 
     mutating func recordStats(_ read: HoYoLABAccountStats, readAt: Date, now: Date = .distantFuture) {
         guard readAt.replacesRead(at: stats?.readAt, now: now) else { return }
-        stats = Read(read, readAt: readAt)
+        mutate { $0.stats = Read(read, readAt: readAt) }
     }
 
     mutating func recordBuild(_ build: AgentBuild, readAt: Date, now: Date = .distantFuture) {
-        builds[build.agentID, default: Builds()].record(build, readAt: readAt, now: now)
+        mutate { $0.builds[build.agentID, default: Builds()].record(build, readAt: readAt, now: now) }
     }
 
     mutating func recordBuildsRead(at readAt: Date, now: Date = .distantFuture) {
-        if readAt.replacesRead(at: buildsReadAt, now: now) { buildsReadAt = readAt }
+        guard readAt.replacesRead(at: buildsReadAt, now: now) else { return }
+        mutate { $0.buildsReadAt = readAt }
     }
 
     mutating func recordShowcase(_ read: EnkaShowcase, readAt: Date, now: Date) {
         guard readAt.replacesRead(at: showcase?.readAt, now: now) else { return }
-        showcase = Showcase(player: read.player, agents: read.builds.map(\.agentID) + read.unresolvedAgents,
+        let next = Showcase(player: read.player, agents: read.builds.map(\.agentID) + read.unresolvedAgents,
                             readAt: readAt, refreshesAt: read.refreshesAt)
+        mutate { $0.showcase = next }
     }
 
     mutating func setStarred(_ isStarred: Bool, agent: AgentID) {
-        starred.removeAll { $0 == agent }
-        if isStarred { starred.append(agent) }
+        mutate { state in
+            state.starred.removeAll { $0 == agent }
+            if isStarred { state.starred.append(agent) }
+        }
     }
 
     func merging(_ other: AgentRoster) -> AgentRoster {
-        var merged = self
-        if let incoming = other.agents, merged.agents.map({ incoming.readAt > $0.readAt }) ?? true {
-            merged.agents = incoming
+        var next = storage.state
+        if let incoming = other.agents, next.agents.map({ incoming.readAt > $0.readAt }) ?? true {
+            next.agents = incoming
         }
-        if let incoming = other.bangboos, merged.bangboos.map({ incoming.readAt > $0.readAt }) ?? true {
-            merged.bangboos = incoming
+        if let incoming = other.bangboos, next.bangboos.map({ incoming.readAt > $0.readAt }) ?? true {
+            next.bangboos = incoming
         }
-        if let incoming = other.stats, merged.stats.map({ incoming.readAt > $0.readAt }) ?? true {
-            merged.stats = incoming
+        if let incoming = other.stats, next.stats.map({ incoming.readAt > $0.readAt }) ?? true {
+            next.stats = incoming
         }
-        if let incoming = other.showcase, merged.showcase.map({ incoming.readAt > $0.readAt }) ?? true {
-            merged.showcase = incoming
+        if let incoming = other.showcase, next.showcase.map({ incoming.readAt > $0.readAt }) ?? true {
+            next.showcase = incoming
         }
-        if let incoming = other.buildsReadAt, merged.buildsReadAt.map({ incoming > $0 }) ?? true {
-            merged.buildsReadAt = incoming
+        if let incoming = other.buildsReadAt, next.buildsReadAt.map({ incoming > $0 }) ?? true {
+            next.buildsReadAt = incoming
         }
-        merged.builds.merge(other.builds) { $0.merging($1) }
-        var seen = Set(starred)
-        merged.starred += other.starred.filter { seen.insert($0).inserted }
-        merged.supportSkills.merge(other.supportSkills) { current, _ in current }
+        next.builds.merge(other.builds) { $0.merging($1) }
+        var seen = Set(next.starred)
+        next.starred += other.starred.filter { seen.insert($0).inserted }
+        next.supportSkills.merge(other.supportSkills) { current, _ in current }
+        var merged = AgentRoster()
+        merged.storage = Storage(next)
         return merged
     }
 }
@@ -169,17 +205,19 @@ extension AgentRoster {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        agents = try c.decodeIfPresent(Read<[HoYoLABAgentSummary]>.self, forKey: .agents)
-        bangboos = try c.decodeIfPresent(Read<[HoYoLABBangboo]>.self, forKey: .bangboos)
-        stats = try c.decodeIfPresent(Read<HoYoLABAccountStats>.self, forKey: .stats)
-        showcase = try c.decodeIfPresent(Showcase.self, forKey: .showcase)
-        buildsReadAt = try c.decodeIfPresent(Date.self, forKey: .buildsReadAt)
+        var state = State()
+        state.agents = try c.decodeIfPresent(Read<[HoYoLABAgentSummary]>.self, forKey: .agents)
+        state.bangboos = try c.decodeIfPresent(Read<[HoYoLABBangboo]>.self, forKey: .bangboos)
+        state.stats = try c.decodeIfPresent(Read<HoYoLABAccountStats>.self, forKey: .stats)
+        state.showcase = try c.decodeIfPresent(Showcase.self, forKey: .showcase)
+        state.buildsReadAt = try c.decodeIfPresent(Date.self, forKey: .buildsReadAt)
         var seenStarred: Set<AgentID> = []
-        starred = (try c.decodeIfPresent([AgentID].self, forKey: .starred) ?? []).filter {
+        state.starred = (try c.decodeIfPresent([AgentID].self, forKey: .starred) ?? []).filter {
             seenStarred.insert($0).inserted
         }
-        supportSkills = try c.decodeIfPresent([AgentID: Set<SkillKind>].self, forKey: .supportSkills) ?? [:]
-        builds = try c.decodeIfPresent([AgentID: Builds].self, forKey: .builds) ?? [:]
+        state.supportSkills = try c.decodeIfPresent([AgentID: Set<SkillKind>].self, forKey: .supportSkills) ?? [:]
+        state.builds = try c.decodeIfPresent([AgentID: Builds].self, forKey: .builds) ?? [:]
+        storage = Storage(state)
     }
 
     public func encode(to encoder: Encoder) throws {
