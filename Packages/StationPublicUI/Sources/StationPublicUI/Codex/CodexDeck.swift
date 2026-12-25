@@ -380,11 +380,23 @@ extension CodexBoard {
 
     func rowIDs(_ items: [CodexSearchItem]) -> Set<String> {
         var ids = Set<String>()
+        ids.reserveCapacity(items.count)
+        var bossIDByKey: [String: String]?
         for item in items {
             switch item {
             case let .boss(boss):
+                if bossIDByKey == nil {
+                    var map: [String: String] = [:]
+                    map.reserveCapacity(bosses.count * 2)
+                    for row in bosses {
+                        if map[row.id] == nil { map[row.id] = row.id }
+                        let norm = CodexKey.normalize(row.name)
+                        if map[norm] == nil { map[norm] = row.id }
+                    }
+                    bossIDByKey = map
+                }
                 let key = CodexKey.normalize(boss.name)
-                if let row = bosses.first(where: { $0.id == key || CodexKey.normalize($0.name) == key }) { ids.insert(row.id) }
+                if let id = bossIDByKey?[key] { ids.insert(id) }
             case let .wEngine(engine): ids.insert("\(engine.id)")
             case let .driveDisc(disc): ids.insert("\(disc.id)")
             case let .bangboo(bangboo): ids.insert(bangboo.id.map(String.init) ?? CodexKey.normalize(bangboo.name))

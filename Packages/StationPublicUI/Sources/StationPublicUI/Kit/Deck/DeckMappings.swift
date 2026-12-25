@@ -250,12 +250,24 @@ enum DeckFormat {
     /// boss that dropped it takes the catalog's short name, or keeps its family if that name is taken too.
     static func bossNames(_ rows: [CodexBoard.BossRow]) -> [CodexBoard.BossRow.ID: String] {
         let bare = rows.map { bossName($0.name) }
-        let shown = zip(rows, bare).map { row, name in
-            guard name != row.name, bare.count(where: { $0 == name }) > 1 else { return (row.id, name) }
-            let isFree = !bare.contains(row.shortName) && rows.count { $0.shortName == row.shortName } == 1
-            return (row.id, isFree ? row.shortName : row.name)
+        var bareCounts: [String: Int] = [:]
+        bareCounts.reserveCapacity(bare.count)
+        for name in bare { bareCounts[name, default: 0] += 1 }
+        var shortCounts: [String: Int] = [:]
+        shortCounts.reserveCapacity(rows.count)
+        for row in rows { shortCounts[row.shortName, default: 0] += 1 }
+        var shown: [CodexBoard.BossRow.ID: String] = [:]
+        shown.reserveCapacity(rows.count)
+        for (row, name) in zip(rows, bare) {
+            if shown[row.id] != nil { continue }
+            guard name != row.name, (bareCounts[name] ?? 0) > 1 else {
+                shown[row.id] = name
+                continue
+            }
+            let isFree = bareCounts[row.shortName] == nil && shortCounts[row.shortName] == 1
+            shown[row.id] = isFree ? row.shortName : row.name
         }
-        return Dictionary(shown, uniquingKeysWith: { first, _ in first })
+        return shown
     }
 
     static func on(_ count: Int, wearer: String?, detail: String? = nil) -> String? {
@@ -281,12 +293,16 @@ enum DeckFormat {
         }
     }
 
+    private static let twoPieceTrimSet = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))
+    private static let increasesPrefixRegex = /^Increases (.+?) by (\d+(?:\.\d+)?%?)$/
+    private static let increasesSuffixRegex = /^(.+?) (?:increases|is increased) by (\d+(?:\.\d+)?%?)$/
+
     static func twoPieceLabel(_ stat: StatAmount?, text: String) -> String {
         if let stat { return BuildFormat.bonus(stat) }
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
-        let increase = text.firstMatch(of: /^Increases (.+?) by (\d+(?:\.\d+)?%?)$/)
+        let text = text.trimmingCharacters(in: twoPieceTrimSet)
+        let increase = text.firstMatch(of: increasesPrefixRegex)
             .map { (String($0.1), String($0.2)) }
-            ?? text.firstMatch(of: /^(.+?) (?:increases|is increased) by (\d+(?:\.\d+)?%?)$/).map { (String($0.1), String($0.2)) }
+            ?? text.firstMatch(of: increasesSuffixRegex).map { (String($0.1), String($0.2)) }
         guard let (subject, value) = increase else { return text }
         let named = subject.replacingOccurrences(of: " of attacks", with: "")
             .replacingOccurrences(of: "Basic Attack", with: "Basic ATK")
@@ -303,8 +319,56 @@ enum DeckFormat {
     }
 
     static func twoPiece(_ text: String) -> (value: String, name: String) {
-        guard let match = text.firstMatch(of: /^(.*?)\s*([+−-]\s?\d+(?:\.\d+)?%?)$/) else { return ("", text) }
-        return (String(match.2).replacingOccurrences(of: " ", with: ""), String(match.1))
+        // Equivalent to /^(.*?)\s*([+−-]\s?\d+(?:\.\d+)?%?)$/ without runtime Regex compilation.
+        let scalars = text.unicodeScalars
+        var idx = scalars.endIndex
+        if idx > scalars.startIndex {
+            let prev = scalars.index(before: idx)
+            if scalars[prev] == "%" { idx = prev }
+        }
+        let afterDigits = idx
+        while idx > scalars.startIndex {
+            let prev = scalars.index(before: idx)
+            let v = scalars[prev].value
+            if v >= 0x30 && v <= 0x39 { idx = prev } else { break }
+        }
+        guard idx < afterDigits else { return ("", text) }
+        if idx > scalars.startIndex {
+            let dotIdx = scalars.index(before: idx)
+            if scalars[dotIdx] == ".", dotIdx > scalars.startIndex {
+                let beforeDot = scalars.index(before: dotIdx)
+                let bv = scalars[beforeDot].value
+                if bv >= 0x30 && bv <= 0x39 {
+                    idx = beforeDot
+                    while idx > scalars.startIndex {
+                        let prev = scalars.index(before: idx)
+                        let v = scalars[prev].value
+                        if v >= 0x30 && v <= 0x39 { idx = prev } else { break }
+                    }
+                }
+            }
+        }
+        let digitsStart = idx
+        var hasInnerSpace = false
+        if idx > scalars.startIndex {
+            let prev = scalars.index(before: idx)
+            if scalars[prev].properties.isWhitespace {
+                hasInnerSpace = scalars[prev] == " "
+                idx = prev
+            }
+        }
+        guard idx > scalars.startIndex else { return ("", text) }
+        let signIdx = scalars.index(before: idx)
+        let signVal = scalars[signIdx].value
+        guard signVal == 0x2B || signVal == 0x2212 || signVal == 0x2D else { return ("", text) } // + − -
+        var nameEnd = signIdx
+        while nameEnd > scalars.startIndex {
+            let prev = scalars.index(before: nameEnd)
+            if scalars[prev].properties.isWhitespace { nameEnd = prev } else { break }
+        }
+        let rawValue = text[signIdx...]
+        let value = hasInnerSpace ? String(text[signIdx]) + String(text[digitsStart...]) : String(rawValue)
+        return (value, String(text[..<nameEnd]))
     }
 
     static func res(_ chips: [CodexBoard.ResChip]) -> DeckLaneValue {

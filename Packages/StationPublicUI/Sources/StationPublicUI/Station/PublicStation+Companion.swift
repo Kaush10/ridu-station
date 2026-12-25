@@ -9,13 +9,61 @@ struct CompanionDetailLoadKey: Hashable {
 }
 
 nonisolated public enum CodexKey {
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
+
     public static func normalize(_ name: String) -> String {
-        name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
-                     locale: Locale(identifier: "en_US_POSIX"))
-            .replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression)
-            .replacingOccurrences(of: "_", with: " ")
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
+        var allASCII = true
+        for byte in name.utf8 where byte >= 0x80 {
+            allASCII = false
+            break
+        }
+        if allASCII {
+            var out: [UInt8] = []
+            out.reserveCapacity(name.utf8.count)
+            var pendingSpace = false
+            for raw in name.utf8 {
+                if raw == 0x5F || raw == 0x20 || raw == 0x09 || raw == 0x0A || raw == 0x0D || raw == 0x0B || raw == 0x0C {
+                    if !out.isEmpty { pendingSpace = true }
+                } else {
+                    if pendingSpace {
+                        out.append(0x20)
+                        pendingSpace = false
+                    }
+                    let lower = (raw >= 0x41 && raw <= 0x5A) ? (raw &+ 32) : raw
+                    out.append(lower)
+                }
+            }
+            return String(decoding: out, as: UTF8.self)
+        }
+
+        let folded = name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+                                  locale: posixLocale)
+        var result = ""
+        result.reserveCapacity(folded.utf8.count)
+        var pendingSpace = false
+        for scalar in folded.unicodeScalars {
+            switch scalar.value {
+            case 0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2212: // ‐ ‑ ‒ – — −
+                if pendingSpace {
+                    result.append(" ")
+                    pendingSpace = false
+                }
+                result.append("-")
+            case 0x5F: // '_'
+                if !result.isEmpty { pendingSpace = true }
+            default:
+                if Character(scalar).isWhitespace {
+                    if !result.isEmpty { pendingSpace = true }
+                } else {
+                    if pendingSpace {
+                        result.append(" ")
+                        pendingSpace = false
+                    }
+                    result.unicodeScalars.append(scalar)
+                }
+            }
+        }
+        return result
     }
 }
 

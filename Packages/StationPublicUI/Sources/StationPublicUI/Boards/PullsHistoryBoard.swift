@@ -122,12 +122,53 @@ struct PullsHistoryBoard: Hashable, Sendable {
         let hasGap: Bool
     }
 
-    struct Percentile: Sendable {
+    struct Percentile: Equatable, Sendable {
         let input: PullLuck.PercentileInput
         let value: Int
 
         @concurrent static func calculate(_ input: PullLuck.PercentileInput) async -> Self {
             Self(input: input, value: Int(input.value.rounded()))
+        }
+    }
+
+    struct Input: Equatable {
+        let channel: SignalChannel
+        let uid: GameUID?
+        let history: PullHistory
+        let lastSyncedAt: Date?
+        let verifiedPity: GachaPity?
+        let catalog: PublicCatalog
+        let region: ServerRegion
+        let remoteArt: Bool
+        let today: GameDay
+        let receipt: PullSyncReceipt?
+        let result: Percentile?
+
+        init(_ inputs: PublicInputs, channel: SignalChannel, receipt: PullSyncReceipt? = nil, result: Percentile? = nil) {
+            self.channel = channel
+            uid = inputs.uid
+            history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
+            lastSyncedAt = inputs.uid.flatMap { inputs.archive.pulls.lastSyncedAt(for: $0) }
+            verifiedPity = inputs.uid.flatMap {
+                inputs.archive.pulls.verifiedPity(on: channel, for: $0, standardPool: inputs.catalog.standardPool)
+            }
+            catalog = inputs.catalog
+            region = inputs.region
+            remoteArt = inputs.remoteArt
+            today = inputs.clock.day(containing: inputs.now)
+            self.receipt = receipt?.uid == inputs.uid ? receipt : nil
+            self.result = result
+        }
+    }
+
+    @MainActor final class Memo {
+        private var memo = StationLiveMemo<Input, PullsHistoryBoard>()
+
+        func value(for inputs: PublicInputs, channel: SignalChannel, receipt: PullSyncReceipt? = nil,
+                   result: Percentile? = nil) -> PullsHistoryBoard {
+            memo.value(for: Input(inputs, channel: channel, receipt: receipt, result: result)) {
+                PullsHistoryBoard(inputs, channel: channel, receipt: receipt, result: result)
+            }
         }
     }
 
@@ -212,10 +253,11 @@ struct PullsHistoryBoard: Hashable, Sendable {
         sRanks = summary.sRanks.reversed().enumerated().map { index, pull in
             let beyond = !crossed && pull.record.time < since
             if beyond { crossed = true }
+            let day = format.recentDay(pull.record.time, now: inputs.now)
             return SRank(id: pull.id, face: Face(pull.record, inputs: inputs),
                          outcome: Self.outcome(pull.outcome, odds: odds, hasRoll: hasRoll),
-                         day: format.recentDay(pull.record.time, now: inputs.now),
-                         moment: format.recentDay(pull.record.time, now: inputs.now) + ", " + format.time(pull.record.time),
+                         day: day,
+                         moment: "\(day), \(format.time(pull.record.time))",
                          pity: pull.pity,
                          late: pull.isFullStreak ? Int((Double(pull.pity) - expected).rounded()) : nil,
                          lost: pull.outcome == .lost,
@@ -441,10 +483,17 @@ struct PullsLog: Sendable {
             days.append(Day(id: day.id, title: format.recentDay(first.time, now: inputs.now), pulls: day.entries.count,
                             entries: day.entries))
         }
-        for pull in input.history.log(of: channel, standardPool: inputs.catalog.standardPool.itemIDs).reversed() {
+        let logged = input.history.log(of: channel, standardPool: inputs.catalog.standardPool.itemIDs)
+        for pull in logged.reversed() {
             let record = pull.record
-            let face = faces[record.itemID] ?? PullsHistoryBoard.Face(record, inputs: inputs)
-            faces[record.itemID] = face
+            let face: PullsHistoryBoard.Face
+            if let cached = faces[record.itemID] {
+                face = cached
+            } else {
+                let built = PullsHistoryBoard.Face(record, inputs: inputs)
+                faces[record.itemID] = built
+                face = built
+            }
             let rarity = Self.rank(record.rarity)
             counts[rarity, default: 0] += 1
             let entry = Entry(id: record.id, face: face, rarity: rarity, time: record.time, pity: pull.pity,
@@ -490,20 +539,66 @@ extension PullItemKind {
 }
 
 extension PullsFormat {
-    func time(_ date: Date) -> String { string("h:mm a", date) }
+    private static let shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    private struct CivilParts {
+        let year: Int
+        let month: Int
+        let day: Int
+        let hour: Int
+        let minute: Int
+    }
+
+    private func civilParts(_ date: Date) -> CivilParts {
+        let localSeconds = Int64(floor(date.timeIntervalSince1970)) &+ Int64(timeZone.secondsFromGMT(for: date))
+        let days = localSeconds >= 0 ? localSeconds / 86_400 : (localSeconds &- 86_399) / 86_400
+        let secOfDay = Int(localSeconds &- days &* 86_400)
+        // Proleptic Gregorian civil-from-days.
+        let z = days &+ 719_468
+        let era = (z >= 0 ? z : z &- 146_096) / 146_097
+        let doe = z &- era &* 146_097
+        let yoe = (doe &- doe / 1460 &+ doe / 36_524 &- doe / 146_096) / 365
+        let y = yoe &+ era &* 400
+        let doy = doe &- (365 &* yoe &+ yoe / 4 &- yoe / 100)
+        let mp = (5 &* doy &+ 2) / 153
+        let d = Int(doy &- (153 &* mp &+ 2) / 5 &+ 1)
+        let m = Int(mp &+ (mp < 10 ? 3 : -9))
+        let year = Int(y &+ (m <= 2 ? 1 : 0))
+        return CivilParts(year: year, month: m, day: d, hour: secOfDay / 3600, minute: (secOfDay % 3600) / 60)
+    }
+
+    func time(_ date: Date) -> String {
+        let p = civilParts(date)
+        let h12 = p.hour % 12 == 0 ? 12 : p.hour % 12
+        let ampm = p.hour < 12 ? "AM" : "PM"
+        return p.minute < 10 ? "\(h12):0\(p.minute) \(ampm)" : "\(h12):\(p.minute) \(ampm)"
+    }
 
     /// "Dec 2", or "Dec 2, 2025" in another year.
     func recentDay(_ date: Date, now: Date) -> String {
-        string(string("yyyy", date) == string("yyyy", now) ? "MMM d" : "MMM d, yyyy", date)
+        let p = civilParts(date)
+        let n = civilParts(now)
+        let month = Self.shortMonths[p.month - 1]
+        if p.year == n.year {
+            return "\(month) \(p.day)"
+        }
+        return "\(month) \(p.day), \(p.year)"
     }
 
     /// "today, 9:38 AM", or the day and time.
     func recent(_ date: Date, now: Date) -> String {
-        let day = string("yyyyMMdd", date) == string("yyyyMMdd", now) ? "today" : recentDay(date, now: now)
-        return "\(day), \(time(date))"
-    }
-
-    private func string(_ format: String, _ date: Date) -> String {
-        CachedFormatters.shared.date(date, format: format, locale: Self.locale, timeZone: timeZone)
+        let p = civilParts(date)
+        let n = civilParts(now)
+        let day: String
+        if p.year == n.year && p.month == n.month && p.day == n.day {
+            day = "today"
+        } else {
+            let month = Self.shortMonths[p.month - 1]
+            day = p.year == n.year ? "\(month) \(p.day)" : "\(month) \(p.day), \(p.year)"
+        }
+        let h12 = p.hour % 12 == 0 ? 12 : p.hour % 12
+        let ampm = p.hour < 12 ? "AM" : "PM"
+        let clock = p.minute < 10 ? "\(h12):0\(p.minute) \(ampm)" : "\(h12):\(p.minute) \(ampm)"
+        return "\(day), \(clock)"
     }
 }

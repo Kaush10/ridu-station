@@ -95,9 +95,20 @@ struct DeckHighlights: DynamicProperty {
     @AppStorage("agents.onDeck") private var savedChoices = Data()
     @Environment(PublicStation.self) private var station
 
+    private static var decodedCache: (data: Data, decoded: [GameUID: AgentsDeckChoices])?
+
+    static func decodedPreferences(from data: Data) -> [GameUID: AgentsDeckChoices] {
+        guard !data.isEmpty else { return [:] }
+        if let cached = decodedCache, cached.data == data {
+            return cached.decoded
+        }
+        let decoded = (try? JSONDecoder().decode([GameUID: AgentsDeckChoices].self, from: data)) ?? [:]
+        decodedCache = (data, decoded)
+        return decoded
+    }
+
     private var preferences: [GameUID: AgentsDeckChoices] {
-        guard !savedChoices.isEmpty else { return [:] }
-        return (try? JSONDecoder().decode([GameUID: AgentsDeckChoices].self, from: savedChoices)) ?? [:]
+        Self.decodedPreferences(from: savedChoices)
     }
 
     func deckChoices(for uid: GameUID?) -> AgentsDeckChoices {
@@ -109,7 +120,10 @@ struct DeckHighlights: DynamicProperty {
             guard let uid, station.inputs.uid == uid else { return }
             var stored = preferences
             stored[uid, default: AgentsDeckChoices()][list] = choice
-            if let data = try? JSONEncoder().encode(stored) { savedChoices = data }
+            if let data = try? JSONEncoder().encode(stored) {
+                Self.decodedCache = (data, stored)
+                savedChoices = data
+            }
         })
     }
 }

@@ -108,23 +108,20 @@ public struct AgentsBoard: Hashable, Sendable {
     private let catalogSets: [DiscSet]
 
     struct Input: Equatable {
+        let uid: GameUID?
         let roster: AgentRoster
         let catalog: PublicCatalog
         let remoteArt: Bool
-        let changed: [AgentID: Date]
+        let builds: BuildSnapshotHistory
         let upcoming: [SignalBanner]
         let region: ServerRegion
 
         init(_ inputs: PublicInputs) {
+            uid = inputs.uid
             roster = inputs.roster ?? AgentRoster()
             catalog = inputs.catalog
             remoteArt = inputs.remoteArt
-            let history = inputs.archive.builds
-            changed = Dictionary(inputs.uid.map { uid in
-                history.agents(for: uid).compactMap { agent in
-                    history.snapshots(of: agent, for: uid).last.map { (agent, $0.takenAt) }
-                }
-            } ?? [], uniquingKeysWith: { _, latest in latest })
+            builds = inputs.archive.builds
             let region = inputs.region
             self.region = region
             upcoming = (inputs.banners?.content ?? []).filter {
@@ -142,6 +139,13 @@ public struct AgentsBoard: Hashable, Sendable {
         let catalog = input.catalog
         let art = input.remoteArt
         let profiles = profiles ?? catalog.buildProfiles
+        let changed: [AgentID: Date] = if let uid = input.uid {
+            Dictionary(input.builds.agents(for: uid).compactMap { agent in
+                input.builds.snapshots(of: agent, for: uid).last.map { (agent, $0.takenAt) }
+            }, uniquingKeysWith: { _, latest in latest })
+        } else {
+            [:]
+        }
 
         func entry(_ id: AgentID, name: String?, level: Int?, mindscape: Int?, rarity: Rarity?, attribute: Attribute?,
                    specialty: Specialty?) -> Agent {
@@ -160,7 +164,7 @@ public struct AgentsBoard: Hashable, Sendable {
                          level: level ?? build?.value.level ?? 0, mindscape: mindscape ?? build?.value.mindscape ?? 0,
                          art: art ? known?.portrait : nil, face: art ? catalog.artFace(for: id) : nil, build: build,
                          grade: support == nil ? build.map { DiscGradingEngine.grade($0.value, profile: profile) } : nil,
-                         isStarred: roster.isStarred(id), changedAt: input.changed[id],
+                         isStarred: roster.isStarred(id), changedAt: changed[id],
                          preferredFourPiece: profile?.preferredFourPiece ?? [], support: support)
         }
 

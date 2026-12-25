@@ -6,10 +6,11 @@ import SwiftUI
 struct PullsSRanksPage: View {
     let channel: SignalChannel
     @State private var percentile: PullsHistoryBoard.Percentile?
+    @State private var memo = PullsHistoryBoard.Memo()
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        let board = PullsHistoryBoard(station.inputs, channel: channel, result: percentile)
+        let board = memo.value(for: station.inputs, channel: channel, result: percentile)
         PullsHistoryScreen(title: "S-ranks",
                            subtitle: "\(channel.pullsTitle) · \(PullsFormat.number(board.totalPulls)) pulls") {
             summary(board).padding(.bottom, 16)
