@@ -84,10 +84,25 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
         }
     }
 
-    private var tracks: [GameUID: [AgentID: Track]]
+    private final class Storage: Sendable {
+        let tracks: [GameUID: [AgentID: Track]]
+        init(_ tracks: [GameUID: [AgentID: Track]]) { self.tracks = tracks }
+    }
+
+    private static let emptyStorage = Storage([:])
+    private var storage: Storage
+    private var tracks: [GameUID: [AgentID: Track]] { storage.tracks }
 
     public init() {
-        tracks = [:]
+        storage = Self.emptyStorage
+    }
+
+    public static func == (lhs: BuildSnapshotHistory, rhs: BuildSnapshotHistory) -> Bool {
+        lhs.storage === rhs.storage || lhs.storage.tracks == rhs.storage.tracks
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(storage.tracks)
     }
 
     private enum CodingKeys: String, CodingKey { case tracks }
@@ -95,7 +110,7 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let decoded = try c.decode([GameUID: [AgentID: Track]].self, forKey: .tracks)
-        tracks = try decoded.compactMapValues { agents in
+        let normalized: [GameUID: [AgentID: Track]] = try decoded.compactMapValues { agents in
             var valid: [AgentID: Track] = [:]
             for (agent, stored) in agents {
                 var track = stored
@@ -107,11 +122,20 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
             }
             return valid.isEmpty ? nil : valid
         }
+        storage = normalized.isEmpty ? Self.emptyStorage : Storage(normalized)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(tracks, forKey: .tracks)
     }
 
     @discardableResult
     public mutating func record(_ snapshot: BuildSnapshot, for uid: GameUID) -> Bool {
-        tracks[uid, default: [:]][snapshot.agentID, default: Track()].record(snapshot)
+        var next = tracks
+        let recorded = next[uid, default: [:]][snapshot.agentID, default: Track()].record(snapshot)
+        if recorded { storage = Storage(next) }
+        return recorded
     }
 
     public func snapshots(of agent: AgentID, for uid: GameUID) -> [BuildSnapshot] {
@@ -123,13 +147,18 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
     }
 
     public mutating func pinBaseline(_ snapshot: BuildSnapshot, for uid: GameUID) throws(PublicArchiveError) {
-        guard tracks[uid]?[snapshot.agentID]?.pin(snapshot) == true else {
+        var next = tracks
+        guard next[uid]?[snapshot.agentID]?.pin(snapshot) == true else {
             throw .unknownSnapshot(snapshot.agentID)
         }
+        storage = Storage(next)
     }
 
     public mutating func unpinBaseline(of agent: AgentID, for uid: GameUID) {
-        tracks[uid]?[agent]?.unpin()
+        guard tracks[uid]?[agent]?.pin != nil else { return }
+        var next = tracks
+        next[uid]?[agent]?.unpin()
+        storage = Storage(next)
     }
 
     public func baseline(of agent: AgentID, for uid: GameUID) -> Baseline? {
@@ -144,13 +173,16 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
     }
 
     func merging(_ other: BuildSnapshotHistory) -> BuildSnapshotHistory {
-        var merged = self
+        guard !other.tracks.isEmpty else { return self }
+        var next = tracks
         for (uid, agents) in other.tracks {
             for (agent, track) in agents {
-                let local = merged.tracks[uid]?[agent] ?? Track()
-                merged.tracks[uid, default: [:]][agent] = local.merging(track, for: agent)
+                let local = next[uid]?[agent] ?? Track()
+                next[uid, default: [:]][agent] = local.merging(track, for: agent)
             }
         }
+        var merged = BuildSnapshotHistory()
+        merged.storage = Storage(next)
         return merged
     }
 }

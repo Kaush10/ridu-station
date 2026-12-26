@@ -289,7 +289,7 @@ public final class PublicStation {
             && (!inputs.account.isLinked || inputs.checkIn != nil)
     }
 
-    private func keepCheckIn(_ checkIn: CheckIn) {
+    private func keepCheckIn(_ checkIn: CheckIn) async {
         if let current = inputs.checkIn {
             if current == checkIn { return }
             // A successful status read can arrive without its calendar. Keep the matching receipt intact.
@@ -298,7 +298,11 @@ public final class PublicStation {
         }
         inputs.checkIn = checkIn
         guard case .hoyolab(_, let account) = inputs.account else { return }
-        launchCache.keep(checkIn, for: account, on: inputs.clock.day(containing: inputs.now))
+        let cache = launchCache
+        let day = inputs.clock.day(containing: inputs.now)
+        await Task.detached(priority: .utility) {
+            cache.keep(checkIn, for: account, on: day)
+        }.value
     }
 
     nonisolated private static func openArchive(_ services: PublicServices)
@@ -546,8 +550,8 @@ public final class PublicStation {
             // HoYoLAB has accepted the claim. The calendar read reconciles the count and mustn't undo the receipt.
             if let previous = inputs.checkIn, !previous.signedToday, (0..<day.day).contains(previous.totalDays),
                day == inputs.clock.day(containing: services.now()) {
-                keepCheckIn(CheckIn(signedToday: true, totalDays: previous.totalDays + 1, rewards: previous.rewards,
-                                    lastReachableDay: previous.lastReachableDay))
+                await keepCheckIn(CheckIn(signedToday: true, totalDays: previous.totalDays + 1, rewards: previous.rewards,
+                                          lastReachableDay: previous.lastReachableDay))
                 checkInAction = .idle
             }
             // A read that failed meanwhile stops the next request, not the receipt.
@@ -555,7 +559,7 @@ public final class PublicStation {
             let checkIn = try await client.checkIn()
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
             tick()
-            if checkIn.signedToday, day == inputs.clock.day(containing: inputs.now) { keepCheckIn(checkIn) }
+            if checkIn.signedToday, day == inputs.clock.day(containing: inputs.now) { await keepCheckIn(checkIn) }
         } catch {
             guard !Task.isCancelled, accountRevision == revision, gateRevision == readGateRevision else { return answered() }
             if outcome == nil {
@@ -901,7 +905,7 @@ public final class PublicStation {
                 tick()
                 guard day == inputs.clock.day(containing: inputs.now) else { continue }
                 let signedWhileReading = !wasSigned && inputs.checkIn?.signedToday == true
-                if checkIn.signedToday || !signedWhileReading { keepCheckIn(checkIn) }
+                if checkIn.signedToday || !signedWhileReading { await keepCheckIn(checkIn) }
                 break
             }
             if !launchProgress.checkIn {

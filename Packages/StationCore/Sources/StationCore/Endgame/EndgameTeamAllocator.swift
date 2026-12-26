@@ -86,22 +86,33 @@ public struct EndgameTeamAllocator: Sendable {
         }
         let stages = encounters.map { scoring.prepare($0.profile) }
         let canUseBitmask = scoring.units.count < 64
+        var legalCache: [[Int]: [ScoringRoster.LegalTeam]] = [:]
+        var unusedBestByCarry: [Int: Int] = [:]
         let strictLists: [[Candidate]] = try stages.indices.map { room throws(InputError) in
             guard !Task.isCancelled else { throw .cancelled }
+            let roomPins = pins[room]
+            guard roomPins.count + unpinned.count >= 3 else { return [] }
+            let legalTeams: [ScoringRoster.LegalTeam]
+            if let cached = legalCache[roomPins] {
+                legalTeams = cached
+            } else {
+                let computed = scoring.structurallyLegalTeams(
+                    pins: roomPins, available: unpinned, canUseBitmask: canUseBitmask,
+                    neutral: nil, bestByCarry: &unusedBestByCarry
+                )
+                legalCache[roomPins] = computed
+                legalTeams = computed
+            }
+            let stage = stages[room]
             var candidates: [Candidate] = []
-            if pins[room].count + unpinned.count >= 3 {
-                TeamSlots.forEach(pins: pins[room], available: unpinned, size: 3) { slots in
-                    let evaluation = scoring.evaluate(slots, against: stages[room], strictOnly: true)
-                    if evaluation.violations == 0 {
-                        let mask: UInt64 = canUseBitmask
-                            ? ((slots.first != 0 ? (1 << slots.first) : 0)
-                               | (slots.second != 0 ? (1 << slots.second) : 0)
-                               | (slots.third != 0 ? (1 << slots.third) : 0))
-                            : 0
-                        candidates.append(Candidate(slots: slots, mask: mask, graded: evaluation.graded,
-                                                    score: evaluation.score,
-                                                    archetype: scoring.archetype(at: evaluation.primary)))
-                    }
+            candidates.reserveCapacity(legalTeams.count)
+            for team in legalTeams {
+                guard team.canBeStrictLegal(against: stage) else { continue }
+                let evaluation = scoring.evaluate(team.slots, against: stage, strictOnly: true)
+                if evaluation.violations == 0 {
+                    candidates.append(Candidate(slots: team.slots, mask: team.mask, graded: evaluation.graded,
+                                                score: evaluation.score,
+                                                archetype: scoring.archetype(at: evaluation.primary)))
                 }
             }
             return candidates.sorted(by: Candidate.precedes)

@@ -64,25 +64,111 @@ public struct PullLuck: Hashable, Sendable {
     private static func walk(_ input: PercentileInput) -> Double {
         let observed = input.observed, pulls = input.pulls, model = input.model
         let hard = model.hardPity, overflow = observed + 1, buckets = overflow + 1
-        func slot(_ pity: Int, _ guaranteed: Int, _ count: Int) -> Int { (pity * 2 + guaranteed) * buckets + count }
-        var odds = [Double](repeating: 0, count: hard * 2 * buckets)
-        odds[slot(0, input.guaranteed ? 1 : 0, 0)] = 1
-        for _ in 0..<pulls {
-            var next = [Double](repeating: 0, count: odds.count)
-            for pity in 0..<hard {
-                let rate = model.rate(atPull: pity + 1)
-                for guaranteed in 0...1 {
-                    let featured = guaranteed == 1 ? 1 : model.featuredRate
-                    for count in 0..<buckets {
-                        let p = odds[slot(pity, guaranteed, count)]
-                        guard p > 0 else { continue }
-                        next[slot(0, 0, min(count + 1, overflow))] += p * rate * featured
-                        next[slot(0, 1, count)] += p * rate * (1 - featured)
-                        if pity + 1 < hard { next[slot(pity + 1, guaranteed, count)] += p * (1 - rate) }
+        let featuredRate = model.featuredRate
+        let loseRate = 1.0 - featuredRate
+        let hasFiftyFifty = featuredRate < 1.0
+        let totalSlots = hard * 2 * buckets
+        var odds = [Double](repeating: 0, count: totalSlots)
+        var next = [Double](repeating: 0, count: totalSlots)
+        odds[(input.guaranteed ? 1 : 0) * buckets] = 1
+
+        var rates = [Double](repeating: 0, count: hard)
+        var notRates = [Double](repeating: 0, count: hard)
+        for pity in 0..<hard {
+            let r = model.rate(atPull: pity + 1)
+            rates[pity] = r
+            notRates[pity] = 1.0 - r
+        }
+
+        let maxG = (hasFiftyFifty || input.guaranteed) ? 1 : 0
+        for step in 0..<pulls {
+            let activeMaxPity = min(hard - 1, step)
+            let activeMaxCount = min(overflow, step)
+
+            odds.withUnsafeBufferPointer { curBuf in
+                next.withUnsafeMutableBufferPointer { nxtBuf in
+                    rates.withUnsafeBufferPointer { rBuf in
+                        notRates.withUnsafeBufferPointer { nrBuf in
+                            guard let cur = curBuf.baseAddress, let nxt = nxtBuf.baseAddress,
+                                  let rPtr = rBuf.baseAddress, let nrPtr = nrBuf.baseAddress else { return }
+                            // Only pity 0 accumulates across all prior pity values; pity >= 1 is overwritten 1-to-1.
+                            nxt.update(repeating: 0, count: (maxG &+ 1) &* buckets)
+                            let hitWinBase = 0
+                            let hitLoseBase = buckets
+
+                            for pity in 0...activeMaxPity {
+                                let rate = rPtr[pity]
+                                let notRate = nrPtr[pity]
+                                let advancePity = pity + 1 < hard
+                                let baseG0 = (pity &* 2) &* buckets
+                                let advG0 = ((pity &+ 1) &* 2) &* buckets
+                                let winFactor0 = rate * featuredRate
+                                let loseFactor0 = rate * loseRate
+
+                                var count = 0
+                                if hasFiftyFifty {
+                                    if advancePity {
+                                        while count <= activeMaxCount {
+                                            let p = cur[baseG0 &+ count]
+                                            let winIdx = count < overflow ? (count &+ 1) : overflow
+                                            nxt[hitWinBase &+ winIdx] += p * winFactor0
+                                            nxt[hitLoseBase &+ count] += p * loseFactor0
+                                            nxt[advG0 &+ count] = p * notRate
+                                            count &+= 1
+                                        }
+                                    } else {
+                                        while count <= activeMaxCount {
+                                            let p = cur[baseG0 &+ count]
+                                            let winIdx = count < overflow ? (count &+ 1) : overflow
+                                            nxt[hitWinBase &+ winIdx] += p * winFactor0
+                                            nxt[hitLoseBase &+ count] += p * loseFactor0
+                                            count &+= 1
+                                        }
+                                    }
+                                } else if advancePity {
+                                    while count <= activeMaxCount {
+                                        let p = cur[baseG0 &+ count]
+                                        let winIdx = count < overflow ? (count &+ 1) : overflow
+                                        nxt[hitWinBase &+ winIdx] += p * winFactor0
+                                        nxt[advG0 &+ count] = p * notRate
+                                        count &+= 1
+                                    }
+                                } else {
+                                    while count <= activeMaxCount {
+                                        let p = cur[baseG0 &+ count]
+                                        let winIdx = count < overflow ? (count &+ 1) : overflow
+                                        nxt[hitWinBase &+ winIdx] += p * winFactor0
+                                        count &+= 1
+                                    }
+                                }
+
+                                if maxG == 1 {
+                                    let baseG1 = (pity &* 2 &+ 1) &* buckets
+                                    let advG1 = ((pity &+ 1) &* 2 &+ 1) &* buckets
+                                    var c1 = 0
+                                    if advancePity {
+                                        while c1 <= activeMaxCount {
+                                            let p = cur[baseG1 &+ c1]
+                                            let winIdx = c1 < overflow ? (c1 &+ 1) : overflow
+                                            nxt[hitWinBase &+ winIdx] += p * rate
+                                            nxt[advG1 &+ c1] = p * notRate
+                                            c1 &+= 1
+                                        }
+                                    } else {
+                                        while c1 <= activeMaxCount {
+                                            let p = cur[baseG1 &+ c1]
+                                            let winIdx = c1 < overflow ? (c1 &+ 1) : overflow
+                                            nxt[hitWinBase &+ winIdx] += p * rate
+                                            c1 &+= 1
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
-            odds = next
+            swap(&odds, &next)
         }
         var below = 0.0, equal = 0.0
         for index in odds.indices {

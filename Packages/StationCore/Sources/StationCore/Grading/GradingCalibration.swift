@@ -14,9 +14,39 @@ enum GradingCalibration {
     static let twoPieceRollEquivalent = 10.0 / 3.0
 
     static func slotCeiling(_ weights: [Double]) -> Double {
-        let topFour = weights.filter { $0.isFinite && $0 > 0 }.sorted(by: >).prefix(4)
+        var top1 = 0.0, top2 = 0.0, top3 = 0.0, top4 = 0.0
+        for w in weights where w.isFinite && w > 0 {
+            if w >= top1 {
+                top4 = top3; top3 = top2; top2 = top1; top1 = w
+            } else if w >= top2 {
+                top4 = top3; top3 = top2; top2 = w
+            } else if w >= top3 {
+                top4 = top3; top3 = w
+            } else if w > top4 {
+                top4 = w
+            }
+        }
         let upgrades = Double(DiscRollSteps.maximumLevel(of: .s) / 3)
-        return topFour.reduce(0, +) + upgrades * (topFour.first ?? 0)
+        return (top1 + top2 + top3 + top4) + upgrades * top1
+    }
+
+    static func slotCeiling(excluding mainStat: StatKind, profile: AgentBuildProfile) -> Double {
+        var top1 = 0.0, top2 = 0.0, top3 = 0.0, top4 = 0.0
+        for stat in DiscSlot.substatPool where stat != mainStat {
+            let w = profile.weight(of: stat)
+            guard w.isFinite && w > 0 else { continue }
+            if w >= top1 {
+                top4 = top3; top3 = top2; top2 = top1; top1 = w
+            } else if w >= top2 {
+                top4 = top3; top3 = top2; top2 = w
+            } else if w >= top3 {
+                top4 = top3; top3 = w
+            } else if w > top4 {
+                top4 = w
+            }
+        }
+        let upgrades = Double(DiscRollSteps.maximumLevel(of: .s) / 3)
+        return (top1 + top2 + top3 + top4) + upgrades * top1
     }
 
     static func penalty(_ fit: AgentBuildProfile.MainStatFit) -> Double {
@@ -36,30 +66,36 @@ enum GradingCalibration {
     }
 
     static func idealTwoPieceWeight(for profile: AgentBuildProfile) -> Double {
-        let substatMax = profile.substatWeights.values.filter { $0.isFinite && $0 > 0 }.max() ?? 0
-        let optimalMains = profile.slotFour.optimal.union(profile.slotFive.optimal).union(profile.slotSix.optimal)
-        let valuedMainOnly = optimalMains.contains(where: isMainOnlyTwoPieceStat)
+        var substatMax = 0.0
+        for w in profile.substatWeights.values where w.isFinite && w > substatMax {
+            substatMax = w
+        }
+        let valuedMainOnly = profile.slotFour.optimal.contains(where: isMainOnlyTwoPieceStat)
+            || profile.slotFive.optimal.contains(where: isMainOnlyTwoPieceStat)
+            || profile.slotSix.optimal.contains(where: isMainOnlyTwoPieceStat)
             || profile.coreStats.contains(where: hasMainOnlyTwoPieceStat)
             || profile.kitRequirements.contains { hasMainOnlyTwoPieceStat($0.stat) }
         return valuedMainOnly ? max(substatMax, 1.0) : substatMax
     }
 
-    static func twoPieceStatWeight(setID: Int, profile: AgentBuildProfile) -> Double {
-        let ideal = idealTwoPieceWeight(for: profile)
+    static func twoPieceStatWeight(setID: Int, profile: AgentBuildProfile, ideal: Double? = nil) -> Double {
+        let ideal = ideal ?? idealTwoPieceWeight(for: profile)
         if let bonusStat = EnkaTables.bundled.twoPieceStats[setID] {
             if DiscSlot.substatPool.contains(bonusStat) {
                 return min(ideal, profile.weight(of: bonusStat))
             }
-            let optimalMains = profile.slotFour.optimal.union(profile.slotFive.optimal).union(profile.slotSix.optimal)
-            let allowedMains = profile.slotFour.allowed.union(profile.slotFive.allowed).union(profile.slotSix.allowed)
-            let sheetStat = mainStatSheetEquivalent(bonusStat)
-            let isCoreOrKit = sheetStat.map { stat in
+            let isOptimalMain = profile.slotFour.optimal.contains(bonusStat)
+                || profile.slotFive.optimal.contains(bonusStat)
+                || profile.slotSix.optimal.contains(bonusStat)
+            let isCoreOrKit = mainStatSheetEquivalent(bonusStat).map { stat in
                 profile.coreStats.contains(stat) || profile.kitRequirements.contains { $0.stat == stat }
             } ?? false
-            if optimalMains.contains(bonusStat) || isCoreOrKit {
+            if isOptimalMain || isCoreOrKit {
                 return ideal
             }
-            if allowedMains.contains(bonusStat) {
+            if profile.slotFour.allowed.contains(bonusStat)
+                || profile.slotFive.allowed.contains(bonusStat)
+                || profile.slotSix.allowed.contains(bonusStat) {
                 return 0.75 * ideal
             }
             return 0
@@ -74,11 +110,11 @@ enum GradingCalibration {
 
     /// Real stat diff (in weighted S-rank rolls) between the equipped 2-piece set and the agent's ideal 2-piece.
     /// Zero arbitrary penalty: any ideal 2-piece swap (AP vs AM vs ER vs Crit) scores 0.0 diff.
-    static func twoPieceRollDiff(setID: Int?, profile: AgentBuildProfile) -> Double {
-        let ideal = idealTwoPieceWeight(for: profile)
+    static func twoPieceRollDiff(setID: Int?, profile: AgentBuildProfile, ideal: Double? = nil) -> Double {
+        let ideal = ideal ?? idealTwoPieceWeight(for: profile)
         guard ideal > 0 else { return 0 }
         guard let setID else { return -ideal * twoPieceRollEquivalent }
-        let equipped = twoPieceStatWeight(setID: setID, profile: profile)
+        let equipped = twoPieceStatWeight(setID: setID, profile: profile, ideal: ideal)
         return (equipped - ideal) * twoPieceRollEquivalent
     }
 

@@ -11,11 +11,10 @@ public enum DiscGradingEngine {
         let rawEffective = rolls.sorted { $0.key.rawValue < $1.key.rawValue }.reduce(0.0) { total, entry in
             total + profile.weight(of: entry.key) * entry.value
         }
-        let eligibleWeights = DiscSlot.substatPool.subtracting([disc.main.stat]).map(profile.weight(of:))
         return BuildGrade.Slot(
             slot: disc.slot, main: disc.main, reading: reading,
             effectiveRolls: rawEffective, discEffectiveRolls: rawEffective,
-            theoreticalMaxWeightedRolls: GradingCalibration.slotCeiling(eligibleWeights))
+            theoreticalMaxWeightedRolls: GradingCalibration.slotCeiling(excluding: disc.main.stat, profile: profile))
     }
 
     static func hasCompleteSlots(_ discs: [DriveDisc]) -> Bool {
@@ -65,17 +64,17 @@ public enum DiscGradingEngine {
     private static func slot(_ disc: DriveDisc, reading: DiscRollSteps.Reading, sRankRolls: [StatKind: Double],
                              profile: AgentBuildProfile, credit: GradingCredit) -> BuildGrade.Slot {
         let orderedRolls = sRankRolls.sorted { $0.key.rawValue < $1.key.rawValue }
-        let discEffective = orderedRolls.reduce(0.0) { total, entry in
-            total + profile.weight(of: entry.key) * entry.value
+        var discEffective = 0.0
+        var effective = 0.0
+        for entry in orderedRolls {
+            let weighted = profile.weight(of: entry.key) * entry.value
+            discEffective += weighted
+            effective += weighted * credit.multiplier(for: entry.key)
         }
-        let effective = orderedRolls.reduce(0.0) { total, entry in
-            total + profile.weight(of: entry.key) * credit.multiplier(for: entry.key) * entry.value
-        }
-        let eligibleWeights = DiscSlot.substatPool.subtracting([disc.main.stat]).map(profile.weight(of:))
         return BuildGrade.Slot(
             slot: disc.slot, main: disc.main, reading: reading,
             effectiveRolls: effective, discEffectiveRolls: discEffective,
-            theoreticalMaxWeightedRolls: GradingCalibration.slotCeiling(eligibleWeights))
+            theoreticalMaxWeightedRolls: GradingCalibration.slotCeiling(excluding: disc.main.stat, profile: profile))
     }
 
     private static func mainStatAdjustments(_ discs: [DriveDisc], profile: AgentBuildProfile, ceiling: Double)
@@ -93,7 +92,9 @@ public enum DiscGradingEngine {
 
     private static func setEvaluation(_ discs: [DriveDisc], profile: AgentBuildProfile)
         -> (fourPieceSetID: Int?, fourPieceFit: BuildGrade.SetFit, adjustments: [BuildGrade.Adjustment]) {
-        let counts = Dictionary(grouping: discs, by: \.setID).mapValues(\.count)
+        var counts: [Int: Int] = [:]
+        counts.reserveCapacity(4)
+        for disc in discs { counts[disc.setID, default: 0] += 1 }
         let fourPieceSet = counts.first { $0.value >= 4 }?.key
         let fourPieceFit: BuildGrade.SetFit = switch fourPieceSet {
         case nil: .missing
@@ -102,18 +103,20 @@ public enum DiscGradingEngine {
         case .some: .offProfile
         }
 
-        let twoPieceSets = counts.filter { $0.value >= 2 && $0.key != fourPieceSet }.keys.sorted()
-        let bestTwoPieceID = twoPieceSets.max { lhs, rhs in
-            let leftWeight = GradingCalibration.twoPieceStatWeight(setID: lhs, profile: profile)
-            let rightWeight = GradingCalibration.twoPieceStatWeight(setID: rhs, profile: profile)
-            return leftWeight != rightWeight ? leftWeight < rightWeight : lhs > rhs
-        }
         let idealTwoPiece = GradingCalibration.idealTwoPieceWeight(for: profile)
+        var bestTwoPieceID: Int?
+        var bestTwoPieceWeight = -Double.infinity
+        for (setID, count) in counts where count >= 2 && setID != fourPieceSet {
+            let weight = GradingCalibration.twoPieceStatWeight(setID: setID, profile: profile, ideal: idealTwoPiece)
+            if bestTwoPieceID == nil || weight > bestTwoPieceWeight || (weight == bestTwoPieceWeight && setID < bestTwoPieceID!) {
+                bestTwoPieceID = setID
+                bestTwoPieceWeight = weight
+            }
+        }
         let twoPieceFit: BuildGrade.SetFit = switch bestTwoPieceID {
         case nil: .missing
         case .some(let id):
-            if GradingCalibration.twoPieceStatWeight(setID: id, profile: profile) >= idealTwoPiece - 1e-9
-                || profile.preferredTwoPiece.contains(id) {
+            if bestTwoPieceWeight >= idealTwoPiece - 1e-9 || profile.preferredTwoPiece.contains(id) {
                 .preferred
             } else if profile.preferredTwoPiece.isEmpty {
                 .unguided
@@ -121,7 +124,13 @@ public enum DiscGradingEngine {
                 .offProfile
             }
         }
-        let twoPieceDiff = GradingCalibration.twoPieceRollDiff(setID: bestTwoPieceID, profile: profile)
+        let twoPieceDiff: Double = if idealTwoPiece <= 0 {
+            0
+        } else if bestTwoPieceID == nil {
+            -idealTwoPiece * GradingCalibration.twoPieceRollEquivalent
+        } else {
+            (bestTwoPieceWeight - idealTwoPiece) * GradingCalibration.twoPieceRollEquivalent
+        }
 
         // 4pc docks the agent letter grade directly (no fake roll deduction); 2pc is scored purely by real stat diff.
         return (

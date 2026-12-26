@@ -125,14 +125,15 @@ public struct PullHistory: Hashable, Sendable {
                         engine: GachaProbabilityEngine = GachaProbabilityEngine()) -> ChannelSummary {
         let tracksFeatured = channel == .exclusive || channel == .wEngine
         let hardPity = engine.model(for: channel).hardPity
-        let pulls = records(on: channel)
+        var totalPulls = 0
         var sinceS = 0
         var sinceA = 0
         var sRanks: [SRankPull] = []
         var guaranteed = false
-        for record in pulls {
-            sinceS += 1
-            sinceA += 1
+        for record in storage.records where record.channel == channel {
+            totalPulls &+= 1
+            sinceS &+= 1
+            sinceA &+= 1
             if record.rarity >= .a { sinceA = 0 }
             guard record.rarity == .s else { continue }
             let offBanner = standardPool.contains(record.itemID)
@@ -151,7 +152,7 @@ public struct PullHistory: Hashable, Sendable {
             if tracksFeatured { guaranteed = offBanner }
         }
         let isPityExact = !sRanks.isEmpty && sinceS < hardPity
-        return ChannelSummary(channel: channel, totalPulls: pulls.count, pity: sinceS, aRankPity: sinceA,
+        return ChannelSummary(channel: channel, totalPulls: totalPulls, pity: sinceS, aRankPity: sinceA,
                               isPityExact: isPityExact, isGuaranteed: isPityExact && guaranteed, sRanks: sRanks)
     }
 
@@ -159,21 +160,23 @@ public struct PullHistory: Hashable, Sendable {
     public func log(of channel: SignalChannel, standardPool: Set<Int> = [],
                     engine: GachaProbabilityEngine = GachaProbabilityEngine()) -> [LoggedPull] {
         let summary = summary(of: channel, standardPool: standardPool, engine: engine)
+        var result: [LoggedPull] = []
+        result.reserveCapacity(summary.totalPulls)
         var streak = summary.sRanks.makeIterator()
         var next = streak.next()
         var pity = 0
         let openGap = summary.pity >= engine.model(for: channel).hardPity
-        return records(on: channel).map { record in
-            pity += 1
-            defer {
-                if record.rarity == .s {
-                    pity = 0
-                    next = streak.next()
-                }
+        for record in storage.records where record.channel == channel {
+            pity &+= 1
+            result.append(LoggedPull(record: record, pity: pity,
+                                     isPityExact: next?.isFullStreak ?? summary.isPityExact,
+                                     hasGap: next?.hasGap ?? openGap))
+            if record.rarity == .s {
+                pity = 0
+                next = streak.next()
             }
-            return LoggedPull(record: record, pity: pity, isPityExact: next?.isFullStreak ?? summary.isPityExact,
-                              hasGap: next?.hasGap ?? openGap)
         }
+        return result
     }
 
     public struct LoggedPull: Hashable, Sendable, Identifiable {

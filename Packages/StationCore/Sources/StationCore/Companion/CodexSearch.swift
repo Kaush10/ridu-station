@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public enum CodexSearchCategory: CaseIterable, Hashable, Sendable {
     case bosses, wEngines, driveDiscs, bangboos, agents
@@ -136,8 +137,13 @@ public enum CodexSearchItem: Hashable, Sendable {
 }
 
 public struct CodexSearchEngine: Sendable {
+    private final class DocumentCache: Sendable {
+        let storage = Mutex<[CodexSearchCategory: [Document]]>([:])
+    }
+
     private let catalog: PublicCatalog
     private let bosses: [CodexSearchBoss]
+    private let documentCache = DocumentCache()
 
     public init(catalog: PublicCatalog, bossStages: [DeadlyAssaultStageBrief] = [], bossIntel: [BossIntel] = []) {
         self.catalog = catalog
@@ -146,7 +152,7 @@ public struct CodexSearchEngine: Sendable {
 
     public func search(_ query: CodexSearchQuery) -> SearchResults<CodexSearchItem, CodexSearchToken> {
         let nouns = query.category.nouns
-        return SearchEngine.search(documents(in: query.category), text: query.text, tokens: query.tokens,
+        return SearchEngine.search(cachedDocuments(in: query.category), text: query.text, tokens: query.tokens,
                                    singular: nouns.singular, plural: nouns.plural) { item in
             if case let .boss(boss) = item { return boss.stageLabel != nil }
             return false
@@ -154,6 +160,15 @@ public struct CodexSearchEngine: Sendable {
     }
 
     private typealias Document = SearchDocument<CodexSearchItem, CodexSearchToken>
+
+    private func cachedDocuments(in category: CodexSearchCategory) -> [Document] {
+        if let cached = documentCache.storage.withLock({ $0[category] }) {
+            return cached
+        }
+        let built = documents(in: category)
+        documentCache.storage.withLock { $0[category] = built }
+        return built
+    }
 
     private func documents(in category: CodexSearchCategory) -> [Document] {
         switch category {

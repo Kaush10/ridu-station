@@ -5,10 +5,11 @@ import SwiftUI
 struct PullsHistoryPage: View {
     @Binding var channel: SignalChannel
     let importHistory: () -> Void
+    @State private var memo = PullsHistoryBoard.Memo()
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        let board = PullsHistoryBoard(station.inputs, channel: channel, receipt: station.pullSyncReceipt)
+        let board = memo.value(for: station.inputs, channel: channel, receipt: station.pullSyncReceipt)
         if board.isArchiveEmpty {
             PullsHistoryEmpty(importHistory: importHistory)
         } else {

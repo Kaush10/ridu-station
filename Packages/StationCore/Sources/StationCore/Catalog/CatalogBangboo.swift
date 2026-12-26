@@ -34,9 +34,27 @@ public struct CatalogWEngine: Hashable, Codable, Sendable {
 
     /// Enka labels signature icons with the agent ID, for example `Weapon_S_1161.png`.
     public var signatureAgent: AgentID? {
-        guard let match = icon.lastPathComponent.wholeMatch(of: /Weapon_([AS])_([0-9]{4})\.png/),
-              rarity.rawValue == match.1, let id = Int(match.2)
-        else { return nil }
+        let rankByte: UInt8
+        switch rarity {
+        case .s: rankByte = 0x53 // 'S'
+        case .a: rankByte = 0x41 // 'A'
+        default: return nil
+        }
+        let name = icon.lastPathComponent
+        let utf8 = name.utf8
+        // Exact format: "Weapon_" (7) + rank (1) + "_" (1) + 4 ASCII digits (4) + ".png" (4) = 17 bytes.
+        guard utf8.count == 17, name.hasPrefix("Weapon_"), name.hasSuffix(".png") else { return nil }
+        var idx = utf8.index(utf8.startIndex, offsetBy: 7)
+        guard utf8[idx] == rankByte else { return nil }
+        idx = utf8.index(after: idx)
+        guard utf8[idx] == 0x5F else { return nil } // '_'
+        var id = 0
+        for _ in 0..<4 {
+            idx = utf8.index(after: idx)
+            let b = utf8[idx]
+            guard b >= 0x30 && b <= 0x39 else { return nil }
+            id = id * 10 + Int(b - 0x30)
+        }
         return AgentID(id)
     }
 }
