@@ -17,17 +17,6 @@
   --faint: #62666d;
   --lamp: #12a338;
   --focus: #2a45d6;
-  --chassis: linear-gradient(155deg, #fdfdfe 0%, #d9dce1 24%, #f0f1f3 52%, #c6cad0 82%, #e4e6ea 100%);
-  --chassis-edge: #aeb3bb;
-  --chassis-shadow: 0 1px 2px rgb(16 17 19 / 0.18), 0 28px 50px -30px rgb(16 17 19 / 0.5);
-
-  /* The hardware's glass stays dark in both themes. */
-  --glass: #0a0c0a;
-  --glass-rule: rgb(255 255 255 / 0.12);
-  --glass-text: #f5f5f5;
-  --glass-detail: #a8abb0;
-  --lcd: #8dff9e;
-  --amber: #ffb400;
 
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --display: "Tektur", var(--sans);
@@ -47,9 +36,6 @@
     --faint: #8f9298;
     --lamp: #1fdc4a;
     --focus: #9db8ff;
-    --chassis: linear-gradient(155deg, #5a5e64 0%, #3a3d42 22%, #2c2e32 50%, #3f4248 80%, #26282c 100%);
-    --chassis-edge: #000;
-    --chassis-shadow: 0 28px 50px -30px #000;
   }
 }
 
@@ -248,35 +234,7 @@ code {
   max-width: 78ch;
 }
 
-/* Hero: the app's welcome image behind the station's glass */
-
-.station {
-  padding: clamp(8px, 1.1vw, 14px);
-  border-radius: clamp(26px, 3.4vw, 44px);
-  background: var(--chassis);
-  box-shadow: inset 0 0 0 1px var(--chassis-edge), inset 0 2px 0 rgb(255 255 255 / 0.35), var(--chassis-shadow);
-}
-
-.screen {
-  --cut: clamp(20px, 3.4vw, 44px);
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-  overflow: hidden;
-  border-radius: clamp(18px, 2.6vw, 32px);
-  background: #000;
-  color: var(--glass-text);
-  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
-}
-
-.pitch {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: clamp(2.5rem, 5vw, 4.5rem) 0 clamp(2.5rem, 5vw, 4.5rem) clamp(1.5rem, 4.6vw, 4.25rem);
-}
+/* Shared text */
 
 .eyebrow {
   display: flex;
@@ -284,10 +242,6 @@ code {
   gap: 0.35rem 1.25rem;
   margin-bottom: 1.5rem;
   font: 500 0.8125rem/1.4 var(--mono);
-}
-
-.pitch .eyebrow {
-  color: var(--lcd);
 }
 
 h1 {
@@ -302,240 +256,80 @@ h1 {
   line-height: 1.55;
 }
 
-.pitch .lede {
-  color: var(--glass-detail);
+.nb {
+  white-space: nowrap;
+}
+
+/* Landing page: an intro, then one row of phones per screen */
+
+main > section + section {
+  margin-top: clamp(3.5rem, 7vw, 6rem);
+}
+
+.intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 1.5rem clamp(2rem, 6vw, 5rem);
+  padding-top: clamp(2rem, 5vw, 4rem);
+}
+
+.intro .lede,
+.row .lede {
+  margin-top: 0;
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-top: 2.25rem;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  margin-top: 1.5rem;
 }
 
-.key {
+.actions a {
   display: inline-flex;
   align-items: center;
-  min-height: 3rem;
-  padding: 0.5rem 1.35rem;
-  border-radius: 14px;
-  background: linear-gradient(#3a3d42, #26282c 55%, #1d1f22);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 0 0 1px #000, 0 4px 10px rgb(0 0 0 / 0.55);
-  color: var(--glass-text);
+  min-height: 2.75rem;
+}
+
+.button {
+  padding-inline: 1.25rem;
+  border-radius: 12px;
+  background: var(--text);
+  color: var(--ground);
   font-weight: 600;
-  font-size: 0.9875rem;
   text-decoration: none;
 }
 
-.key.lit {
-  background: linear-gradient(#fff, #eceef0 55%, #d4d7db);
-  box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 rgb(0 0 0 / 0.14), 0 0 0 1px #000, 0 4px 10px rgb(0 0 0 / 0.6);
-  color: #0b0b0b;
+.button:hover {
+  background: var(--detail);
 }
 
-.key:hover {
-  filter: brightness(1.12);
-}
-
-.key.lit:hover {
-  filter: brightness(0.94);
-}
-
-.key:active {
-  transform: translateY(1px);
-}
-
-.screen :focus-visible {
-  outline-color: #9db8ff;
-}
-
-.welcome {
-  align-self: end;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 30%);
-  mask-image: linear-gradient(90deg, transparent, #000 30%);
-}
-
-.readout {
-  grid-column: 1 / -1;
-  position: relative;
+.row {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 0;
-  border-top: 1px solid var(--glass-rule);
-  background: repeating-linear-gradient(rgb(0 0 0 / 0.28) 0 1px, transparent 1px 3px), #0c140d;
-  font-family: var(--mono);
+  grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
+  gap: 2rem clamp(2rem, 5vw, 4rem);
+  padding-top: 2rem;
+  border-top: 1px solid var(--rule);
 }
 
-.readout div {
-  padding: 1.1rem clamp(1rem, 2vw, 1.75rem) 1.2rem;
-}
-
-.readout div:first-child {
-  padding-left: clamp(1.5rem, 4.6vw, 4.25rem);
-}
-
-.readout div + div {
-  border-left: 1px solid var(--glass-rule);
-}
-
-.readout dt {
-  color: #7fb98a;
-  font-size: 0.8125rem;
-  line-height: 1.4;
-}
-
-.readout dd {
-  color: var(--lcd);
-  font-size: 1.0625rem;
-  line-height: 1.4;
-  text-shadow: 0 0 12px rgb(80 255 120 / 0.4);
-}
-
-/* Sections */
-
-main > section + section {
-  margin-top: var(--section);
-}
-
-.section-head {
-  display: grid;
-  gap: 1rem;
-  max-width: 40rem;
-  margin-bottom: clamp(2rem, 4vw, 3.25rem);
-}
-
-.section-head p {
+.row h2 + p:not(.lede) {
+  margin-top: 0.75rem;
   color: var(--detail);
-  font-size: 1.125rem;
 }
 
-/* Features */
-
-.channels {
+.phones {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: clamp(2rem, 3.6vw, 3rem) clamp(1.25rem, 2.4vw, 2rem);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(1rem, 2.6vw, 2rem);
 }
 
-.channel {
-  grid-column: span 2;
-}
-
-.channel.half {
-  grid-column: span 3;
-}
-
-.channel.today {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
-  align-items: center;
-  gap: clamp(1.5rem, 4vw, 3.5rem);
-}
-
-.channel.today h3 {
-  font-size: clamp(1.375rem, 2.2vw, 1.75rem);
-}
-
-/* The drawings carry a 20-unit margin for their shadow. Pull it out so the metal meets the grid. */
-.today img,
-.pair img {
-  width: 103.2%;
-  max-width: none;
-  margin-inline: -1.6%;
-}
-
-.nb {
-  white-space: nowrap;
-}
-
-.tag {
-  display: block;
-  margin-bottom: 0.4rem;
+.phones figcaption {
+  margin-top: 1rem;
   color: var(--faint);
   font: 500 0.8125rem/1.4 var(--mono);
-}
-
-.channel h3 + p {
-  max-width: 34rem;
-  margin-top: 0.4rem;
-  color: var(--detail);
-}
-
-.scope {
-  display: block;
-  width: 100%;
-  height: auto;
-  margin-bottom: 1.25rem;
-  border: 4px solid #26282c;
-  border-radius: 18px;
-  background: repeating-linear-gradient(rgb(0 0 0 / 0.3) 0 1px, transparent 1px 3px), radial-gradient(120% 140% at 50% 0, #122015, var(--glass) 70%) padding-box;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
-}
-
-/* Glance, privacy, source */
-
-.pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  align-items: center;
-  gap: clamp(2rem, 5vw, 4.5rem);
-}
-
-figcaption {
-  margin-top: 0.75rem;
-  color: var(--faint);
-  font-size: 0.875rem;
-}
-
-.facts li + li {
-  margin-top: 1.25rem;
-}
-
-.facts p {
-  margin-top: 0.2rem;
-  color: var(--detail);
-}
-
-.flow {
-  max-width: 62rem;
-  margin-inline: auto;
-}
-
-.columns {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2rem clamp(1.25rem, 2.4vw, 2.25rem);
-  margin-top: clamp(2.5rem, 5vw, 4rem);
-}
-
-.columns h3,
-.packages dt {
-  padding-top: 1rem;
-  border-top: 2px solid var(--text);
-}
-
-.columns p {
-  margin-top: 0.4rem;
-  color: var(--detail);
-  font-size: 1rem;
-}
-
-.packages {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2rem clamp(1.25rem, 2.4vw, 2.25rem);
-}
-
-.packages code {
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
-
-.packages dd {
-  margin-top: 0.4rem;
-  color: var(--detail);
-  font-size: 1rem;
+  text-align: center;
 }
 
 /* Privacy and support */
@@ -667,21 +461,8 @@ figcaption {
 }
 
 @media (max-width: 60rem) {
-  .columns,
-  .packages {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .channel,
-  .channel.half {
-    grid-column: span 3;
-  }
-
-  .channel.last {
-    grid-column: 1 / -1;
-  }
-
-  .pair,
+  .intro,
+  .row,
   .doc {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -700,47 +481,22 @@ figcaption {
 }
 
 @media (max-width: 44rem) {
-  .screen,
-  .channel.today,
-  .columns,
-  .packages,
   .summary {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .channel,
-  .channel.half {
-    grid-column: 1 / -1;
+  .phones {
+    grid-template-columns: repeat(3, 62vw);
+    margin-inline: calc(-1 * var(--gutter));
+    padding-inline: var(--gutter);
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--gutter);
+    scrollbar-width: none;
   }
 
-  .pitch {
-    padding: 3rem 1.5rem 0;
-  }
-
-  .welcome {
-    margin-top: -1.5rem;
-    -webkit-mask-image: linear-gradient(transparent, #000 18%);
-    mask-image: linear-gradient(transparent, #000 18%);
-  }
-
-  .readout {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .readout div:nth-child(odd) {
-    padding-left: 1.5rem;
-  }
-
-  .readout div:nth-child(3) {
-    border-left: 0;
-  }
-
-  .readout div:nth-child(n + 3) {
-    border-top: 1px solid var(--glass-rule);
-  }
-
-  .site-nav a {
-    padding-inline: 0.75rem;
+  .phones figure {
+    scroll-snap-align: start;
   }
 }
 
