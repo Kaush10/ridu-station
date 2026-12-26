@@ -304,6 +304,8 @@ private struct EffectMask: OptionSet {
     static let buildup = of(.anomalyBuildup)
     static let freeze = of(.freeze)
     static let frostbite = of(.frostbite)
+    /// Reaction-enabling effects that still help the primary carry even when the secondary carry's own element is resisted.
+    static let resistedSecondaryEffects = Self([.disorder, .vortex, .refringe, .anomalyBuildup])
     /// A second supplier adds nothing to these: one source of stun windows, Ether Veil, Quick Assist, shields, or healing is enough.
     static let nonStacking = Self([.stunWindow, .etherVeil, .quickAssist, .shield, .healing])
     static let nonStackingStunBurst = nonStacking.subtracting(.stunWindow)
@@ -762,6 +764,21 @@ struct ScoringRoster {
         var secondToThird = effects(bc, joined: secondJoined, stage: stage)
         var thirdToFirst = effects(ca, joined: thirdJoined, stage: stage)
         var thirdToSecond = effects(cb, joined: thirdJoined, stage: stage)
+        let firstResistedSecondary = a != result.primary && first.profile.role.dealsDamage && matchup(for: a).affinity == .resistance
+        let secondResistedSecondary = b != result.primary && second.profile.role.dealsDamage && matchup(for: b).affinity == .resistance
+        let thirdResistedSecondary = c != result.primary && third.profile.role.dealsDamage && matchup(for: c).affinity == .resistance
+        if firstResistedSecondary {
+            secondToFirst.formIntersection(.resistedSecondaryEffects)
+            thirdToFirst.formIntersection(.resistedSecondaryEffects)
+        }
+        if secondResistedSecondary {
+            firstToSecond.formIntersection(.resistedSecondaryEffects)
+            thirdToSecond.formIntersection(.resistedSecondaryEffects)
+        }
+        if thirdResistedSecondary {
+            firstToThird.formIntersection(.resistedSecondaryEffects)
+            secondToThird.formIntersection(.resistedSecondaryEffects)
+        }
         creditOnce(&secondToFirst, from: second, &thirdToFirst, from: third, to: first)
         creditOnce(&firstToSecond, from: first, &thirdToSecond, from: third, to: second)
         creditOnce(&firstToThird, from: first, &secondToThird, from: second, to: third)
@@ -826,7 +843,8 @@ struct ScoringRoster {
         }
         let missing = primary.requires.subtracting(primaryEffects).subtracting(stage.suppressedEffects)
         if !missing.isEmpty {
-            result.add(-10 * missing.effects.count, .missingEnabler,
+            result.ceiling = min(result.ceiling, TeamScoreBreakdown.Grade.excellentMinimum - 1)
+            result.add(-16 * missing.effects.count, .missingEnabler,
                        "No teammate supplies the \(missing.effects.map(\.rawValue).joined(separator: ", ")) \(primary.name)'s kit is built on.",
                        consumer: primary.id, effects: missing)
         }
@@ -870,7 +888,10 @@ struct ScoringRoster {
             }
         }
         if resistedPrimary {
-            let deduction = min(primaryMatchup.points, TeamScoreBreakdown.Grade.excellentMinimum - 1 - result.score)
+            let cap = primaryMatchup.shill.rawValue > 0
+                ? TeamScoreBreakdown.Grade.excellentMinimum - 1
+                : TeamScoreBreakdown.Grade.goodMinimum - 1
+            let deduction = min(primaryMatchup.points, cap - result.score)
             result.add(deduction, .resistedCarry, "The boss resists \(primary.name)'s attribute.", consumer: primary.id)
         }
         guard lead == nil, carries > 1 else { return result }
@@ -1053,6 +1074,18 @@ struct ScoringRoster {
         var secondToThird = (secondJoined ? bc.supplies.union(bc.joinedSupplies) : bc.supplies).subtracting(suppressed)
         var thirdToFirst = (thirdJoined ? ca.supplies.union(ca.joinedSupplies) : ca.supplies).subtracting(suppressed)
         var thirdToSecond = (thirdJoined ? cb.supplies.union(cb.joinedSupplies) : cb.supplies).subtracting(suppressed)
+        if a != primaryIdx && first.dealsDamage && mA.affinity == .resistance {
+            secondToFirst.formIntersection(.resistedSecondaryEffects)
+            thirdToFirst.formIntersection(.resistedSecondaryEffects)
+        }
+        if b != primaryIdx && second.dealsDamage && mB.affinity == .resistance {
+            firstToSecond.formIntersection(.resistedSecondaryEffects)
+            thirdToSecond.formIntersection(.resistedSecondaryEffects)
+        }
+        if c != primaryIdx && third.dealsDamage && mC.affinity == .resistance {
+            firstToThird.formIntersection(.resistedSecondaryEffects)
+            secondToThird.formIntersection(.resistedSecondaryEffects)
+        }
 
         @inline(__always)
         func dedupe(_ left: inout EffectMask, _ leftPartner: Int, _ right: inout EffectMask, _ rightPartner: Int,
@@ -1142,7 +1175,8 @@ struct ScoringRoster {
         }
         let missing = primary.requires.subtracting(primaryEffects).subtracting(suppressed)
         if !missing.isEmpty {
-            score &-= 10 &* missing.rawValue.nonzeroBitCount
+            ceiling = min(ceiling, TeamScoreBreakdown.Grade.excellentMinimum - 1)
+            score &-= 16 &* missing.rawValue.nonzeroBitCount
         }
         if stage.parries && defensive > 0 {
             score &+= defensive &* 2
@@ -1171,7 +1205,10 @@ struct ScoringRoster {
             score &-= 9
         }
         if resistedPrimary {
-            let deduction = min(primaryMatchup.points, TeamScoreBreakdown.Grade.excellentMinimum - 1 - score)
+            let cap = primaryMatchup.shill.rawValue > 0
+                ? TeamScoreBreakdown.Grade.excellentMinimum - 1
+                : TeamScoreBreakdown.Grade.goodMinimum - 1
+            let deduction = min(primaryMatchup.points, cap - score)
             score &+= deduction
         }
 

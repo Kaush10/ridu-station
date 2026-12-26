@@ -96,6 +96,7 @@ public struct RosterPullAdvisor: Sendable {
         } else {
             (1, 1)
         }
+        let fullCarry = AgentCombatProfile.Tier.t0_5.strength.carry
         let ranked = indices.compactMap { index -> RankedPull? in
             let unit = roster.units[index]
             guard let id = unit.id, eligible.contains(id) else { return nil }
@@ -123,18 +124,26 @@ public struct RosterPullAdvisor: Sendable {
                     }
                 }
             }
+            let ceiling = TeamScoreBreakdown.Grade.excellentMinimum
+            let polishCeiling = ceiling + 40
+            let canPolish = unit.profile.role != .carry
             let upgrades = teams.compactMap { carry, score -> Int? in
                 guard carry != index else { return nil }
                 let before = max(TeamScoreBreakdown.Grade.okMinimum, ownedTeams[carry] ?? 0)
-                return max(0, min(score, TeamScoreBreakdown.Grade.excellentMinimum) - before)
+                let baseLift = max(0, min(score, ceiling) - before)
+                let polishLift = canPolish ? max(0, min(score, polishCeiling) - max(before, ceiling)) / 2 : 0
+                return baseLift + polishLift
             }
             let rawBreadth: Int
             if let score = teams[index], let family = unit.archetype?.family, let element = unit.agent?.attribute {
-                let ceiling = min(score, TeamScoreBreakdown.Grade.excellentMinimum)
+                let capped = min(score, ceiling)
                 let floor = TeamScoreBreakdown.Grade.okMinimum
-                let familyGain = max(0, ceiling - max(floor, bestByFamily[family] ?? floor))
-                let elementGain = max(0, ceiling - max(floor, bestByElement[element] ?? floor))
-                rawBreadth = familyGain + elementGain / 2
+                let familyGain = max(0, capped - max(floor, bestByFamily[family] ?? floor))
+                let elementGain = max(0, capped - max(floor, bestByElement[element] ?? floor))
+                let potency = min(unit.strength.carry, fullCarry)
+                let scaled = ((familyGain + elementGain / 2) * potency * potency) / (fullCarry * fullCarry)
+                let titledBonus = unit.profile.titledCarry == true && scaled > 0 ? 8 : 0
+                rawBreadth = scaled + titledBonus
             } else {
                 rawBreadth = 0
             }
@@ -146,6 +155,8 @@ public struct RosterPullAdvisor: Sendable {
                 0
             } else if unmetSelfRequires {
                 rawBreadth / 4
+            } else if ownedSCarries >= 3 && gain == 0 && unit.strength.rank < AgentCombatProfile.Tier.t0_5.strength.rank {
+                rawBreadth / 2
             } else {
                 rawBreadth
             }
@@ -160,13 +171,15 @@ public struct RosterPullAdvisor: Sendable {
                 if isSupport && ownedLimitedSupports < 2 {
                     scarcity += (2 - ownedLimitedSupports) * 14
                 } else if unit.profile.role == .stunner && ownedLimitedStunners < 2 {
-                    scarcity += (2 - ownedLimitedStunners) * 4
+                    scarcity += (2 - ownedLimitedStunners) * 6
                 }
             }
             let candidateSupplies = unit.profile.supplies.union(unit.profile.joinedSupplies)
             let enablerBonus = hasTeamLift && !unmetRequires.isDisjoint(with: candidateSupplies) ? 45 : 0
-            let impact = partnerGain * bosses.count
-                + (breadth * breadthNum * bosses.count) / breadthDen
+            let partnerTerm = partnerGain * bosses.count
+            let breadthTerm = (breadth * breadthNum * bosses.count) / breadthDen
+            let coreImpact = unit.profile.role == .carry ? max(partnerTerm, breadthTerm) : partnerTerm + breadthTerm
+            let impact = coreImpact
                 + (scarcity + enablerBonus) * bosses.count
                 + gain
             return RankedPull(pick: pick, impact: impact, tier: unit.hasProfile ? unit.strength.rank : 0)
