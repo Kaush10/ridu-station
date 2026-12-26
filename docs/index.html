@@ -21,6 +21,15 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0c0e'/%3E%3Cg fill='none' stroke='%238dff9e' stroke-width='2.6'%3E%3Cellipse cx='10.5' cy='16' rx='3.4' ry='5'/%3E%3Cellipse cx='21.5' cy='16' rx='3.4' ry='5'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="preload" href="assets/tektur.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <style>
+    @media (max-width: 44rem) {
+      .phones {
+        grid-template-columns: none;
+        grid-auto-flow: column;
+        grid-auto-columns: 62vw;
+      }
+    }
+  </style>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -32,7 +41,6 @@
         <ul>
           <li><a href="#features">Features</a></li>
           <li><a href="privacy.html">Privacy</a></li>
-          <li><a href="support.html">Support</a></li>
           <li><a href="https://github.com/Kaush10/ridu-station">Source</a></li>
         </ul>
       </nav>
@@ -60,9 +68,7 @@
           <p>Battery Charge, daily rituals, and deadlines. Tap once to claim the HoYoLAB daily check-in.</p>
         </div>
         <div class="phones">
-          <figure><img src="assets/screen-today.webp" width="786" height="1632" alt="Today on iPhone. The 04 April Inter-Knot ticket above its pass chart, and Battery Charge at 182 of 240."><figcaption>Daily Pass</figcaption></figure>
           <figure><img src="assets/screen-top-drawer.webp" width="786" height="1632" alt="The Top Drawer open over Today. Battery Charge at 182 of 240, Engagement at 400 of 400, and an activity grid from December to March."><figcaption>Top Drawer</figcaption></figure>
-          <figure><img src="assets/screen-activity.webp" width="786" height="1632" alt="The Top Drawer pulled all the way down. A 6 day streak, 156 of 187 active days, and an activity grid from September to April."><figcaption>Activity</figcaption></figure>
         </div>
       </div>
     </section>
@@ -71,12 +77,11 @@
       <div class="row">
         <div>
           <h2 id="agents-title">Agents</h2>
-          <p>Drive Disc grades and full stat breakdowns. Look up any public profile by UID through Enka.Network.</p>
+          <p>Select a Drive Disc to see its grade and useful rolls.</p>
         </div>
         <div class="phones">
           <figure><img src="assets/screen-yixuan-discs.webp" width="786" height="1632" loading="lazy" alt="Yixuan's six Drive Discs around the W-Engine. Slot 4, Yunkui Tales, is graded SSS with 48% CRIT DMG."><figcaption>Yixuan</figcaption></figure>
           <figure><img src="assets/screen-remielle-discs.webp" width="786" height="1632" loading="lazy" alt="Remielle's six Drive Discs around the W-Engine. Slot 2, Freedom Blues, is graded GOD with 316 ATK."><figcaption>Remielle</figcaption></figure>
-          <figure><img src="assets/screen-agents.webp" width="786" height="1632" loading="lazy" alt="The Agents page. Yixuan leads the roster with an SSS build, above the starred agents."><figcaption>Roster</figcaption></figure>
         </div>
       </div>
     </section>
@@ -89,8 +94,6 @@
         </div>
         <div class="phones">
           <figure><img src="assets/screen-w-engines.webp" width="786" height="1632" loading="lazy" alt="The W-Engine shelf in the Codex. 106 W-Engines, 25 of them on agents."><figcaption>W-Engines</figcaption></figure>
-          <figure><img src="assets/screen-bangboos.webp" width="786" height="1632" loading="lazy" alt="The Bangboo shelf in the Codex. 43 Bangboos, 14 of them owned."><figcaption>Bangboos</figcaption></figure>
-          <figure><img src="assets/screen-drive-discs.webp" width="786" height="1632" loading="lazy" alt="The Drive Disc shelf in the Codex, sorted by domain. 32 sets, 15 of them in use."><figcaption>Drive Discs</figcaption></figure>
         </div>
       </div>
     </section>
@@ -107,7 +110,6 @@
     <div class="wrap">
       <ul>
         <li><a href="privacy.html">Privacy</a></li>
-        <li><a href="support.html">Support</a></li>
         <li><a href="https://github.com/Kaush10/ridu-station">Source on GitHub</a></li>
         <li><a href="https://github.com/Kaush10/ridu-station/blob/main/THIRD_PARTY_NOTICES.md">Third-party notices</a></li>
         <li><a href="https://kaushrajesh.com/">kaushrajesh.com</a></li>

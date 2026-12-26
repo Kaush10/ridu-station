@@ -9,7 +9,7 @@ One person maintains Ridu Station. A clear report helps more than anything else.
 - **Code audits.** Findings about correctness, privacy or network behavior are welcome as issues.
 - **Security problems.** Report them privately, as [SECURITY.md](SECURITY.md) explains.
 
-Issues are public. Leave UIDs, account details, cookies, backups and Signal Search links out of text and screenshots.
+Issues are public. Leave user IDs, account details, cookies, backups and Signal Search links out of text and screenshots.
 
 ## Pull requests
 
@@ -19,4 +19,4 @@ Before you open the pull request:
 
 - Run the checks in the [README](README.md#build-and-test). `scripts/check-style.py` enforces the design tokens and rendering rules, and each failure message explains its fix.
 - Change `scripts/generate-project.py` and rerun it instead of editing the Xcode project.
-- Don't add game artwork, or screenshots that show it. Graphics in `docs/assets` are original drawings.
+- Use only the four reviewed demo captures in the public gallery.
