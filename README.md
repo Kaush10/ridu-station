@@ -1,68 +1,24 @@
-<div align="center">
+# Ridu Station
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-  <img src="docs/assets/hero-light.svg" width="860" alt="Ridu Station drawn as a metal desk instrument with two green ring eyes on its screen. Battery Charge reads 214 of 240 and fills at 12:17 PM.">
-</picture>
+[Privacy](PRIVACY.md) · [Issues](https://github.com/Kaush10/ridu-station/issues)
 
-**A local-first companion for Zenless Zone Zero on iPhone and Apple Watch.**
-
-[Website](https://kaushrajesh.com/ridu-station/) &nbsp;·&nbsp; [Case study](https://kaushrajesh.com/projects/ridu-station/) &nbsp;·&nbsp; [Privacy](PRIVACY.md) &nbsp;·&nbsp; [Support](https://kaushrajesh.com/ridu-station/support.html) &nbsp;·&nbsp; [Report a bug](https://github.com/Kaush10/ridu-station/issues/new/choose)
-
-</div>
-
-Browse events, copy redemption codes, and search the Codex without signing in. Link HoYoLAB to check when your Battery Charge fills, claim the daily check-in, and review your Drive Disc builds. Ridu Station is free and open source under GPL-3.0-only, with no in-app purchases in v1.0.
-
-## What it does
+Ridu Station is an unofficial Zenless Zone Zero companion for iPhone and Apple Watch. Search the Codex without signing in, or link HoYoLAB to check your Battery Charge and inspect your Drive Discs.
 
 <p align="center">
-  <img src="docs/assets/screen-top-drawer.webp" width="155" alt="The Top Drawer open over Today. Battery Charge at 182 of 240, Engagement at 400 of 400, and an activity grid from December to March.">
-  <img src="docs/assets/screen-yixuan-discs.webp" width="155" alt="Yixuan's six Drive Discs around the W-Engine. Slot 4, Yunkui Tales, is graded SSS with 48% CRIT DMG.">
-  <img src="docs/assets/screen-remielle-discs.webp" width="155" alt="Remielle's six Drive Discs around the W-Engine. Slot 2, Freedom Blues, is graded GOD with 316 ATK.">
-  <img src="docs/assets/screen-w-engines.webp" width="155" alt="The W-Engine shelf in the Codex. 106 W-Engines, 25 of them on agents.">
+  <img src="docs/assets/screen-yixuan-discs.webp" width="270" alt="Yixuan's slot 4 Yunkui Tales disc has an SSS grade and 48% CRIT DMG.">
+  <img src="docs/assets/screen-remielle-discs.webp" width="270" alt="Remielle's slot 2 Freedom Blues disc has a GOD grade and 316 ATK.">
 </p>
 
-| Screen | What you can do |
-| --- | --- |
-| **Today** | Track Battery Charge, daily rituals, and deadlines. Claim the HoYoLAB daily check-in with one tap. |
-| **Events** | See which events close next and copy or redeem active codes. |
-| **Agents** | Review Drive Disc grades and build breakdowns, or look up any public profile by UID through Enka.Network. |
-| **Codex** | Look up agents, W-Engines, Drive Discs, and Bangboo. |
+Tap a disc to see which rolls helped its grade. A small dot marks the weakest slot on the build. These screens use demo data.
 
-## Widgets, Live Activities, and Apple Watch
-
-| Where | What it shows |
-| --- | --- |
-| **Station widget** | Shows Battery Charge and four daily rituals on the Home Screen and Lock Screen. A `2x` row appears while a double drop event is active. |
-| **Widget Studio** | Crop agent art or your own photo, or keep the plain hardware face. Your photos stay on your iPhone. |
-| **Live Activities** | Battery Charge appears within four hours of full. |
-| **Apple Watch** | Includes Today and Weeklies pages, watch face complications, Smart Stack widgets, and wrist check-in. |
+<p align="center">
+  <img src="docs/assets/screen-top-drawer.webp" width="270" alt="Today shows 182 of 240 Battery Charge, 400 of 400 engagement and the activity grid.">
+  <img src="docs/assets/screen-w-engines.webp" width="270" alt="The Codex lists 106 W-Engines, with 25 on agents.">
+</p>
 
 ## Privacy
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/flow-dark.svg">
-  <img src="docs/assets/flow-light.svg" width="860" alt="HoYoLAB, Enka.Network and public feeds connect straight to the iPhone. The HoYoLAB session stops at the iPhone Keychain. Widgets, Live Activities and Apple Watch receive game records only.">
-</picture>
-
-- **No Ridu Station server.** Your iPhone connects directly to HoYoLAB, Enka.Network, and the public sources listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- **No ads, analytics, or tracking.** The app privacy manifest declares no collected data and no tracking domains.
-- **Device-only session storage.** You sign in on HoYoLAB's own page in a temporary browser window. Ridu Station stores session cookies in the iPhone Keychain for this device only and never sends them to widgets, Apple Watch, or exported backups.
-
-See the [privacy policy](PRIVACY.md) for details on data storage and network requests. To report a vulnerability, follow the [security policy](SECURITY.md).
-
-## Architecture
-
-The iPhone and Apple Watch apps use SwiftUI and four local Swift packages.
-
-| Part | Role |
-| --- | --- |
-| [`StationCore`](Packages/StationCore) | Game models, HoYoLAB and Enka.Network clients, build grading, and local storage. No external package dependencies. |
-| [`StationDesignKit`](Packages/StationDesignKit) | Color, type, radius, and motion tokens plus shared UI components. |
-| [`StationPublicUI`](Packages/StationPublicUI) | Screens, sheets, account flows, and Widget Studio. |
-| [`StationPublicWidgets`](Packages/StationPublicWidgets) | Widget timelines and Live Activities. |
-| [`Apps`](Apps) | iPhone and Apple Watch app targets. |
-| [`Extensions`](Extensions) | Widget extensions for iPhone and Apple Watch. |
+There's no Ridu Station server. Your iPhone stores session cookies in its Keychain and sends them directly to HoYoLAB and HoYoverse for linked requests. See [PRIVACY.md](PRIVACY.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [SECURITY.md](SECURITY.md).
 
 ## Build and test
 
@@ -70,8 +26,6 @@ Requires Xcode 27.2 or later. Targets iOS 27 and watchOS 26. Open `RiduStation.x
 
 <details>
 <summary>Build and test steps</summary>
-
-<br>
 
 ```sh
 swift test --package-path Packages/StationCore -Xswiftc -warnings-as-errors
@@ -82,7 +36,7 @@ python3 scripts/check-release-hygiene.py
 python3 scripts/generate-project.py --check
 ```
 
-[`scripts/generate-project.py`](scripts/generate-project.py) generates the Xcode project. Edit the generator script instead of the project file.
+`scripts/generate-project.py` generates the Xcode project. Edit the generator script instead of the project file.
 
 </details>
 
