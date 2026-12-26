@@ -7,6 +7,7 @@ public struct TeamScoreBreakdown: Hashable, Sendable {
         case excellent, great, good, ok, weak
 
         static let excellentMinimum = 116
+        static let goodMinimum = 73
         static let okMinimum = 53
 
         /// Zero for the lowest grade.
@@ -24,7 +25,7 @@ public struct TeamScoreBreakdown: Hashable, Sendable {
             switch score {
             case Self.excellentMinimum...: self = .excellent
             case 106...: self = .great
-            case 73...: self = .good
+            case Self.goodMinimum...: self = .good
             case Self.okMinimum...: self = .ok
             default: self = .weak
             }

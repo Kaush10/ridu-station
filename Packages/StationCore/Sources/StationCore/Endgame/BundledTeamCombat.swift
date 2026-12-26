@@ -176,7 +176,7 @@ extension TeamCombatCatalog {
         let scaling: Set<CombatEffect> = switch archetype.family {
         case .anomaly: [.attack, .catsGaze, .anomalyCrit, .anomalyDamage, .anomalyProficiency, .anomalyBuildup,
                         .defenseReduction, .penetration, .disorder, .refringe]
-        case .armorer: [.defense, .laceration, .stunWindow, .daze]
+        case .armorer: [.defense, .crit, .laceration, .stunWindow, .daze]
         case .rupture: [.health, .sheerForce, .crit, .stunWindow, .daze]
         default: [.attack, .crit, .catsGaze, .defenseReduction, .penetration, .stunWindow, .daze]
         }
