@@ -8,8 +8,9 @@ public struct RosterPullAdvisor: Sendable {
         self.scorer = scorer
         var pool = scorer.bosses
         for stage in currentAssault?.stages ?? [] where stage.mode == .trial {
-            let name = scorer.namedBoss(stage.bossName)?.name ?? stage.bossName
-            let key = TeamCombatCatalog.bossKey(name)
+            let canonical = scorer.namedBoss(stage.bossName)?.name ?? stage.bossName
+            let key = TeamCombatCatalog.bossKey(canonical)
+            let name = stage.bossName.contains("???") ? stage.bossName : canonical
             if !key.isEmpty { pool[key] = (name, scorer.boss(for: stage)) }
         }
         for cycle in shiyuHistory.sorted(by: { ($0.opens, $0.id) > ($1.opens, $1.id) }) {

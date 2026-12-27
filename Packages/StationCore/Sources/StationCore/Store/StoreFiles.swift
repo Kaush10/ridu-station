@@ -344,10 +344,10 @@ enum StoreFiles {
     private static func patchHistoriesPlaceholder(in data: Data, range: Range<Int>) -> Data {
         var patched = Data()
         patched.reserveCapacity(data.count - (range.upperBound - range.lowerBound) + 2)
-        patched.append(data[..<range.lowerBound])
+        patched.append(data.prefix(range.lowerBound))
         patched.append(0x7B) // '{'
         patched.append(0x7D) // '}'
-        patched.append(data[range.upperBound...])
+        patched.append(data.dropFirst(range.upperBound))
         return patched
     }
 }
@@ -512,9 +512,6 @@ private enum FastPullHistoriesParser {
         }
         var records: [PullRecord] = []
         records.reserveCapacity(min(16_384, max(64, (count &- i) / 200)))
-        var strictlyAscending = true
-        var lastID: UInt64 = 0
-        var hasLastID = false
         var cachedNameStart = 0
         var cachedNameLen = 0
         var cachedName = ""
@@ -525,16 +522,15 @@ private enum FastPullHistoriesParser {
                                                cachedNameStart: &cachedNameStart,
                                                cachedNameLen: &cachedNameLen,
                                                cachedName: &cachedName) else { return nil }
-            if hasLastID && record.id.rawValue <= lastID { strictlyAscending = false }
-            lastID = record.id.rawValue
-            hasLastID = true
+            // Leave duplicate checks and out-of-order histories to PullHistory's decoder.
+            if let last = records.last, record.id <= last.id { return nil }
             records.append(record)
             skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] == 0x2C { i &+= 1; continue }
             if ptr[i] == 0x5D {
                 i &+= 1
-                return strictlyAscending ? PullHistory(validatedSortedUnique: records) : PullHistory(records: records)
+                return PullHistory(validatedSortedUnique: records)
             }
             return nil
         }
@@ -570,6 +566,7 @@ private enum FastPullHistoriesParser {
             i &+= 1
             skipWS(ptr, count, &i)
 
+            let previous = seen
             switch keyLen {
             case 2: // "id"
                 guard ptr[keyStart] == 0x69, ptr[keyStart &+ 1] == 0x64 else { return nil }
@@ -626,6 +623,7 @@ private enum FastPullHistoriesParser {
             default:
                 return nil
             }
+            guard seen != previous else { return nil } // Repeated field: defer to JSONDecoder.
 
             skipWS(ptr, count, &i)
             guard i < count else { return nil }

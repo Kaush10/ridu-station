@@ -5,6 +5,55 @@ import Testing
 struct PublicBackupCodecTests {
     let now = StoreFixtures.now
 
+    @Test(arguments: [2, 30])
+    func conflictingPullIDsCannotSilentlyDropHistory(count: Int) throws {
+        var archive = PublicArchive()
+        archive.pulls.merge(PullHistoryTests.pulls(.exclusive, from: 1, PullHistoryTests.filler(count)), for: StoreFixtures.uid)
+        let file = try PublicBackupCodec.export(archive, exportedAt: now, timeZone: .gmt)
+        let text = String(decoding: file.data, as: UTF8.self)
+        let conflict = text.replacingOccurrences(of: #""id" : "2""#, with: #""id" : "1""#)
+        #expect(throws: PublicBackupError.unreadable) { try PublicBackupCodec.decode(Data(conflict.utf8)) }
+    }
+
+    @Test func largeBackupsDecodeFromSlicesAndRespectTheStandardDecoderForRepeatedFields() throws {
+        var archive = PublicArchive()
+        archive.pulls.merge(PullHistoryTests.pulls(.exclusive, from: 1, PullHistoryTests.filler(30)), for: StoreFixtures.uid)
+        let file = try PublicBackupCodec.export(archive, exportedAt: now, timeZone: .gmt)
+        let prefix = Data(repeating: 0, count: file.data.count)
+        let slice = (prefix + file.data).dropFirst(prefix.count)
+        #expect(try PublicBackupCodec.decode(slice).archive == archive)
+
+        let text = String(decoding: file.data, as: UTF8.self)
+        let repeated = text.replacingOccurrences(of: #""itemID" : 12001"#, with: #""itemID" : 12001, "itemID" : 12002"#)
+        try #require(repeated != text)
+        struct Envelope: Decodable { let archive: PublicArchive }
+        let data = Data(repeated.utf8)
+        let expected = try StoreFiles.decoder().decode(Envelope.self, from: data)
+        #expect(try PublicBackupCodec.decode(data).archive == expected.archive)
+    }
+
+    @Test func repeatedImportsRepairPlanAndGoalIDsWithoutDuplicatingPlans() throws {
+        let uid = StoreFixtures.uid
+        let goals = [PullGoal.generic(channel: .exclusive), .generic(channel: .wEngine)]
+        let firstPlan = SavedPullPlan(name: "First", goals: goals, updatedAt: now)
+        let secondPlan = SavedPullPlan(name: "Second", updatedAt: now)
+        var archive = PublicArchive()
+        archive.plans.update(for: uid) { $0 = PullPlanner(plans: [firstPlan, secondPlan]) }
+        let file = try PublicBackupCodec.export(archive, exportedAt: now, timeZone: .gmt)
+        let text = String(decoding: file.data, as: UTF8.self)
+        let corrupted = text.replacingOccurrences(of: goals[1].id.uuidString, with: goals[0].id.uuidString)
+            .replacingOccurrences(of: secondPlan.id.uuidString, with: firstPlan.id.uuidString)
+        let data = Data(corrupted.utf8)
+        let first = try PublicBackupCodec.decode(data)
+        let plans = first.archive.plans.planner(of: uid).plans
+        #expect(plans.map(\.name) == ["First", "Second"])
+        #expect(Set(plans.map(\.id)).count == 2)
+        #expect(plans.first?.goals.map(\.channel) == [.exclusive, .wEngine])
+        #expect(Set(plans.first?.goals.map(\.id) ?? []).count == 2)
+        let again = try PublicBackupCodec.decode(data)
+        #expect(PublicBackupCodec.applying(again, to: first.archive, mode: .merge) == first.archive)
+    }
+
     @Test func anExportNamesItselfAndRoundTrips() throws {
         let archive = try StoreFixtures.fullArchive()
         let file = try PublicBackupCodec.export(archive, exportedAt: now, timeZone: StoreFixtures.eastern)

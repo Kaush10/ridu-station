@@ -59,6 +59,27 @@ private final class EnkaAsyncSignal: Sendable {
 }
 
 struct EnkaZZZClientTests {
+    @Test func aResolvedAvatarSupersedesStubsAndIgnoresUnusableGear() throws {
+        let data = Data("""
+        {"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Nickname":"Proxy","Level":60}},
+         "ShowcaseDetail":{"AvatarList":[{"Id":1121},{"Id":9999},
+          {"Id":1121,"Level":60,"PromotionLevel":6,
+           "Weapon":{"Id":13112,"Level":60,"BreakLevel":5,"UpgradeLevel":8},
+           "EquippedList":[{"Slot":3,"Equipment":{"Id":31543,"Level":15,
+            "MainPropertyList":[{"PropertyId":99999,"PropertyValue":1},{"PropertyId":13103,"PropertyValue":46}],
+            "RandomPropertyList":[{"PropertyId":99999,"PropertyValue":1,"PropertyLevel":0},
+                                  {"PropertyId":20103,"PropertyValue":240,"PropertyLevel":1}]}}]},
+          {"Id":1121,"Level":1},{"Id":9999}]}}}
+        """.utf8)
+        let showcase = try EnkaShowcase(response: data, uid: EnkaFixtures.uid, calculator: .init(tables: .bundled),
+                                        fetchedAt: EnkaTestClock.start)
+        #expect(showcase.unresolvedAgents == [AgentID(9999)])
+        #expect(showcase.builds.map(\.level) == [60])
+        let build = try #require(showcase.builds.first)
+        #expect(build.engine == nil)
+        #expect(build.disc(in: .three)?.subs.map(\.amount) == [StatAmount(.critRate, 2.4)])
+    }
+
     @Test func requestsTheShowcaseWithAGenericUserAgentAndNoCredentials() async throws {
         let server = try EnkaFixtures.server(serving: "showcase-oracle.json")
         let client = EnkaZZZClient(session: server.session, tables: .bundled, now: { EnkaTestClock.start })

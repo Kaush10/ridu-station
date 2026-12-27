@@ -60,10 +60,21 @@ public struct SavedPullPlan: Hashable, Codable, Sendable, Identifiable {
     fileprivate static func uniqueGoals(_ goals: [PullGoal]) -> [PullGoal] {
         var seenIDs = Set<UUID>()
         var seenTargets = Set<PullTarget>()
-        return goals.compactMap { goal in
+        return goals.enumerated().compactMap { index, goal in
             if let target = goal.namedTarget, !seenTargets.insert(target).inserted { return nil }
-            return seenIDs.insert(goal.id).inserted ? goal : goal.withFreshID()
+            return goal.withID(uniqueID(goal.id, at: index, seen: &seenIDs))
         }
+    }
+
+    // Reimporting the same damaged plan must produce the same identities.
+    fileprivate static func uniqueID(_ id: UUID, at index: Int, seen: inout Set<UUID>) -> UUID {
+        var candidate = id
+        var attempt = 0
+        while !seen.insert(candidate).inserted {
+            candidate = stableID("Duplicate:\(id.uuidString):\(index):\(attempt)")
+            attempt += 1
+        }
+        return candidate
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -564,7 +575,7 @@ extension PullPlanner {
         guard let plan = plans.first(where: { $0.id == id }) else { return nil }
         let goals = plan.isCompleted ? plan.completedGoals : plan.goals
         guard !plan.isCompleted || !goals.isEmpty else { return nil }
-        return createPlan(name: "\(plan.name) Copy", goals: goals.map { $0.withFreshID() },
+        return createPlan(name: "\(plan.name) Copy", goals: goals.map { $0.withID(UUID()) },
                           avatar: plan.isCompleted ? plan.avatar : .none, at: now)
     }
 }
@@ -584,7 +595,12 @@ extension PullPlanner: Codable {
             let legacy = try c.decodeIfPresent([SignalChannel: GachaPity].self, forKey: .pity) ?? [:]
             pity = legacy.mapValues { ChannelPity(pity: $0, source: .manual, setAt: nil) }
         }
-        let decodedPlans = try c.decodeIfPresent([SavedPullPlan].self, forKey: .plans)
+        var seenIDs = Set<UUID>()
+        let decodedPlans = try c.decodeIfPresent([SavedPullPlan].self, forKey: .plans)?.enumerated().map { index, plan in
+            var plan = plan
+            plan.id = SavedPullPlan.uniqueID(plan.id, at: index, seen: &seenIDs)
+            return plan
+        }
         let decodedQueue = decodedPlans == nil ? try c.decodeIfPresent([PullTarget].self, forKey: .queue) ?? [] : []
         let decodedActiveID = try c.decodeIfPresent(UUID.self, forKey: .activePlanID)
         self.init(wallet: try c.decodeIfPresent(PullWallet.self, forKey: .wallet),

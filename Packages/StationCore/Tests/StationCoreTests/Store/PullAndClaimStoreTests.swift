@@ -5,6 +5,35 @@ import Testing
 struct PullStoreTests {
     let uid = StoreFixtures.uid
 
+    @Test func simultaneousSyncsKeepVerifiedGuaranteesOnSeparateChannels() {
+        func sync(_ record: PullRecord) -> PullHistoryStore {
+            var store = PullHistoryStore()
+            store.merge([record], for: uid)
+            store.recordImport(for: uid, at: StoreFixtures.now, pityEvidence: [
+                record.channel: .init(newest: record.id, sRank: record.id, sRankItemID: record.itemID, pullsSinceS: 0),
+            ])
+            return store
+        }
+        let exclusive = sync(StoreFixtures.pull(1, 1021, .s))
+        let engine = sync(StoreFixtures.pull(2, 14102, .s, on: .wEngine))
+        let merged = exclusive.merging(engine)
+        let pool = StandardPool(agents: [AgentID(1021)], wEngines: [14102])
+        #expect(merged == engine.merging(exclusive))
+        #expect(merged.verifiedPity(on: .wEngine, for: uid, standardPool: pool) == GachaPity(pulls: 0, guaranteed: true))
+    }
+
+    @Test func aBackupCannotVerifyAnImpossibleOpenStreak() throws {
+        var archive = PublicArchive()
+        let pulls = PullHistoryTests.pulls(.wEngine, from: 1, [(14102, .s)] + PullHistoryTests.filler(80))
+        archive.pulls.merge(pulls, for: uid)
+        archive.pulls.recordImport(for: uid, at: StoreFixtures.now, pityEvidence: [
+            .wEngine: .init(newest: pulls[80].id, sRank: pulls[0].id, sRankItemID: 14102, pullsSinceS: 80),
+        ])
+        let file = try PublicBackupCodec.export(archive, exportedAt: StoreFixtures.now, timeZone: .gmt)
+        let restored = try PublicBackupCodec.decode(file.data).archive.pulls
+        #expect(restored.verifiedPity(on: .wEngine, for: uid, standardPool: .init(agents: [], wEngines: [14102])) == nil)
+    }
+
     @Test func importsMergeByPullIDAndRepeatingAnImportAddsNothing() {
         var store = PullHistoryStore()
         let first = [StoreFixtures.pull(1_700_000_001), StoreFixtures.pull(1_700_000_002)]

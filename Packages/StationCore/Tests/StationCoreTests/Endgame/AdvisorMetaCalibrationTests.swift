@@ -194,6 +194,11 @@ struct AdvisorMetaCalibrationTests {
         #expect(matched.first??.bossName == "Newborn Chain - ???")
         #expect(matched.first??.bossName.contains("???") == true)
 
+        let advisor = RosterPullAdvisor(scorer: scorer, currentAssault: cycle)
+        let picks = try advisor.recommendations(for: owned(["Astra Yao", "Lighter"]), candidates: [id("Evelyn")])
+        let openings = try #require(picks.first).openedMatchups
+        #expect(openings.filter { $0.hasPrefix("Newborn Chain") } == ["Newborn Chain - ???"])
+
         let rooms = try matched.map { stage in
             let resolved = try #require(stage)
             return EndgameTeamAllocator.Encounter(id: resolved.bossName, profile: scorer.boss(for: resolved))

@@ -3,6 +3,34 @@ import Testing
 @testable import StationCore
 
 struct AgentBuildTests {
+    @Test func anInvalidDuplicateCannotHideTheRequestedBuild() async throws {
+        let server = StubServer { _ in .json("""
+        {"retcode":0,"message":"OK","data":{"avatar_list":[{"id":1261,"level":0},{"id":1261,"level":60}]}}
+        """) }
+        let build = try await HoYoLABFixtures.client(server).agentBuild(AgentID(1261), for: HoYoLABFixtures.america)
+        #expect(build.level == 60)
+    }
+
+    @Test func localizedStatsAndPartialEquipmentKeepOnlyUsableValues() async throws {
+        let server = StubServer { _ in .json("""
+        {"retcode":0,"message":"OK","data":{"avatar_list":[{"id":1261,"level":60,
+         "properties":[{"property_id":1,"final":"10,324"},{"property_id":5,"final":"17,5 %"},
+                       {"property_id":11,"final":"1,20"},{"property_id":6,"final":"7%4"},
+                       {"property_id":2,"final":"2.616,00"}],
+         "weapon":{"id":14126,"level":60,"star":8},
+         "equip":[{"equipment_type":1,"level":15,"equip_suit":{"suit_id":32600},
+                   "main_properties":[{"property_id":99999,"base":"1"},{"property_id":11103,"base":"2,200"}],
+                   "properties":[{"property_id":21103,"base":"9,6%","level":9}]}]
+        }]}}
+        """) }
+        let build = try await HoYoLABFixtures.client(server).agentBuild(AgentID(1261), for: HoYoLABFixtures.america)
+        #expect(build.stats == [.hp: 10_324, .atk: 2616, .critRate: 17.5, .energyRegen: 1.2])
+        #expect(build.engine == nil)
+        let disc = try #require(build.disc(in: .one))
+        #expect(disc.main == StatAmount(.flatHP, 2200))
+        #expect(disc.subs == [DiscSubstat(StatAmount(.critDMG, 9.6), rolls: .unknown)])
+    }
+
     @Test func janeCarriesExactRollsAndTheReportedStats() async throws {
         let server = StubServer { _ in HoYoLABFixtures.json("avatar-info-1261") }
         let build = try await HoYoLABFixtures.client(server).agentBuild(AgentID(1261), for: HoYoLABFixtures.america)
