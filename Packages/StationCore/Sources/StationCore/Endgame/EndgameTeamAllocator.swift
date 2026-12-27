@@ -111,7 +111,7 @@ public struct EndgameTeamAllocator: Sendable {
                 let evaluation = scoring.evaluate(team.slots, against: stage, strictOnly: true)
                 if evaluation.violations == 0 {
                     candidates.append(Candidate(slots: team.slots, mask: team.mask, graded: evaluation.graded,
-                                                score: evaluation.score,
+                                                score: evaluation.score, tier: scoring.tier(of: team.slots, against: stage),
                                                 archetype: scoring.archetype(at: evaluation.primary)))
                 }
             }
@@ -163,11 +163,14 @@ public struct EndgameTeamAllocator: Sendable {
         let mask: UInt64
         let graded: Int
         let score: Int
+        /// Breaks a tied score in favor of the stronger agents.
+        let tier: Int16
         let archetype: AgentCombatProfile.Archetype?
 
         static func precedes(_ lhs: Self, _ rhs: Self) -> Bool {
             if lhs.graded != rhs.graded { return lhs.graded > rhs.graded }
             if lhs.score != rhs.score { return lhs.score > rhs.score }
+            if lhs.tier != rhs.tier { return lhs.tier > rhs.tier }
             return lhs.slots < rhs.slots
         }
     }
@@ -313,7 +316,8 @@ public struct EndgameTeamAllocator: Sendable {
                        | (slots.third != 0 ? (1 << slots.third) : 0))
                     : 0
                 let score = scoring.evaluate(slots, against: stages[room]).score
-                list.append(Candidate(slots: slots, mask: mask, graded: score, score: score, archetype: nil))
+                list.append(Candidate(slots: slots, mask: mask, graded: score, score: score,
+                                      tier: scoring.tier(of: slots, against: stages[room]), archetype: nil))
             }
             return list.sorted(by: Candidate.precedes)
         }

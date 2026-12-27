@@ -157,12 +157,13 @@ public struct RosterPullAdvisor: Sendable {
             let pick = PullRecommendation(agentID: id, gapsFilled: gaps, openedMatchups: opened,
                                           improvedMatchups: improved, hasCombatProfile: unit.hasProfile)
             let unmetSelfRequires = !unit.profile.requires.isEmpty && !unit.profile.requires.isSubset(of: ownedSupplies)
-            let breadth: Int = if pick.lift == .overlap {
+            // A deep roster gains nothing from a lower-tier carry whose only addition is an element or family.
+            let redundantCarry = ownedSCarries >= 3 && gain == 0
+                && unit.strength.rank < AgentCombatProfile.Tier.t0_5.strength.rank
+            let breadth: Int = if pick.lift == .overlap || redundantCarry {
                 0
             } else if unmetSelfRequires {
                 rawBreadth / 4
-            } else if ownedSCarries >= 3 && gain == 0 && unit.strength.rank < AgentCombatProfile.Tier.t0_5.strength.rank {
-                rawBreadth / 2
             } else {
                 rawBreadth
             }
@@ -209,7 +210,7 @@ private struct RankedPull {
         case .overlap: 1
         case .awaitingProfile: 0
         }
-        return (impact, category, tier, pick.openedMatchups.count, pick.improvedMatchups.count, pick.gapsFilled.count)
+        return (impact, tier, category, pick.openedMatchups.count, pick.improvedMatchups.count, pick.gapsFilled.count)
     }
 }
 

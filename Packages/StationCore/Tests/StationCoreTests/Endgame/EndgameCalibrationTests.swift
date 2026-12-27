@@ -74,7 +74,7 @@ struct EndgameCalibrationTests {
         switch account {
         case .modern:
             #expect(Set(["Sunbringer", "Robin"]).isSubset(of: squads[0]))
-            #expect(Set(["Velina", "Remielle"]).isSubset(of: squads[2]))
+            #expect(Set(["Velina", "Remielle"]).isSubset(of: squads[1]))
             #expect(pulls.contains("Cissia") && !pulls.contains("Anton"))
         case .legacy:
             #expect(allocation.source == .strict && squads[1].contains("Miyabi"))
