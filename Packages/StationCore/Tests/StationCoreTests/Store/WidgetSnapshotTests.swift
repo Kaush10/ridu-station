@@ -90,6 +90,17 @@ struct WidgetSnapshotTests {
         #expect(PublicWidgetSnapshot(archive: archive, facts: .none).selected?.battery?.current == 12)
     }
 
+    @Test(arguments: [#"{"schemaVersion":2}"#, #"{"schemaVersion":99,"profiles":[]}"#])
+    func incompatibleOrIncompleteWidgetsAreSetAsideAndRebuilt(json: String) throws {
+        let folder = TemporaryFolder()
+        try StoreFiles.createFolder(folder.url)
+        try Data(json.utf8).write(to: folder.file(PublicWidgetSnapshot.fileName))
+        #expect(PublicWidgetSnapshot.read(from: folder.url) == nil)
+        _ = try StationPublicStore(folder: folder.url)
+        #expect(folder.names().contains { $0.hasPrefix("widget-snapshot.corrupt-") })
+        #expect(PublicWidgetSnapshot.read(from: folder.url)?.schemaVersion == PublicWidgetSnapshot.schemaVersion)
+    }
+
     @Test func aVersionOneFileStillDecodesAsTheSelectedProfile() throws {
         let snapshot = try PublicWidgetSnapshot.decode(try Fixture.data("Store/widget-snapshot-v1.json"))
 

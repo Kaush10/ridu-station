@@ -45,11 +45,13 @@ public struct PullWallet: Hashable, Sendable {
     }
 
     func spending(limitedPulls pulls: Int) -> PullWallet? {
-        guard pulls >= 0, pulls <= limitedPulls else { return nil }
+        guard pulls >= 0, pulls <= totalLimitedPullsWithResidualSignal else { return nil }
         let fromTapes = min(pulls, encryptedMasterTapes)
-        return PullWallet(polychromes: polychromes - (pulls - fromTapes) * Self.polychromesPerPull,
+        let fromPolychromes = min(pulls - fromTapes, polychromes / Self.polychromesPerPull)
+        let fromSignal = pulls - fromTapes - fromPolychromes
+        return PullWallet(polychromes: polychromes - fromPolychromes * Self.polychromesPerPull,
                           encryptedMasterTapes: encryptedMasterTapes - fromTapes, masterTapes: masterTapes,
-                          boopons: boopons, residualSignal: residualSignal)
+                          boopons: boopons, residualSignal: residualSignal - fromSignal * Self.residualSignalPerPull)
     }
 }
 

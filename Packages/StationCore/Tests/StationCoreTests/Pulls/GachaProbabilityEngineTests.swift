@@ -64,6 +64,12 @@ struct GachaProbabilityEngineTests {
         #expect(abs(odds.probability(within: 90) - 0.9999999638636542) < 1e-12)
     }
 
+    @Test(arguments: [SignalChannel.exclusive, .wEngine])
+    func certaintyIncludesEvenTheRarestLossAndGuaranteedHit(channel: SignalChannel) throws {
+        let odds = try featured(channel, pity: 0, guaranteed: false)
+        #expect(odds.pullsNeeded(confidence: 1) == 2 * engine.model(for: channel).hardPity)
+    }
+
     @Test func featuredFromZeroOnAFiftyFifty() throws {
         let odds = try featured(.exclusive, pity: 0, guaranteed: false)
         #expect(odds.maxPulls == 180)

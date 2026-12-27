@@ -326,6 +326,13 @@ struct UIGFPullImportTests {
         #expect(try Self.failure(Self.file([Self.account(uid: uid, [Self.row()])])) == .unsupportedServer)
     }
 
+    @Test func malformedRowFieldsCannotSlipThroughDeduplication() throws {
+        for change: [String: Any] in [["count": 1.5], ["uid": ["1000000042"]], ["name": 1091]] {
+            let data = try Self.file([Self.account([Self.row(), Self.row(change)])])
+            #expect(Self.failure(data) == .damagedPulls)
+        }
+    }
+
     @Test func refusesRowsFromAnotherAccount() throws {
         let data = try Self.file([Self.account([Self.row(["uid": "1500000042"])])])
         #expect(Self.failure(data) == .contradictoryPulls)

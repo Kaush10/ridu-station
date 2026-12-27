@@ -194,6 +194,7 @@ public struct SignalSearchImporter: Sendable {
         } catch {
             return .refused(.network)
         }
+        if response.statusCode == 429 { return .refused(.rateLimited) }
         guard response.statusCode == 200,
               let wire = try? JSONDecoder().decode(WireResponse.self, from: data)
         else { return .refused(.unexpectedResponse(retcode: nil)) }
@@ -228,6 +229,14 @@ public struct SignalSearchImporter: Sendable {
 private struct WireResponse: Decodable {
     let retcode: Int
     let data: WireLogData?
+
+    private enum CodingKeys: String, CodingKey { case retcode, data }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        retcode = try c.decode(Int.self, forKey: .retcode)
+        data = retcode == 0 ? try c.decodeIfPresent(WireLogData.self, forKey: .data) : nil
+    }
 }
 
 private struct WireLogData: Decodable {
@@ -238,13 +247,14 @@ private struct WireLogRow: Decodable {
     let uid: String
     let id: String
     let gachaType: String?
+    let count: String?
     let itemID: String
     let name: String
     let rankType: String
     let time: String
 
     private enum CodingKeys: String, CodingKey {
-        case uid, id, name, time
+        case uid, id, name, time, count
         case gachaType = "gacha_type"
         case itemID = "item_id"
         case rankType = "rank_type"
@@ -257,7 +267,8 @@ private struct WireLogRow: Decodable {
             guard let parsed = Int(gachaType),
                   parsed == channel.rawValue || parsed == channel.baseGachaType else { throw Malformed() }
         }
-        guard let pullID = PullID(id), pullID.rawValue > 0,
+        guard count == nil || count == "" || count == "1",
+              let pullID = PullID(id), pullID.rawValue > 0,
               let item = Int(itemID), let kind = PullItemKind(itemID: item),
               let rarity = Rarity(signalRankType: rankType),
               let instant = Self.instant(time, in: region),

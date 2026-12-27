@@ -43,14 +43,16 @@ public struct BuildSnapshot: Hashable, Codable, Sendable {
             "engine \(engine.id) \(engine.rarity?.rawValue ?? "-") \(engine.level) \(engine.modification) "
                 + "\(engine.refinement)"
         } ?? "engine -"
-        let discs = build.discs.map { disc in
-            let subs = disc.subs.map(\.amount).sorted { $0.stat.rawValue < $1.stat.rawValue }.map(token)
-            return (["disc \(disc.slot.rawValue) \(disc.setID) \(disc.rarity?.rawValue ?? "-") \(disc.level)",
-                     token(disc.main)] + subs).joined(separator: " ")
-        }
+        let discs = build.discs.map(canonicalText(of:))
         let skills = "skills " + build.skills.sorted { $0.key.rawValue < $1.key.rawValue }
             .map { "\($0.key.rawValue):\($0.value)" }.joined(separator: " ")
         return ([engine] + discs + [skills]).joined(separator: "\n")
+    }
+
+    static func canonicalText(of disc: DriveDisc) -> String {
+        let subs = disc.subs.map(\.amount).sorted { $0.stat.rawValue < $1.stat.rawValue }.map(token)
+        return (["disc \(disc.slot.rawValue) \(disc.setID) \(disc.rarity?.rawValue ?? "-") \(disc.level)",
+                 token(disc.main)] + subs).joined(separator: " ")
     }
 
     private static func token(_ amount: StatAmount) -> String {

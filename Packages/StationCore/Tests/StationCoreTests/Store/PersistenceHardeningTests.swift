@@ -72,6 +72,20 @@ struct PersistenceHardeningTests {
 
     // MARK: - Bounded Corrupt-File Quarantine (Max 2 Backups)
 
+    @Test func backupRetentionLeavesMatchingDirectoriesAlone() throws {
+        let folder = TemporaryFolder()
+        let corrupt = folder.file("archive.corrupt-1.json")
+        let orphan = folder.file("cloudkit-sync.orphaned-1.json")
+        try StoreFiles.createFolder(corrupt)
+        try StoreFiles.createFolder(orphan)
+        let archive = folder.file(StationPublicStore.archiveFileName)
+        try Data("{".utf8).write(to: archive)
+        try StoreFiles.quarantineCorruptFile(archive, at: now, maxBackups: 1)
+        StoreFiles.pruneFiles(in: folder.url, matchingPrefix: "cloudkit-sync.orphaned-", suffix: ".json", keep: 0)
+        #expect(folder.names().contains(corrupt.lastPathComponent))
+        #expect(folder.names().contains(orphan.lastPathComponent))
+    }
+
     @Test func archiveQuarantineBoundsToTwoNewestBackupsAcrossTimestamps() throws {
         let folder = TemporaryFolder()
         try StoreFiles.createFolder(folder.url)

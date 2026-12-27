@@ -128,6 +128,15 @@ struct WatchTimelineTests {
         #expect(plan.reloadAt == after(24 * 60))
     }
 
+    @Test func smartStackPromotesShiyuJustInsideTheStrictUrgencyWindow() {
+        let event = Snapshot.Deadline(kind: .event, title: "Event", closesAt: after(600))
+        let shiyu = Snapshot.Deadline(kind: .shiyuDefense(.notAttempted), title: "Shiyu", closesAt: after(49 * 60))
+        let snapshot = WatchSamples.snapshot(battery: nil, dailies: nil, timers: [event, shiyu])
+        let plan = WatchTimeline.smartStack(snapshot, from: now)
+        let firstUrgent = plan.dates.first { snapshot.leadTimer(at: $0) == shiyu }
+        #expect(firstUrgent == after(60).addingTimeInterval(1))
+    }
+
     @Test func longEventCountdownOnlyGeneratesTheNextDayOfMarks() {
         let close = after(30 * 24 * 60 + 15)
         let marks = WatchTimeline.countdown(to: close, from: now)

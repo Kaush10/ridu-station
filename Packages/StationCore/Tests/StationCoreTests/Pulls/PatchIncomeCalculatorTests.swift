@@ -81,6 +81,12 @@ struct PatchIncomeCalculatorTests {
         #expect(lines[.livestream] == [2, 600, 0])
     }
 
+    @Test func alreadyClaimedMembershipCountsOnlyRenewals() {
+        let projection = calculator.project(.interKnotPass, from: now, until: now.addingTimeInterval(30 * 86_400),
+                                            schedule: schedule, alreadyClaimed: [.membershipMonochrome])
+        #expect(amounts(projection)[.membershipMonochrome] == [1, 300, 0])
+    }
+
     @Test func membershipCountsScheduledPurchasesOnly() {
         let later = PatchIncomeCalculator.Schedule(nextShiyuDefenseReset: schedule.nextShiyuDefenseReset,
                                                    nextDeadlyAssaultReset: schedule.nextDeadlyAssaultReset,

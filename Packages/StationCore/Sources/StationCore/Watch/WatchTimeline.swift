@@ -44,7 +44,8 @@ public enum WatchTimeline {
         for timer in snapshot.openTimers(at: now) {
             marks += countdown(to: timer.closesAt, from: now)
             if timer.canTurnUrgent {
-                marks.append(timer.closesAt.addingTimeInterval(-WatchStationSnapshot.Deadline.urgentWindow))
+                // The countdown redraw at exactly 48 hours still shows a non-urgent deadline.
+                marks.append(timer.closesAt.addingTimeInterval(1 - WatchStationSnapshot.Deadline.urgentWindow))
             }
         }
         return Plan(dates: [now] + Set(marks.filter { $0 > now && $0 <= end }).sorted(), reloadAt: end)

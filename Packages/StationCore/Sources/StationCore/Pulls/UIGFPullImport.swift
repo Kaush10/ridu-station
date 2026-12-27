@@ -193,7 +193,7 @@ private struct UIGFPull: Decodable {
     let name: String?
     let rankType: String?
     let time: String?
-    let count: String?
+    let hasValidMetadata: Bool
 
     private enum CodingKeys: String, CodingKey {
         case uid, id, name, time, count
@@ -209,23 +209,23 @@ private struct UIGFPull: Decodable {
         id = c.contains(.id) ? (try? c.decode(String.self, forKey: .id)) : nil
         gachaType = c.text(.gachaType)
         itemID = c.text(.itemID)
-        name = c.text(.name)
+        name = try? c.decode(String.self, forKey: .name)
         rankType = c.text(.rankType)
         time = c.text(.time)
-        count = c.text(.count)
+        // A missing count or an empty string denotes one pull. A malformed value is not an omission.
+        let count = c.text(.count)
+        hasValidMetadata = (!c.contains(.uid) || uid != nil) && (!c.contains(.count) || count == "" || count == "1")
     }
 
     func record(utcOffset: Int, now: Date) throws(UIGFPullImport.ImportError) -> PullRecord {
         guard let gachaType = gachaType.flatMap({ Int($0) }) else { throw .damagedPulls }
         // Some trackers keep the game's 1001 form instead of the UIGF number.
         guard let channel = Self.channel(for: gachaType) else { throw .unsupportedChannel }
-        guard let id, let pullID = Self.parsePullID(id),
+        guard hasValidMetadata, let id, let pullID = Self.parsePullID(id),
               let item = itemID.flatMap({ Int($0) }), let kind = PullItemKind(itemID: item),
               let rarity = rankType.flatMap({ Rarity(signalRankType: $0) }),
               let rawName = name, let trimmed = Self.trimmedName(rawName),
-              let rawTime = time, let wall = Self.parseWallClock(rawTime), wall >= Self.earliest,
-              // Some apps write an empty count for a single pull.
-              count == nil || count == "" || count == "1"
+              let rawTime = time, let wall = Self.parseWallClock(rawTime), wall >= Self.earliest
         else { throw .damagedPulls }
         let instant = wall.instant(atUTCOffset: utcOffset)
         guard GameClock.supportedInstants.contains(instant),

@@ -83,6 +83,24 @@ struct WatchWireTests {
         #expect(throws: WatchPayloadError.missing) { try WatchWire.snapshot(in: [WatchWire.snapshotKey: "not data"]) }
     }
 
+    @Test func snapshotAndClaimReplyRejectUnorderedOrExcessTimers() throws {
+        let deadlines = (1...6).map { index in
+            WatchStationSnapshot.Deadline(kind: .event, title: "Event \(index)",
+                                          closesAt: WatchSamples.after(minutes: Double(index)))
+        }
+        let data = try WatchWire.encode(WatchSamples.snapshot())
+        var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for timers in [[deadlines[1], deadlines[0]], deadlines] {
+            json["timers"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(timers))
+            let snapshot = try JSONSerialization.data(withJSONObject: json)
+            let reply = try JSONSerialization.data(withJSONObject: ["claimed": ["_0": json]])
+            #expect(throws: WatchPayloadError.malformed) { try WatchWire.decodeSnapshot(snapshot) }
+            #expect(throws: WatchPayloadError.malformed) {
+                try WatchWire.result(in: [WatchWire.resultKey: reply])
+            }
+        }
+    }
+
     @Test func resultInReplyChecksNestedSchemaVersionHeaderBeforeFullDecoding() {
         let futureClaimed = Data(#"{"claimed":{"_0":{"schemaVersion":99,"brandNewRequiredField":[1,2,3]}}}"#.utf8)
         #expect(throws: WatchPayloadError.unsupportedVersion(99)) {

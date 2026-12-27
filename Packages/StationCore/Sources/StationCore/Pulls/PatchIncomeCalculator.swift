@@ -147,7 +147,7 @@ public struct PatchIncomeCalculator: Sendable {
             return polychromeLine(source,
                                   "\(rates.membershipMonochromePerPurchase) Monochrome per \(rates.membershipDays)-day purchase, 1:1 to Polychrome",
                                   window.occurrences(from: purchase, every: Double(rates.membershipDays * 86_400),
-                                                     includingNow: true),
+                                                     includingNow: !claimed),
                                   rates.membershipMonochromePerPurchase)
         case .cityFund:
             let days = window.days(claimingToday: true).count

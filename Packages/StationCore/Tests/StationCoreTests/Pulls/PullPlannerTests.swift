@@ -63,6 +63,15 @@ struct PullPlannerTests {
         #expect(planner.queue == [blazingLaurel, sunbringer])
     }
 
+    @Test(arguments: [true, false])
+    func onlyCashbackPlansSpendResidualSignalAfterTapesAndPolychromes(enabled: Bool) throws {
+        let wallet = try #require(PullWallet(polychromes: 170, encryptedMasterTapes: 1, residualSignal: 27))
+        var planner = PullPlanner(wallet: wallet, queue: [lighterM0, blazingLaurel], cashbackEnabled: enabled)
+        try planner.markPulled(lighterM0, pityAtPull: 3, at: Self.now)
+        #expect(planner.wallet == PullWallet(polychromes: 10, encryptedMasterTapes: 0, residualSignal: enabled ? 7 : 27))
+        if enabled { #expect(try planner.simulate().summary.cashbackProbability == 0) }
+    }
+
     @Test func markPulledNeverSpendsBelowAnEmptyWallet() throws {
         var planner = PullPlanner(queue: [lighterM0])
         planner.setWallet(PullWallet(polychromes: 320, encryptedMasterTapes: 1)!, at: Self.setAt)
