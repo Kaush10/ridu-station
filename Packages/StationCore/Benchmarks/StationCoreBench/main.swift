@@ -1,0 +1,803 @@
+import Foundation
+import StationCore
+
+// Standalone release-mode benchmark harness for StationCore hot paths.
+// Build & run: `swift run -c release --package-path Packages/StationCore StationCoreBench`
+// Options: `--runs <n>` `--warmup <n>` `--filter <substring>` `--json`
+
+struct BenchResult: Codable {
+    let name: String
+    let medianMs: Double
+    let p95Ms: Double
+    let minMs: Double
+    let maxMs: Double
+    let samplesMs: [Double]
+    let checksum: Int
+    let work: String
+}
+
+struct CLIOptions {
+    var runs = 7
+    var warmup = 2
+    var filter: String?
+    var json = false
+
+    static func parse() -> CLIOptions {
+        var opts = CLIOptions()
+        let args = Array(CommandLine.arguments.dropFirst())
+        var i = 0
+        while i < args.count {
+            switch args[i] {
+            case "--runs" where i + 1 < args.count:
+                opts.runs = max(1, Int(args[i + 1]) ?? opts.runs)
+                i += 2
+            case "--warmup" where i + 1 < args.count:
+                opts.warmup = max(0, Int(args[i + 1]) ?? opts.warmup)
+                i += 2
+            case "--filter" where i + 1 < args.count:
+                opts.filter = args[i + 1]
+                i += 2
+            case "--json":
+                opts.json = true
+                i += 1
+            default:
+                i += 1
+            }
+        }
+        return opts
+    }
+}
+
+private func measure(_ name: String, work: String, opts: CLIOptions, _ body: () throws -> Int) rethrows -> BenchResult {
+    for _ in 0..<opts.warmup {
+        _ = try body()
+    }
+    let clock = ContinuousClock()
+    var samples: [Double] = []
+    samples.reserveCapacity(opts.runs)
+    var lastCheck = 0
+    for _ in 0..<opts.runs {
+        let start = clock.now
+        let check = try body()
+        let elapsed = start.duration(to: clock.now)
+        let ms = Double(elapsed.components.seconds) * 1_000 + Double(elapsed.components.attoseconds) / 1e15
+        samples.append(ms)
+        lastCheck = check
+    }
+    let sorted = samples.sorted()
+    let median = sorted[sorted.count / 2]
+    let p95 = sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * 0.95))]
+    return BenchResult(
+        name: name,
+        medianMs: median,
+        p95Ms: p95,
+        minMs: sorted.first ?? 0,
+        maxMs: sorted.last ?? 0,
+        samplesMs: samples,
+        checksum: lastCheck,
+        work: work
+    )
+}
+
+private func measureAsync(_ name: String, work: String, opts: CLIOptions, _ body: () async throws -> Int) async rethrows -> BenchResult {
+    for _ in 0..<opts.warmup {
+        _ = try await body()
+    }
+    let clock = ContinuousClock()
+    var samples: [Double] = []
+    samples.reserveCapacity(opts.runs)
+    var lastCheck = 0
+    for _ in 0..<opts.runs {
+        let start = clock.now
+        let check = try await body()
+        let elapsed = start.duration(to: clock.now)
+        let ms = Double(elapsed.components.seconds) * 1_000 + Double(elapsed.components.attoseconds) / 1e15
+        samples.append(ms)
+        lastCheck = check
+    }
+    let sorted = samples.sorted()
+    let median = sorted[sorted.count / 2]
+    let p95 = sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * 0.95))]
+    return BenchResult(
+        name: name,
+        medianMs: median,
+        p95Ms: p95,
+        minMs: sorted.first ?? 0,
+        maxMs: sorted.last ?? 0,
+        samplesMs: samples,
+        checksum: lastCheck,
+        work: work
+    )
+}
+
+final class StubURLProtocol: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> (Int, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handler, let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let (status, body) = handler(request)
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+private enum BenchFixtures {
+    static let deepRosterIDs: [AgentID] = [
+        1011, 1021, 1031, 1041, 1051, 1061, 1071, 1091, 1101, 1111, 1131, 1141, 1151, 1161, 1171, 1181,
+        1191, 1201, 1211, 1221, 1241, 1251, 1261, 1271, 1291, 1301, 1311, 1321, 1331, 1351, 1361, 1371,
+        1381, 1391, 1401, 1411, 1451, 1481,
+    ].map(AgentID.init(_:))
+    static let deepRosterSet = Set(deepRosterIDs)
+    static let uid = GameUID(rawValue: "1000000042")!
+    static let otherUID = GameUID(rawValue: "1000000099")!
+    static let now = Date(timeIntervalSince1970: 1_767_225_600) // 2026-01-01T00:00:00Z
+
+    static func makePulls(count: Int, startID: UInt64 = 1_700_000_000_000_000_001, baseDate: Date = Date(timeIntervalSince1970: 1_735_689_600)) -> [PullRecord] {
+        let channels: [SignalChannel] = [.exclusive, .wEngine, .stable, .bangboo]
+        var records: [PullRecord] = []
+        records.reserveCapacity(count)
+        for i in 0..<count {
+            let channel = channels[i % 4]
+            let n = i + 1
+            let isS = (n % 240) == 0
+            let isA = !isS && (n % 10) == 0
+            let rarity: Rarity = isS ? .s : (isA ? .a : .b)
+            let itemID: Int
+            let kind: PullItemKind
+            switch channel {
+            case .wEngine:
+                kind = .wEngine
+                itemID = isS ? 14109 : (isA ? 13101 : 12001)
+            case .bangboo:
+                kind = .bangboo
+                itemID = isS ? 54001 : 53001
+            case .exclusive, .stable:
+                kind = .agent
+                itemID = isS ? (n % 480 == 0 ? 1021 : 1091) : (isA ? 1011 : 12001)
+            }
+            records.append(PullRecord(
+                id: PullID(rawValue: startID + UInt64(i)),
+                channel: channel,
+                itemID: itemID,
+                name: isS ? "Miyabi" : (isA ? "Anby" : "Lunar - Pleniluna"),
+                kind: kind,
+                rarity: rarity,
+                time: baseDate.addingTimeInterval(Double(i) * 60)
+            ))
+        }
+        return records
+    }
+
+    static func makeBuilds(catalog: PublicCatalog, levelOffset: Int = 0) -> ([AgentBuild], [HoYoLABAgentSummary]) {
+        let discSetIDs = catalog.discSets.map(\.id)
+        let engineIDs = catalog.wEngines.map(\.id)
+        var builds: [AgentBuild] = []
+        var summaries: [HoYoLABAgentSummary] = []
+        for (idx, agentID) in deepRosterIDs.enumerated() {
+            let known = catalog.agent(agentID)
+            let setA = discSetIDs[idx % discSetIDs.count]
+            let setB = discSetIDs[(idx + 1) % discSetIDs.count]
+            let discs: [DriveDisc] = DiscSlot.allCases.enumerated().compactMap { sIdx, slot in
+                let mainStat: StatKind = switch slot {
+                case .one: .flatHP
+                case .two: .flatATK
+                case .three: .flatDEF
+                case .four: .critRate
+                case .five: .iceDMG
+                case .six: .atkPercent
+                }
+                let extraRoll = (sIdx == 3 && levelOffset > 0) ? 1 : 0
+                let subs: [DiscSubstat] = [
+                    DiscSubstat(StatAmount(mainStat == .critRate ? .flatATK : .critRate, 7.2 + Double(extraRoll) * 2.4), rolls: .exact(3 + extraRoll)),
+                    DiscSubstat(StatAmount(.critDMG, 14.4), rolls: .exact(3)),
+                    DiscSubstat(StatAmount(mainStat == .atkPercent ? .flatHP : .atkPercent, 6.0), rolls: .exact(2)),
+                    DiscSubstat(StatAmount(.anomalyProficiency, 9.0), rolls: .exact(1)),
+                ]
+                return DriveDisc(
+                    slot: slot,
+                    setID: sIdx < 4 ? setA : setB,
+                    rarity: .s,
+                    level: 15,
+                    main: StatAmount(mainStat, 30),
+                    subs: subs
+                )
+            }
+            let engine = EquippedEngine(id: engineIDs[idx % engineIDs.count], rarity: .s, level: 60, modification: 5, refinement: 1)
+            if let build = AgentBuild(
+                agentID: agentID,
+                source: .enka,
+                level: 60,
+                mindscape: idx % 3,
+                engine: engine,
+                discs: discs,
+                skills: [.basic: 11, .special: 10, .dodge: 8, .chain: 11, .core: 7, .assist: 8],
+                stats: [.hp: 11200, .atk: 3000, .def: 820, .critRate: 72.0 + Double(levelOffset), .critDMG: 145.0, .anomalyProficiency: 200.0]
+            ) {
+                builds.append(build)
+            }
+            summaries.append(HoYoLABAgentSummary(
+                id: agentID,
+                name: known?.name ?? "Agent \(agentID.rawValue)",
+                level: 60,
+                mindscape: idx % 3,
+                rarity: known?.rarity ?? .s,
+                attribute: known?.attribute ?? .ice,
+                specialty: known?.specialty ?? .attack
+            ))
+        }
+        return (builds, summaries)
+    }
+
+    static func makeLargeArchive(catalog: PublicCatalog, pullCount: Int) -> PublicArchive {
+        var archive = PublicArchive()
+        let role1 = GameRole(uid: uid, region: .america, nickname: "ProxyOne", level: 60)
+        let role2 = GameRole(uid: otherUID, region: .europe, nickname: "ProxyTwo", level: 55)
+        archive.profiles.upsert(role1, linkedAccount: HoYoLABAccountID(rawValue: "200000042"))
+        archive.profiles.upsert(role2, linkedAccount: nil)
+        try? archive.profiles.select(uid)
+        let (builds, summaries) = makeBuilds(catalog: catalog)
+        archive.roster.recordAgents(summaries, for: uid, readAt: now)
+        archive.recordBuilds(builds, for: uid, readAt: now, catalog: catalog)
+        archive.pulls.merge(makePulls(count: pullCount), for: uid)
+        archive.pulls.merge(makePulls(count: 200, startID: 1_700_000_000_100_000_001), for: otherUID)
+        return archive
+    }
+
+    static func makeUIGFData(count: Int) -> Data {
+        var json = #"{"info":{"export_timestamp":1767225600,"export_app":"Bench","export_app_version":"1.0","version":"v4.0"},"nap":[{"uid":"1000000042","timezone":-5,"list":["#
+        json.reserveCapacity(count * 165 + 256)
+        let gachaTypes = ["2", "3", "1", "5"]
+        let itemIDs = ["1091", "14109", "1011", "54001"]
+        let names = ["Miyabi", "Hailstorm Shrine", "Anby", "Sharkboo"]
+        let baseSec = 1_735_689_600
+        for i in 0..<count {
+            if i > 0 { json.append(",") }
+            let ch = i & 3
+            let isS = ((i + 1) % 240) == 0
+            let isA = !isS && ((i + 1) % 10) == 0
+            let rank = isS ? "4" : (isA ? "3" : "2")
+            let dayOffset = i / 60
+            let day = 1 + (dayOffset % 28)
+            let month = 1 + ((dayOffset / 28) % 11)
+            let minute = i % 60
+            let id = 1_700_000_000_000_000_001 + UInt64(i)
+            let monthStr = month < 10 ? "0\(month)" : "\(month)"
+            let dayStr = day < 10 ? "0\(day)" : "\(day)"
+            let minStr = minute < 10 ? "0\(minute)" : "\(minute)"
+            _ = baseSec
+            json.append(#"{"gacha_type":""#)
+            json.append(gachaTypes[ch])
+            json.append(#"","id":""#)
+            json.append(String(id))
+            json.append(#"","item_id":""#)
+            json.append(itemIDs[ch])
+            json.append(#"","name":""#)
+            json.append(names[ch])
+            json.append(#"","rank_type":""#)
+            json.append(rank)
+            json.append(#"","time":"2025-"#)
+            json.append(monthStr)
+            json.append("-")
+            json.append(dayStr)
+            json.append(" 12:")
+            json.append(minStr)
+            json.append(#":00","count":"1"}"#)
+        }
+        json.append("]}]}")
+        return Data(json.utf8)
+    }
+
+    static func makeEnkaShowcaseData() -> Data {
+        let sampleIDs = [1091, 1261, 1171, 1241, 1251, 1191]
+        let weaponIDs = [14109, 14126, 14117, 14124, 14125, 14119]
+        var avatarsJSON: [String] = []
+        for (idx, agentID) in sampleIDs.enumerated() {
+            let weaponID = weaponIDs[idx]
+            var equips: [String] = []
+            let discIDs = [31041, 31042, 31043, 31044, 31545, 31546]
+            let mains = [(11103, 550), (12103, 79), (13103, 46), (20103, 600), (31703, 750), (12102, 750)]
+            for slot in 1...6 {
+                let dID = discIDs[slot - 1]
+                let (mProp, mVal) = mains[slot - 1]
+                equips.append("""
+                {"Slot":\(slot),"Equipment":{"Id":\(dID),"Level":15,\
+                "MainPropertyList":[{"PropertyId":\(mProp),"PropertyValue":\(mVal)}],\
+                "RandomPropertyList":[\
+                {"PropertyId":20103,"PropertyValue":240,"PropertyLevel":2},\
+                {"PropertyId":21103,"PropertyValue":480,"PropertyLevel":3},\
+                {"PropertyId":12102,"PropertyValue":300,"PropertyLevel":2},\
+                {"PropertyId":31203,"PropertyValue":9,"PropertyLevel":2}]}}
+                """)
+            }
+            avatarsJSON.append("""
+            {"Id":\(agentID),"Level":60,"PromotionLevel":6,"TalentLevel":1,"CoreSkillEnhancement":6,\
+            "SkillLevelList":[{"Index":0,"Level":12},{"Index":1,"Level":10},{"Index":2,"Level":8},\
+            {"Index":3,"Level":12},{"Index":5,"Level":7},{"Index":6,"Level":8}],\
+            "Weapon":{"Id":\(weaponID),"Level":60,"BreakLevel":5,"UpgradeLevel":1},\
+            "EquippedList":[\(equips.joined(separator: ","))]}
+            """)
+        }
+        let payload = """
+        {"uid":"1000000042","ttl":60,"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Uid":1000000042,"Nickname":"Proxy","Level":60,"ProfileId":3200001,"CallingCardId":3130001,"AvatarId":2021},"Desc":"Bench"},"ShowcaseDetail":{"AvatarList":[\(avatarsJSON.joined(separator: ","))]}}}
+        """
+        return Data(payload.utf8)
+    }
+
+    static func makeHoYoLABBatchPayloads(agentIDs: [AgentID]) -> [Int: Data] {
+        var byAgent: [Int: String] = [:]
+        for id in agentIDs {
+            var equips: [String] = []
+            let mains = [(11103, "2,200"), (12103, "316"), (13103, "184"), (20103, "24.0%"), (31703, "30.0%"), (12102, "30.0%")]
+            for slot in 1...6 {
+                let (mProp, mVal) = mains[slot - 1]
+                equips.append("""
+                {"equipment_type":\(slot),"level":15,"rarity":"S","equip_suit":{"suit_id":\(slot <= 4 ? 32600 : 31000)},\
+                "main_properties":[{"property_id":\(mProp),"base":"\(mVal)"}],\
+                "properties":[\
+                {"property_id":21103,"base":"9.6%","level":2},\
+                {"property_id":31203,"base":"18","level":2},\
+                {"property_id":12102,"base":"6.0%","level":2},\
+                {"property_id":12103,"base":"38","level":2}]}
+                """)
+            }
+            byAgent[id.rawValue] = """
+            {"id":\(id.rawValue),"level":60,"rank":1,\
+            "weapon":{"id":14126,"level":60,"star":2,"rarity":"S"},\
+            "skills":[{"skill_type":0,"level":12},{"skill_type":1,"level":10},{"skill_type":2,"level":8},{"skill_type":3,"level":12},{"skill_type":5,"level":7},{"skill_type":6,"level":10}],\
+            "properties":[{"property_id":1,"final":"10,324"},{"property_id":2,"final":"2,616"},{"property_id":3,"final":"780"},{"property_id":5,"final":"72.4%"},{"property_id":6,"final":"145.2%"},{"property_id":8,"final":"395"},{"property_id":11,"final":"1.20"},{"property_id":317,"final":"30.0%"}],\
+            "equip":[\(equips.joined(separator: ","))]}
+            """
+        }
+        var result: [Int: Data] = [:]
+        for (id, body) in byAgent {
+            result[id] = Data(body.utf8)
+        }
+        return result
+    }
+
+    static func makeWatchSnapshot() -> WatchStationSnapshot {
+        let battery = WatchStationSnapshot.Battery(
+            current: 165, max: 240,
+            fullAt: now.addingTimeInterval(75 * 360),
+            observedAt: now
+        )
+        let dailies = WatchStationSnapshot.Dailies(
+            engagementCurrent: 300, engagementMax: 400,
+            scratchCard: .scratched, videoStore: .running,
+            checkInSignedToday: true, canClaimCheckIn: false,
+            interKnotDaysLeft: 18, interKnotClaimedToday: true,
+            resetsAt: now.addingTimeInterval(8 * 3600)
+        )
+        let weeklies = WatchStationSnapshot.Weeklies(
+            riduWeekly: TodaySnapshot.Weekly(meter: TodaySnapshot.Meter(current: 900, max: 1300), resetsAt: now.addingTimeInterval(3 * 86_400)),
+            lostVoidBounty: TodaySnapshot.Weekly(meter: TodaySnapshot.Meter(current: 8000, max: 8000), resetsAt: now.addingTimeInterval(3 * 86_400)),
+            notoriousHuntClears: 2, weeklyResetsAt: now.addingTimeInterval(3 * 86_400)
+        )
+        let timers: [WatchStationSnapshot.Deadline] = [
+            WatchStationSnapshot.Deadline(kind: .shiyuDefense(.reached(frontier: 5)), title: "Shiyu Defense", closesAt: now.addingTimeInterval(30 * 3600)),
+            WatchStationSnapshot.Deadline(kind: .deadlyAssault(stars: 6, maxStars: 9), title: "Deadly Assault", closesAt: now.addingTimeInterval(72 * 3600)),
+            WatchStationSnapshot.Deadline(kind: .doubleDrop, title: "Routine Cleanup", closesAt: now.addingTimeInterval(18 * 3600)),
+            WatchStationSnapshot.Deadline(kind: .event, title: "Special Visitor", closesAt: now.addingTimeInterval(40 * 3600)),
+        ]
+        let snap = WatchStationSnapshot(
+            syncedAt: now, proxyName: "ProxyOne", region: .america,
+            battery: battery, dailies: dailies, weeklies: weeklies, timers: timers, uid: uid, revision: 7
+        )
+        return snap
+    }
+}
+
+let opts = CLIOptions.parse()
+let catalog = PublicCatalog.bundled
+let tables = EnkaTables.bundled
+let calculator = StatCalculator(tables: tables)
+var results: [BenchResult] = []
+
+func shouldRun(_ name: String) -> Bool {
+    guard let filter = opts.filter else { return true }
+    return name.localizedCaseInsensitiveContains(filter)
+}
+
+@MainActor func record(_ result: BenchResult) {
+    precondition(result.checksum != 0, "Benchmark \(result.name) produced zero checksum")
+    results.append(result)
+    if !opts.json {
+        let line = String(
+            format: "BENCH %-30s median=%8.3f ms  p95=%8.3f ms  range=[%7.3f..%7.3f] ms  n=%d  chk=%lld  (%@)",
+            (result.name as NSString).utf8String!, result.medianMs, result.p95Ms, result.minMs, result.maxMs,
+            result.samplesMs.count, Int64(result.checksum), result.work
+        )
+        print(line)
+    }
+}
+
+do {
+    // 1. Backup export, decode, and merge (6k pulls + 38 builds + 2 profiles)
+    if shouldRun("BackupExport_6kPulls") || shouldRun("BackupDecode_6kPulls") || shouldRun("BackupMerge_6kPulls") {
+        let archive = BenchFixtures.makeLargeArchive(catalog: catalog, pullCount: 6_000)
+        var exported = try PublicBackupCodec.export(archive, exportedAt: BenchFixtures.now, timeZone: .gmt)
+        if shouldRun("BackupExport_6kPulls") {
+            record(try measure("BackupExport_6kPulls", work: "\(exported.data.count) B, 6.2k pulls, 38 builds", opts: opts) {
+                exported = try PublicBackupCodec.export(archive, exportedAt: BenchFixtures.now, timeZone: .gmt)
+                return exported.data.count
+            })
+        }
+        var decoded = try PublicBackupCodec.decode(exported.data)
+        if shouldRun("BackupDecode_6kPulls") {
+            record(try measure("BackupDecode_6kPulls", work: "\(exported.data.count) B", opts: opts) {
+                decoded = try PublicBackupCodec.decode(exported.data)
+                return decoded.archive.pulls.history(of: BenchFixtures.uid).records.count
+                    &+ decoded.archive.roster[BenchFixtures.uid].builtAgents.count
+            })
+        }
+        if shouldRun("BackupMerge_6kPulls") {
+            let phone = BenchFixtures.makeLargeArchive(catalog: catalog, pullCount: 3_000)
+            record(measure("BackupMerge_6kPulls", work: "merge 6k onto 3k pulls + 38 builds", opts: opts) {
+                let merged = PublicBackupCodec.applying(decoded, to: phone, mode: .merge)
+                return merged.pulls.history(of: BenchFixtures.uid).records.count
+                    &+ merged.roster[BenchFixtures.uid].builtAgents.count
+            })
+        }
+    }
+
+    // 2. UIGF v4 import (5,000 pulls) & PullPlanner.adoptImported
+    if shouldRun("UIGFImport_5kPulls") || shouldRun("PullPlannerAdopt_6kPulls") {
+        let uigfData = BenchFixtures.makeUIGFData(count: 5_000)
+        let empty = PullHistory()
+        if shouldRun("UIGFImport_5kPulls") {
+            record(try measure("UIGFImport_5kPulls", work: "\(uigfData.count) B, 5000 pulls", opts: opts) {
+                let summary = try UIGFPullImport.read(uigfData, selected: BenchFixtures.uid, archive: empty, now: BenchFixtures.now)
+                return summary.addedCount &+ summary.history.records.count
+            })
+        }
+        if shouldRun("PullPlannerAdopt_6kPulls") {
+            let history = PullHistory(records: BenchFixtures.makePulls(count: 6_000))
+            let pool = catalog.standardPool.itemIDs
+            record(measure("PullPlannerAdopt_6kPulls", work: "6k pulls x 20 reps", opts: opts) {
+                var acc = 0
+                for _ in 0..<20 {
+                    var planner = PullPlanner()
+                    planner.adoptImported(history, standardPool: pool, at: BenchFixtures.now)
+                    acc &+= planner.pity(on: .exclusive).pulls &+ planner.pity(on: .wEngine).pulls
+                        &+ planner.pity(on: .stable).pulls &+ planner.pity(on: .bangboo).pulls &+ 1
+                }
+                return acc
+            })
+        }
+    }
+
+    // 3. PullHistory 10k summary/log & PullLuck cold walk
+    if shouldRun("PullHistory_10k_SummaryLog") {
+        let history = PullHistory(records: BenchFixtures.makePulls(count: 10_000))
+        let pool = catalog.standardPool.itemIDs
+        let channels: [SignalChannel] = [.exclusive, .wEngine, .stable, .bangboo]
+        record(measure("PullHistory_10k_SummaryLog", work: "10k pulls x 4 channels", opts: opts) {
+            var acc = 0
+            for ch in channels {
+                let sum = history.summary(of: ch, standardPool: pool)
+                let log = history.log(of: ch, standardPool: pool)
+                acc &+= sum.totalPulls &+ sum.sRanks.count &+ log.count
+            }
+            return acc
+        })
+    }
+
+    if shouldRun("PullLuck_Walk_1500") {
+        // Construct histories whose scored segment has varying pull counts so each run misses the cache.
+        let pool = catalog.standardPool.itemIDs
+        var extra = 0
+        record(measure("PullLuck_Walk_1500", work: "1500 pulls, 18 S-ranks, cold DP", opts: opts) {
+            extra += 1
+            let count = 1520 + extra
+            var recs: [PullRecord] = []
+            recs.reserveCapacity(count)
+            for i in 1...count {
+                let isS = i == 20 || (i > 20 && (i - 20) % 80 == 0 && (i - 20) / 80 <= 18)
+                recs.append(PullRecord(
+                    id: PullID(rawValue: UInt64(i)),
+                    channel: .exclusive,
+                    itemID: isS ? 1091 : 12001,
+                    name: isS ? "Miyabi" : "B",
+                    kind: .agent,
+                    rarity: isS ? .s : .b,
+                    time: BenchFixtures.now.addingTimeInterval(Double(i))
+                ))
+            }
+            let luck = PullLuck(history: PullHistory(records: recs), channel: .exclusive, standardPool: pool)
+            let p = luck.percentile ?? 0
+            return Int((p * 1000).rounded()) &+ 1
+        })
+    }
+
+    // 4. Enka Showcase decode, HoYoLAB 38-agent builds decode, PublicArchive.recordBuilds
+    if shouldRun("EnkaShowcase_6Agents_x20") {
+        let enkaData = BenchFixtures.makeEnkaShowcaseData()
+        record(try measure("EnkaShowcase_6Agents_x20", work: "6 agents x 20 reps", opts: opts) {
+            var acc = 0
+            for _ in 0..<20 {
+                let showcase = try EnkaShowcase(response: enkaData, uid: BenchFixtures.uid, calculator: calculator, fetchedAt: BenchFixtures.now)
+                acc &+= showcase.builds.count &+ showcase.builds.reduce(0) { $0 &+ $1.discs.count &+ Int($1.stats[.atk] ?? 0) }
+            }
+            return acc
+        })
+    }
+
+    if shouldRun("HoYoLABBuilds_38Agents") {
+        let perAgent = BenchFixtures.makeHoYoLABBatchPayloads(agentIDs: BenchFixtures.deepRosterIDs)
+        StubURLProtocol.handler = { @Sendable req in
+            let ids = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)?.queryItems?
+                .filter { $0.name == "id_list[]" }
+                .compactMap { $0.value.flatMap(Int.init) } ?? []
+            var body = #"{"retcode":0,"message":"OK","data":{"avatar_list":["#
+            for (idx, id) in ids.enumerated() {
+                if idx > 0 { body.append(",") }
+                if let fragment = perAgent[id] {
+                    body.append(String(decoding: fragment, as: UTF8.self))
+                }
+            }
+            body.append("]}}")
+            return (200, Data(body.utf8))
+        }
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: cfg)
+        let jar = HoYoLABCookieJar(cookieHeader: "ltoken_v2=bench-ltoken-value; ltuid_v2=200000042; cookie_token_v2=bench-cookie-token; account_mid_v2=bench-mid")!
+        let client = HoYoLABPublicClient(session: session, jar: jar, now: { BenchFixtures.now }, buildRequestPause: .zero)
+        let role = GameRole(uid: BenchFixtures.uid, region: .america, nickname: "Proxy", level: 60)
+        record(try await measureAsync("HoYoLABBuilds_38Agents", work: "38 agents, 228 discs, 4 batches", opts: opts) {
+            let builds = try await client.agentBuilds(BenchFixtures.deepRosterIDs, for: role)
+            return builds.count &+ builds.reduce(0) { $0 &+ $1.discs.count }
+        })
+    }
+
+    if shouldRun("PublicArchiveRecordBuilds_38") {
+        let (builds, summaries) = BenchFixtures.makeBuilds(catalog: catalog)
+        var baseArchive = PublicArchive()
+        let role = GameRole(uid: BenchFixtures.uid, region: .america, nickname: "Proxy", level: 60)
+        baseArchive.profiles.upsert(role, linkedAccount: nil)
+        baseArchive.roster.recordAgents(summaries, for: BenchFixtures.uid, readAt: BenchFixtures.now)
+        record(measure("PublicArchiveRecordBuilds_38", work: "38 builds x 5 reps (fresh + unchanged)", opts: opts) {
+            var acc = 0
+            for _ in 0..<5 {
+                var archive = baseArchive
+                archive.recordBuilds(builds, for: BenchFixtures.uid, readAt: BenchFixtures.now, catalog: catalog)
+                archive.recordBuilds(builds, for: BenchFixtures.uid, readAt: BenchFixtures.now.addingTimeInterval(60), catalog: catalog)
+                acc &+= archive.builds.agents(for: BenchFixtures.uid).count
+            }
+            return acc
+        })
+    }
+
+    // 5. Disc Grading (38 builds x 20), 540-disc inventory grading, BuildDiff + contentHash
+    if shouldRun("DiscGrading_38Builds_x20") || shouldRun("DiscInventory_540Discs") || shouldRun("BuildDiffSlots_38x10") {
+        let (builds, _) = BenchFixtures.makeBuilds(catalog: catalog)
+        let (upgradedBuilds, _) = BenchFixtures.makeBuilds(catalog: catalog, levelOffset: 1)
+        let profiles = catalog.buildProfiles
+        let agentProfiles: [(AgentBuild, AgentBuildProfile?)] = builds.map { build in
+            let known = catalog.agent(build.agentID)
+            return (build, profiles.profile(for: build.agentID, specialty: known?.specialty, attribute: known?.attribute))
+        }
+        if shouldRun("DiscGrading_38Builds_x20") {
+            record(measure("DiscGrading_38Builds_x20", work: "38 builds x 20 = 760 grades", opts: opts) {
+                var acc = 0
+                for _ in 0..<20 {
+                    for (build, profile) in agentProfiles {
+                        if case .graded(let report) = DiscGradingEngine.grade(build, profile: profile) {
+                            acc &+= Int((report.score * 1000).rounded())
+                        }
+                    }
+                }
+                return acc
+            })
+        }
+        if shouldRun("DiscInventory_540Discs") {
+            var inventory: [(DriveDisc, AgentBuildProfile)] = []
+            inventory.reserveCapacity(540)
+            while inventory.count < 540 {
+                for (build, profile) in agentProfiles {
+                    guard let profile else { continue }
+                    for disc in build.discs {
+                        inventory.append((disc, profile))
+                        if inventory.count == 540 { break }
+                    }
+                    if inventory.count == 540 { break }
+                }
+            }
+            record(measure("DiscInventory_540Discs", work: "540 discs x 5 reps = 2700 disc grades", opts: opts) {
+                var acc = 0
+                for _ in 0..<5 {
+                    for (disc, profile) in inventory {
+                        if let slot = DiscGradingEngine.gradeDisc(disc, from: .enka, profile: profile) {
+                            acc &+= Int((slot.effectiveRolls * 100).rounded())
+                        }
+                    }
+                }
+                return acc
+            })
+        }
+        if shouldRun("BuildDiffSlots_38x10") {
+            let pairs: [(AgentBuild, AgentBuild, AgentBuildProfile?)] = zip(builds, upgradedBuilds).enumerated().map { idx, pair in
+                (pair.0, pair.1, agentProfiles[idx].1)
+            }
+            record(measure("BuildDiffSlots_38x10", work: "38 snapshots+diffs x 10 reps", opts: opts) {
+                var acc = 0
+                for _ in 0..<10 {
+                    for (before, after, profile) in pairs {
+                        let s1 = BuildSnapshot(build: before, grade: .noProfile, takenAt: BenchFixtures.now)
+                        let s2 = BuildSnapshot(build: after, grade: .noProfile, takenAt: BenchFixtures.now.addingTimeInterval(60))
+                        if let diff = BuildDiff(baseline: s1, current: s2) {
+                            acc &+= diff.slotChanges(profile: profile).count &+ s1.contentHash.utf8.count
+                        }
+                    }
+                }
+                return acc
+            })
+        }
+    }
+
+    // 6. Endgame Scoring, RosterPullAdvisor, Allocator
+    if shouldRun("TeamScoringInit_x20") {
+        record(measure("TeamScoringInit_x20", work: "20 engine inits", opts: opts) {
+            var acc = 0
+            for _ in 0..<20 {
+                let scorer = TeamScoringEngine(catalog: catalog)
+                acc &+= scorer.boss(named: "Sacrifice Bringer") == nil ? 0 : 1
+            }
+            return acc
+        })
+    }
+
+    if shouldRun("RosterPullAdvisor_38") || shouldRun("EndgameAlloc_Ranked_38") || shouldRun("EndgameAlloc_Creative_38") {
+        let scorer = TeamScoringEngine(catalog: catalog)
+        if shouldRun("RosterPullAdvisor_38") {
+            let advisor = RosterPullAdvisor(scorer: scorer)
+            record(measure("RosterPullAdvisor_38", work: "38 owned -> unowned candidates", opts: opts) {
+                let picks = advisor.recommendations(for: BenchFixtures.deepRosterSet)
+                return picks.reduce(0) { $0 &+ $1.agentID.rawValue &+ $1.openedMatchups.count &+ $1.improvedMatchups.count }
+            })
+        }
+        if shouldRun("EndgameAlloc_Ranked_38") || shouldRun("EndgameAlloc_Creative_38") {
+            let allocator = EndgameTeamAllocator(scorer: scorer)
+            let names = ["Sacrifice Bringer", "Miasma Priest", "Typhon Destroyer"]
+            let rooms = names.compactMap { name in
+                scorer.boss(named: name).map { EndgameTeamAllocator.Encounter(id: name, profile: $0) }
+            }
+            if shouldRun("EndgameAlloc_Ranked_38") {
+                record(try measure("EndgameAlloc_Ranked_38", work: "3 rooms, 38 agents, top 10", opts: opts) {
+                    let res = try allocator.allocate(roster: BenchFixtures.deepRosterSet, encounters: rooms, limit: 10, mode: .ranked)
+                    return res.options.reduce(0) { $0 &+ $1.score }
+                })
+            }
+            if shouldRun("EndgameAlloc_Creative_38") {
+                record(try measure("EndgameAlloc_Creative_38", work: "3 rooms, 38 agents, top 10", opts: opts) {
+                    let res = try allocator.allocate(roster: BenchFixtures.deepRosterSet, encounters: rooms, limit: 10, mode: .creative())
+                    return res.options.reduce(0) { $0 &+ $1.score }
+                })
+            }
+        }
+    }
+
+    // 7. Search & CodexBoardFacts
+    if shouldRun("AgentSearch_100Queries") {
+        let agentQueries: [AgentSearchQuery] = [
+            AgentSearchQuery(text: "mi"),
+            AgentSearchQuery(text: "miyabi"),
+            AgentSearchQuery(text: "fire", tokens: [.rank(.s)]),
+            AgentSearchQuery(text: "", tokens: [.specialty(.anomaly), .built]),
+            AgentSearchQuery(text: "zzz_nomatch", tokens: [.attribute(.ice)]),
+        ]
+        record(measure("AgentSearch_100Queries", work: "5 queries x 20 reps", opts: opts) {
+            var total = 0
+            for _ in 0..<20 {
+                for q in agentQueries {
+                    let res = AgentSearchEngine.search(q, in: catalog.agents, builtAgentIDs: BenchFixtures.deepRosterSet)
+                    total &+= res.matches.count &+ res.filterSuggestions.count
+                }
+            }
+            return total
+        })
+    }
+
+    if shouldRun("CodexSearch_140Queries") {
+        let engine = CodexSearchEngine(catalog: catalog)
+        let queries: [CodexSearchQuery] = [
+            CodexSearchQuery(category: .agents, text: "mi"),
+            CodexSearchQuery(category: .agents, text: "miy"),
+            CodexSearchQuery(category: .agents, text: "miyabi"),
+            CodexSearchQuery(category: .agents, text: "ice", tokens: [.rank(.s)]),
+            CodexSearchQuery(category: .agents, text: "", tokens: [.specialty(.anomaly), .attribute(.ice)]),
+            CodexSearchQuery(category: .wEngines, text: "deep"),
+            CodexSearchQuery(category: .wEngines, text: "visitor", tokens: [.rank(.s)]),
+            CodexSearchQuery(category: .wEngines, text: "", tokens: [.specialty(.attack)]),
+            CodexSearchQuery(category: .driveDiscs, text: "wood"),
+            CodexSearchQuery(category: .driveDiscs, text: "astral"),
+            CodexSearchQuery(category: .bosses, text: "butcher"),
+            CodexSearchQuery(category: .bosses, text: "ice", tokens: [.weakness(.ice)]),
+            CodexSearchQuery(category: .bangboos, text: "shark"),
+            CodexSearchQuery(category: .bangboos, text: "", tokens: [.attribute(.ice)]),
+        ]
+        record(measure("CodexSearch_140Queries", work: "14 queries x 10 reps", opts: opts) {
+            var total = 0
+            for _ in 0..<10 {
+                for q in queries {
+                    let res = engine.search(q)
+                    total &+= res.matches.count &+ res.filterSuggestions.count
+                }
+            }
+            return total
+        })
+    }
+
+    if shouldRun("CodexBoardFacts_38x20") {
+        let archive = BenchFixtures.makeLargeArchive(catalog: catalog, pullCount: 100)
+        let roster = archive.roster[BenchFixtures.uid]
+        record(measure("CodexBoardFacts_38x20", work: "38 builds x 20 reps", opts: opts) {
+            var acc = 0
+            for _ in 0..<20 {
+                let facts = CodexBoardFacts(catalog: catalog, roster: roster, uid: BenchFixtures.uid)
+                acc &+= facts.wEngines.count &+ facts.driveDiscs.count &+ facts.bosses.count
+            }
+            return acc
+        })
+    }
+
+    // 8. Watch & Widget snapshots
+    if shouldRun("WatchWire_Codec_200") {
+        let snap = BenchFixtures.makeWatchSnapshot()
+        record(try measure("WatchWire_Codec_200", work: "200 encode+decode round trips", opts: opts) {
+            var acc = 0
+            for _ in 0..<200 {
+                let ctx = try WatchWire.applicationContext(snap)
+                let decoded = try WatchWire.snapshot(in: ctx)
+                acc &+= decoded.timers.count &+ (decoded.battery?.current ?? 0)
+            }
+            return acc
+        })
+    }
+
+    if shouldRun("WatchTimeline_SmartStack_100") {
+        let snap = BenchFixtures.makeWatchSnapshot()
+        record(measure("WatchTimeline_SmartStack_100", work: "100 smartStack plans", opts: opts) {
+            var acc = 0
+            for _ in 0..<100 {
+                let plan = WatchTimeline.smartStack(snap, from: BenchFixtures.now)
+                acc &+= plan.dates.count
+            }
+            return acc
+        })
+    }
+
+    if shouldRun("WidgetSnapshot_Build_100") {
+        let archive = BenchFixtures.makeLargeArchive(catalog: catalog, pullCount: 200)
+        let facts = PublicWidgetFacts(feed: nil, checkIn: nil, gate: .open, authenticatedUIDs: [BenchFixtures.uid])
+        record(measure("WidgetSnapshot_Build_100", work: "100 builds", opts: opts) {
+            var acc = 0
+            for _ in 0..<100 {
+                let snap = PublicWidgetSnapshot(archive: archive, facts: facts)
+                acc &+= snap.profiles.count &+ (snap.selected == nil ? 0 : 1)
+            }
+            return acc
+        })
+    }
+
+    if opts.json {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.sortedKeys]
+        let data = try enc.encode(results)
+        print(String(decoding: data, as: UTF8.self))
+    }
+} catch {
+    fputs("Benchmark error: \(error)\n", stderr)
+    exit(1)
+}

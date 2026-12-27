@@ -155,6 +155,15 @@ public struct AgentRoster: Hashable, Codable, Sendable {
         mutate { $0.builds[build.agentID, default: Builds()].record(build, readAt: readAt, now: now) }
     }
 
+    mutating func recordBuilds(_ builds: [AgentBuild], readAt: Date, now: Date = .distantFuture) {
+        guard !builds.isEmpty else { return }
+        mutate { state in
+            for build in builds {
+                state.builds[build.agentID, default: Builds()].record(build, readAt: readAt, now: now)
+            }
+        }
+    }
+
     mutating func recordBuildsRead(at readAt: Date, now: Date = .distantFuture) {
         guard readAt.replacesRead(at: buildsReadAt, now: now) else { return }
         mutate { $0.buildsReadAt = readAt }
@@ -271,6 +280,10 @@ public struct RosterArchive: Hashable, Codable, Sendable {
         byUID[uid, default: AgentRoster()].recordBuild(build, readAt: readAt, now: now)
     }
 
+    mutating func recordBuilds(_ builds: [AgentBuild], for uid: GameUID, readAt: Date, now: Date) {
+        byUID[uid, default: AgentRoster()].recordBuilds(builds, readAt: readAt, now: now)
+    }
+
     mutating func recordBuildsRead(for uid: GameUID, at readAt: Date, now: Date) {
         byUID[uid, default: AgentRoster()].recordBuildsRead(at: readAt, now: now)
     }
@@ -299,17 +312,32 @@ extension AgentBuild {
         guard engine?.id == other.engine?.id, engine?.level == other.engine?.level,
               engine?.refinement == other.engine?.refinement, discs.count == other.discs.count
         else { return false }
-        func substats(_ disc: DriveDisc) -> [StatKind: Double] {
-            disc.subs.reduce(into: [:]) { values, sub in
-                let value = sub.amount.value
-                values[sub.amount.stat] = value.isFinite ? (value * 10).rounded() : 0
+        for mine in discs {
+            guard let theirs = other.disc(in: mine.slot),
+                  mine.setID == theirs.setID, mine.level == theirs.level,
+                  mine.main.stat == theirs.main.stat, mine.subs.count == theirs.subs.count
+            else { return false }
+            let n = mine.subs.count
+            if n == 0 { continue }
+            var matched: UInt8 = 0
+            for i in 0..<n {
+                let a = mine.subs[i].amount
+                let aVal = a.value.isFinite ? (a.value * 10).rounded() : 0
+                var found = false
+                for j in 0..<n where (matched & (1 << j)) == 0 {
+                    let b = theirs.subs[j].amount
+                    if b.stat == a.stat {
+                        let bVal = b.value.isFinite ? (b.value * 10).rounded() : 0
+                        if aVal == bVal {
+                            matched |= 1 << j
+                            found = true
+                            break
+                        }
+                    }
+                }
+                if !found { return false }
             }
         }
-        return discs.allSatisfy { mine in
-            guard let theirs = other.disc(in: mine.slot) else { return false }
-            return mine.setID == theirs.setID && mine.level == theirs.level
-                && mine.main.stat == theirs.main.stat
-                && substats(mine) == substats(theirs)
-        }
+        return true
     }
 }

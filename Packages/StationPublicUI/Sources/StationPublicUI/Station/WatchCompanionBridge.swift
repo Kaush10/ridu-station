@@ -34,6 +34,7 @@ public final class WatchCompanionBridge: WatchSessionHandler {
     private var published: WatchStationSnapshot?
     private var sentRevision: UInt64?
     private var lastSentSnapshot: WatchStationSnapshot?
+    private var lastEvaluatedSnapshot: WatchStationSnapshot?
     /// Reading this decodes and re-encodes a JPEG, so it's kept until a preset or the account changes.
     private var checkedInArt: (uid: GameUID, data: Data?)?
 
@@ -72,6 +73,7 @@ public final class WatchCompanionBridge: WatchSessionHandler {
     public func syncNow() {
         sentRevision = nil
         lastSentSnapshot = nil
+        lastEvaluatedSnapshot = nil
         checkedInArt = nil
         sendCurrent(force: true)
     }
@@ -82,6 +84,7 @@ public final class WatchCompanionBridge: WatchSessionHandler {
             if !status.isPaired || !status.isWatchAppInstalled {
                 sentRevision = nil
                 lastSentSnapshot = nil
+                lastEvaluatedSnapshot = nil
             }
             // Unpaired, not-installed, and inactive sessions are normal lifecycle states, not sync errors.
             if !status.isPaired || !status.isWatchAppInstalled || status.activationState == .inactive {
@@ -227,33 +230,55 @@ public final class WatchCompanionBridge: WatchSessionHandler {
             }
             snapshot.checkedInArt = checkedInArt?.data
         }
+        let rawSnapshot = snapshot
+        if !force,
+           let previous,
+           let revision = previous.revision,
+           let lastEvaluatedSnapshot,
+           sentRevision == revision,
+           rawSnapshot.hasSameContent(as: lastEvaluatedSnapshot) {
+            return previous
+        }
         snapshot.revision = (previous?.revision ?? 0) + 1
-        if let prepared = Self.preparedApplicationContext(for: snapshot, maxBytes: maxContextBytes) {
+        let prepared = Self.preparedApplicationContext(for: snapshot, maxBytes: maxContextBytes)
+        if let prepared {
             snapshot = prepared.snapshot
         } else {
             snapshot.checkedInArt = nil
         }
+        let precomputed: (snapshot: WatchStationSnapshot, context: [String: Any], serializedBytes: Int)?
         if let previous, let revision = previous.revision, snapshot.hasSameContent(as: previous) {
             snapshot.revision = revision
+            lastEvaluatedSnapshot = rawSnapshot
+            if !force && sentRevision == revision {
+                return snapshot
+            }
+            precomputed = nil
         } else {
             snapshot.revision = (previous?.revision ?? 0) + 1
             do {
                 try snapshotStore.save(snapshot)
                 published = snapshot
+                lastEvaluatedSnapshot = rawSnapshot
             } catch {
                 StationLog.record(.store(.watchSnapshotWriteFailed))
                 pairing.lastError = error.localizedDescription
                 return nil
             }
+            precomputed = prepared
         }
-        sendContext(snapshot, force: force)
+        sendContext(snapshot, prepared: precomputed, force: force)
         return snapshot
     }
 
     @discardableResult
-    private func sendContext(_ snapshot: WatchStationSnapshot, force: Bool = false) -> Bool {
+    private func sendContext(
+        _ snapshot: WatchStationSnapshot,
+        prepared precomputed: (snapshot: WatchStationSnapshot, context: [String: Any], serializedBytes: Int)? = nil,
+        force: Bool = false
+    ) -> Bool {
         guard let transport, pairing.session.canReceive else { return false }
-        guard let prepared = Self.preparedApplicationContext(for: snapshot, maxBytes: maxContextBytes) else {
+        guard let prepared = precomputed ?? Self.preparedApplicationContext(for: snapshot, maxBytes: maxContextBytes) else {
             StationLog.record(.refresh(.watchSendFailed))
             pairing.lastError = WatchPayloadError.tooLarge(bytes: maxContextBytes + 1).localizedDescription
             return false

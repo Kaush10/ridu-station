@@ -305,4 +305,123 @@ struct RuntimeUIPerfBenchmarkTests {
         let encoded2 = try JSONEncoder().encode([uid: updated])
         #expect(DeckHighlights.decodedPreferences(from: encoded2)[uid] == updated)
     }
+
+    @Test func endgameAndEventsFormatGregorianMatchesDateFormatterAcrossRegions() {
+        let dates: [Date] = [
+            Date(timeIntervalSince1970: 1_709_164_800), // 2024-02-29 00:00:00 UTC (leap day)
+            Date(timeIntervalSince1970: 1_709_208_000), // 2024-02-29 12:00:00 UTC
+            Date(timeIntervalSince1970: 1_767_225_540), // 2025-12-31 23:59:00 UTC
+            Date(timeIntervalSince1970: 1_767_225_600), // 2026-01-01 00:00:00 UTC
+            Date(timeIntervalSince1970: 1_767_260_280), // 2026-01-01 09:38:00 UTC
+            Date(timeIntervalSince1970: 1_767_308_700), // 2026-01-01 23:05:00 UTC
+        ]
+        for region in ServerRegion.allCases {
+            let ef = EndgameFormat(region: region)
+            let evf = EventsFormat(region: region)
+            let tz = region.timeZone
+            for date in dates {
+                #expect(ef.day(date) == CachedFormatters.shared.date(date, format: "MMM d", locale: EndgameFormat.locale, timeZone: tz))
+                #expect(ef.weekdayDay(date) == CachedFormatters.shared.date(date, format: "EEE d", locale: EndgameFormat.locale, timeZone: tz))
+                #expect(ef.weekday(date) == CachedFormatters.shared.date(date, format: "EEE", locale: EndgameFormat.locale, timeZone: tz))
+                #expect(ef.monthCaps(date) == CachedFormatters.shared.date(date, format: "MMM", locale: EndgameFormat.locale, timeZone: tz).uppercased())
+                #expect(ef.time(date) == CachedFormatters.shared.date(date, format: "h:mm a", locale: EndgameFormat.locale, timeZone: tz))
+                #expect(ef.weekdayTime(date) == CachedFormatters.shared.date(date, format: "EEE h:mm a", locale: EndgameFormat.locale, timeZone: tz))
+                #expect(ef.longDay(date) == CachedFormatters.shared.date(date, format: "EEE MMM d", locale: EndgameFormat.locale, timeZone: tz))
+                #expect(ef.dayMonth(date) == CachedFormatters.shared.date(date, format: "d MMM", locale: EndgameFormat.locale, timeZone: tz))
+                #expect(ef.dayMonthClock(date) == CachedFormatters.shared.date(date, format: "d MMM, HH:mm", locale: EndgameFormat.locale, timeZone: tz))
+
+                #expect(evf.day(date) == CachedFormatters.shared.date(date, format: "MMM d", locale: EventsFormat.locale, timeZone: tz))
+                #expect(evf.weekdayDay(date) == CachedFormatters.shared.date(date, format: "EEE MMM d", locale: EventsFormat.locale, timeZone: tz))
+                #expect(evf.time(date) == CachedFormatters.shared.date(date, format: "h:mm a", locale: EventsFormat.locale, timeZone: tz))
+                #expect(evf.weekdayTime(date) == CachedFormatters.shared.date(date, format: "EEE h:mm a", locale: EventsFormat.locale, timeZone: tz))
+                #expect(evf.dayOfMonth(date) == CachedFormatters.shared.date(date, format: "d", locale: EventsFormat.locale, timeZone: tz))
+                #expect(evf.weekday(date) == CachedFormatters.shared.date(date, format: "EEE", locale: EventsFormat.locale, timeZone: tz))
+                #expect(evf.dayCaps(date) == evf.day(date).uppercased())
+            }
+        }
+        let (fmtStats, fmtCheck) = measure(warmup: 2, runs: 9) {
+            let ef = EndgameFormat(region: .america)
+            let evf = EventsFormat(region: .america)
+            var acc = 0
+            for _ in 0..<200 {
+                for date in dates {
+                    acc &+= ef.dayMonthClock(date).utf8.count &+ evf.weekdayTime(date).utf8.count
+                }
+            }
+            return acc
+        }
+        #expect(fmtCheck > 0)
+        print(fmtStats.line("UIFormats_2400Calls", work: "1200 Endgame + 1200 Events format calls"))
+    }
+
+    @Test @MainActor func deckMemosReuseAcrossClockTicksAndInvalidateOnQueryChange() async throws {
+        let codexStation = try await openScene(.codex)
+        let codexMemo = CodexDeck.Memo()
+        let agentsQuery = CodexSearchQuery(category: .agents, text: "")
+        let first = codexMemo.value(
+            board: codexStation.codex.board, engine: codexStation.codex.engine,
+            query: agentsQuery, sort: CodexDeck.defaultSort(.agents),
+            group: CodexDeck.defaultGroup(.agents), equippedOnly: false,
+            now: codexStation.inputs.now
+        )
+        let afterTick = codexMemo.value(
+            board: codexStation.codex.board, engine: codexStation.codex.engine,
+            query: agentsQuery, sort: CodexDeck.defaultSort(.agents),
+            group: CodexDeck.defaultGroup(.agents), equippedOnly: false,
+            now: codexStation.inputs.now.addingTimeInterval(600)
+        )
+        #expect(first.deck == afterTick.deck)
+        let filtered = codexMemo.value(
+            board: codexStation.codex.board, engine: codexStation.codex.engine,
+            query: CodexSearchQuery(category: .agents, text: "miyabi"),
+            sort: CodexDeck.defaultSort(.agents),
+            group: CodexDeck.defaultGroup(.agents), equippedOnly: false,
+            now: codexStation.inputs.now
+        )
+        #expect(filtered.matches != first.matches)
+
+        let codex = codexStation.codex
+        let now = codexStation.inputs.now
+        let (memoStats, memoCheck) = measure(warmup: 2, runs: 9) {
+            var acc = 0
+            for _ in 0..<1000 {
+                let res = codexMemo.value(
+                    board: codex.board, engine: codex.engine,
+                    query: agentsQuery, sort: CodexDeck.defaultSort(.agents),
+                    group: CodexDeck.defaultGroup(.agents), equippedOnly: false,
+                    now: now
+                )
+                acc &+= res.deck.sections.count
+            }
+            return acc
+        }
+        #expect(memoCheck > 0)
+        print(memoStats.line("CodexDeck_MemoHit_1000", work: "1000 CodexDeck memo hits"))
+    }
+
+    @Test @MainActor func sidebarPullsPityReverseScanMatchesSummary() async throws {
+        let station = try await openScene(.pulls)
+        let uid = try #require(station.inputs.uid)
+        var inputs = station.inputs
+        inputs.archive.plans = PullPlanStore()
+        let baseDate = inputs.now.addingTimeInterval(-86_400)
+        var records: [PullRecord] = []
+        for i in 1...120 {
+            let channel: SignalChannel = i % 3 == 0 ? .wEngine : .exclusive
+            let isS = (channel == .exclusive && i == 91)
+            records.append(PullRecord(
+                id: PullID(rawValue: UInt64(500_000 + i)),
+                channel: channel,
+                itemID: isS ? 1091 : 1011,
+                name: isS ? "Miyabi" : "Anby",
+                kind: channel == .wEngine ? .wEngine : .agent,
+                rarity: isS ? .s : .b,
+                time: baseDate.addingTimeInterval(Double(i) * 60)
+            ))
+        }
+        inputs.archive.pulls = PullHistoryStore()
+        inputs.archive.pulls.merge(records, for: uid)
+        let expected = inputs.archive.pulls.history(of: uid).summary(of: .exclusive, standardPool: []).pity
+        #expect(PublicRoot.pulls.sidebarFact(inputs)?.value == "Pity \(expected)")
+    }
 }

@@ -13,50 +13,54 @@ struct EventsFormat {
         zone = region.timeZone
     }
 
+    private static let shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    private static let shortMonthsUpper = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+    private static let shortWeekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+
     func day(_ date: Date) -> String {
-        string(date, "\(month: .abbreviated) \(day: .defaultDigits)")
+        let p = EndgameFormat.civilParts(date, in: zone)
+        return "\(Self.shortMonths[p.month - 1]) \(p.day)"
     }
 
     func weekdayDay(_ date: Date) -> String {
-        string(date, "\(weekday: .abbreviated) \(month: .abbreviated) \(day: .defaultDigits)")
+        let p = EndgameFormat.civilParts(date, in: zone)
+        return "\(Self.shortWeekdays[p.weekday]) \(Self.shortMonths[p.month - 1]) \(p.day)"
     }
 
     func time(_ date: Date) -> String {
-        string(date, "\(hour: .defaultDigits(clock: .twelveHour, hourCycle: .oneBased)):\(minute: .twoDigits) \(dayPeriod: .standard(.abbreviated))")
+        let p = EndgameFormat.civilParts(date, in: zone)
+        let h12 = p.hour % 12 == 0 ? 12 : p.hour % 12
+        let ampm = p.hour < 12 ? "AM" : "PM"
+        return p.minute < 10 ? "\(h12):0\(p.minute) \(ampm)" : "\(h12):\(p.minute) \(ampm)"
     }
 
     func weekdayTime(_ date: Date) -> String {
-        "\(weekday(date)) \(time(date))"
+        let p = EndgameFormat.civilParts(date, in: zone)
+        let h12 = p.hour % 12 == 0 ? 12 : p.hour % 12
+        let ampm = p.hour < 12 ? "AM" : "PM"
+        let min = p.minute < 10 ? "0\(p.minute)" : "\(p.minute)"
+        return "\(Self.shortWeekdays[p.weekday]) \(h12):\(min) \(ampm)"
     }
 
     func dayOfMonth(_ date: Date) -> String {
-        string(date, "\(day: .defaultDigits)")
+        "\(EndgameFormat.civilParts(date, in: zone).day)"
     }
 
     func weekday(_ date: Date) -> String {
-        string(date, "\(weekday: .abbreviated)")
+        Self.shortWeekdays[EndgameFormat.civilParts(date, in: zone).weekday]
     }
 
     func dayCaps(_ date: Date) -> String {
-        day(date).uppercased()
+        let p = EndgameFormat.civilParts(date, in: zone)
+        return "\(Self.shortMonthsUpper[p.month - 1]) \(p.day)"
     }
 
     func month(_ date: Date) -> Int {
-        calendar.component(.month, from: date)
+        EndgameFormat.civilParts(date, in: zone).month
     }
 
     func startOfDay(_ date: Date) -> Date {
-        calendar.startOfDay(for: date)
-    }
-
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        return calendar
-    }
-
-    private func string(_ date: Date, _ format: Date.FormatString) -> String {
-        date.formatted(Date.VerbatimFormatStyle(format: format, locale: Self.locale, timeZone: zone, calendar: calendar))
+        EndgameFormat.calendar(for: zone).startOfDay(for: date)
     }
 
     nonisolated static let locale = Locale(identifier: "en_US")

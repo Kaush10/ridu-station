@@ -7,10 +7,7 @@ public enum DiscGradingEngine {
                                  profile: AgentBuildProfile) -> BuildGrade.Slot? {
         let reading = DiscRollSteps.reading(for: disc, from: source)
         guard reading.precision != .ungradedHoYoLABOnly else { return nil }
-        let rolls = sRankEquivalentRolls(disc, reading)
-        let rawEffective = rolls.sorted { $0.key.rawValue < $1.key.rawValue }.reduce(0.0) { total, entry in
-            total + profile.weight(of: entry.key) * entry.value
-        }
+        let rawEffective = weightedRolls(for: disc, reading: reading, profile: profile, credit: nil).discEffective
         return BuildGrade.Slot(
             slot: disc.slot, main: disc.main, reading: reading,
             effectiveRolls: rawEffective, discEffectiveRolls: rawEffective,
@@ -18,7 +15,12 @@ public enum DiscGradingEngine {
     }
 
     static func hasCompleteSlots(_ discs: [DriveDisc]) -> Bool {
-        discs.count == DiscSlot.allCases.count && Set(discs.map(\.slot)).count == DiscSlot.allCases.count
+        guard discs.count == 6 else { return false }
+        var mask: UInt8 = 0
+        for disc in discs {
+            mask |= 1 << disc.slot.rawValue
+        }
+        return mask == 0b0111_1110
     }
 
     public static func grade(_ build: AgentBuild, profile: AgentBuildProfile?) -> BuildGrade {
@@ -27,54 +29,122 @@ public enum DiscGradingEngine {
             return .unbuilt(discCount: discs.count, agentLevel: build.level)
         }
         guard let profile else { return .noProfile }
-        let readings = discs.map { DiscRollSteps.reading(for: $0, from: build.source) }
-        guard !readings.contains(where: { $0.precision == .ungradedHoYoLABOnly }) else {
-            return .ungraded(Dictionary(zip(discs.map(\.slot), readings), uniquingKeysWith: { _, latest in latest }))
+        var readings: [DiscRollSteps.Reading] = []
+        readings.reserveCapacity(discs.count)
+        var anyUngraded = false
+        for disc in discs {
+            let r = DiscRollSteps.reading(for: disc, from: build.source)
+            if r.precision == .ungradedHoYoLABOnly { anyUngraded = true }
+            readings.append(r)
         }
-        let sRankRolls = zip(discs, readings).map(sRankEquivalentRolls)
-        let credit = GradingCredit(build: build, profile: profile, sRankRolls: sRankRolls)
-        let slots = discs.indices.map { index in
-            slot(discs[index], reading: readings[index], sRankRolls: sRankRolls[index], profile: profile, credit: credit)
+        if anyUngraded {
+            var map: [DiscSlot: DiscRollSteps.Reading] = [:]
+            map.reserveCapacity(discs.count)
+            for idx in discs.indices { map[discs[idx].slot] = readings[idx] }
+            return .ungraded(map)
         }
-        let ceiling = slots.map(\.calibratedCeiling).reduce(0, +)
+        let credit = GradingCredit(build: build, profile: profile, readings: readings)
+        let ceilingTable = GradingCalibration.SlotCeilingTable(profile: profile)
+        var slots: [BuildGrade.Slot] = []
+        slots.reserveCapacity(discs.count)
+        var ceiling = 0.0
+        for index in discs.indices {
+            let built = slot(discs[index], reading: readings[index], profile: profile, credit: credit,
+                             ceilingTable: ceilingTable)
+            ceiling += built.calibratedCeiling
+            slots.append(built)
+        }
         let mainStats = mainStatAdjustments(discs, profile: profile, ceiling: ceiling)
-        let offRoleMainPenalty = mainStats.reduce(0.0) { total, entry in
+        var offRoleMainPenalty = 0.0
+        var adjustments: [BuildGrade.Adjustment] = []
+        adjustments.reserveCapacity(mainStats.count + 2)
+        var diagnostics = credit.diagnostics
+        for entry in mainStats {
+            adjustments.append(entry.adjustment)
+            if let diag = entry.diagnostic { diagnostics.append(diag) }
             if case .mainStat(_, _, .offRole) = entry.adjustment.reason {
-                return total + GradingCalibration.penalty(.offRole)
+                offRoleMainPenalty += GradingCalibration.penalty(.offRole)
             }
-            return total
         }
         let sets = setEvaluation(discs, profile: profile)
+        adjustments.append(contentsOf: sets.adjustments)
         return .graded(BuildGrade.Report(
             roleClass: profile.roleClass, slots: slots,
-            adjustments: mainStats.map(\.adjustment) + sets.adjustments,
-            diagnostics: credit.diagnostics + mainStats.compactMap(\.diagnostic),
+            adjustments: adjustments,
+            diagnostics: diagnostics,
             coreStats: profile.coreStats, kitTargets: credit.kitTargets,
             fourPieceSetID: sets.fourPieceSetID, fourPieceFit: sets.fourPieceFit,
             preferredFourPiece: profile.preferredFourPiece, offRoleMainPenalty: offRoleMainPenalty))
     }
 
-    private static func sRankEquivalentRolls(_ disc: DriveDisc, _ reading: DiscRollSteps.Reading) -> [StatKind: Double] {
-        guard let rarity = disc.rarity else { return [:] }
-        return Dictionary(reading.rolls.map { stat, count in
-            (stat, Double(count) * DiscRollSteps.sRankEquivalent(stat, rarity: rarity))
-        }, uniquingKeysWith: { _, latest in latest })
-    }
-
-    private static func slot(_ disc: DriveDisc, reading: DiscRollSteps.Reading, sRankRolls: [StatKind: Double],
-                             profile: AgentBuildProfile, credit: GradingCredit) -> BuildGrade.Slot {
-        let orderedRolls = sRankRolls.sorted { $0.key.rawValue < $1.key.rawValue }
+    private static func weightedRolls(
+        for disc: DriveDisc, reading: DiscRollSteps.Reading, profile: AgentBuildProfile, credit: GradingCredit?
+    ) -> (effective: Double, discEffective: Double) {
+        guard let rarity = disc.rarity else { return (0, 0) }
+        let rolls = reading.rolls
+        let count = rolls.count
+        if count == 0 { return (0, 0) }
+        // Fast stack-ordered summation for <= 4 substats to preserve deterministic rawValue addition order.
+        if count <= 4 {
+            var k0 = StatKind.hp, k1 = StatKind.hp, k2 = StatKind.hp, k3 = StatKind.hp
+            var v0 = 0, v1 = 0, v2 = 0, v3 = 0
+            var n = 0
+            for (stat, c) in rolls {
+                switch n {
+                case 0: k0 = stat; v0 = c
+                case 1: k1 = stat; v1 = c
+                case 2: k2 = stat; v2 = c
+                default: k3 = stat; v3 = c
+                }
+                n &+= 1
+            }
+            if n >= 2 && k1.rawValue < k0.rawValue { swap(&k0, &k1); swap(&v0, &v1) }
+            if n >= 3 {
+                if k2.rawValue < k1.rawValue { swap(&k1, &k2); swap(&v1, &v2) }
+                if k1.rawValue < k0.rawValue { swap(&k0, &k1); swap(&v0, &v1) }
+            }
+            if n == 4 {
+                if k3.rawValue < k2.rawValue { swap(&k2, &k3); swap(&v2, &v3) }
+                if k2.rawValue < k1.rawValue { swap(&k1, &k2); swap(&v1, &v2) }
+                if k1.rawValue < k0.rawValue { swap(&k0, &k1); swap(&v0, &v1) }
+            }
+            var discEffective = 0.0
+            var effective = 0.0
+            @inline(__always)
+            func accum(_ stat: StatKind, _ rollCount: Int) {
+                let sRolls = Double(rollCount) * DiscRollSteps.sRankEquivalent(stat, rarity: rarity)
+                let weighted = profile.weight(of: stat) * sRolls
+                discEffective += weighted
+                if let credit {
+                    effective += weighted * credit.multiplier(for: stat)
+                }
+            }
+            accum(k0, v0)
+            if n >= 2 { accum(k1, v1) }
+            if n >= 3 { accum(k2, v2) }
+            if n == 4 { accum(k3, v3) }
+            return (credit == nil ? discEffective : effective, discEffective)
+        }
         var discEffective = 0.0
         var effective = 0.0
-        for entry in orderedRolls {
-            let weighted = profile.weight(of: entry.key) * entry.value
+        for (stat, rollCount) in rolls.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+            let sRolls = Double(rollCount) * DiscRollSteps.sRankEquivalent(stat, rarity: rarity)
+            let weighted = profile.weight(of: stat) * sRolls
             discEffective += weighted
-            effective += weighted * credit.multiplier(for: entry.key)
+            if let credit {
+                effective += weighted * credit.multiplier(for: stat)
+            }
         }
+        return (credit == nil ? discEffective : effective, discEffective)
+    }
+
+    private static func slot(_ disc: DriveDisc, reading: DiscRollSteps.Reading, profile: AgentBuildProfile,
+                             credit: GradingCredit, ceilingTable: GradingCalibration.SlotCeilingTable) -> BuildGrade.Slot {
+        let totals = weightedRolls(for: disc, reading: reading, profile: profile, credit: credit)
         return BuildGrade.Slot(
             slot: disc.slot, main: disc.main, reading: reading,
-            effectiveRolls: effective, discEffectiveRolls: discEffective,
-            theoreticalMaxWeightedRolls: GradingCalibration.slotCeiling(excluding: disc.main.stat, profile: profile))
+            effectiveRolls: totals.effective, discEffectiveRolls: totals.discEffective,
+            theoreticalMaxWeightedRolls: ceilingTable.ceiling(excluding: disc.main.stat))
     }
 
     private static func mainStatAdjustments(_ discs: [DriveDisc], profile: AgentBuildProfile, ceiling: Double)

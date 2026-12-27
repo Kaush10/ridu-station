@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import Synchronization
 
 struct EndgameFormat {
     let timeZone: TimeZone
@@ -8,7 +9,51 @@ struct EndgameFormat {
         timeZone = region.timeZone
     }
 
-    static let locale = Locale(identifier: "en_US")
+    nonisolated static let locale = Locale(identifier: "en_US")
+    nonisolated private static let shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    nonisolated private static let shortMonthsUpper = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+    nonisolated private static let shortWeekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    nonisolated private static let shortWeekdaysUpper = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
+    nonisolated private static let cachedCalendars = Mutex<[TimeZone: Calendar]>([:])
+
+    nonisolated static func calendar(for timeZone: TimeZone) -> Calendar {
+        cachedCalendars.withLock { cache in
+            if let existing = cache[timeZone] { return existing }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            calendar.locale = locale
+            cache[timeZone] = calendar
+            return calendar
+        }
+    }
+
+    struct CivilParts {
+        let year: Int
+        let month: Int
+        let day: Int
+        let weekday: Int
+        let hour: Int
+        let minute: Int
+    }
+
+    nonisolated static func civilParts(_ date: Date, in timeZone: TimeZone) -> CivilParts {
+        let localSeconds = Int64(floor(date.timeIntervalSince1970)) &+ Int64(timeZone.secondsFromGMT(for: date))
+        let days = localSeconds >= 0 ? localSeconds / 86_400 : (localSeconds &- 86_399) / 86_400
+        let secOfDay = Int(localSeconds &- days &* 86_400)
+        // 1970-01-01 was Thursday (4); normalize modulo 7 into 0 (Sun) ... 6 (Sat).
+        let weekday = Int(((days % 7) &+ 11) % 7)
+        let z = days &+ 719_468
+        let era = (z >= 0 ? z : z &- 146_096) / 146_097
+        let doe = z &- era &* 146_097
+        let yoe = (doe &- doe / 1460 &+ doe / 36_524 &- doe / 146_096) / 365
+        let y = yoe &+ era &* 400
+        let doy = doe &- (365 &* yoe &+ yoe / 4 &- yoe / 100)
+        let mp = (5 &* doy &+ 2) / 153
+        let d = Int(doy &- (153 &* mp &+ 2) / 5 &+ 1)
+        let m = Int(mp &+ (mp < 10 ? 3 : -9))
+        let year = Int(y &+ (m <= 2 ? 1 : 0))
+        return CivilParts(year: year, month: m, day: d, weekday: weekday, hour: secOfDay / 3600, minute: (secOfDay % 3600) / 60)
+    }
 
     static func number(_ value: Int) -> String {
         value.formatted(.number.locale(locale))
@@ -41,27 +86,68 @@ struct EndgameFormat {
         return zip(span.value, span.units).map { $0 + $1 }.joined(separator: " ")
     }
 
-    func day(_ date: Date) -> String { string(date, "MMM d") }
+    func day(_ date: Date) -> String {
+        let p = Self.civilParts(date, in: timeZone)
+        return "\(Self.shortMonths[p.month - 1]) \(p.day)"
+    }
 
-    func weekdayDay(_ date: Date) -> String { string(date, "EEE d") }
+    func weekdayDay(_ date: Date) -> String {
+        let p = Self.civilParts(date, in: timeZone)
+        return "\(Self.shortWeekdays[p.weekday]) \(p.day)"
+    }
 
-    func weekday(_ date: Date) -> String { string(date, "EEE") }
+    func weekday(_ date: Date) -> String {
+        Self.shortWeekdays[Self.civilParts(date, in: timeZone).weekday]
+    }
 
-    func monthCaps(_ date: Date) -> String { string(date, "MMM").uppercased() }
+    func monthCaps(_ date: Date) -> String {
+        Self.shortMonthsUpper[Self.civilParts(date, in: timeZone).month - 1]
+    }
 
-    func dayCaps(_ date: Date) -> (month: String, day: String) { (string(date, "MMM").uppercased(), string(date, "d")) }
+    func dayCaps(_ date: Date) -> (month: String, day: String) {
+        let p = Self.civilParts(date, in: timeZone)
+        return (Self.shortMonthsUpper[p.month - 1], "\(p.day)")
+    }
 
-    func time(_ date: Date) -> String { string(date, "h:mm a") }
+    func time(_ date: Date) -> String {
+        let p = Self.civilParts(date, in: timeZone)
+        let h12 = p.hour % 12 == 0 ? 12 : p.hour % 12
+        let ampm = p.hour < 12 ? "AM" : "PM"
+        return p.minute < 10 ? "\(h12):0\(p.minute) \(ampm)" : "\(h12):\(p.minute) \(ampm)"
+    }
 
-    func weekdayTime(_ date: Date) -> String { string(date, "EEE h:mm a") }
+    func weekdayTime(_ date: Date) -> String {
+        let p = Self.civilParts(date, in: timeZone)
+        let h12 = p.hour % 12 == 0 ? 12 : p.hour % 12
+        let ampm = p.hour < 12 ? "AM" : "PM"
+        let min = p.minute < 10 ? "0\(p.minute)" : "\(p.minute)"
+        return "\(Self.shortWeekdays[p.weekday]) \(h12):\(min) \(ampm)"
+    }
 
-    func weekdayDayTime(_ date: Date) -> String { "\(string(date, "EEE MMM d")), \(time(date))" }
+    func weekdayDayTime(_ date: Date) -> String {
+        let p = Self.civilParts(date, in: timeZone)
+        let h12 = p.hour % 12 == 0 ? 12 : p.hour % 12
+        let ampm = p.hour < 12 ? "AM" : "PM"
+        let min = p.minute < 10 ? "0\(p.minute)" : "\(p.minute)"
+        return "\(Self.shortWeekdays[p.weekday]) \(Self.shortMonths[p.month - 1]) \(p.day), \(h12):\(min) \(ampm)"
+    }
 
-    func longDay(_ date: Date) -> String { string(date, "EEE MMM d") }
+    func longDay(_ date: Date) -> String {
+        let p = Self.civilParts(date, in: timeZone)
+        return "\(Self.shortWeekdays[p.weekday]) \(Self.shortMonths[p.month - 1]) \(p.day)"
+    }
 
-    func dayMonth(_ date: Date) -> String { string(date, "d MMM") }
+    func dayMonth(_ date: Date) -> String {
+        let p = Self.civilParts(date, in: timeZone)
+        return "\(p.day) \(Self.shortMonths[p.month - 1])"
+    }
 
-    func dayMonthClock(_ date: Date) -> String { string(date, "d MMM, HH:mm") }
+    func dayMonthClock(_ date: Date) -> String {
+        let p = Self.civilParts(date, in: timeZone)
+        let h = p.hour < 10 ? "0\(p.hour)" : "\(p.hour)"
+        let m = p.minute < 10 ? "0\(p.minute)" : "\(p.minute)"
+        return "\(p.day) \(Self.shortMonths[p.month - 1]), \(h):\(m)"
+    }
 
     func range(_ opens: Date, _ closes: Date) -> String {
         "\(day(opens)) – \(day(closes.addingTimeInterval(-1)))"
@@ -69,17 +155,26 @@ struct EndgameFormat {
 
     func compactRange(_ opens: Date, _ closes: Date) -> String {
         let last = closes.addingTimeInterval(-1)
-        return "\(day(opens)) – \(sameMonth(opens, last) ? string(last, "d") : day(last))"
+        let a = Self.civilParts(opens, in: timeZone)
+        let b = Self.civilParts(last, in: timeZone)
+        let start = "\(Self.shortMonths[a.month - 1]) \(a.day)"
+        return a.year == b.year && a.month == b.month ? "\(start) – \(b.day)" : "\(start) – \(Self.shortMonths[b.month - 1]) \(b.day)"
     }
 
     func shelfRange(_ opens: Date, _ closes: Date) -> String {
         let last = closes.addingTimeInterval(-1)
-        return "\(day(opens))–\(sameMonth(opens, last) ? string(last, "d") : day(last))"
+        let a = Self.civilParts(opens, in: timeZone)
+        let b = Self.civilParts(last, in: timeZone)
+        let start = "\(Self.shortMonths[a.month - 1]) \(a.day)"
+        return a.year == b.year && a.month == b.month ? "\(start)–\(b.day)" : "\(start)–\(Self.shortMonths[b.month - 1]) \(b.day)"
     }
 
     func trophyRange(_ opens: Date, _ closes: Date) -> String {
         let last = closes.addingTimeInterval(-1)
-        return "\(day(opens)) – \(day(last)), \(string(last, "yyyy"))".uppercased()
+        let a = Self.civilParts(opens, in: timeZone)
+        let b = Self.civilParts(last, in: timeZone)
+        let year = b.year >= 1000 ? "\(b.year)" : String(format: "%04d", b.year)
+        return "\(Self.shortMonthsUpper[a.month - 1]) \(a.day) – \(Self.shortMonthsUpper[b.month - 1]) \(b.day), \(year)"
     }
 
     func reset(_ closes: Date) -> String {
@@ -88,7 +183,10 @@ struct EndgameFormat {
 
     func resetCaption(_ closes: Date) -> String {
         let rounded = Date(timeIntervalSinceReferenceDate: (closes.timeIntervalSinceReferenceDate / 60).rounded(.up) * 60)
-        return "TO \(string(rounded, "EEE").uppercased()) \(string(rounded, "h:mm"))"
+        let p = Self.civilParts(rounded, in: timeZone)
+        let h12 = p.hour % 12 == 0 ? 12 : p.hour % 12
+        let min = p.minute < 10 ? "0\(p.minute)" : "\(p.minute)"
+        return "TO \(Self.shortWeekdaysUpper[p.weekday]) \(h12):\(min)"
     }
 
     static func clockDigits(_ interval: TimeInterval) -> String {
@@ -114,18 +212,13 @@ struct EndgameFormat {
     }
 
     func sameMonth(_ first: Date, _ second: Date) -> Bool {
-        calendar.dateComponents([.year, .month], from: first) == calendar.dateComponents([.year, .month], from: second)
+        let a = Self.civilParts(first, in: timeZone)
+        let b = Self.civilParts(second, in: timeZone)
+        return a.year == b.year && a.month == b.month
     }
 
     var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        calendar.locale = Self.locale
-        return calendar
-    }
-
-    private func string(_ date: Date, _ format: String) -> String {
-        CachedFormatters.shared.date(date, format: format, locale: Self.locale, timeZone: timeZone)
+        Self.calendar(for: timeZone)
     }
 }
 

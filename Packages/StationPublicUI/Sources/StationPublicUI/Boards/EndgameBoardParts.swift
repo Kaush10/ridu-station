@@ -26,6 +26,7 @@ struct EndgameArchiveRows {
     let shiyuCycles: [ShiyuCycle]
     private(set) var assault: [EndgameArchiveRow]
     private(set) var assaultCycles: [AssaultCycle]
+    private(set) var teams: [EndgameTeam] = []
     private(set) var live: EndgameBoard.AssaultLive?
 
     func hasSealedResults(_ ref: EndgameCycleRef) -> Bool {
@@ -66,6 +67,7 @@ struct EndgameArchiveRows {
                                      availability: listed.availability, firstReadAt: listed.firstReadAt)
         }
 
+        teams = Self.flattenTeams(assaultCycles: assaultCycles, shiyuCycles: shiyuCycles)
         guard let current = assault.firstIndex(where: \.isOpen) else { return }
         let cycle = assaultCycles[current]
         let last = previous(sameModeAs: assault[current])
@@ -76,6 +78,7 @@ struct EndgameArchiveRows {
         // Only the reveal needs the new runs. Every archive reader gets the same visible scores.
         if !plan.sealedBossKeys.isEmpty {
             assaultCycles[current] = cycle.revealed(by: plan)
+            teams = Self.flattenTeams(assaultCycles: assaultCycles, shiyuCycles: shiyuCycles)
             var scores = assault.map(\.score)
             scores[current] = plan.revealedCycleScore
             let best = Self.best(scores)
@@ -109,9 +112,22 @@ struct EndgameArchiveRows {
         rows(row.ref.mode).first { $0.opens < row.opens }
     }
 
-    var teams: [EndgameTeam] {
-        assaultCycles.flatMap { $0.runs.compactMap(\.team) }
-            + shiyuCycles.flatMap { $0.frontiers.flatMap { $0.nodes.map(\.team) } }
+    private static func flattenTeams(assaultCycles: [AssaultCycle], shiyuCycles: [ShiyuCycle]) -> [EndgameTeam] {
+        var result: [EndgameTeam] = []
+        result.reserveCapacity(assaultCycles.count * 3 + shiyuCycles.count * 8)
+        for cycle in assaultCycles {
+            for run in cycle.runs {
+                if let team = run.team { result.append(team) }
+            }
+        }
+        for cycle in shiyuCycles {
+            for frontier in cycle.frontiers {
+                for node in frontier.nodes {
+                    result.append(node.team)
+                }
+            }
+        }
+        return result
     }
 
     private static func best(_ scores: [Int?]) -> Int? {
@@ -363,8 +379,7 @@ public struct EndgameResetTrack: Hashable, Sendable {
 
     init(now: Date, timeZone: TimeZone, shiyu: EndgameBoard.ShiyuPanel, assault: EndgameBoard.AssaultPanel,
          nextAssault: Date?) {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = EndgameFormat.calendar(for: timeZone)
         let start = calendar.startOfDay(for: now)
         days = (0..<Self.dayCount).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
         let span = TimeInterval(Self.dayCount * 86_400)

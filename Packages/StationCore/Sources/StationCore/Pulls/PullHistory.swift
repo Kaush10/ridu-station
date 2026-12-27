@@ -119,6 +119,77 @@ public struct PullHistory: Hashable, Sendable {
         records.filter { $0.channel == channel }
     }
 
+    /// Computes channel summaries for all four channels in one pass over `records`.
+    func summaries(standardPool: Set<Int>,
+                   engine: GachaProbabilityEngine = GachaProbabilityEngine()) -> [SignalChannel: ChannelSummary] {
+        var total = (0, 0, 0, 0)
+        var sinceS = (0, 0, 0, 0)
+        var sinceA = (0, 0, 0, 0)
+        var guaranteed = (false, false, false, false)
+        var sRanks0: [SRankPull] = []
+        var sRanks1: [SRankPull] = []
+        var sRanks2: [SRankPull] = []
+        var sRanks3: [SRankPull] = []
+        let hard0 = engine.model(for: .exclusive).hardPity
+        let hard1 = engine.model(for: .wEngine).hardPity
+        let hard2 = engine.model(for: .stable).hardPity
+        let hard3 = engine.model(for: .bangboo).hardPity
+
+        @inline(__always)
+        func step(record: PullRecord, tracksFeatured: Bool, hardPity: Int,
+                  total: inout Int, sinceS: inout Int, sinceA: inout Int,
+                  guaranteed: inout Bool, sRanks: inout [SRankPull]) {
+            total &+= 1
+            sinceS &+= 1
+            sinceA &+= 1
+            if record.rarity >= .a { sinceA = 0 }
+            guard record.rarity == .s else { return }
+            let offBanner = standardPool.contains(record.itemID)
+            let gap = sinceS > hardPity || (guaranteed && offBanner)
+            let startKnown = !sRanks.isEmpty && !gap
+            let outcome: SRankPull.Outcome = switch (tracksFeatured, offBanner, startKnown) {
+            case (false, _, _): .noFiftyFifty
+            case (true, true, _): .lost
+            case (true, false, true): guaranteed ? .guaranteed : .won
+            case (true, false, false): .noFiftyFifty
+            }
+            sRanks.append(SRankPull(record: record, pity: sinceS, outcome: outcome, isFullStreak: startKnown,
+                                    hasGap: gap))
+            sinceS = 0
+            if tracksFeatured { guaranteed = offBanner }
+        }
+
+        for record in storage.records {
+            switch record.channel {
+            case .exclusive:
+                step(record: record, tracksFeatured: true, hardPity: hard0,
+                     total: &total.0, sinceS: &sinceS.0, sinceA: &sinceA.0, guaranteed: &guaranteed.0, sRanks: &sRanks0)
+            case .wEngine:
+                step(record: record, tracksFeatured: true, hardPity: hard1,
+                     total: &total.1, sinceS: &sinceS.1, sinceA: &sinceA.1, guaranteed: &guaranteed.1, sRanks: &sRanks1)
+            case .stable:
+                step(record: record, tracksFeatured: false, hardPity: hard2,
+                     total: &total.2, sinceS: &sinceS.2, sinceA: &sinceA.2, guaranteed: &guaranteed.2, sRanks: &sRanks2)
+            case .bangboo:
+                step(record: record, tracksFeatured: false, hardPity: hard3,
+                     total: &total.3, sinceS: &sinceS.3, sinceA: &sinceA.3, guaranteed: &guaranteed.3, sRanks: &sRanks3)
+            }
+        }
+
+        func finish(_ ch: SignalChannel, _ total: Int, _ sinceS: Int, _ sinceA: Int, _ guaranteed: Bool,
+                    _ sRanks: [SRankPull], _ hardPity: Int) -> ChannelSummary {
+            let isPityExact = !sRanks.isEmpty && sinceS < hardPity
+            return ChannelSummary(channel: ch, totalPulls: total, pity: sinceS, aRankPity: sinceA,
+                                  isPityExact: isPityExact, isGuaranteed: isPityExact && guaranteed, sRanks: sRanks)
+        }
+        return [
+            .exclusive: finish(.exclusive, total.0, sinceS.0, sinceA.0, guaranteed.0, sRanks0, hard0),
+            .wEngine: finish(.wEngine, total.1, sinceS.1, sinceA.1, guaranteed.1, sRanks1, hard1),
+            .stable: finish(.stable, total.2, sinceS.2, sinceA.2, guaranteed.2, sRanks2, hard2),
+            .bangboo: finish(.bangboo, total.3, sinceS.3, sinceA.3, guaranteed.3, sRanks3, hard3),
+        ]
+    }
+
     /// A streak can't run past hard pity, and a guaranteed S-rank can't be off-banner. Either one means HoYo purged an
     /// S-rank before it could be imported, so the streak it left behind is never scored as a full one.
     public func summary(of channel: SignalChannel, standardPool: Set<Int>,

@@ -74,20 +74,26 @@ extension BuildDiff {
 
     public func slotChanges(profile: AgentBuildProfile?) -> [SlotChange] {
         guard let before = baseline.build, let after = current.build else { return [] }
-        let oldSlots = Self.slotRolls(before, profile: profile), newSlots = Self.slotRolls(after, profile: profile)
-        return DiscSlot.allCases.compactMap { slot in
+        var changed: [(slot: DiscSlot, kind: SlotChange.Kind, old: DriveDisc?, new: DriveDisc?)] = []
+        changed.reserveCapacity(DiscSlot.allCases.count)
+        for slot in DiscSlot.allCases {
             let old = before.disc(in: slot), new = after.disc(in: slot)
             let kind: SlotChange.Kind
             switch (old, new) {
-            case (nil, nil): return nil
+            case (nil, nil): continue
             case (nil, _?): kind = .equipped
             case (_?, nil): kind = .removed
             case (let old?, let new?):
-                guard BuildSnapshot.canonicalText(of: old) != BuildSnapshot.canonicalText(of: new) else { return nil }
+                guard !BuildSnapshot.hasSameCanonicalDisc(old, new) else { continue }
                 kind = new.isUpgrade(of: old) ? .leveled : .swapped
             }
-            return SlotChange(slot: slot, kind: kind, before: old, after: new, effectiveRollsBefore: oldSlots[slot],
-                              effectiveRollsAfter: newSlots[slot])
+            changed.append((slot, kind, old, new))
+        }
+        guard !changed.isEmpty else { return [] }
+        let oldSlots = Self.slotRolls(before, profile: profile), newSlots = Self.slotRolls(after, profile: profile)
+        return changed.map { item in
+            SlotChange(slot: item.slot, kind: item.kind, before: item.old, after: item.new,
+                       effectiveRollsBefore: oldSlots[item.slot], effectiveRollsAfter: newSlots[item.slot])
         }
     }
 
@@ -132,7 +138,12 @@ extension DriveDisc {
     func isUpgrade(of earlier: DriveDisc) -> Bool {
         guard setID == earlier.setID, rarity == earlier.rarity, main.stat == earlier.main.stat, level > earlier.level
         else { return false }
-        let values = Dictionary(subs.map { ($0.amount.stat, $0.amount.value) }, uniquingKeysWith: { _, latest in latest })
-        return earlier.subs.allSatisfy { line in values[line.amount.stat].map { $0 >= line.amount.value } ?? false }
+        return earlier.subs.allSatisfy { line in
+            // Duplicate stats cannot occur on a valid disc; scan from the end to match last-wins dictionary semantics.
+            for sub in subs.reversed() where sub.amount.stat == line.amount.stat {
+                return sub.amount.value >= line.amount.value
+            }
+            return false
+        }
     }
 }

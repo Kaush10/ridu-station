@@ -273,8 +273,10 @@ public struct PullPlanner: Hashable, Sendable {
     /// Channels with unverified or gapped streaks (e.g. open streak at or past hard pity) are skipped so simulation stays valid.
     public mutating func adoptImported(_ history: PullHistory, standardPool: Set<Int>, at now: Date,
                                        engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
-        for channel in SignalChannel.importOrder where !history.records(on: channel).isEmpty {
-            let summary = history.summary(of: channel, standardPool: standardPool, engine: engine)
+        guard !history.isEmpty else { return }
+        let byChannel = history.summaries(standardPool: standardPool, engine: engine)
+        for channel in SignalChannel.importOrder {
+            guard let summary = byChannel[channel], summary.totalPulls > 0 else { continue }
             let hardPity = engine.model(for: channel).hardPity
             guard let verified = summary.verifiedGachaPity, (0..<hardPity).contains(verified.pulls) else { continue }
             setImportedPity(verified, on: channel, at: now)

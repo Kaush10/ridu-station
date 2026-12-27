@@ -35,9 +35,16 @@ extension PublicRoot {
                 return StationShellFact(value: "Pity \(set.pity.pulls)", tone: .quiet)
             }
             guard let uid = inputs.uid else { return nil }
-            let history = inputs.archive.pulls.history(of: uid)
-            guard !history.records(on: .exclusive).isEmpty else { return nil }
-            return StationShellFact(value: "Pity \(history.summary(of: .exclusive, standardPool: []).pity)", tone: .quiet)
+            let records = inputs.archive.pulls.history(of: uid).records
+            var seen = false
+            var pity = 0
+            for record in records.reversed() where record.channel == .exclusive {
+                seen = true
+                if record.rarity == .s { break }
+                pity &+= 1
+            }
+            guard seen else { return nil }
+            return StationShellFact(value: "Pity \(pity)", tone: .quiet)
 
         case .codex:
             return nil

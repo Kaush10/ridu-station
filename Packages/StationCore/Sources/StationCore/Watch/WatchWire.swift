@@ -77,13 +77,19 @@ public enum WatchWire {
 
     static func decodeSnapshot(_ data: Data) throws(WatchPayloadError) -> WatchStationSnapshot {
         guard data.count <= maxPayloadBytes else { throw .tooLarge(bytes: data.count) }
-        guard let header = try? JSONDecoder().decode(Header.self, from: data) else { throw .malformed }
-        guard header.schemaVersion == WatchStationSnapshot.schemaVersion else {
+        let decoder = JSONDecoder()
+        if let snapshot = try? decoder.decode(WatchStationSnapshot.self, from: data) {
+            guard snapshot.schemaVersion == WatchStationSnapshot.schemaVersion else {
+                throw .unsupportedVersion(snapshot.schemaVersion)
+            }
+            guard snapshot.hasValidTimers else { throw .malformed }
+            return snapshot
+        }
+        if let header = try? decoder.decode(Header.self, from: data),
+           header.schemaVersion != WatchStationSnapshot.schemaVersion {
             throw .unsupportedVersion(header.schemaVersion)
         }
-        guard let snapshot = try? JSONDecoder().decode(WatchStationSnapshot.self, from: data),
-              snapshot.hasValidTimers else { throw .malformed }
-        return snapshot
+        throw .malformed
     }
 
     public static func message(_ command: WatchCommand) -> [String: Any] {
@@ -113,12 +119,20 @@ public enum WatchWire {
     public static func result(in reply: [String: Any]) throws(WatchPayloadError) -> WatchCommandResult {
         guard let data = reply[resultKey] as? Data else { throw .missing }
         guard data.count <= maxPayloadBytes else { throw .tooLarge(bytes: data.count) }
-        guard let header = try? JSONDecoder().decode(ResultHeader.self, from: data) else { throw .malformed }
-        if let version = header.schemaVersion, version != WatchStationSnapshot.schemaVersion {
+        let decoder = JSONDecoder()
+        if let result = try? decoder.decode(WatchCommandResult.self, from: data) {
+            if let snapshot = result.snapshot {
+                guard snapshot.schemaVersion == WatchStationSnapshot.schemaVersion else {
+                    throw .unsupportedVersion(snapshot.schemaVersion)
+                }
+                guard snapshot.hasValidTimers else { throw .malformed }
+            }
+            return result
+        }
+        if let header = try? decoder.decode(ResultHeader.self, from: data),
+           let version = header.schemaVersion, version != WatchStationSnapshot.schemaVersion {
             throw .unsupportedVersion(version)
         }
-        guard let result = try? JSONDecoder().decode(WatchCommandResult.self, from: data),
-              result.snapshot?.hasValidTimers != false else { throw .malformed }
-        return result
+        throw .malformed
     }
 }

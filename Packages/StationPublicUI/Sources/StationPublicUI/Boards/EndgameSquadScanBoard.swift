@@ -360,7 +360,8 @@ public enum EndgameSquadScanPlanner {
               let record = savedGroups(inputs: inputs, board: board).thisCycle.first(where: { record in
                   window.contains(record.scannedAt) && record.rooms.allSatisfy { cycleKeys.contains(key($0.bossName)) }
               }),
-              let option = restore(record: record, context: EndgameSquadScanSolveContext(inputs: inputs, board: board))
+              let option = restore(record: record, context: EndgameSquadScanSolveContext(inputs: inputs, board: board),
+                                   maxOptions: 1)
                   .options.first
         else { return [:] }
         return waiting.reduce(into: [:]) { squads, card in
@@ -568,7 +569,8 @@ public enum EndgameSquadScanPlanner {
 
     nonisolated public static func restore(
         record: EndgameScanRecord,
-        context: EndgameSquadScanSolveContext
+        context: EndgameSquadScanSolveContext,
+        maxOptions: Int? = nil
     ) -> EndgameSquadScanDeck {
         let engine = TeamScoringEngine(catalog: context.catalog)
         let summaryByID = Dictionary((context.roster.agents?.value ?? []).map { ($0.id, $0) },
@@ -598,7 +600,8 @@ public enum EndgameSquadScanPlanner {
         }, uniquingKeysWith: { _, last in last })
 
         var sawLenient = false
-        let options: [EndgameSquadScanOption] = record.options.map { option in
+        let sourceOptions = maxOptions.map { Array(record.options.prefix($0)) } ?? record.options
+        let options: [EndgameSquadScanOption] = sourceOptions.map { option in
             let squads = option.teams.compactMap { team -> EndgameSquadScanSquad? in
                 guard let boss = bossByID[team.encounterID] else { return nil }
                 let breakdown = engine.score(team.agents, against: boss.profile, mode: .lenient)

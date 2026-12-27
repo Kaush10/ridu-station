@@ -94,6 +94,9 @@ public struct AgentsBoard: Hashable, Sendable {
                      empty: empty, error: reads.buildsError)
     }
 
+    private final class IdentityToken: Sendable {}
+    private let identity = IdentityToken()
+
     public let agents: [Agent]
     /// The catalog remains browsable until there are owned agents to show.
     public let kits: [Agent]
@@ -106,6 +109,31 @@ public struct AgentsBoard: Hashable, Sendable {
     /// Agents with their core skill at F, of those whose skills were read.
     public let coreSkillF: Share?
     private let catalogSets: [DiscSet]
+
+    public static func == (lhs: AgentsBoard, rhs: AgentsBoard) -> Bool {
+        if lhs.identity === rhs.identity { return true }
+        return lhs.source == rhs.source
+            && lhs.signatureEngines == rhs.signatureEngines
+            && lhs.coreSkillF == rhs.coreSkillF
+            && lhs.starred == rhs.starred
+            && lhs.agents == rhs.agents
+            && lhs.kits == rhs.kits
+            && lhs.bangboos == rhs.bangboos
+            && lhs.coming == rhs.coming
+            && lhs.catalogSets == rhs.catalogSets
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(source)
+        hasher.combine(signatureEngines)
+        hasher.combine(coreSkillF)
+        hasher.combine(starred)
+        hasher.combine(agents)
+        hasher.combine(kits)
+        hasher.combine(bangboos)
+        hasher.combine(coming)
+        hasher.combine(catalogSets)
+    }
 
     struct Input: Equatable {
         let uid: GameUID?
@@ -361,19 +389,36 @@ public struct AgentsBoard: Hashable, Sendable {
 
     /// Routine Cleanup domains by how many of `agents` want a 4-piece set they drop, then by the earliest agent served.
     public func domains(for agents: [Agent], profiles: AgentBuildProfiles? = nil) -> [Domain] {
+        guard !agents.isEmpty else { return [] }
         let domains = Dictionary(grouping: catalogSets, by: \.routineCleanup.rawValue)
-        return domains.map { name, sets in
-            let suits = agents.compactMap { agent -> (agent: Agent, set: DiscSet)? in
-                let wanted = profiles?.profile(for: agent.id, specialty: agent.specialty, attribute: agent.attribute)?
-                    .preferredFourPiece ?? agent.preferredFourPiece
-                return sets.sorted { $0.id < $1.id }.first { wanted.contains($0.id) }.map { (agent, $0) }
-            }
-            return Domain(name: name, sets: sets.sorted { $0.id < $1.id }, suits: suits, of: agents.count)
+        var agentOrder: [AgentID: Int] = [:]
+        agentOrder.reserveCapacity(agents.count)
+        for (idx, agent) in agents.enumerated() where agentOrder[agent.id] == nil {
+            agentOrder[agent.id] = idx
         }
-        .filter { !$0.suits.isEmpty }
-        .sorted { a, b in
-            let first = { (domain: Domain) in agents.firstIndex { $0.id == domain.suits[0].agent.id } ?? 0 }
-            return (b.suits.count, first(a), a.name) < (a.suits.count, first(b), b.name)
+        let wantedByIndex: [Set<Int>] = agents.map { agent in
+            profiles?.profile(for: agent.id, specialty: agent.specialty, attribute: agent.attribute)?
+                .preferredFourPiece ?? agent.preferredFourPiece
+        }
+        var built: [Domain] = []
+        built.reserveCapacity(domains.count)
+        for (name, sets) in domains {
+            let sortedSets = sets.sorted { $0.id < $1.id }
+            var suits: [(agent: Agent, set: DiscSet)] = []
+            for (idx, agent) in agents.enumerated() {
+                let wanted = wantedByIndex[idx]
+                if let match = sortedSets.first(where: { wanted.contains($0.id) }) {
+                    suits.append((agent, match))
+                }
+            }
+            if !suits.isEmpty {
+                built.append(Domain(name: name, sets: sortedSets, suits: suits, of: agents.count))
+            }
+        }
+        return built.sorted { a, b in
+            let firstA = agentOrder[a.suits[0].agent.id] ?? 0
+            let firstB = agentOrder[b.suits[0].agent.id] ?? 0
+            return (b.suits.count, firstA, a.name) < (a.suits.count, firstB, b.name)
         }
     }
 

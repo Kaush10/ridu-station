@@ -181,6 +181,10 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
         bossesByKey[Boss.key(name)]
     }
 
+    func boss(forKey key: String) -> Boss? {
+        bossesByKey[key]
+    }
+
     public func assaultLineup(opening opens: Date) -> AssaultLineup? {
         assaultLineups.first { $0.opens == opens }
     }

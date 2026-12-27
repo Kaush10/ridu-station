@@ -41,7 +41,9 @@ public enum PublicBackupCodec {
                                            exportedAt: exportedAt, archive: archive)
         let data: Data
         do {
-            data = try StoreFiles.encoder().encode(envelope)
+            data = try StoreFiles.encodeBackup(envelope, histories: archive.pulls.rawHistories) { copy in
+                copy.archive.pulls.setDecodedHistories([:])
+            }
         } catch {
             throw .unencodable
         }
