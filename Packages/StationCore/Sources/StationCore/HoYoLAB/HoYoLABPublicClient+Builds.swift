@@ -631,7 +631,8 @@ private struct WireAvatarInfo: Decodable {
                 case 5: 100_000
                 default: 1_000_000
                 }
-                let val = Double(intPart) + Double(fracPart) / scale
+                // Combine the digits before rounding once. Accepted values have at most 9 + 6 digits.
+                let val = (Double(intPart) * scale + Double(fracPart)) / scale
                 return negative ? -val : val
             }
         }

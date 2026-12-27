@@ -43,6 +43,25 @@ struct UIGFPullImportTests {
         }
     }
 
+    @Test(arguments: [("rank_type", "04", UIGFPullImport.ImportError.damagedPulls),
+                      ("gacha_type", "0102", .unsupportedChannel)])
+    func largeExportsKeepTheSameWireCodesAsSmallExports(key: String, code: String,
+                                                        expected: UIGFPullImport.ImportError) throws {
+        let data = try Self.file([Self.account([Self.row(), Self.row([key: code, "id": "1795218491000097743"])])])
+        #expect(Self.failure(data) == expected)
+        #expect(Self.failure(data + Data(repeating: 0x20, count: 1024)) == expected)
+    }
+
+    @Test func repeatedAccountFieldsCannotShiftPullsToAnotherTimeZone() throws {
+        let list = try JSONSerialization.data(withJSONObject: [Self.row()])
+        let data = Data("""
+        {"info":{"version":"v4.0"},"nap":[{"uid":"1000000042","timezone":-5,"timezone":8,
+         "list":\(String(decoding: list, as: UTF8.self))}]}
+        """.utf8)
+        let large = data + Data(repeating: 0x20, count: 1024)
+        #expect(try Self.read(large).newRecords == Self.read(data).newRecords)
+    }
+
     @Test func readsAStarwardExportAcrossEveryChannel() throws {
         let summary = try Self.read(Fixture.data("Pulls/uigf-v4-starward.json"), selected: Self.america)
         #expect(summary.uid == Self.america)

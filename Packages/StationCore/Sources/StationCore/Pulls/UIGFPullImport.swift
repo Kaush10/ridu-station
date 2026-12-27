@@ -667,8 +667,9 @@ private enum FastUIGFParser {
             skipWS(ptr, count, &i)
             if equalsLiteral(ptr, keyStart, keyEnd, "version") {
                 let sStart = i
-                guard skipPlainString(ptr, count, &i) else { return nil }
-                version = decodeASCIIOrUTF8(ptr, sStart &+ 1, i &- 1)
+                guard version == nil, skipPlainString(ptr, count, &i),
+                      let parsed = decodeASCIIOrUTF8(ptr, sStart &+ 1, i &- 1) else { return nil }
+                version = parsed
             } else {
                 guard skipJSONValue(ptr, count, &i) else { return nil }
             }
@@ -691,7 +692,7 @@ private enum FastUIGFParser {
             skipWS(ptr, count, &i)
             guard i < count, ptr[i] == 0x7B else { return nil }
             i &+= 1
-            var uid = ""
+            var uid: String?
             var timezone: Int?
             var listRange: Range<Int>?
             var listEmpty = true
@@ -710,14 +711,14 @@ private enum FastUIGFParser {
                     i &+= 1
                     skipWS(ptr, count, &i)
                     if equalsLiteral(ptr, keyStart, keyEnd, "uid") {
-                        guard let parsed = parseStringOrIntText(ptr, count, &i) else { return nil }
+                        guard uid == nil, let parsed = parseStringOrIntText(ptr, count, &i) else { return nil }
                         uid = parsed
                     } else if equalsLiteral(ptr, keyStart, keyEnd, "timezone") {
-                        guard let parsed = parseQuotedOrPlainInt(ptr, count, &i) else { return nil }
+                        guard timezone == nil, let parsed = parseQuotedOrPlainInt(ptr, count, &i) else { return nil }
                         timezone = parsed
                     } else if equalsLiteral(ptr, keyStart, keyEnd, "list") {
                         let start = i
-                        guard i < count, ptr[i] == 0x5B else { return nil }
+                        guard listRange == nil, i < count, ptr[i] == 0x5B else { return nil }
                         var probe = i &+ 1
                         skipWS(ptr, count, &probe)
                         listEmpty = probe < count && ptr[probe] == 0x5D
@@ -735,7 +736,7 @@ private enum FastUIGFParser {
             } else {
                 i &+= 1
             }
-            guard let listRange else { return nil }
+            guard let uid, let listRange else { return nil }
             accounts.append(RawAccount(uid: uid, timezone: timezone, listRange: listRange, listEmpty: listEmpty))
             skipWS(ptr, count, &i)
             guard i < count else { return nil }
@@ -810,11 +811,12 @@ private enum FastUIGFParser {
             i &+= 1
         }
         guard i > start else { return nil }
+        // Rank and rerun codes are exact text. Let the decoder handle padded strings per field.
+        if i &- start > 1, ptr[start] == 0x30 { return nil }
         if quoted {
             guard i < count, ptr[i] == 0x22 else { return nil }
             i &+= 1
         } else {
-            if i &- start > 1, ptr[start] == 0x30 { return nil }
             if i < count, (ptr[i] == 0x2E || ptr[i] == 0x65 || ptr[i] == 0x45) { return nil }
         }
         if negative {
