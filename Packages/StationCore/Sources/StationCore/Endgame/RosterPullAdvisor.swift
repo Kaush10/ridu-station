@@ -41,19 +41,20 @@ public struct RosterPullAdvisor: Sendable {
         let eligible = (candidates ?? scorer.limitedAgentIDs).subtracting(owned).filter(scorer.contains)
         guard !eligible.isEmpty else { return [] }
         let roster = scorer.prepare(owned.union(eligible))
-        let indices = roster.units.indices.dropFirst()
+        let indices = roster.activeSlots
         let ownedSlots = indices.filter { roster.units[$0].id.map(owned.contains) == true }
         let coverage = Set(ownedSlots.flatMap { roster.units[$0].coverage })
         let profiled = ownedSlots.filter { roster.units[$0].hasProfile }
         let neutral = roster.prepare(BossMatchupProfile())
+        let useBitmask = roster.canUseBitmask
         var ownedTeams: [Int: Int] = [:]
         var ownedLegalTeams = roster.structurallyLegalTeams(
-            pins: [], available: profiled, canUseBitmask: false, neutral: neutral, bestByCarry: &ownedTeams
+            pins: [], available: profiled, canUseBitmask: useBitmask, neutral: neutral, bestByCarry: &ownedTeams
         )
-        ownedLegalTeams.sort { $0.neutralGraded > $1.neutralGraded }
+        ownedLegalTeams.sort { $0.maxBaseScore > $1.maxBaseScore }
         let matchups = bosses.compactMap { boss -> (name: String, stage: ScoringRoster.Stage, best: Int?)? in
             let stage = roster.prepare(boss.profile)
-            let best = roster.bestScore(against: stage, in: ownedLegalTeams)
+            let best = roster.bestStrictScore(against: stage, in: ownedLegalTeams)
             if let best, TeamScoreBreakdown.Grade(score: best) == .excellent { return nil }
             return (boss.name, stage, best)
         }
@@ -80,20 +81,32 @@ public struct RosterPullAdvisor: Sendable {
             let unit = roster.units[$0]
             return unit.profile.role == .stunner && unit.id.map(scorer.isLimited) == true
         }
-        let ownedSupplies = profiled.reduce(into: Set<CombatEffect>()) { result, slot in
-            let profile = roster.units[slot].profile
-            result.formUnion(profile.supplies)
-            result.formUnion(profile.joinedSupplies)
-        }
-        var unmetRequires: Set<CombatEffect> = []
-        for slot in profiled where roster.units[slot].profile.role == .carry && !roster.units[slot].profile.requires.isEmpty {
-            let teammateSupplies = profiled.reduce(into: Set<CombatEffect>()) { result, other in
-                guard other != slot else { return }
-                let profile = roster.units[other].profile
-                result.formUnion(profile.supplies)
-                result.formUnion(profile.joinedSupplies)
+        var ownedSuppliesMask: EffectMask = []
+        var supplyCounts = Array(repeating: 0, count: 64)
+        for slot in profiled {
+            let unit = roster.units[slot]
+            let mask = unit.baseSupplies.union(unit.baseJoinedSupplies)
+            ownedSuppliesMask.formUnion(mask)
+            var bits = mask.rawValue
+            while bits != 0 {
+                supplyCounts[bits.trailingZeroBitCount] &+= 1
+                bits &= bits &- 1
             }
-            unmetRequires.formUnion(roster.units[slot].profile.requires.subtracting(teammateSupplies))
+        }
+        var unmetRequiresMask: EffectMask = []
+        for slot in profiled {
+            let unit = roster.units[slot]
+            guard unit.profile.role == .carry && !unit.requires.isEmpty else { continue }
+            let selfMask = unit.baseSupplies.union(unit.baseJoinedSupplies)
+            var bits = unit.requires.rawValue
+            while bits != 0 {
+                let bit = bits.trailingZeroBitCount
+                let neededByOther = supplyCounts[bit] &- ((selfMask.rawValue & (UInt64(1) &<< bit)) != 0 ? 1 : 0)
+                if neededByOther <= 0 {
+                    unmetRequiresMask.formUnion(EffectMask(rawValue: UInt64(1) &<< bit))
+                }
+                bits &= bits &- 1
+            }
         }
         let (breadthNum, breadthDen): (Int, Int) = if ownedSCarries >= 3 {
             (4, 5)
@@ -112,12 +125,12 @@ public struct RosterPullAdvisor: Sendable {
             var teams: [Int: Int] = [:]
             if unit.hasProfile, profiled.count >= 2 {
                 var candidateLegal = roster.structurallyLegalTeams(
-                    pins: [index], available: profiled, canUseBitmask: false, neutral: neutral, bestByCarry: &teams
+                    pins: [index], available: profiled, canUseBitmask: useBitmask, neutral: neutral, bestByCarry: &teams
                 )
                 if !matchups.isEmpty && !candidateLegal.isEmpty {
-                    candidateLegal.sort { $0.neutralGraded > $1.neutralGraded }
+                    candidateLegal.sort { $0.maxBaseScore > $1.maxBaseScore }
                     for matchup in matchups {
-                        guard let score = roster.bestScore(against: matchup.stage, in: candidateLegal) else { continue }
+                        guard let score = roster.bestStrictScore(against: matchup.stage, in: candidateLegal) else { continue }
                         let baseline = max(matchup.best ?? 0, TeamScoreBreakdown.Grade.okMinimum)
                         gain += max(0, min(score, TeamScoreBreakdown.Grade.excellentMinimum) - baseline)
                         if let best = matchup.best {
@@ -156,7 +169,7 @@ public struct RosterPullAdvisor: Sendable {
             let gaps = unit.coverage.filter { !coverage.contains($0) }
             let pick = PullRecommendation(agentID: id, gapsFilled: gaps, openedMatchups: opened,
                                           improvedMatchups: improved, hasCombatProfile: unit.hasProfile)
-            let unmetSelfRequires = !unit.profile.requires.isEmpty && !unit.profile.requires.isSubset(of: ownedSupplies)
+            let unmetSelfRequires = !unit.requires.isEmpty && !unit.requires.isSubset(of: ownedSuppliesMask)
             // A deep roster gains nothing from a lower-tier carry whose only addition is an element or family.
             let redundantCarry = ownedSCarries >= 3 && gain == 0
                 && unit.strength.rank < AgentCombatProfile.Tier.t0_5.strength.rank
@@ -181,8 +194,8 @@ public struct RosterPullAdvisor: Sendable {
                     scarcity += (2 - ownedLimitedStunners) * 6
                 }
             }
-            let candidateSupplies = unit.profile.supplies.union(unit.profile.joinedSupplies)
-            let enablerBonus = hasTeamLift && !unmetRequires.isDisjoint(with: candidateSupplies) ? 45 : 0
+            let candidateSupplies = unit.baseSupplies.union(unit.baseJoinedSupplies)
+            let enablerBonus = hasTeamLift && !unmetRequiresMask.isDisjoint(with: candidateSupplies) ? 45 : 0
             let partnerTerm = partnerGain * bosses.count
             let breadthTerm = (breadth * breadthNum * bosses.count) / breadthDen
             let coreImpact = unit.profile.role == .carry ? max(partnerTerm, breadthTerm) : partnerTerm + breadthTerm
@@ -211,23 +224,6 @@ private struct RankedPull {
         case .awaitingProfile: 0
         }
         return (impact, tier, category, pick.openedMatchups.count, pick.improvedMatchups.count, pick.gapsFilled.count)
-    }
-}
-
-private extension ScoringRoster {
-    func bestScore(against stage: Stage, in legalTeams: [LegalTeam],
-                   stopAt: Int = TeamScoreBreakdown.Grade.excellentMinimum) -> Int? {
-        var best: Int?
-        for team in legalTeams {
-            guard team.canBeStrictLegal(against: stage) else { continue }
-            let result = evaluate(team.slots, against: stage, strictOnly: true)
-            if result.violations == 0 {
-                let next = max(best ?? result.graded, result.graded)
-                best = next
-                if next >= stopAt { return next }
-            }
-        }
-        return best
     }
 }
 

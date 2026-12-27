@@ -79,19 +79,35 @@ public struct EndgameTeamAllocator: Sendable {
         guard limit > 0 else { return Result(source: .strict, options: [], unknownRosterAgents: unknown) }
 
         let scoring = scorer.prepare(roster, levels: levels)
-        let indices = scoring.units.indices.dropFirst()
+        let indices = scoring.activeSlots
         let unpinned = indices.filter { scoring.units[$0].id.map(pinned.contains) != true }
         let pins = encounters.map { encounter in
             indices.filter { scoring.units[$0].id.map(encounter.pins.contains) == true }
         }
         let stages = encounters.map { scoring.prepare($0.profile) }
-        let canUseBitmask = scoring.units.count < 64
+        let canUseBitmask = scoring.canUseBitmask
         var legalCache: [[Int]: [ScoringRoster.LegalTeam]] = [:]
         var unusedBestByCarry: [Int: Int] = [:]
-        let strictLists: [[Candidate]] = try stages.indices.map { room throws(InputError) in
+        var roomLegalTeams: [[ScoringRoster.LegalTeam]] = []
+        roomLegalTeams.reserveCapacity(stages.count)
+        var topLists: [[Candidate]] = []
+        topLists.reserveCapacity(stages.count)
+        var fullCounts: [Int] = []
+        fullCounts.reserveCapacity(stages.count)
+        var maxGraded: [Int] = []
+        maxGraded.reserveCapacity(stages.count)
+        let windowMargin = 20
+
+        for room in stages.indices {
             guard !Task.isCancelled else { throw .cancelled }
             let roomPins = pins[room]
-            guard roomPins.count + unpinned.count >= 3 else { return [] }
+            guard roomPins.count + unpinned.count >= 3 else {
+                roomLegalTeams.append([])
+                topLists.append([])
+                fullCounts.append(0)
+                maxGraded.append(Int.min)
+                continue
+            }
             let legalTeams: [ScoringRoster.LegalTeam]
             if let cached = legalCache[roomPins] {
                 legalTeams = cached
@@ -103,35 +119,122 @@ public struct EndgameTeamAllocator: Sendable {
                 legalCache[roomPins] = computed
                 legalTeams = computed
             }
+            roomLegalTeams.append(legalTeams)
             let stage = stages[room]
-            var candidates: [Candidate] = []
-            candidates.reserveCapacity(legalTeams.count)
-            for team in legalTeams {
-                guard team.canBeStrictLegal(against: stage) else { continue }
-                let evaluation = scoring.evaluate(team.slots, against: stage, strictOnly: true)
-                if evaluation.violations == 0 {
-                    candidates.append(Candidate(slots: team.slots, mask: team.mask, graded: evaluation.graded,
-                                                score: evaluation.score, tier: scoring.tier(of: team.slots, against: stage),
-                                                archetype: scoring.archetype(at: evaluation.primary)))
-                }
+            let useWindow = legalTeams.count > 512
+            var window: [Candidate] = []
+            window.reserveCapacity(useWindow ? 512 : legalTeams.count)
+            let summary = scoring.scoreStrictLegal(
+                legalTeams, against: stage,
+                slidingMargin: useWindow ? windowMargin : nil
+            ) { slots, mask, graded, score, tier, primary in
+                window.append(Candidate(
+                    slots: slots, mask: mask, graded: graded, score: score,
+                    tier: tier, archetype: scoring.archetype(at: primary)
+                ))
             }
-            return candidates.sorted(by: Candidate.precedes)
+            if useWindow && summary.fullCount > 0 {
+                let finalCutoff = summary.maxGraded &- windowMargin
+                window.removeAll { $0.graded < finalCutoff }
+            }
+            window.sort(by: Candidate.precedes)
+            topLists.append(window)
+            fullCounts.append(summary.fullCount)
+            maxGraded.append(summary.maxGraded)
         }
 
-        let searchOrder = Self.searchOrder(strictLists, encounters: encounters)
-        let lists = searchOrder.map { strictLists[$0] }
+        let allRoomsHaveCandidates = fullCounts.allSatisfy { $0 > 0 }
+
+        func resolveOrderAndRanked(targetLimit: Int) -> (order: [Int], combos: [Combination]) {
+            guard allRoomsHaveCandidates else { return ([], []) }
+            let sumMax = maxGraded.reduce(0, +)
+            if let order = Self.trySearchOrder(topLists, fullCounts: fullCounts, encounters: encounters) {
+                let orderedTop = order.map { topLists[$0] }
+                let combos = Self.bestCombinations(orderedTop, limit: targetLimit, useBitmask: canUseBitmask)
+                let allComplete = topLists.indices.allSatisfy { topLists[$0].count == fullCounts[$0] }
+                if allComplete || (combos.count == targetLimit && combos[targetLimit &- 1].graded >= sumMax &- windowMargin) {
+                    return (order, combos)
+                }
+            }
+            var fullLists: [[Candidate]] = []
+            fullLists.reserveCapacity(stages.count)
+            for room in stages.indices {
+                var all: [Candidate] = []
+                all.reserveCapacity(fullCounts[room])
+                _ = scoring.scoreStrictLegal(roomLegalTeams[room], against: stages[room]) { slots, mask, graded, score, tier, primary in
+                    all.append(Candidate(
+                        slots: slots, mask: mask, graded: graded, score: score,
+                        tier: tier, archetype: scoring.archetype(at: primary)
+                    ))
+                }
+                all.sort(by: Candidate.precedes)
+                fullLists.append(all)
+            }
+            let order = Self.searchOrder(fullLists, encounters: encounters)
+            let combos = Self.bestCombinations(order.map { fullLists[$0] }, limit: targetLimit, useBitmask: canUseBitmask)
+            return (order, combos)
+        }
+
+        let searchOrder: [Int]
         let strict: [Combination]
         let strictExists: Bool
         switch mode {
         case .ranked:
-            strict = Self.bestCombinations(lists, limit: limit, useBitmask: canUseBitmask)
+            let resolved = resolveOrderAndRanked(targetLimit: limit)
+            searchOrder = resolved.order
+            strict = resolved.combos
             strictExists = !strict.isEmpty
         case let .creative(scoreFloor):
-            if let best = Self.bestCombinations(lists, limit: 1, useBitmask: canUseBitmask).first {
+            let resolved = resolveOrderAndRanked(targetLimit: 1)
+            if let best = resolved.combos.first {
+                searchOrder = resolved.order
                 strictExists = true
                 let floor = scoreFloor ?? best.graded - 12 * encounters.count
-                strict = Self.creativeCombinations(lists, limit: limit, floor: floor, useBitmask: canUseBitmask)
+                let sumMax = maxGraded.reduce(0, +)
+                var buckets: [[[Candidate]]] = []
+                buckets.reserveCapacity(searchOrder.count)
+                var roomMaxGraded: [Int] = []
+                roomMaxGraded.reserveCapacity(searchOrder.count)
+                var emptyRoom = false
+                for room in searchOrder {
+                    let rMax = maxGraded[room]
+                    roomMaxGraded.append(rMax)
+                    let minNeeded = floor &- (sumMax &- rMax)
+                    var byArch: [[Candidate]] = Array(repeating: [], count: 7)
+                    if topLists[room].count == fullCounts[room] || minNeeded >= rMax &- windowMargin {
+                        for candidate in topLists[room] where candidate.graded >= minNeeded {
+                            byArch[Self.archetypeBucketIndex(candidate.archetype)].append(candidate)
+                        }
+                    } else {
+                        _ = scoring.scoreStrictLegal(roomLegalTeams[room], against: stages[room], minGraded: minNeeded) { slots, mask, graded, score, tier, primary in
+                            let arch = scoring.archetype(at: primary)
+                            byArch[Self.archetypeBucketIndex(arch)].append(Candidate(
+                                slots: slots, mask: mask, graded: graded, score: score,
+                                tier: tier, archetype: arch
+                            ))
+                        }
+                    }
+                    var roomBuckets: [[Candidate]] = []
+                    roomBuckets.reserveCapacity(7)
+                    for idx in 0..<7 where !byArch[idx].isEmpty {
+                        if !(topLists[room].count == fullCounts[room] || minNeeded >= rMax &- windowMargin) {
+                            byArch[idx].sort(by: Candidate.precedes)
+                        }
+                        roomBuckets.append(byArch[idx])
+                    }
+                    if roomBuckets.isEmpty {
+                        emptyRoom = true
+                        break
+                    }
+                    roomBuckets.sort { Candidate.precedes($0[0], $1[0]) }
+                    buckets.append(roomBuckets)
+                }
+                strict = emptyRoom ? [] : Self.creativeCombinations(
+                    buckets: buckets, roomMaxGraded: roomMaxGraded, sumMax: sumMax,
+                    limit: limit, floor: floor, useBitmask: canUseBitmask
+                )
             } else {
+                searchOrder = resolved.order
                 strictExists = false
                 strict = []
             }
@@ -139,10 +242,22 @@ public struct EndgameTeamAllocator: Sendable {
 
         guard !Task.isCancelled else { throw .cancelled }
         if strictExists {
+            struct TeamKey: Hashable { let room: Int; let slots: TeamSlots }
+            var teamCache: [TeamKey: Team] = [:]
+            teamCache.reserveCapacity(strict.count * encounters.count)
             let options = strict.enumerated().map { offset, combination in
                 let teams = zip(searchOrder, combination.teams).map { room, candidate in
-                    (room, Self.team(candidate.slots, room: room, encounters: encounters,
-                                     scoring: scoring, stages: stages, mode: .strict))
+                    let key = TeamKey(room: room, slots: candidate.slots)
+                    let team: Team
+                    if let cached = teamCache[key] {
+                        team = cached
+                    } else {
+                        let built = Self.team(candidate.slots, room: room, encounters: encounters,
+                                              scoring: scoring, stages: stages, mode: .strict)
+                        teamCache[key] = built
+                        team = built
+                    }
+                    return (room, team)
                 }
                 return Option(rank: offset + 1, teams: teams.sorted { $0.0 < $1.0 }.map(\.1), score: combination.score)
             }
@@ -160,13 +275,14 @@ public struct EndgameTeamAllocator: Sendable {
 
     private struct Candidate {
         let slots: TeamSlots
-        let mask: UInt64
+        let mask: RosterMask
         let graded: Int
         let score: Int
         /// Breaks a tied score in favor of the stronger agents.
         let tier: Int16
         let archetype: AgentCombatProfile.Archetype?
 
+        @inline(__always)
         static func precedes(_ lhs: Self, _ rhs: Self) -> Bool {
             if lhs.graded != rhs.graded { return lhs.graded > rhs.graded }
             if lhs.score != rhs.score { return lhs.score > rhs.score }
@@ -203,7 +319,7 @@ public struct EndgameTeamAllocator: Sendable {
         var visits = 0
         var cancelled = false
 
-        func search(depth: Int, graded: Int, score: Int, usedMask: UInt64) {
+        func search(depth: Int, graded: Int, score: Int, usedMask: RosterMask) {
             if depth == lists.count {
                 let combination = Combination(teams: chosen, graded: graded, score: score)
                 let position = best.firstIndex {
@@ -232,29 +348,47 @@ public struct EndgameTeamAllocator: Sendable {
                     }
                 }
                 if useBitmask {
-                    if (usedMask & candidate.mask) != 0 { continue }
+                    if usedMask.intersects(candidate.mask) { continue }
                 } else {
                     if chosen.contains(where: { candidate.slots.overlaps($0.slots) }) { continue }
                 }
                 chosen.append(candidate)
                 search(depth: depth &+ 1, graded: graded &+ candidate.graded,
-                       score: score &+ candidate.score, usedMask: usedMask | candidate.mask)
+                       score: score &+ candidate.score, usedMask: usedMask.union(candidate.mask))
                 chosen.removeLast()
                 if cancelled { return }
             }
         }
 
-        search(depth: 0, graded: 0, score: 0, usedMask: 0)
+        search(depth: 0, graded: 0, score: 0, usedMask: .empty)
         return best
     }
 
-    private static func creativeCombinations(_ lists: [[Candidate]], limit: Int, floor: Int,
-                                             useBitmask: Bool = false) -> [Combination] {
-        let buckets = lists.map { list in
-            Dictionary(grouping: list, by: \.archetype).values.sorted { Candidate.precedes($0[0], $1[0]) }
+    @inline(__always)
+    private static func archetypeBucketIndex(_ archetype: AgentCombatProfile.Archetype?) -> Int {
+        switch archetype {
+        case nil: 0
+        case .attack: 1
+        case .aftershock: 2
+        case .stunBurst: 3
+        case .anomaly: 4
+        case .rupture: 5
+        case .armorer: 6
         }
+    }
+
+    private static func creativeCombinations(
+        buckets: [[[Candidate]]],
+        roomMaxGraded: [Int],
+        sumMax: Int,
+        limit: Int,
+        floor: Int,
+        useBitmask: Bool
+    ) -> [Combination] {
         var chosen: [[Candidate]] = []
+        chosen.reserveCapacity(buckets.count)
         var best: [Combination] = []
+        best.reserveCapacity(limit + 1)
 
         func search(_ depth: Int, upperGraded: Int) {
             if depth == buckets.count {
@@ -266,9 +400,10 @@ public struct EndgameTeamAllocator: Sendable {
                 }
                 return
             }
+            let topGraded = roomMaxGraded[depth]
             for bucket in buckets[depth] {
                 if Task.isCancelled { return }
-                let bound = upperGraded - lists[depth][0].graded + bucket[0].graded
+                let bound = upperGraded &- topGraded &+ bucket[0].graded
                 let cutoff = best.count == limit ? max(floor, best[best.count - 1].graded) : floor
                 if bound < cutoff { break }
                 chosen.append(bucket)
@@ -276,16 +411,42 @@ public struct EndgameTeamAllocator: Sendable {
                 chosen.removeLast()
             }
         }
-        search(0, upperGraded: lists.reduce(0) { $0 + $1[0].graded })
+        search(0, upperGraded: sumMax)
         return best
+    }
+
+    /// Resolves `searchOrder` using full candidate counts and sorted top prefixes. Returns `nil` only if two rooms
+    /// tie on `(fullCount, -pins.count)` and have indistinguishable truncated prefixes.
+    private static func trySearchOrder(_ topLists: [[Candidate]], fullCounts: [Int],
+                                       encounters: [Encounter]) -> [Int]? {
+        var ambiguous = false
+        let order = topLists.indices.sorted { left, right in
+            let lKey = (fullCounts[left], -encounters[left].pins.count)
+            let rKey = (fullCounts[right], -encounters[right].pins.count)
+            if lKey != rKey { return lKey < rKey }
+            let lTop = topLists[left]
+            let rTop = topLists[right]
+            let shared = min(lTop.count, rTop.count)
+            for i in 0..<shared {
+                if Candidate.precedes(lTop[i], rTop[i]) { return true }
+                if Candidate.precedes(rTop[i], lTop[i]) { return false }
+            }
+            if lTop.count == fullCounts[left] && rTop.count == fullCounts[right] {
+                return encounters[left].id < encounters[right].id
+            }
+            ambiguous = true
+            return encounters[left].id < encounters[right].id
+        }
+        return ambiguous ? nil : order
     }
 
     /// Rooms with the fewest candidates come first. The candidates and then the IDs break ties, so the order the
     /// encounters arrive in never decides which boss gets which squad.
     private static func searchOrder(_ lists: [[Candidate]], encounters: [Encounter]) -> [Int] {
         lists.indices.sorted { left, right in
-            let sizes = [left, right].map { (lists[$0].count, -encounters[$0].pins.count) }
-            if sizes[0] != sizes[1] { return sizes[0] < sizes[1] }
+            let lKey = (lists[left].count, -encounters[left].pins.count)
+            let rKey = (lists[right].count, -encounters[right].pins.count)
+            if lKey != rKey { return lKey < rKey }
             if lists[left].lexicographicallyPrecedes(lists[right], by: Candidate.precedes) { return true }
             if lists[right].lexicographicallyPrecedes(lists[left], by: Candidate.precedes) { return false }
             return encounters[left].id < encounters[right].id
@@ -306,15 +467,11 @@ public struct EndgameTeamAllocator: Sendable {
             unclaimed -= open.count
             open = []
         }
+        let canUseBitmask = scoring.canUseBitmask
         func candidates(_ room: Int, size: Int) -> [Candidate] {
             var list: [Candidate] = []
-            let canUseBitmask = scoring.units.count < 64
             TeamSlots.forEach(pins: pins[room], available: available, size: size) { slots in
-                let mask: UInt64 = canUseBitmask
-                    ? ((slots.first != 0 ? (1 << slots.first) : 0)
-                       | (slots.second != 0 ? (1 << slots.second) : 0)
-                       | (slots.third != 0 ? (1 << slots.third) : 0))
-                    : 0
+                let mask: RosterMask = canUseBitmask ? RosterMask.of(slots) : .empty
                 let score = scoring.evaluate(slots, against: stages[room]).score
                 list.append(Candidate(slots: slots, mask: mask, graded: score, score: score,
                                       tier: scoring.tier(of: slots, against: stages[room]), archetype: nil))
@@ -330,7 +487,8 @@ public struct EndgameTeamAllocator: Sendable {
             let lists = order.map { room in
                 contenders.firstIndex(of: room).map { split & (1 << $0) != 0 } == true ? larger[room] : even[room]
             }
-            best = bestCombinations(lists, limit: 1, floor: best.map { $0.graded + 1 } ?? .min).first ?? best
+            best = bestCombinations(lists, limit: 1, floor: best.map { $0.graded + 1 } ?? .min,
+                                    useBitmask: canUseBitmask).first ?? best
         }
         var teams = Array(repeating: TeamSlots(0, 0, 0), count: pins.count)
         for (room, candidate) in zip(order, best?.teams ?? []) { teams[room] = candidate.slots }

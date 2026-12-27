@@ -139,6 +139,8 @@ private enum BenchFixtures {
         1381, 1391, 1401, 1411, 1451, 1481,
     ].map(AgentID.init(_:))
     static let deepRosterSet = Set(deepRosterIDs)
+    static let midRosterIDs: [AgentID] = Array(deepRosterIDs.prefix(24))
+    static let midRosterSet = Set(midRosterIDs)
     static let uid = GameUID(rawValue: "1000000042")!
     static let otherUID = GameUID(rawValue: "1000000099")!
     static let now = Date(timeIntervalSince1970: 1_767_225_600) // 2026-01-01T00:00:00Z
@@ -395,6 +397,112 @@ private enum BenchFixtures {
             battery: battery, dailies: dailies, weeklies: weeklies, timers: timers, uid: uid, revision: 7
         )
         return snap
+    }
+}
+
+private struct FNV64 {
+    private(set) var value: UInt64 = 0xcbf29ce484222325
+
+    mutating func mix(_ byte: UInt8) {
+        value ^= UInt64(byte)
+        value &*= 0x100000001b3
+    }
+
+    mutating func mix(_ int: Int) {
+        var x = UInt64(bitPattern: Int64(int))
+        for _ in 0..<8 {
+            mix(UInt8(truncatingIfNeeded: x))
+            x >>= 8
+        }
+    }
+
+    mutating func mix(_ string: String) {
+        mix(string.utf8.count)
+        for byte in string.utf8 { mix(byte) }
+    }
+
+    mutating func mix(_ result: EndgameTeamAllocator.Result) {
+        mix(result.source.rawValue)
+        mix(result.unknownRosterAgents.count)
+        for id in result.unknownRosterAgents { mix(id.rawValue) }
+        mix(result.options.count)
+        for option in result.options {
+            mix(option.rank)
+            mix(option.score)
+            mix(option.teams.count)
+            for team in option.teams {
+                mix(team.encounterID)
+                mix(team.agents.count)
+                for agent in team.agents { mix(agent.rawValue) }
+                let bd = team.breakdown
+                mix(bd.score)
+                mix(bd.grade.rawValue)
+                mix(bd.legality.rawValue)
+                mix(bd.primaryCarry?.rawValue ?? -1)
+                mix(bd.archetype?.rawValue ?? "")
+                mix(bd.reasons.count)
+                for reason in bd.reasons {
+                    mix(reason.kind.rawValue)
+                    mix(reason.points)
+                    mix(reason.supplier?.rawValue ?? -1)
+                    mix(reason.consumer?.rawValue ?? -1)
+                    mix(reason.effects.count)
+                    for eff in reason.effects { mix(eff.rawValue) }
+                    mix(reason.text)
+                }
+            }
+        }
+    }
+
+    mutating func mix(_ record: EndgameScanRecord) {
+        mix(record.cycle.kind.rawValue)
+        mix(record.cycle.id)
+        mix(record.mode.rawValue)
+        mix(record.rooms.count)
+        for room in record.rooms {
+            mix(room.id)
+            mix(room.bossID)
+            mix(room.bossName)
+        }
+        mix(record.options.count)
+        for opt in record.options {
+            mix(opt.rank)
+            mix(opt.grade.rawValue)
+            mix(opt.reasonSummary ?? "")
+            mix(opt.teams.count)
+            for t in opt.teams {
+                mix(t.encounterID)
+                for a in t.agents { mix(a.rawValue) }
+            }
+        }
+    }
+
+    mutating func mix(_ picks: [PullRecommendation]) {
+        mix(picks.count)
+        for pick in picks {
+            mix(pick.agentID.rawValue)
+            mix(pick.hasCombatProfile ? 1 : 0)
+            mix(pick.gapsFilled.count)
+            for gap in pick.gapsFilled {
+                switch gap {
+                case let .carryAttribute(attr):
+                    mix(1); mix(attr.rawValue)
+                case let .archetype(arch):
+                    mix(2); mix(arch.rawValue)
+                case let .role(role):
+                    mix(3); mix(role.rawValue)
+                }
+            }
+            mix(pick.openedMatchups.count)
+            for name in pick.openedMatchups { mix(name) }
+            mix(pick.improvedMatchups.count)
+            for name in pick.improvedMatchups { mix(name) }
+        }
+    }
+
+    var checksum: Int {
+        let folded = Int(bitPattern: UInt(truncatingIfNeeded: value))
+        return folded == 0 ? 1 : folded
     }
 }
 
@@ -658,17 +766,32 @@ do {
         })
     }
 
-    if shouldRun("RosterPullAdvisor_38") || shouldRun("EndgameAlloc_Ranked_38") || shouldRun("EndgameAlloc_Creative_38") {
+    if shouldRun("RosterPullAdvisor_38") || shouldRun("RosterPullAdvisor_Mid24")
+        || shouldRun("EndgameAlloc_Ranked_38") || shouldRun("EndgameAlloc_Creative_38")
+        || shouldRun("EndgameAlloc_Ranked_Full65") || shouldRun("EndgameAlloc_Creative_Full65")
+        || shouldRun("EndgameAlloc_Pinned_Full65") || shouldRun("SquadScan_MultiCycle_Full65") {
         let scorer = TeamScoringEngine(catalog: catalog)
-        if shouldRun("RosterPullAdvisor_38") {
+        if shouldRun("RosterPullAdvisor_38") || shouldRun("RosterPullAdvisor_Mid24") {
             let advisor = RosterPullAdvisor(scorer: scorer)
-            record(measure("RosterPullAdvisor_38", work: "38 owned -> unowned candidates", opts: opts) {
-                let picks = advisor.recommendations(for: BenchFixtures.deepRosterSet)
-                return picks.reduce(0) { $0 &+ $1.agentID.rawValue &+ $1.openedMatchups.count &+ $1.improvedMatchups.count }
-            })
+            if shouldRun("RosterPullAdvisor_38") {
+                record(measure("RosterPullAdvisor_38", work: "38 owned -> unowned candidates", opts: opts) {
+                    let picks = advisor.recommendations(for: BenchFixtures.deepRosterSet)
+                    var hash = FNV64()
+                    hash.mix(picks)
+                    return hash.checksum
+                })
+            }
+            if shouldRun("RosterPullAdvisor_Mid24") {
+                record(measure("RosterPullAdvisor_Mid24", work: "24 owned -> unowned candidates", opts: opts) {
+                    let picks = advisor.recommendations(for: BenchFixtures.midRosterSet)
+                    var hash = FNV64()
+                    hash.mix(picks)
+                    return hash.checksum
+                })
+            }
         }
+        let allocator = EndgameTeamAllocator(scorer: scorer)
         if shouldRun("EndgameAlloc_Ranked_38") || shouldRun("EndgameAlloc_Creative_38") {
-            let allocator = EndgameTeamAllocator(scorer: scorer)
             let names = ["Sacrifice Bringer", "Miasma Priest", "Typhon Destroyer"]
             let rooms = names.compactMap { name in
                 scorer.boss(named: name).map { EndgameTeamAllocator.Encounter(id: name, profile: $0) }
@@ -676,13 +799,86 @@ do {
             if shouldRun("EndgameAlloc_Ranked_38") {
                 record(try measure("EndgameAlloc_Ranked_38", work: "3 rooms, 38 agents, top 10", opts: opts) {
                     let res = try allocator.allocate(roster: BenchFixtures.deepRosterSet, encounters: rooms, limit: 10, mode: .ranked)
-                    return res.options.reduce(0) { $0 &+ $1.score }
+                    var hash = FNV64()
+                    hash.mix(res)
+                    return hash.checksum
                 })
             }
             if shouldRun("EndgameAlloc_Creative_38") {
                 record(try measure("EndgameAlloc_Creative_38", work: "3 rooms, 38 agents, top 10", opts: opts) {
                     let res = try allocator.allocate(roster: BenchFixtures.deepRosterSet, encounters: rooms, limit: 10, mode: .creative())
-                    return res.options.reduce(0) { $0 &+ $1.score }
+                    var hash = FNV64()
+                    hash.mix(res)
+                    return hash.checksum
+                })
+            }
+        }
+        if shouldRun("EndgameAlloc_Ranked_Full65") || shouldRun("EndgameAlloc_Creative_Full65")
+            || shouldRun("EndgameAlloc_Pinned_Full65") || shouldRun("SquadScan_MultiCycle_Full65") {
+            let fullRoster = Set(catalog.agents.map(\.id))
+            let fullLevels = Dictionary(catalog.agents.enumerated().map { idx, agent in
+                (agent.id, idx % 5 == 0 ? 50 : 60)
+            }, uniquingKeysWith: { _, last in last })
+            let modernNames = ["Newborn Chain - Nameless Kelim", "Ye Shiyuan the Thrall", "Girtablullu"]
+            let modernRooms = modernNames.compactMap { name in
+                scorer.boss(named: name).map { EndgameTeamAllocator.Encounter(id: name, profile: $0) }
+            }
+            if shouldRun("EndgameAlloc_Ranked_Full65") {
+                record(try measure("EndgameAlloc_Ranked_Full65", work: "3 rooms, \(fullRoster.count) agents, top 10", opts: opts) {
+                    let res = try allocator.allocate(roster: fullRoster, encounters: modernRooms, limit: 10, mode: .ranked)
+                    var hash = FNV64()
+                    hash.mix(res)
+                    return hash.checksum
+                })
+            }
+            if shouldRun("EndgameAlloc_Creative_Full65") {
+                record(try measure("EndgameAlloc_Creative_Full65", work: "3 rooms, \(fullRoster.count) agents, top 10", opts: opts) {
+                    let res = try allocator.allocate(roster: fullRoster, encounters: modernRooms, limit: 10, mode: .creative())
+                    var hash = FNV64()
+                    hash.mix(res)
+                    return hash.checksum
+                })
+            }
+            if shouldRun("EndgameAlloc_Pinned_Full65") {
+                let pinnedRooms: [EndgameTeamAllocator.Encounter] = [
+                    scorer.boss(named: "Newborn Chain - Nameless Kelim").map {
+                        .init(id: "Newborn Chain", profile: $0, pins: [AgentID(1601)])
+                    },
+                    scorer.boss(named: "Phaethon of the Scorched Horizon").map {
+                        .init(id: "Scorched Horizon", profile: $0, pins: [AgentID(1581)])
+                    },
+                    scorer.boss(named: "Girtablullu").map {
+                        .init(id: "Girtablullu", profile: $0)
+                    },
+                ].compactMap { $0 }
+                record(try measure("EndgameAlloc_Pinned_Full65", work: "3 rooms, \(fullRoster.count) agents, 2 pins + levels", opts: opts) {
+                    let res = try allocator.allocate(roster: fullRoster, levels: fullLevels, encounters: pinnedRooms, limit: 10, mode: .ranked)
+                    var hash = FNV64()
+                    hash.mix(res)
+                    return hash.checksum
+                })
+            }
+            if shouldRun("SquadScan_MultiCycle_Full65") {
+                var tempArchive = PublicArchive()
+                let summaries = catalog.agents.prefix(55).enumerated().map { idx, a in
+                    HoYoLABAgentSummary(id: a.id, name: a.name, level: idx % 6 == 0 ? 50 : 60, mindscape: 0,
+                                        rarity: a.rarity, attribute: a.attribute, specialty: a.specialty)
+                }
+                tempArchive.roster.recordAgents(summaries, for: BenchFixtures.uid, readAt: BenchFixtures.now)
+                let agentRoster = tempArchive.roster[BenchFixtures.uid]
+                let cycleA: [(bossName: String, profile: BossMatchupProfile)] = [
+                    "Sacrifice Bringer", "Miasma Priest", "Typhon Destroyer",
+                ].compactMap { name in scorer.boss(named: name).map { (name, $0) } }
+                let cycleB: [(bossName: String, profile: BossMatchupProfile)] = [
+                    "Newborn Chain - Nameless Kelim", "Ye Shiyuan the Thrall", "Girtablullu",
+                ].compactMap { name in scorer.boss(named: name).map { (name, $0) } }
+                record(try measure("SquadScan_MultiCycle_Full65", work: "2 cycles (ranked+creative), 55 agents", opts: opts) {
+                    var hash = FNV64()
+                    let r1 = try allocator.scan(assaultLineup: cycleA, cycleID: "bench-a", roster: agentRoster, mode: .ranked, scannedAt: BenchFixtures.now)
+                    let r2 = try allocator.scan(assaultLineup: cycleB, cycleID: "bench-b", roster: agentRoster, mode: .creative(), scannedAt: BenchFixtures.now)
+                    hash.mix(r1)
+                    hash.mix(r2)
+                    return hash.checksum
                 })
             }
         }
