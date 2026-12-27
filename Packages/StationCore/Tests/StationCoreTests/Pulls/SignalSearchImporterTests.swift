@@ -368,6 +368,26 @@ struct SignalSearchImporterTests {
         #expect(probe.server.requests.count == 1)
     }
 
+    @Test func aMultiPullRowCannotBeCountedAsOneTowardsPity() async {
+        let probe = ImportProbe { request in
+            guard request.query("real_gacha_type") == "2" else { return SignalFixtures.empty }
+            return .json("""
+                {"retcode":0,"data":{"list":[
+                    {"uid":"1000000042","id":"1732150931000089742","item_id":"12001","count":"10",
+                     "name":"Lunar","rank_type":"2","time":"2026-11-20 18:48:11"}
+                ]}}
+                """)
+        }
+        #expect(await probe.run() == .failed(.unexpectedResponse(retcode: 0)))
+    }
+
+    @Test func rateLimitsDoNotRequireASuccessfulLogPayload() async {
+        let http = ImportProbe { _ in .json("{}", status: 429) }
+        let api = ImportProbe { _ in .json(#"{"retcode":-110,"data":{}}"#) }
+        #expect(await http.run() == .failed(.rateLimited))
+        #expect(await api.run() == .failed(.rateLimited))
+    }
+
     @Test func rateLimitMidImportFailsWithoutMergingHalfAChannel() async {
         let probe = ImportProbe { request in
             request.query("end_id") == SignalFixtures.exclusivePage2EndID

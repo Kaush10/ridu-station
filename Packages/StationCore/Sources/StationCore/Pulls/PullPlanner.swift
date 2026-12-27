@@ -438,7 +438,8 @@ public struct PullPlanner: Hashable, Sendable {
     }
 
     /// The player got `target` when the channel's pity read `pityAtPull`: the pulls since the last S-rank come out of
-    /// the wallet (tapes first, never below empty), the channel starts fresh and the target leaves the queue.
+    /// the wallet (tapes, then Polychromes, then Residual Signal if cashback is enabled). The channel starts fresh
+    /// and the target leaves the queue.
     public mutating func markPulled(_ target: PullTarget, pityAtPull: Int, at now: Date) throws(PullPlanError) {
         guard let planIndex = activePlanIndex,
               let goalIndex = plans[planIndex].goals.firstIndex(where: { $0.namedTarget == target })
@@ -497,7 +498,8 @@ public struct PullPlanner: Hashable, Sendable {
     private mutating func land(_ pullsSpent: Int, on channel: SignalChannel, leaving next: GachaPity,
                                in planIndex: Int, at now: Date) -> SavedPullPlan.Progress {
         if let wallet {
-            let spent = min(pullsSpent, wallet.limitedPulls)
+            let available = cashbackEnabled ? wallet.totalLimitedPullsWithResidualSignal : wallet.limitedPulls
+            let spent = min(pullsSpent, available)
             self.wallet = wallet.spending(limitedPulls: spent) ?? wallet
             walletSetAt = now
         }

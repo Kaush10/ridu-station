@@ -22,6 +22,8 @@ public struct PullDistribution: Hashable, Sendable {
     }
 
     public func pullsNeeded(confidence: Double) -> Int {
+        // The final loss-and-guarantee path can be smaller than the rounding tolerance.
+        if confidence >= 1 { return maxPulls }
         var cumulative = 0.0
         for (pulls, probability) in probabilities.enumerated() {
             cumulative += probability
