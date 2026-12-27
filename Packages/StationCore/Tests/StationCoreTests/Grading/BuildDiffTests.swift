@@ -40,6 +40,34 @@ struct BuildDiffTests {
         #expect(isClose(slots.first.flatMap(\.effectiveRollsDelta), 4.87))
     }
 
+    @Test func sourceAndSubstatOrderChangesLeaveTheSameDiscsEquipped() throws {
+        let build = try GradingFixtures.build(1371)
+        let inferred = try #require(GradingFixtures.withoutRollCounts(build))
+        let disc = try #require(inferred.disc(in: .one))
+        let reordered = try #require(DriveDisc(slot: .one, setID: disc.setID, rarity: disc.rarity, level: disc.level,
+                                               main: disc.main, subs: disc.subs.reversed()))
+        let unchanged = try #require(GradingFixtures.replacing(inferred, with: [reordered]))
+        let baseline = StoreFixtures.snapshot(build, at: StoreFixtures.now)
+        let current = StoreFixtures.snapshot(unchanged, at: StoreFixtures.now)
+        let diff = try #require(BuildDiff(baseline: baseline, current: current))
+        #expect(!diff.buildChanged)
+        #expect(diff.slotChanges(profile: nil).isEmpty)
+    }
+
+    @Test func aSameLevelReplacementWithAnExtraSubstatIsASwap() throws {
+        let build = try GradingFixtures.build(1371)
+        let first = try #require(GradingFixtures.disc(.one, level: 0, main: .flatHP, [
+            (.critRate, 2.4, .unknown), (.atkPercent, 3, .unknown), (.pen, 9, .unknown),
+        ]))
+        let second = try #require(DriveDisc(slot: .one, setID: first.setID, rarity: .s, level: 0, main: first.main,
+                                            subs: first.subs + [DiscSubstat(StatAmount(.critDMG, 4.8), rolls: .unknown)]))
+        let old = try #require(GradingFixtures.replacing(build, with: [first]))
+        let new = try #require(GradingFixtures.replacing(build, with: [second]))
+        let swap = try #require(BuildDiff(baseline: StoreFixtures.snapshot(old, at: StoreFixtures.now),
+                                          current: StoreFixtures.snapshot(new, at: StoreFixtures.now)))
+        #expect(swap.slotChanges(profile: profile).map(\.kind) == [.swapped])
+    }
+
     @Test func anUpgradedDiscCountsAsLeveled() throws {
         let yixuan = try GradingFixtures.build(1371)
         let six = try #require(yixuan.disc(in: .six))

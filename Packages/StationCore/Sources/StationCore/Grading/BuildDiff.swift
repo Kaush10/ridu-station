@@ -83,7 +83,7 @@ extension BuildDiff {
             case (nil, _?): kind = .equipped
             case (_?, nil): kind = .removed
             case (let old?, let new?):
-                guard old != new else { return nil }
+                guard BuildSnapshot.canonicalText(of: old) != BuildSnapshot.canonicalText(of: new) else { return nil }
                 kind = new.isUpgrade(of: old) ? .leveled : .swapped
             }
             return SlotChange(slot: slot, kind: kind, before: old, after: new, effectiveRollsBefore: oldSlots[slot],
@@ -130,7 +130,7 @@ extension StatKind {
 
 extension DriveDisc {
     func isUpgrade(of earlier: DriveDisc) -> Bool {
-        guard setID == earlier.setID, rarity == earlier.rarity, main.stat == earlier.main.stat, level >= earlier.level
+        guard setID == earlier.setID, rarity == earlier.rarity, main.stat == earlier.main.stat, level > earlier.level
         else { return false }
         let values = Dictionary(subs.map { ($0.amount.stat, $0.amount.value) }, uniquingKeysWith: { _, latest in latest })
         return earlier.subs.allSatisfy { line in values[line.amount.stat].map { $0 >= line.amount.value } ?? false }
