@@ -81,7 +81,8 @@ public enum WatchWire {
         guard header.schemaVersion == WatchStationSnapshot.schemaVersion else {
             throw .unsupportedVersion(header.schemaVersion)
         }
-        guard let snapshot = try? JSONDecoder().decode(WatchStationSnapshot.self, from: data) else { throw .malformed }
+        guard let snapshot = try? JSONDecoder().decode(WatchStationSnapshot.self, from: data),
+              snapshot.hasValidTimers else { throw .malformed }
         return snapshot
     }
 
@@ -116,7 +117,8 @@ public enum WatchWire {
         if let version = header.schemaVersion, version != WatchStationSnapshot.schemaVersion {
             throw .unsupportedVersion(version)
         }
-        guard let result = try? JSONDecoder().decode(WatchCommandResult.self, from: data) else { throw .malformed }
+        guard let result = try? JSONDecoder().decode(WatchCommandResult.self, from: data),
+              result.snapshot?.hasValidTimers != false else { throw .malformed }
         return result
     }
 }

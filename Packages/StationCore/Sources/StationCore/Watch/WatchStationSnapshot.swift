@@ -314,6 +314,8 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
         })
     }
 
+    var hasValidTimers: Bool { timers.count <= Self.timerLimit && timers == Self.soonest(timers) }
+
     private static func soonest(_ timers: [Deadline]) -> [Deadline] {
         Array(timers.sorted { ($0.closesAt, $0.title) < ($1.closesAt, $1.title) }.prefix(timerLimit))
     }

@@ -327,6 +327,10 @@ public actor CloudKitAutoSyncCoordinator {
         // Read first: an orphaned baseline must be set aside even when iCloud can't be reached.
         let baseline = try readBaseline()
         let account = try await records.accountID()
+        // Bind the first sync before a conflict retry can replay local records under a different Apple ID.
+        if baseline == nil, local != PublicArchive() {
+            try writeBaseline(.unsynced(with: account))
+        }
         let remote = try await records.header()
         try await requireSameAccount(account, in: records)
         let digest = remote?.value.digest
@@ -402,11 +406,21 @@ public actor CloudKitAutoSyncCoordinator {
         try writeBaseline(CloudSyncBaseline(accountID: account, remoteDigest: saved.value.digest, archive: archive))
     }
 
-    /// No file means never synced. When only its records can't be read, the account it names still counts. A file that
-    /// names no account makes sync ask.
+    /// A baseline with unreadable records still identifies its owner. Missing ownership requires confirmation.
     private func readBaseline() throws(BackupSyncError) -> CloudSyncBaseline? {
         guard let data = try BackupSyncError.fileStep({ () throws(StoreFileError) in try StoreFiles.read(baselineURL) })
-        else { return nil }
+        else {
+            // Recovery may have moved the last baseline aside just before the app exited.
+            let files = try BackupSyncError.fileStep { () throws(StoreFileError) in
+                try StoreFiles.contents(of: store.folder)
+            }
+            let interrupted = files.contains { file in
+                let name = file.lastPathComponent
+                return name.hasSuffix(".json")
+                    && (name.hasPrefix("cloudkit-sync.corrupt-") || name.hasPrefix("cloudkit-sync.orphaned-"))
+            }
+            return interrupted ? .unsynced(with: nil) : nil
+        }
         guard let baseline = try? StoreFiles.decoder().decode(CloudSyncBaseline.self, from: data) else {
             let owner = try? StoreFiles.decoder().decode(CloudSyncBaselineOwner.self, from: data)
             let safeNow = Date(timeIntervalSince1970: Double(Self.safeTimestamp(for: now())))

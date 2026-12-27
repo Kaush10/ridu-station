@@ -185,7 +185,8 @@ enum StoreFiles {
         let quarantined = (try? contents(of: folder)) ?? []
         let others = quarantined.compactMap { file -> (url: URL, parsed: QuarantineStamp)? in
             guard file.lastPathComponent != name,
-                  let parsed = parseQuarantineStamp(file.lastPathComponent, prefix: prefix, suffixExt: suffixExt) else {
+                  let parsed = parseQuarantineStamp(file.lastPathComponent, prefix: prefix, suffixExt: suffixExt),
+                  isRegularFile(file) else {
                 return nil
             }
             return (file, parsed)
@@ -281,12 +282,16 @@ enum StoreFiles {
         return nil
     }
 
+    private static func isRegularFile(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+    }
+
     static func pruneFiles(in folder: URL, matchingPrefix prefix: String, suffix: String, keep: Int) {
         let limit = max(0, keep)
         guard let files = try? contents(of: folder) else { return }
         let matching = files.filter {
             let name = $0.lastPathComponent
-            return name.hasPrefix(prefix) && name.hasSuffix(suffix)
+            return name.hasPrefix(prefix) && name.hasSuffix(suffix) && isRegularFile($0)
         }.sorted { lhs, rhs in
             let lDate = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             let rDate = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast

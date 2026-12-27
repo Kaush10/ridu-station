@@ -292,6 +292,19 @@ struct CloudKitAccountSwitchTests {
         #expect(await phone.pulls == Self.firstPulls.union([Self.edit]))
     }
 
+    @Test func aSwitchImmediatelyAfterTheFirstSaveCannotReplayItIntoAnotherAccount() async throws {
+        let cloud = MemoryCloudRecords()
+        let phone = try Phone(cloud)
+        try await phone.addPull(Self.edit)
+        await cloud.beforeNext(.save) { await cloud.beforeNext(.accountID) { await cloud.signIn(as: .second) } }
+
+        await #expect(throws: BackupSyncError.accountChanged(to: .second)) { try await phone.sync.sync() }
+        let relaunched = try phone.relaunched()
+        await #expect(throws: BackupSyncError.accountChanged(to: .second)) { try await relaunched.sync.sync() }
+        #expect(try await backup(of: .first, in: cloud) == [Self.edit])
+        #expect(await cloud.stored(for: .second) == nil)
+    }
+
     @Test func aSwitchRightAfterAnUploadLosesNeitherSide() async throws {
         let cloud = MemoryCloudRecords()
         let phone = try await syncedPhone(cloud)
@@ -389,6 +402,24 @@ struct CloudKitAccountSwitchTests {
         #expect(await phone.pulls == merged)
         #expect(try await backup(of: .second, in: cloud) == merged)
         #expect(try await phone.sync.sync() == .unchanged)
+    }
+
+    @Test(arguments: [true, false])
+    func aMissingBaselineAfterRecoveryStillRequiresAccountConfirmation(corrupt: Bool) async throws {
+        let cloud = MemoryCloudRecords()
+        let phone = try await syncedPhone(cloud)
+        let url = phone.folder.file(CloudKitAutoSyncCoordinator.baselineFileName)
+        // Simulate termination after setting the file aside and before committing its replacement.
+        if corrupt {
+            try Data("{".utf8).write(to: url)
+            try StoreFiles.quarantineCorruptFile(url, at: StoreFixtures.now)
+        } else {
+            try StoreFiles.move(url, to: phone.folder.file("cloudkit-sync.orphaned-1-\(UUID().uuidString).json"))
+        }
+        await cloud.signIn(as: .second)
+        let relaunched = try phone.relaunched()
+        await #expect(throws: BackupSyncError.accountChanged(to: .second)) { try await relaunched.sync.sync() }
+        #expect(await cloud.stored(for: .second) == nil)
     }
 
     @Test func aBaselineWithUnreadableRecordsStillNamesItsAccount() async throws {

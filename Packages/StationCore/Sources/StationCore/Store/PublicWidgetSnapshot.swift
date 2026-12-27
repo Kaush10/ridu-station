@@ -238,14 +238,18 @@ extension PublicWidgetSnapshot {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+        guard schemaVersion == 1 || schemaVersion == Self.schemaVersion else {
+            throw DecodingError.dataCorruptedError(forKey: .schemaVersion, in: c,
+                                                   debugDescription: "Unsupported widget snapshot version")
+        }
         doubleDrops = try c.decodeIfPresent([DoubleDrop].self, forKey: .doubleDrops)
         assaultWindow = try c.decodeIfPresent(CatalogEndgame.Window.self, forKey: .assaultWindow)
         checkIn = try c.decodeIfPresent(CheckInDay.self, forKey: .checkIn)
         readsPausedSince = try c.decodeIfPresent(Date.self, forKey: .readsPausedSince)
         authenticatedUIDs = try c.decodeIfPresent([GameUID].self, forKey: .authenticatedUIDs)
         pausedUIDs = try c.decodeIfPresent([GameUID].self, forKey: .pausedUIDs)
-        if let profiles = try c.decodeIfPresent([Profile].self, forKey: .profiles) {
-            self.profiles = profiles
+        if schemaVersion == Self.schemaVersion || c.contains(.profiles) {
+            profiles = try c.decode([Profile].self, forKey: .profiles)
             selectedUID = try c.decodeIfPresent(GameUID.self, forKey: .selectedUID)
             return
         }
