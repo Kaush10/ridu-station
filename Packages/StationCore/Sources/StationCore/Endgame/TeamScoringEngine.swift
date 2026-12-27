@@ -291,9 +291,14 @@ struct ScoringAgent {
         self.level = level
     }
 
-    func joins(with ally: ScoringAgent) -> Bool {
+    func joins(with ally: ScoringAgent) -> Bool { meets(profile.join, with: ally) }
+
+    /// Whether this ally earns the agent a slot, with or without the Additional Ability.
+    func fits(with ally: ScoringAgent) -> Bool { joins(with: ally) || meets(profile.playsWithoutJoin, with: ally) }
+
+    private func meets(_ conditions: [AgentCombatProfile.JoinCondition], with ally: ScoringAgent) -> Bool {
         guard let agent, let teammate = ally.agent else { return false }
-        return profile.join.contains { condition in
+        return conditions.contains { condition in
             switch condition {
             case .sameAttribute: agent.attribute == teammate.attribute
             case .sameFaction: agent.faction != nil && agent.faction == teammate.faction
@@ -369,6 +374,7 @@ private struct EffectMask: OptionSet {
 struct ScoringRoster {
     private struct Pair {
         let joins: Bool
+        let fits: Bool
         /// Two Anomaly agents react with each other unless both apply the same element.
         let reacts: Bool
         let supplies: EffectMask
@@ -376,6 +382,7 @@ struct ScoringRoster {
 
         init(_ supplier: ScoringAgent, _ consumer: ScoringAgent) {
             joins = supplier.joins(with: consumer)
+            fits = supplier.fits(with: consumer)
             let sAttr = supplier.agent?.attribute
             let cAttr = consumer.agent?.attribute
             let sameAnomaly = sAttr == cAttr
@@ -493,6 +500,7 @@ struct ScoringRoster {
         let isStunner: Bool
         let isSupportOrDefense: Bool
         let dealsDamage: Bool
+        let rank: Int
         let carryStrength: Int
         let partnerStrength: Int
         let scaledSynergyNumerator: Int
@@ -519,6 +527,7 @@ struct ScoringRoster {
             isStunner = unit.profile.role == .stunner
             isSupportOrDefense = unit.profile.role == .support || unit.profile.role == .defense
             dealsDamage = unit.profile.role.dealsDamage
+            rank = unit.strength.rank
             carryStrength = unit.strength.carry
             partnerStrength = unit.strength.partner
             scaledSynergyNumerator = Self.fullStrength + min(unit.strength.carry, Self.fullStrength)
@@ -609,13 +618,13 @@ struct ScoringRoster {
                     guard carries == 1 || carries == 2 else { return }
                     let ab = pPtr[a &* width &+ b]
                     let ac = pPtr[a &* width &+ c]
-                    guard uA.joinIsEmpty || ab.joins || ac.joins else { return }
+                    guard uA.joinIsEmpty || ab.fits || ac.fits else { return }
                     let ba = pPtr[b &* width &+ a]
                     let bc = pPtr[b &* width &+ c]
-                    guard uB.joinIsEmpty || ba.joins || bc.joins else { return }
+                    guard uB.joinIsEmpty || ba.fits || bc.fits else { return }
                     let ca = pPtr[c &* width &+ a]
                     let cb = pPtr[c &* width &+ b]
-                    guard uC.joinIsEmpty || ca.joins || cb.joins else { return }
+                    guard uC.joinIsEmpty || ca.fits || cb.fits else { return }
 
                     let defensive = UInt8((uA.isDefensive ? 1 : 0) &+ (uB.isDefensive ? 1 : 0) &+ (uC.isDefensive ? 1 : 0))
                     var c1 = 0
@@ -649,6 +658,15 @@ struct ScoringRoster {
     }
 
     func archetype(at index: Int) -> AgentCombatProfile.Archetype? { units[index].archetype }
+
+    /// Combined tier of a team, without the damage dealers the boss resists.
+    func tier(of team: TeamSlots, against stage: Stage) -> Int16 {
+        func rank(_ index: Int) -> Int {
+            let unit = fastUnits[index]
+            return unit.dealsDamage && stage.matchups[index].affinity == .resistance ? 0 : unit.rank
+        }
+        return Int16(rank(team.first) + rank(team.second) + rank(team.third))
+    }
 
     func deploymentOrder(_ team: TeamSlots, against stage: Stage) -> [Int] {
         var order = team.members
@@ -712,13 +730,14 @@ struct ScoringRoster {
         if filled < 3 {
             result.add(-16 * (3 - filled), .incompleteTeam, "Only \(filled) of three team slots are filled.", violation: true)
         }
-        for (index, joined) in [(a, firstJoined), (b, secondJoined), (c, thirdJoined)] where index != 0 {
+        for (index, fits) in [(a, firstJoined || ab.fits || ac.fits), (b, secondJoined || ba.fits || bc.fits),
+                              (c, thirdJoined || ca.fits || cb.fits)] where index != 0 {
             let unit = units[index]
             if !unit.hasProfile {
                 result.add(-16, .unprofiledAgent, "\(unit.name) is missing a combat profile.",
                            consumer: unit.id, violation: true)
             }
-            if !joined {
+            if !fits {
                 result.add(-24, .inactiveAdditionalAbility, "\(unit.name)'s Additional Ability is inactive.",
                            consumer: unit.id, violation: true)
             }
@@ -1014,13 +1033,13 @@ struct ScoringRoster {
         }
 
         @inline(__always)
-        func checkMember(_ index: Int, _ unit: FastUnit, _ joined: Bool, _ matchup: Stage.Matchup) {
+        func checkMember(_ index: Int, _ unit: FastUnit, _ fits: Bool, _ matchup: Stage.Matchup) {
             guard index != 0 else { return }
             if !unit.hasProfile {
                 score &-= 16
                 violations &+= 1
             }
-            if !joined {
+            if !fits {
                 score &-= 24
                 violations &+= 1
             }
@@ -1051,9 +1070,9 @@ struct ScoringRoster {
             }
         }
 
-        checkMember(a, first, firstJoined, mA)
-        checkMember(b, second, secondJoined, mB)
-        checkMember(c, third, thirdJoined, mC)
+        checkMember(a, first, firstJoined || ab.fits || ac.fits, mA)
+        checkMember(b, second, secondJoined || ba.fits || bc.fits, mB)
+        checkMember(c, third, thirdJoined || ca.fits || cb.fits, mC)
 
         let primaryMatchup: Stage.Matchup = if primaryIdx == a { mA } else if primaryIdx == b { mB } else if primaryIdx == c { mC } else { stage.matchups[0] }
         let resistedPrimary = primaryMatchup.affinity == .resistance

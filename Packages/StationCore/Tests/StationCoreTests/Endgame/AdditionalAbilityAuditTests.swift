@@ -1,7 +1,7 @@
 import Testing
 @testable import StationCore
 
-/// Additional Ability triggers checked against each agent's Prydwen kit page on 2026-12-09.
+/// Additional Ability triggers checked against the in-game kit text on 2026-12-27.
 struct AdditionalAbilityAuditTests {
     private let scorer = TeamScoringEngine()
 
@@ -18,8 +18,11 @@ struct AdditionalAbilityAuditTests {
         (agent: 1311, partner: 1371, active: true),  // Astra Yao: a Rupture
         (agent: 1331, partner: 1371, active: true),  // Vivian: the same attribute
         (agent: 1331, partner: 1291, active: false), // Vivian: the same faction does not count
-        (agent: 1481, partner: 1341, active: true),  // Dialyn: the same faction
-        (agent: 1501, partner: 1401, active: false), // Aria: an Anomaly does not count
+        (agent: 1481, partner: 1341, active: false), // Dialyn: the same faction does not count
+        (agent: 1501, partner: 1401, active: true),  // Aria: an Anomaly, since 3.1
+        (agent: 1091, partner: 1561, active: true),  // Miyabi: an Anomaly, since 3.1
+        (agent: 1281, partner: 1561, active: true),  // Piper: an Anomaly, since 3.1
+        (agent: 1181, partner: 1561, active: true),  // Grace: an Anomaly
     ])
     func additionalAbilityFollowsTheKit(_ pair: (agent: Int, partner: Int, active: Bool)) {
         let agent = AgentID(pair.agent)

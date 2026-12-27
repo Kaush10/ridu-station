@@ -102,7 +102,7 @@ struct RealRosterSquadTests {
         let best = try #require(result.options.first).teams.map { Set($0.agents) }
         #expect(Self.ids(1601, 1661).isSubset(of: best[0]))
         #expect(Self.ids(1561, 1581).isSubset(of: best[1]))
-        let blasphemer = result.options.prefix(2).map { Set($0.teams[2].agents) }
+        let blasphemer = result.options.prefix(3).map { Set($0.teams[2].agents) }
         #expect(Set(blasphemer) == [[Self.yixuan, Self.lucia, Self.juFufu], [Self.yixuan, Self.lucia, Self.dialyn]])
         let teams = result.options.flatMap(\.teams)
         #expect(!teams.contains { Set($0.agents) == [Self.ye, Self.juFufu, Self.dialyn] })
@@ -247,7 +247,8 @@ struct RealRosterSquadTests {
 
         let rooms = Self.live.map { EndgameTeamAllocator.Encounter(id: $0.bossName, profile: scorer.boss(for: $0)) }
         let result = try EndgameTeamAllocator(scorer: scorer).allocate(roster: Self.kaush, encounters: rooms, limit: 10)
-        #expect(Set(try #require(result.options.first).teams[0].agents) == [AgentID(1611), sunbringer, robin])
+        // Clears field Ju Fufu beside Sunbringer and Robin six times as often as Claret.
+        #expect(Set(try #require(result.options.first).teams[0].agents) == [Self.juFufu, sunbringer, robin])
         #expect(!result.options.flatMap(\.teams).contains { $0.agents.contains(vivian) && $0.agents.contains(sunbringer) && $0.breakdown.grade == .excellent })
     }
 

@@ -65,7 +65,7 @@ struct AdvisorMetaCalibrationTests {
 
         let top = try #require(result.options.first)
         #expect(top.teams.map(\.breakdown.grade) == [.excellent, .excellent, .excellent])
-        #expect(try Set(top.teams[0].agents) == Set([id("Koleda"), id("Sunbringer"), id("Robin")]))
+        #expect(try Set(top.teams[0].agents) == Set([id("Ju Fufu"), id("Sunbringer"), id("Robin")]))
 
         let picks = RosterPullAdvisor(scorer: scorer).recommendations(for: roster)
         let top10 = picks.prefix(10).compactMap { catalog.agent($0.agentID)?.name }
@@ -74,9 +74,8 @@ struct AdvisorMetaCalibrationTests {
         let normaIndex = try #require(picks.firstIndex { catalog.agent($0.agentID)?.name == "Norma" })
         let harumasaIndex = try #require(picks.firstIndex { catalog.agent($0.agentID)?.name == "Harumasa" })
         let kafkaIndex = try #require(picks.firstIndex { catalog.agent($0.agentID)?.name == "Kafka" })
-        #expect(roxyIndex < 5, "T0 Armorer stunner Roxy should rank in Top 5: \(top10)")
-        #expect(roxyIndex < harumasaIndex && roxyIndex < kafkaIndex)
-        #expect(normaIndex < kafkaIndex, "T0 stunner Norma should outrank unranked Kafka: \(top10)")
+        // Ju Fufu already stuns for Sunbringer, so Roxy no longer leads the pack. Every T0 still outranks T1 fillers.
+        #expect(max(roxyIndex, normaIndex) < min(harumasaIndex, kafkaIndex), "\(top10)")
     }
 
     @Test("Shape 2: Legacy 1.x-2.x account grades honestly and prioritizes Armorer + Void Hunter upgrades")
@@ -118,11 +117,21 @@ struct AdvisorMetaCalibrationTests {
         #expect(result.source == .strict)
 
         let top = try #require(result.options.first)
-        // Missing Ether Veil drops Ye Shunguang + Piper + Pan Yinhu below Good.
-        #expect(top.teams[0].breakdown.grade == .ok)
-        #expect(top.teams[0].breakdown.reasons.contains { $0.kind == .missingEnabler && $0.points == -16 })
+        // Piper joins Miyabi since 3.1, which leaves Nicole for Evelyn and keeps unveiled Ye Shunguang on the bench.
+        #expect(try top.teams.map { Set($0.agents) } == [
+            Set([id("Anby"), id("Nicole"), id("Evelyn")]),
+            Set([id("Miyabi"), id("Lycaon"), id("Piper")]),
+            Set([id("Koleda"), id("Yixuan"), id("Pan Yinhu")]),
+        ])
+        #expect(top.teams.map(\.breakdown.grade) == [.good, .good, .great])
+        let newborn = rooms[0].profile
+        let unveiled = try scorer.score([id("Piper"), id("Pan Yinhu"), id("Ye Shunguang")], against: newborn)
+        #expect(unveiled.grade == .ok)
+        #expect(unveiled.reasons.contains { $0.kind == .missingEnabler && $0.points == -16 })
         // Anby + Nicole + Miyabi beats resisted Billy + Nicole + Miyabi on Scorched Horizon.
-        #expect(try Set(top.teams[1].agents) == Set([id("Anby"), id("Nicole"), id("Miyabi")]))
+        let scorched = try EndgameTeamAllocator(scorer: scorer).allocate(
+            roster: owned(["Anby", "Billy", "Nicole", "Miyabi"]), encounters: [rooms[1]], limit: 1)
+        #expect(try Set(#require(scorched.options.first?.teams.first).agents) == Set([id("Anby"), id("Nicole"), id("Miyabi")]))
 
         let top5 = RosterPullAdvisor(scorer: scorer).recommendations(for: roster).prefix(5)
             .compactMap { catalog.agent($0.agentID)?.name }

@@ -62,10 +62,13 @@ extension TeamCombatCatalog {
     private static let matching: [AgentCombatProfile.JoinCondition] = [.sameFaction, .sameAttribute]
     private static let stunOrSupport: [AgentCombatProfile.JoinCondition] = [.specialty(.stun), .specialty(.support)]
     private static let attackOrRupture: [AgentCombatProfile.JoinCondition] = [.specialty(.attack), .specialty(.rupture)]
+    /// Armorer clears field these agents for their core kits, though an Armorer does not trigger the Additional Ability.
+    private static let armorers: [AgentCombatProfile.JoinCondition] = [.specialty(.armorer)]
     private static let anomalyOrFaction: [AgentCombatProfile.JoinCondition] = [.specialty(.anomaly), .sameFaction]
 
     // Prydwen 3.4 Shiyu Defense and Deadly Assault tiers, 2026-12-02. Kafka is unranked.
-    // Additional Ability triggers match each Prydwen kit page as of 2026-12-09; Kafka has no published kit.
+    // Additional Ability triggers match the in-game kit text as of 2026-12-27; Kafka's kit is not live yet.
+    // Version 3.1 added Anomaly teammates to the triggers of Miyabi, Piper, and Aria.
     private static let agentRows: [(Int, AgentCombatProfile)] = [
         (1011, stunner(.onField, matching, tier: .t3)),
         (1021, carry(.attack, .onField, matching + [.specialty(.support)], tier: .t1, needs: [.quickAssist])),
@@ -76,7 +79,7 @@ extension TeamCombatCatalog {
         (1071, support([.sameFaction, .assist(.defensive)], [.attack, .shield],
                        joined: [.damage], tier: .t2, role: .defense, time: .quickSwap)),
         (1081, carry(.attack, .onField, matching, tier: .t2, assist: .evasive)),
-        (1091, carry(.anomaly, .onField, [.sameFaction, .specialty(.support)], tier: .t0_5,
+        (1091, carry(.anomaly, .onField, anomalyOrFaction + [.specialty(.support)], tier: .t0_5,
                      supplies: [.disorder, .freeze, .frostbite], needs: [.crit, .iceDamage, .freeze, .frostbite],
                      titled: true)),
         (1101, stunner(.quickSwap, matching + [.specialty(.rupture), .specialty(.armorer)], tier: .t1_5)),
@@ -89,10 +92,10 @@ extension TeamCombatCatalog {
                        joined: [.fireDamage, .iceDamage],
                        tier: .t1)),
         (1171, carry(.anomaly, .offField, anomalyOrFaction, role: .subCarry, tier: .t0_5, supplies: [.disorder], needs: [.fireDamage])),
-        (1181, carry(.anomaly, .quickSwap, matching, tier: .t1, assist: .evasive, supplies: [.disorder])),
+        (1181, carry(.anomaly, .quickSwap, matching + [.specialty(.anomaly)], tier: .t1, assist: .evasive, supplies: [.disorder])),
         (1191, carry(.attack, .onField, matching + [.specialty(.stun)], tier: .t1_5, needs: [.iceDamage, .frostbite])),
         (1201, carry(.stunBurst, .quickSwap, [.specialty(.stun), .specialty(.anomaly)], tier: .t1, needs: [.decibels])),
-        (1211, support(matching, [.penetration], tier: .t0_5, assist: .evasive)),
+        (1211, support(matching, [.penetration, .attack, .defense], tier: .t0_5, assist: .evasive, beside: armorers)),
         (1221, carry(.anomaly, .quickSwap, [.sameAttribute, .specialty(.anomaly)], tier: .t1,
                      supplies: [.disorder], sameAttributeDisorder: true)),
         (1241, carry(.stunBurst, .quickSwap, [.sameFaction, .specialty(.support)], tier: .t1_5, assist: .evasive,
@@ -100,7 +103,7 @@ extension TeamCombatCatalog {
         (1251, stunner(.onField, [.sameFaction, .specialty(.attack)], tier: .t1_5)),
         (1261, carry(.anomaly, .onField, anomalyOrFaction, tier: .t1, supplies: [.disorder])),
         (1271, support(matching, [.shield, .anomalyProficiency], joined: [.anomalyBuildup], tier: .t3, role: .defense)),
-        (1281, carry(.anomaly, .quickSwap, matching, tier: .t1, supplies: [.disorder], joined: [.damage])),
+        (1281, carry(.anomaly, .quickSwap, matching + [.specialty(.anomaly)], tier: .t1, supplies: [.disorder], joined: [.damage])),
         (1291, carry(.stunBurst, .quickSwap, [.sameAttribute, .specialty(.stun)], tier: .t1_5, needs: [.iceDamage])),
         (1301, carry(.aftershock, .offField, stunOrSupport, role: .subCarry, tier: .t1,
                      supplies: [.aftershock, .attack], joined: [.aftershockPenetration], needs: [.fireDamage])),
@@ -114,12 +117,12 @@ extension TeamCombatCatalog {
         (1351, stunner(.offField, [.sameFaction, .specialty(.attack), .specialty(.rupture)], [.aftershock],
                        tier: .t2, needs: [.aftershock, .aftershockPenetration])),
         (1361, stunner(.offField, [.sameAttribute, .specialty(.attack)], [.aftershock],
-                       tier: .t1, needs: [.aftershock, .aftershockPenetration])),
+                       tier: .t1, needs: [.aftershock, .aftershockPenetration], beside: armorers)),
         (1371, carry(.rupture, .onField, stunOrSupport + [.specialty(.defense)], tier: .t0_5,
                      needs: [.etherDamage, .decibels, .quickAssist], titled: true)),
         (1381, carry(.aftershock, .onField, stunOrSupport, tier: .t1, supplies: [.aftershock],
                      needs: [.aftershock])),
-        (1391, stunner(.offField, attackOrRupture, [.crit], joined: [.decibels], tier: .t0)),
+        (1391, stunner(.offField, attackOrRupture, [.crit], joined: [.decibels], tier: .t0, beside: armorers)),
         (1401, carry(.anomaly, .onField, [.specialty(.anomaly), .specialty(.support)], tier: .t0_5,
                      supplies: [.disorder], sameAttributeDisorder: true)),
         (1411, support(anomalyOrFaction, [.attack, .quickAssist, .damage], joined: [.anomalyBuildup, .anomalyDamage],
@@ -134,10 +137,10 @@ extension TeamCombatCatalog {
         (1461, carry(.attack, .quickSwap, [.specialty(.attack)], tier: .t0_5, supplies: [.attack, .crit],
                      joined: [.energy], needs: [.energy])),
         (1471, carry(.rupture, .onField, stunOrSupport, tier: .t0_5, needs: [.fireDamage, .decibels])),
-        (1481, stunner(.quickSwap, attackOrRupture + [.sameFaction], [.decibels], joined: [.damage], tier: .t0)),
+        (1481, stunner(.quickSwap, attackOrRupture, [.decibels], joined: [.damage], tier: .t0)),
         (1491, support([.specialty(.attack), .sameFaction], [.attack, .quickAssist, .etherVeil, .catsGaze],
                        joined: [.stunWindow], tier: .t0)),
-        (1501, carry(.anomaly, .onField, stunOrSupport + [.sameFaction], tier: .t0_5, supplies: [.disorder], needs: [.etherDamage, .etherVeil])),
+        (1501, carry(.anomaly, .onField, stunOrSupport + anomalyOrFaction, tier: .t0_5, supplies: [.disorder], needs: [.etherDamage, .etherVeil])),
         (1511, stunner(.quickSwap, anomalyOrFaction, joined: [.anomalyBuildup, .disorder], tier: .t0, needs: [.disorder])),
         (1521, carry(.attack, .quickSwap, [.specialty(.stun), .sameAttribute], tier: .t0_5, supplies: [.electricDefenseIgnore],
                      joined: [.crit], needs: [.energy])),
@@ -148,7 +151,7 @@ extension TeamCombatCatalog {
         (1561, carry(.anomaly, .quickSwap, [.specialty(.anomaly), .sameAttribute], tier: .t0,
                      supplies: [.anomalyBuildup, .vortex], needs: [.vortex, .energy])),
         (1571, stunner(.quickSwap, attackOrRupture + [.sameFaction], [.quickAssist], joined: [.damage],
-                       tier: .t0, needs: [.sheerForce])),
+                       tier: .t0, needs: [.sheerForce], beside: armorers)),
         (1581, carry(.anomaly, .offField, anomalyOrFaction, role: .subCarry, tier: .t0, supplies: [.refringe],
                      joined: [.attack, .anomalyBuildup])),
         (1591, carry(.attack, .onField, stunOrSupport, tier: .t0, needs: [.iceDamage])),
@@ -188,8 +191,9 @@ extension TeamCombatCatalog {
 
     private static func stunner(_ time: AgentCombatProfile.FieldTime, _ join: [AgentCombatProfile.JoinCondition],
                                 _ supplies: Set<CombatEffect> = [], joined: Set<CombatEffect> = [], tier: AgentCombatProfile.Tier,
-                                needs: Set<CombatEffect> = []) -> AgentCombatProfile {
-        AgentCombatProfile(role: .stunner, fieldTime: time, join: join, assist: .defensive,
+                                needs: Set<CombatEffect> = [],
+                                beside: [AgentCombatProfile.JoinCondition] = []) -> AgentCombatProfile {
+        AgentCombatProfile(role: .stunner, fieldTime: time, join: join, playsWithoutJoin: beside, assist: .defensive,
                            supplies: supplies.union([.stunWindow, .daze]), joinedSupplies: joined,
                            needs: needs, metaTier: tier)
     }
@@ -197,8 +201,9 @@ extension TeamCombatCatalog {
     private static func support(_ join: [AgentCombatProfile.JoinCondition], _ supplies: Set<CombatEffect>,
                                 joined: Set<CombatEffect> = [], tier: AgentCombatProfile.Tier,
                                 assist: AgentCombatProfile.Assist = .defensive, role: AgentCombatProfile.Role = .support,
-                                time: AgentCombatProfile.FieldTime = .offField) -> AgentCombatProfile {
-        AgentCombatProfile(role: role, fieldTime: time, join: join, assist: assist,
+                                time: AgentCombatProfile.FieldTime = .offField,
+                                beside: [AgentCombatProfile.JoinCondition] = []) -> AgentCombatProfile {
+        AgentCombatProfile(role: role, fieldTime: time, join: join, playsWithoutJoin: beside, assist: assist,
                            supplies: supplies, joinedSupplies: joined, metaTier: tier)
     }
 }

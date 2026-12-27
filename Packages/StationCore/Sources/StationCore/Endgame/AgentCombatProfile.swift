@@ -62,6 +62,8 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
     public let archetype: Archetype?
     public let fieldTime: FieldTime
     public let join: [JoinCondition]
+    /// Teammates this agent still earns a slot beside with the Additional Ability off. Its joined supplies stay off too.
+    public let playsWithoutJoin: [JoinCondition]
     public let assist: Assist?
     public let supplies: Set<CombatEffect>
     public let joinedSupplies: Set<CombatEffect>
@@ -74,7 +76,8 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
     public let titledCarry: Bool?
 
     public init(role: Role, archetype: Archetype? = nil, fieldTime: FieldTime, join: [JoinCondition] = [],
-                assist: Assist? = nil, supplies: Set<CombatEffect> = [], joinedSupplies: Set<CombatEffect> = [],
+                playsWithoutJoin: [JoinCondition] = [], assist: Assist? = nil,
+                supplies: Set<CombatEffect> = [], joinedSupplies: Set<CombatEffect> = [],
                 needs: Set<CombatEffect> = [], requires: Set<CombatEffect> = [], canDisorderSameAttribute: Bool = false,
                 metaTier: Tier? = nil, scoringTier: Tier? = nil,
                 titledCarry: Bool? = nil) {
@@ -82,6 +85,7 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
         self.archetype = archetype
         self.fieldTime = fieldTime
         self.join = join
+        self.playsWithoutJoin = playsWithoutJoin
         self.assist = assist
         self.supplies = supplies
         self.joinedSupplies = joinedSupplies
@@ -94,8 +98,8 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case role, archetype, fieldTime, join, assist, supplies, joinedSupplies, needs, requires, canDisorderSameAttribute
-        case metaTier, scoringTier, titledCarry
+        case role, archetype, fieldTime, join, playsWithoutJoin, assist, supplies, joinedSupplies, needs, requires
+        case canDisorderSameAttribute, metaTier, scoringTier, titledCarry
     }
 
     public init(from decoder: Decoder) throws {
@@ -104,6 +108,8 @@ public struct AgentCombatProfile: Hashable, Codable, Sendable {
                   archetype: try c.knownValue(Archetype.self, forKey: .archetype),
                   fieldTime: FieldTime(rawValue: try c.decode(String.self, forKey: .fieldTime)) ?? .unknown,
                   join: try c.decodeIfPresent([CatalogJoin].self, forKey: .join)?.compactMap(\.condition) ?? [],
+                  playsWithoutJoin: try c.decodeIfPresent([CatalogJoin].self, forKey: .playsWithoutJoin)?
+                      .compactMap(\.condition) ?? [],
                   assist: try c.knownValue(Assist.self, forKey: .assist),
                   supplies: try c.knownSet(CombatEffect.self, forKey: .supplies),
                   joinedSupplies: try c.knownSet(CombatEffect.self, forKey: .joinedSupplies),

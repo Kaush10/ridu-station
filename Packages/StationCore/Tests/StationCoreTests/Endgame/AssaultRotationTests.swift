@@ -30,8 +30,9 @@ struct AssaultRotationTests {
         let options = result.options.map { $0.teams.map { Set($0.agents) } }
         let ranked = try #require(options.first)
         #expect(ids([1601, 1661]).isSubset(of: ranked[0]))
-        #expect(ranked[1] == ids([1091, 1331, 1411]))
-        #expect(ranked[2] == ids([1261, 1561, 1581]))
+        // Miyabi joins the Vortex pair since 3.1, which frees Yixuan's squad for the Ether room.
+        #expect(ranked[1] == ids([1091, 1561, 1581]))
+        #expect(ranked[2] == ids([1371, 1451, 1481]))
         #expect(options.prefix(3).contains { ids([1561, 1581]).isSubset(of: $0[1]) })
     }
 

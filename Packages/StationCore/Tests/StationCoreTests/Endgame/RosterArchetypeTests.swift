@@ -99,6 +99,7 @@ struct RosterArchetypeTests {
         }
         #expect(try role(.noCarry) == .carry)
         #expect(try [.support, .stunner].contains(role(.onlyCarries)))
-        #expect(try role(.noSupport) == .support)
+        // Zhao, a Defense support, fills the same slot for Ye Shunguang.
+        #expect(try [.support, .defense].contains(role(.noSupport)))
     }
 }
