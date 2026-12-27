@@ -63,118 +63,165 @@ public struct PullLuck: Hashable, Sendable {
 
     private static func walk(_ input: PercentileInput) -> Double {
         let observed = input.observed, pulls = input.pulls, model = input.model
-        let hard = model.hardPity, overflow = observed + 1, buckets = overflow + 1
-        let featuredRate = model.featuredRate
-        let loseRate = 1.0 - featuredRate
-        let hasFiftyFifty = featuredRate < 1.0
-        let totalSlots = hard * 2 * buckets
-        var odds = [Double](repeating: 0, count: totalSlots)
-        var next = [Double](repeating: 0, count: totalSlots)
-        odds[(input.guaranteed ? 1 : 0) * buckets] = 1
-
-        var rates = [Double](repeating: 0, count: hard)
-        var notRates = [Double](repeating: 0, count: hard)
-        for pity in 0..<hard {
-            let r = model.rate(atPull: pity + 1)
-            rates[pity] = r
-            notRates[pity] = 1.0 - r
+        guard pulls >= 0, observed >= 0 else { return 50 }
+        guard let firstDist = model.pullsToFeatured(pity: 0, guaranteed: input.guaranteed),
+              let stepDist = model.pullsToFeatured(pity: 0, guaranteed: false) else {
+            return 50
         }
+        let first = firstDist.probabilities
+        let step = stepDist.probabilities
+        if observed == 0 {
+            let pAtLeast1 = prefixSum(first, through: pulls)
+            let equal = max(0.0, 1.0 - pAtLeast1)
+            return 100 * (equal * 0.5)
+        }
+        guard pulls >= observed else { return 100 }
 
-        let maxG = (hasFiftyFifty || input.guaranteed) ? 1 : 0
-        for step in 0..<pulls {
-            let activeMaxPity = min(hard - 1, step)
-            let activeMaxCount = min(overflow, step)
+        // Each featured S-rank resets pity to 0 and guarantee to false, so pull counts between
+        // featured S-ranks are independent: P(count >= k) == P(T_1 + T_2 + ... + T_k <= pulls).
+        let maxLen = pulls + 1
+        var cur = truncate(first, maxLen: maxLen)
+        if observed > 1 {
+            let power = powerConvolve(step, exponent: observed - 1, maxLen: maxLen)
+            cur = convolveTruncated(cur, power, maxLen: maxLen)
+        }
+        let pAtLeastObserved = min(1.0, sumArray(cur))
+        let stepCDF = buildCDF(step)
+        let pAtLeastNext = min(pAtLeastObserved, convolveTailCDF(cur, stepCDF: stepCDF, pulls: pulls))
+        let below = max(0.0, 1.0 - pAtLeastObserved)
+        let equal = max(0.0, pAtLeastObserved - pAtLeastNext)
+        return 100 * (below + equal * 0.5)
+    }
 
-            odds.withUnsafeBufferPointer { curBuf in
-                next.withUnsafeMutableBufferPointer { nxtBuf in
-                    rates.withUnsafeBufferPointer { rBuf in
-                        notRates.withUnsafeBufferPointer { nrBuf in
-                            guard let cur = curBuf.baseAddress, let nxt = nxtBuf.baseAddress,
-                                  let rPtr = rBuf.baseAddress, let nrPtr = nrBuf.baseAddress else { return }
-                            // Only pity 0 accumulates across all prior pity values; pity >= 1 is overwritten 1-to-1.
-                            nxt.update(repeating: 0, count: (maxG &+ 1) &* buckets)
-                            let hitWinBase = 0
-                            let hitLoseBase = buckets
+    private static func truncate(_ probs: [Double], maxLen: Int) -> [Double] {
+        probs.count <= maxLen ? probs : Array(probs.prefix(maxLen))
+    }
 
-                            for pity in 0...activeMaxPity {
-                                let rate = rPtr[pity]
-                                let notRate = nrPtr[pity]
-                                let advancePity = pity + 1 < hard
-                                let baseG0 = (pity &* 2) &* buckets
-                                let advG0 = ((pity &+ 1) &* 2) &* buckets
-                                let winFactor0 = rate * featuredRate
-                                let loseFactor0 = rate * loseRate
+    private static func sumArray(_ values: [Double]) -> Double {
+        var total = 0.0
+        for v in values { total += v }
+        return total
+    }
 
-                                var count = 0
-                                if hasFiftyFifty {
-                                    if advancePity {
-                                        while count <= activeMaxCount {
-                                            let p = cur[baseG0 &+ count]
-                                            let winIdx = count < overflow ? (count &+ 1) : overflow
-                                            nxt[hitWinBase &+ winIdx] += p * winFactor0
-                                            nxt[hitLoseBase &+ count] += p * loseFactor0
-                                            nxt[advG0 &+ count] = p * notRate
-                                            count &+= 1
-                                        }
-                                    } else {
-                                        while count <= activeMaxCount {
-                                            let p = cur[baseG0 &+ count]
-                                            let winIdx = count < overflow ? (count &+ 1) : overflow
-                                            nxt[hitWinBase &+ winIdx] += p * winFactor0
-                                            nxt[hitLoseBase &+ count] += p * loseFactor0
-                                            count &+= 1
-                                        }
-                                    }
-                                } else if advancePity {
-                                    while count <= activeMaxCount {
-                                        let p = cur[baseG0 &+ count]
-                                        let winIdx = count < overflow ? (count &+ 1) : overflow
-                                        nxt[hitWinBase &+ winIdx] += p * winFactor0
-                                        nxt[advG0 &+ count] = p * notRate
-                                        count &+= 1
-                                    }
-                                } else {
-                                    while count <= activeMaxCount {
-                                        let p = cur[baseG0 &+ count]
-                                        let winIdx = count < overflow ? (count &+ 1) : overflow
-                                        nxt[hitWinBase &+ winIdx] += p * winFactor0
-                                        count &+= 1
-                                    }
-                                }
+    private static func prefixSum(_ probs: [Double], through index: Int) -> Double {
+        guard index >= 0, !probs.isEmpty else { return 0 }
+        if index >= probs.count - 1 { return 1 }
+        var total = 0.0
+        var i = 0
+        while i <= index {
+            total += probs[i]
+            i &+= 1
+        }
+        return min(1.0, total)
+    }
 
-                                if maxG == 1 {
-                                    let baseG1 = (pity &* 2 &+ 1) &* buckets
-                                    let advG1 = ((pity &+ 1) &* 2 &+ 1) &* buckets
-                                    var c1 = 0
-                                    if advancePity {
-                                        while c1 <= activeMaxCount {
-                                            let p = cur[baseG1 &+ c1]
-                                            let winIdx = c1 < overflow ? (c1 &+ 1) : overflow
-                                            nxt[hitWinBase &+ winIdx] += p * rate
-                                            nxt[advG1 &+ c1] = p * notRate
-                                            c1 &+= 1
-                                        }
-                                    } else {
-                                        while c1 <= activeMaxCount {
-                                            let p = cur[baseG1 &+ c1]
-                                            let winIdx = c1 < overflow ? (c1 &+ 1) : overflow
-                                            nxt[hitWinBase &+ winIdx] += p * rate
-                                            c1 &+= 1
-                                        }
-                                    }
-                                }
+    private static func buildCDF(_ probs: [Double]) -> [Double] {
+        var cdf = [Double](repeating: 0, count: probs.count)
+        var running = 0.0
+        for i in probs.indices {
+            running = min(1.0, running + probs[i])
+            cdf[i] = running
+        }
+        return cdf
+    }
+
+    /// Computes P(S_k + T <= pulls) = sum_{i=0..pulls} S_k[i] * CDF_T[pulls - i] in O(pulls).
+    private static func convolveTailCDF(_ dist: [Double], stepCDF: [Double], pulls: Int) -> Double {
+        let cdfMax = stepCDF.count - 1
+        guard cdfMax >= 0 else { return 0 }
+        var total = 0.0
+        dist.withUnsafeBufferPointer { dBuf in
+            stepCDF.withUnsafeBufferPointer { cBuf in
+                guard let dPtr = dBuf.baseAddress, let cPtr = cBuf.baseAddress else { return }
+                let limit = min(dist.count - 1, pulls)
+                var i = 0
+                while i <= limit {
+                    let rem = pulls &- i
+                    let cdfVal = rem >= cdfMax ? 1.0 : cPtr[rem]
+                    total += dPtr[i] * cdfVal
+                    i &+= 1
+                }
+            }
+        }
+        return total
+    }
+
+    /// Computes `base^exponent` truncated to `maxLen` via binary exponentiation.
+    private static func powerConvolve(_ base: [Double], exponent: Int, maxLen: Int) -> [Double] {
+        var result: [Double]?
+        var factor = truncate(base, maxLen: maxLen)
+        var exp = exponent
+        while exp > 0 {
+            if (exp & 1) != 0 {
+                if let current = result {
+                    result = convolveTruncated(current, factor, maxLen: maxLen)
+                } else {
+                    result = factor
+                }
+            }
+            exp >>= 1
+            if exp > 0 {
+                factor = convolveTruncated(factor, factor, maxLen: maxLen)
+            }
+        }
+        return result ?? [1.0]
+    }
+
+    private static func convolveTruncated(_ a: [Double], _ b: [Double], maxLen: Int) -> [Double] {
+        let aCount = a.count
+        let bCount = b.count
+        guard aCount > 0, bCount > 0 else { return [] }
+        // Tighten active non-zero windows to skip zero padding.
+        var aLo = 0
+        while aLo < aCount && a[aLo] == 0 { aLo &+= 1 }
+        guard aLo < aCount else { return [Double](repeating: 0, count: 1) }
+        var aHi = aCount &- 1
+        while aHi > aLo && a[aHi] == 0 { aHi &-= 1 }
+
+        var bLo = 0
+        while bLo < bCount && b[bLo] == 0 { bLo &+= 1 }
+        guard bLo < bCount else { return [Double](repeating: 0, count: 1) }
+        var bHi = bCount &- 1
+        while bHi > bLo && b[bHi] == 0 { bHi &-= 1 }
+
+        guard aLo &+ bLo < maxLen else { return [Double](repeating: 0, count: 1) }
+        let outCount = min(maxLen, aHi &+ bHi &+ 1)
+        var out = [Double](repeating: 0, count: outCount)
+        a.withUnsafeBufferPointer { aBuf in
+            b.withUnsafeBufferPointer { bBuf in
+                out.withUnsafeMutableBufferPointer { oBuf in
+                    guard let aPtr = aBuf.baseAddress, let bPtr = bBuf.baseAddress,
+                          let oPtr = oBuf.baseAddress else { return }
+                    let iMax = min(aHi, outCount &- 1 &- bLo)
+                    var i = aLo
+                    while i <= iMax {
+                        let av = aPtr[i]
+                        if av != 0 {
+                            let jMax = min(bHi, outCount &- 1 &- i)
+                            var j = bLo
+                            let aVec = SIMD4<Double>(repeating: av)
+                            let jLimit4 = jMax &- 3
+                            while j <= jLimit4 {
+                                let bVec = SIMD4<Double>(bPtr[j], bPtr[j &+ 1], bPtr[j &+ 2], bPtr[j &+ 3])
+                                let idx = i &+ j
+                                let cur = SIMD4<Double>(oPtr[idx], oPtr[idx &+ 1], oPtr[idx &+ 2], oPtr[idx &+ 3])
+                                let sum = cur + aVec * bVec
+                                oPtr[idx] = sum[0]
+                                oPtr[idx &+ 1] = sum[1]
+                                oPtr[idx &+ 2] = sum[2]
+                                oPtr[idx &+ 3] = sum[3]
+                                j &+= 4
+                            }
+                            while j <= jMax {
+                                oPtr[i &+ j] += av * bPtr[j]
+                                j &+= 1
                             }
                         }
+                        i &+= 1
                     }
                 }
             }
-            swap(&odds, &next)
         }
-        var below = 0.0, equal = 0.0
-        for index in odds.indices {
-            let count = index % buckets
-            if count < observed { below += odds[index] } else if count == observed { equal += odds[index] }
-        }
-        return 100 * (below + equal / 2)
+        return out
     }
 }

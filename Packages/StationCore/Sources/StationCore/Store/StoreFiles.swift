@@ -303,6 +303,39 @@ enum StoreFiles {
         }
     }
 
+    static func encodeArchive(_ archive: PublicArchive) throws -> Data {
+        guard archive.pulls.totalRecordCount >= 32 else {
+            return try encoder().encode(archive)
+        }
+        var skeleton = archive
+        skeleton.pulls.setDecodedHistories([:])
+        let baseData = try encoder().encode(skeleton)
+        if let spliced = FastPullHistoriesEncoder.splice(histories: archive.pulls.rawHistories, into: baseData,
+                                                         nestedUnder: nil) {
+            return spliced
+        }
+        return try encoder().encode(archive)
+    }
+
+    static func encodeBackup<Envelope: Encodable>(
+        _ envelope: Envelope,
+        histories: [GameUID: PullHistory],
+        clearingHistories: (inout Envelope) -> Void
+    ) throws -> Data {
+        let totalCount = histories.values.reduce(0) { $0 &+ $1.records.count }
+        guard totalCount >= 32 else {
+            return try encoder().encode(envelope)
+        }
+        var skeleton = envelope
+        clearingHistories(&skeleton)
+        let baseData = try encoder().encode(skeleton)
+        if let spliced = FastPullHistoriesEncoder.splice(histories: histories, into: baseData,
+                                                         nestedUnder: "archive") {
+            return spliced
+        }
+        return try encoder().encode(envelope)
+    }
+
     static func decodeArchive(_ data: Data) throws(StationPublicStoreError) -> PublicArchive? {
         if data.count >= 4096, let archive = decodeArchiveFastPath(data) {
             return archive
@@ -889,6 +922,311 @@ private enum FastPullHistoriesParser {
                 i &+= 1
             }
             return i > start
+        }
+    }
+    static func findEmptyHistoriesRange(in data: Data, nestedUnder outerKey: StaticString?) -> (range: Range<Int>, indent: Int)? {
+        data.withUnsafeBytes { raw in
+            guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
+            let count = raw.count
+            var i = 0
+            skipWS(ptr, count, &i)
+            if let outerKey {
+                guard i < count, ptr[i] == 0x7B else { return nil }
+                i &+= 1
+                while true {
+                    skipWS(ptr, count, &i)
+                    guard i < count else { return nil }
+                    if ptr[i] == 0x7D { return nil }
+                    let keyStart = i
+                    guard skipPlainString(ptr, count, &i) else { return nil }
+                    let keyEnd = i
+                    skipWS(ptr, count, &i)
+                    guard i < count, ptr[i] == 0x3A else { return nil }
+                    i &+= 1
+                    skipWS(ptr, count, &i)
+                    if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, outerKey) {
+                        return findEmptyHistoriesInArchive(ptr, count, &i)
+                    }
+                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    skipWS(ptr, count, &i)
+                    guard i < count else { return nil }
+                    if ptr[i] == 0x2C { i &+= 1; continue }
+                    return nil
+                }
+            }
+            return findEmptyHistoriesInArchive(ptr, count, &i)
+        }
+    }
+
+    private static func findEmptyHistoriesInArchive(_ ptr: UnsafePointer<UInt8>, _ count: Int,
+                                                    _ i: inout Int) -> (range: Range<Int>, indent: Int)? {
+        guard i < count, ptr[i] == 0x7B else { return nil }
+        i &+= 1
+        while true {
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x7D { return nil }
+            let keyStart = i
+            guard skipPlainString(ptr, count, &i) else { return nil }
+            let keyEnd = i
+            skipWS(ptr, count, &i)
+            guard i < count, ptr[i] == 0x3A else { return nil }
+            i &+= 1
+            skipWS(ptr, count, &i)
+            if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, "pulls") {
+                return findEmptyHistoriesInPulls(ptr, count, &i)
+            }
+            guard skipJSONValue(ptr, count, &i) else { return nil }
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x2C { i &+= 1; continue }
+            return nil
+        }
+    }
+
+    private static func findEmptyHistoriesInPulls(_ ptr: UnsafePointer<UInt8>, _ count: Int,
+                                                  _ i: inout Int) -> (range: Range<Int>, indent: Int)? {
+        guard i < count, ptr[i] == 0x7B else { return nil }
+        i &+= 1
+        while true {
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x7D { return nil }
+            let keyStart = i
+            guard skipPlainString(ptr, count, &i) else { return nil }
+            let keyEnd = i
+            skipWS(ptr, count, &i)
+            guard i < count, ptr[i] == 0x3A else { return nil }
+            i &+= 1
+            skipWS(ptr, count, &i)
+            if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, "histories") {
+                let valStart = i
+                guard i < count, ptr[i] == 0x7B else { return nil }
+                i &+= 1
+                skipWS(ptr, count, &i)
+                guard i < count, ptr[i] == 0x7D else { return nil }
+                i &+= 1
+                var indent = 0
+                var back = keyStart &- 1
+                while back >= 0 && ptr[back] == 0x20 {
+                    indent &+= 1
+                    back &-= 1
+                }
+                return (valStart..<i, indent)
+            }
+            guard skipJSONValue(ptr, count, &i) else { return nil }
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x2C { i &+= 1; continue }
+            return nil
+        }
+    }
+}
+
+private enum FastPullHistoriesEncoder {
+    private static let minDateRef = GameClock.supportedInstants.lowerBound.timeIntervalSinceReferenceDate
+    private static let maxDateRef = GameClock.supportedInstants.upperBound.timeIntervalSinceReferenceDate
+    private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+
+    static func splice(histories: [GameUID: PullHistory], into baseData: Data, nestedUnder outerKey: StaticString?) -> Data? {
+        guard !histories.isEmpty,
+              let location = FastPullHistoriesParser.findEmptyHistoriesRange(in: baseData, nestedUnder: outerKey) else {
+            return nil
+        }
+        let sortedUIDs = histories.keys.sorted { $0.rawValue < $1.rawValue }
+        var totalRecords = 0
+        for uid in sortedUIDs {
+            totalRecords &+= histories[uid]?.records.count ?? 0
+        }
+        let estimatedHistoriesBytes = totalRecords * 220 + sortedUIDs.count * 48 + 32
+        var out: [UInt8] = []
+        out.reserveCapacity(baseData.count + estimatedHistoriesBytes)
+
+        baseData.withUnsafeBytes { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            out.append(contentsOf: bytes[..<location.range.lowerBound])
+        }
+
+        let baseIndent = location.indent
+        let uidIndent = Array(repeating: UInt8(0x20), count: baseIndent + 2)
+        let recIndent = Array(repeating: UInt8(0x20), count: baseIndent + 4)
+        let fieldIndent = Array(repeating: UInt8(0x20), count: baseIndent + 6)
+        let closeIndent = Array(repeating: UInt8(0x20), count: baseIndent)
+
+        let pfxChannel = fieldIndent + Array(#""channel" : "#.utf8)
+        let pfxID = fieldIndent + Array(#""id" : ""#.utf8)
+        let pfxItemID = fieldIndent + Array(#""itemID" : "#.utf8)
+        let pfxKind = fieldIndent + Array(#""kind" : ""#.utf8)
+        let pfxName = fieldIndent + Array(#""name" : ""#.utf8)
+        let pfxRarity = fieldIndent + Array(#""rarity" : ""#.utf8)
+        let pfxTime = fieldIndent + Array(#""time" : "#.utf8)
+        let recOpen = recIndent + [0x7B, 0x0A]
+        let recCloseComma = recIndent + [0x7D, 0x2C, 0x0A]
+        let recCloseEnd = recIndent + [0x7D, 0x0A]
+
+        let kindAgent = Array("agent".utf8)
+        let kindWEngine = Array("wEngine".utf8)
+        let kindBangboo = Array("bangboo".utf8)
+
+        out.append(0x7B) // '{'
+        out.append(0x0A) // '\n'
+        for (uidIdx, uid) in sortedUIDs.enumerated() {
+            guard let history = histories[uid] else { continue }
+            out.append(contentsOf: uidIndent)
+            out.append(0x22)
+            out.append(contentsOf: uid.rawValue.utf8)
+            out.append(0x22)
+            out.append(0x20)
+            out.append(0x3A)
+            out.append(0x20)
+            out.append(0x5B) // '['
+            let records = history.records
+            if records.isEmpty {
+                out.append(0x0A)
+                out.append(0x0A)
+                out.append(contentsOf: uidIndent)
+                out.append(0x5D) // ']'
+            } else {
+                out.append(0x0A)
+                for (recIdx, rec) in records.enumerated() {
+                    let ref = rec.time.timeIntervalSinceReferenceDate
+                    guard ref.isFinite, ref >= minDateRef, ref < maxDateRef else { return nil }
+                    out.append(contentsOf: recOpen)
+
+                    // "channel" : <int>,
+                    out.append(contentsOf: pfxChannel)
+                    appendInt(rec.channel.rawValue, to: &out)
+                    out.append(0x2C); out.append(0x0A)
+
+                    // "id" : "<uint64>",
+                    out.append(contentsOf: pfxID)
+                    appendUInt64(rec.id.rawValue, to: &out)
+                    out.append(0x22); out.append(0x2C); out.append(0x0A)
+
+                    // "itemID" : <int>,
+                    out.append(contentsOf: pfxItemID)
+                    appendInt(rec.itemID, to: &out)
+                    out.append(0x2C); out.append(0x0A)
+
+                    // "kind" : "<kind>",
+                    out.append(contentsOf: pfxKind)
+                    switch rec.kind {
+                    case .agent: out.append(contentsOf: kindAgent)
+                    case .wEngine: out.append(contentsOf: kindWEngine)
+                    case .bangboo: out.append(contentsOf: kindBangboo)
+                    }
+                    out.append(0x22); out.append(0x2C); out.append(0x0A)
+
+                    // "name" : "<escaped>",
+                    out.append(contentsOf: pfxName)
+                    appendEscapedString(rec.name, to: &out)
+                    out.append(0x22); out.append(0x2C); out.append(0x0A)
+
+                    // "rarity" : "<rarity>",
+                    out.append(contentsOf: pfxRarity)
+                    switch rec.rarity {
+                    case .s: out.append(0x53)
+                    case .a: out.append(0x41)
+                    case .b: out.append(0x42)
+                    case .unknown: out.append(0x3F)
+                    }
+                    out.append(0x22); out.append(0x2C); out.append(0x0A)
+
+                    // "time" : <double>
+                    out.append(contentsOf: pfxTime)
+                    let trunc = ref.rounded(.towardZero)
+                    if trunc == ref, let whole = Int64(exactly: trunc) {
+                        appendInt64(whole, to: &out)
+                    } else {
+                        out.append(contentsOf: String(ref).utf8)
+                    }
+                    out.append(0x0A)
+
+                    if recIdx + 1 < records.count {
+                        out.append(contentsOf: recCloseComma)
+                    } else {
+                        out.append(contentsOf: recCloseEnd)
+                    }
+                }
+                out.append(contentsOf: uidIndent)
+                out.append(0x5D) // ']'
+            }
+            if uidIdx + 1 < sortedUIDs.count { out.append(0x2C) }
+            out.append(0x0A)
+        }
+        out.append(contentsOf: closeIndent)
+        out.append(0x7D) // '}'
+
+        baseData.withUnsafeBytes { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            out.append(contentsOf: bytes[location.range.upperBound...])
+        }
+        return Data(out)
+    }
+
+    @inline(__always)
+    private static func appendUInt64(_ value: UInt64, to out: inout [UInt8]) {
+        if value < 10 {
+            out.append(UInt8(value) &+ 0x30)
+            return
+        }
+        var buf: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8,
+                  UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8,
+                  UInt8, UInt8, UInt8, UInt8) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        var v = value
+        var idx = 20
+        withUnsafeMutableBytes(of: &buf) { raw in
+            while v > 0 {
+                idx &-= 1
+                raw[idx] = UInt8(v % 10) &+ 0x30
+                v /= 10
+            }
+            out.append(contentsOf: raw[idx..<20])
+        }
+    }
+
+    @inline(__always)
+    private static func appendInt(_ value: Int, to out: inout [UInt8]) {
+        if value < 0 {
+            out.append(0x2D)
+            appendUInt64(UInt64(value.magnitude), to: &out)
+        } else {
+            appendUInt64(UInt64(value), to: &out)
+        }
+    }
+
+    @inline(__always)
+    private static func appendInt64(_ value: Int64, to out: inout [UInt8]) {
+        if value < 0 {
+            out.append(0x2D)
+            appendUInt64(UInt64(value.magnitude), to: &out)
+        } else {
+            appendUInt64(UInt64(value), to: &out)
+        }
+    }
+
+    @inline(__always)
+    private static func appendEscapedString(_ string: String, to out: inout [UInt8]) {
+        for b in string.utf8 {
+            if b == 0x22 { // '"'
+                out.append(0x5C); out.append(0x22)
+            } else if b == 0x5C { // '\'
+                out.append(0x5C); out.append(0x5C)
+            } else if b < 0x20 {
+                switch b {
+                case 0x08: out.append(0x5C); out.append(0x62)
+                case 0x0C: out.append(0x5C); out.append(0x66)
+                case 0x0A: out.append(0x5C); out.append(0x6E)
+                case 0x0D: out.append(0x5C); out.append(0x72)
+                case 0x09: out.append(0x5C); out.append(0x74)
+                default:
+                    out.append(0x5C); out.append(0x75); out.append(0x30); out.append(0x30)
+                    out.append(hexDigits[Int(b >> 4)])
+                    out.append(hexDigits[Int(b & 0x0F)])
+                }
+            } else {
+                out.append(b)
+            }
         }
     }
 }

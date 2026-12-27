@@ -7,6 +7,7 @@ let package = Package(
     products: [.library(name: "StationCore", targets: ["StationCore"])],
     targets: [
         .target(name: "StationCore", resources: [.copy("Bundled")]),
+        .executableTarget(name: "StationCoreBench", dependencies: ["StationCore"], path: "Benchmarks/StationCoreBench"),
         .testTarget(name: "StationCoreTests", dependencies: ["StationCore"], resources: [.copy("Fixtures")]),
     ]
 )

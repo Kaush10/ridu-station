@@ -218,9 +218,37 @@ private struct WireAvatarInfo: Decodable {
         let base: WireText?
 
         var preferredValue: String? {
-            if let final = final?.raw.trimmingCharacters(in: .whitespaces), !final.isEmpty { return final }
-            if let base = base?.raw.trimmingCharacters(in: .whitespaces), !base.isEmpty { return base }
+            if let raw = final?.raw, Self.hasNonWhitespace(raw) { return raw }
+            if let raw = base?.raw, Self.hasNonWhitespace(raw) { return raw }
             return nil
+        }
+
+        private static func hasNonWhitespace(_ text: String) -> Bool {
+            for b in text.utf8 {
+                if b >= 0x80 { return !text.trimmingCharacters(in: .whitespaces).isEmpty }
+                if b != 0x20 && b != 0x09 { return true }
+            }
+            return false
+        }
+    }
+
+    struct LossyArray<Element: Decodable>: Decodable {
+        let elements: [Element]
+
+        init(from decoder: Decoder) throws {
+            if let direct = try? decoder.singleValueContainer().decode([Element].self) {
+                elements = direct
+                return
+            }
+            var container = try decoder.unkeyedContainer()
+            var result: [Element] = []
+            if let count = container.count { result.reserveCapacity(count) }
+            while !container.isAtEnd {
+                if let value = (try? container.decode(LossyDecodable<Element>.self))?.value {
+                    result.append(value)
+                }
+            }
+            elements = result
         }
     }
 
@@ -231,23 +259,37 @@ private struct WireAvatarInfo: Decodable {
     struct Disc: Decodable {
         let level: Int
         let rarity: String?
-        let properties: [LossyDecodable<Property>]?
-        let mainProperties: [LossyDecodable<Property>]?
+        let properties: LossyArray<Property>?
+        let mainProperties: LossyArray<Property>?
         let equipSuit: Suit?
         let equipmentType: Int
 
         var disc: DriveDisc? {
-            guard let slot = DiscSlot(rawValue: equipmentType),
-                  let main = (mainProperties ?? []).lazy.compactMap(\.value?.amount).first(where: {
-                      slot.allowedMainStats.contains($0.stat)
-                  }),
-                  let suitId = equipSuit?.suitId else { return nil }
-            var seenStats: Set<StatKind> = [main.stat]
-            let subs = (properties ?? []).compactMap(\.value).compactMap(\.substat).filter { sub in
-                DiscSlot.substatPool.contains(sub.amount.stat) && seenStats.insert(sub.amount.stat).inserted
+            guard let slot = DiscSlot(rawValue: equipmentType), let suitId = equipSuit?.suitId else { return nil }
+            var main: StatAmount?
+            if let mainProperties {
+                for entry in mainProperties.elements {
+                    if let amount = entry.amount, slot.allowedMainStats.contains(amount.stat) {
+                        main = amount
+                        break
+                    }
+                }
+            }
+            guard let main else { return nil }
+            var subs: [DiscSubstat] = []
+            subs.reserveCapacity(4)
+            if let properties {
+                for entry in properties.elements {
+                    guard let sub = entry.substat,
+                          sub.amount.stat != main.stat,
+                          DiscSlot.substatPool.contains(sub.amount.stat),
+                          !subs.contains(where: { $0.amount.stat == sub.amount.stat }) else { continue }
+                    subs.append(sub)
+                    if subs.count == 4 { break }
+                }
             }
             return DriveDisc(slot: slot, setID: suitId, rarity: rarity.flatMap(Rarity.known), level: level,
-                             main: main, subs: Array(subs.prefix(4)))
+                             main: main, subs: subs)
         }
     }
 
@@ -276,46 +318,249 @@ private struct WireAvatarInfo: Decodable {
         let id: Int
         let level: Int
         let rank: Int?
-        let equip: [LossyDecodable<Disc>]?
+        let equip: LossyArray<Disc>?
         let weapon: LossyDecodable<Weapon>?
-        let properties: [LossyDecodable<AgentProperty>]?
-        let skills: [LossyDecodable<Skill>]?
+        let properties: LossyArray<AgentProperty>?
+        let skills: LossyArray<Skill>?
 
         var build: AgentBuild? {
-            let levels: [(SkillKind, Int)] = (skills ?? []).compactMap(\.value).compactMap { skill in
-                WireAvatarInfo.skillKinds[skill.skillType].map { ($0, skill.level) }
+            var skillLevels: [SkillKind: Int] = [:]
+            if let skills {
+                skillLevels.reserveCapacity(skills.elements.count)
+                for skill in skills.elements {
+                    guard let kind = WireAvatarInfo.skillKind(skill.skillType),
+                          skillLevels[kind] == nil else { continue }
+                    skillLevels[kind] = skill.level
+                }
             }
-            let skillLevels = [SkillKind: Int](levels, uniquingKeysWith: { first, _ in first })
-            let totals: [(StatKind, Double)] = (properties ?? []).compactMap(\.value).compactMap { property in
-                guard let stat = WireAvatarInfo.agentStats[property.propertyId],
-                      let raw = property.preferredValue,
-                      let value = WireAvatarInfo.number(raw) else { return nil }
-                return (stat, value)
+            var stats: StatSheet = [:]
+            if let properties {
+                stats.reserveCapacity(properties.elements.count)
+                for property in properties.elements {
+                    guard let stat = WireAvatarInfo.agentStat(property.propertyId),
+                          stats[stat] == nil,
+                          let raw = property.preferredValue,
+                          let value = WireAvatarInfo.number(raw) else { continue }
+                    stats[stat] = value
+                }
             }
-            let stats = StatSheet(totals, uniquingKeysWith: { first, _ in first })
-            var discsBySlot: [DiscSlot: DriveDisc] = [:]
-            for disc in (equip ?? []).compactMap(\.value).compactMap(\.disc) where discsBySlot[disc.slot] == nil {
-                discsBySlot[disc.slot] = disc
+            var slot0: DriveDisc?, slot1: DriveDisc?, slot2: DriveDisc?
+            var slot3: DriveDisc?, slot4: DriveDisc?, slot5: DriveDisc?
+            var discCount = 0
+            if let equip {
+                for entry in equip.elements {
+                    guard let disc = entry.disc else { continue }
+                    switch disc.slot {
+                    case .one: if slot0 == nil { slot0 = disc; discCount &+= 1 }
+                    case .two: if slot1 == nil { slot1 = disc; discCount &+= 1 }
+                    case .three: if slot2 == nil { slot2 = disc; discCount &+= 1 }
+                    case .four: if slot3 == nil { slot3 = disc; discCount &+= 1 }
+                    case .five: if slot4 == nil { slot4 = disc; discCount &+= 1 }
+                    case .six: if slot5 == nil { slot5 = disc; discCount &+= 1 }
+                    }
+                }
             }
-            let discs = DiscSlot.allCases.compactMap { discsBySlot[$0] }
+            var discs: [DriveDisc] = []
+            discs.reserveCapacity(discCount)
+            if let d = slot0 { discs.append(d) }
+            if let d = slot1 { discs.append(d) }
+            if let d = slot2 { discs.append(d) }
+            if let d = slot3 { discs.append(d) }
+            if let d = slot4 { discs.append(d) }
+            if let d = slot5 { discs.append(d) }
             return AgentBuild(agentID: AgentID(id), source: .hoyolab, level: level, mindscape: rank ?? 0,
                               engine: weapon?.value?.engine, discs: discs, skills: skillLevels, stats: stats)
         }
     }
 
     // HoYoLAB skill_type codes (genshin.py ZZZSkillType).
-    static let skillKinds: [Int: SkillKind] = [0: .basic, 1: .special, 2: .dodge, 3: .chain, 5: .core, 6: .assist]
+    @inline(__always)
+    static func skillKind(_ code: Int) -> SkillKind? {
+        switch code {
+        case 0: .basic
+        case 1: .special
+        case 2: .dodge
+        case 3: .chain
+        case 5: .core
+        case 6: .assist
+        default: nil
+        }
+    }
 
     // HoYoLAB agent property ids for out-of-combat totals (genshin.py ZZZPropertyType).
-    static let agentStats: [Int: StatKind] = [
-        1: .hp, 2: .atk, 3: .def, 4: .impact, 5: .critRate, 6: .critDMG, 7: .anomalyMastery, 8: .anomalyProficiency,
-        9: .penRatio, 11: .energyRegen, 19: .sheerForce, 232: .pen,
-        315: .physicalDMG, 316: .fireDMG, 317: .iceDMG, 318: .electricDMG, 319: .etherDMG, 323: .windDMG,
-    ]
+    @inline(__always)
+    static func agentStat(_ id: Int) -> StatKind? {
+        switch id {
+        case 1: .hp
+        case 2: .atk
+        case 3: .def
+        case 4: .impact
+        case 5: .critRate
+        case 6: .critDMG
+        case 7: .anomalyMastery
+        case 8: .anomalyProficiency
+        case 9: .penRatio
+        case 11: .energyRegen
+        case 19: .sheerForce
+        case 232: .pen
+        case 315: .physicalDMG
+        case 316: .fireDMG
+        case 317: .iceDMG
+        case 318: .electricDMG
+        case 319: .etherDMG
+        case 323: .windDMG
+        default: nil
+        }
+    }
 
     /// Nil for text that isn't a number, or is one no stat comes near. Saving and showing a build turn these into whole
     /// numbers, which traps on a value too large for one.
     static func number(_ text: String) -> Double? {
+        // Fast ASCII path avoiding CharacterSet trimming and Swift Regex evaluation.
+        if let inner = text.utf8.withContiguousStorageIfAvailable({ buf -> Double?? in
+            guard let ptr = buf.baseAddress else { return .some(nil) }
+            var start = 0
+            var end = buf.count
+            while start < end {
+                let b = ptr[start]
+                if b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D { start &+= 1 }
+                else if b >= 0x80 { return nil } // non-ASCII whitespace: fall back
+                else { break }
+            }
+            while end > start {
+                let b = ptr[end &- 1]
+                if b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D { end &-= 1 }
+                else if b >= 0x80 { return nil }
+                else { break }
+            }
+            if end > start, ptr[end &- 1] == 0x25 { // '%'
+                end &-= 1
+                while end > start {
+                    let b = ptr[end &- 1]
+                    if b == 0x20 || b == 0x09 { end &-= 1 }
+                    else if b >= 0x80 { return nil }
+                    else { break }
+                }
+            }
+            guard start < end else { return .some(nil) }
+            var hasComma = false
+            var k = start
+            while k < end {
+                let b = ptr[k]
+                if b >= 0x80 { return nil }
+                if b == 0x2C { hasComma = true }
+                k &+= 1
+            }
+            if !hasComma {
+                guard let value = parseSimpleASCIIDouble(ptr, start, end), abs(value) < 1_000_000_000 else {
+                    return .some(nil)
+                }
+                return .some(value)
+            }
+            // Validate US thousands (1,234.56) or EU decimal (1.234,56 / 17,5) strictly without regexes.
+            let len = end &- start
+            guard len < 48 else { return .some(nil) }
+            var idx = start
+            var negative = false
+            if ptr[idx] == 0x2B || ptr[idx] == 0x2D {
+                negative = ptr[idx] == 0x2D
+                idx &+= 1
+            }
+            guard idx < end else { return .some(nil) }
+
+            // Check US thousands: [0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?
+            var usOK = false
+            do {
+                var p = idx
+                var g0 = 0
+                while p < end, ptr[p] &- 0x30 <= 9 { g0 &+= 1; p &+= 1 }
+                if g0 >= 1 && g0 <= 3 && p < end && ptr[p] == 0x2C {
+                    var groups = 0
+                    while p < end && ptr[p] == 0x2C {
+                        p &+= 1
+                        var g = 0
+                        while p < end, ptr[p] &- 0x30 <= 9 { g &+= 1; p &+= 1 }
+                        if g != 3 { groups = 0; break }
+                        groups &+= 1
+                    }
+                    if groups >= 1 {
+                        if p == end {
+                            usOK = true
+                        } else if ptr[p] == 0x2E {
+                            p &+= 1
+                            let fStart = p
+                            while p < end, ptr[p] &- 0x30 <= 9 { p &+= 1 }
+                            if p > fStart && p == end { usOK = true }
+                        }
+                    }
+                }
+            }
+            if usOK {
+                var cleaned: [UInt8] = []
+                cleaned.reserveCapacity(len)
+                if negative { cleaned.append(0x2D) }
+                var p = idx
+                while p < end {
+                    if ptr[p] != 0x2C { cleaned.append(ptr[p]) }
+                    p &+= 1
+                }
+                let val = cleaned.withUnsafeBufferPointer { cBuf in
+                    cBuf.baseAddress.flatMap { parseSimpleASCIIDouble($0, 0, cBuf.count) }
+                }
+                if let val, abs(val) < 1_000_000_000 { return .some(val) }
+                return .some(nil)
+            }
+
+            // Check EU decimal: (?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+),[0-9]{1,2}
+            var euOK = false
+            do {
+                var p = idx
+                var d0 = 0
+                while p < end, ptr[p] &- 0x30 <= 9 { d0 &+= 1; p &+= 1 }
+                if d0 >= 1 && p < end {
+                    var intValid = false
+                    if ptr[p] == 0x2C {
+                        intValid = true
+                    } else if ptr[p] == 0x2E && d0 <= 3 {
+                        var groups = 0
+                        while p < end && ptr[p] == 0x2E {
+                            p &+= 1
+                            var g = 0
+                            while p < end, ptr[p] &- 0x30 <= 9 { g &+= 1; p &+= 1 }
+                            if g != 3 { groups = 0; break }
+                            groups &+= 1
+                        }
+                        if groups >= 1 && p < end && ptr[p] == 0x2C { intValid = true }
+                    }
+                    if intValid {
+                        p &+= 1 // skip ','
+                        var frac = 0
+                        while p < end, ptr[p] &- 0x30 <= 9 { frac &+= 1; p &+= 1 }
+                        if frac >= 1 && frac <= 2 && p == end { euOK = true }
+                    }
+                }
+            }
+            if euOK {
+                var cleaned: [UInt8] = []
+                cleaned.reserveCapacity(len)
+                if negative { cleaned.append(0x2D) }
+                var p = idx
+                while p < end {
+                    let b = ptr[p]
+                    if b == 0x2C { cleaned.append(0x2E) }
+                    else if b != 0x2E { cleaned.append(b) }
+                    p &+= 1
+                }
+                let val = cleaned.withUnsafeBufferPointer { cBuf in
+                    cBuf.baseAddress.flatMap { parseSimpleASCIIDouble($0, 0, cBuf.count) }
+                }
+                if let val, abs(val) < 1_000_000_000 { return .some(val) }
+                return .some(nil)
+            }
+            return .some(nil)
+        }), let parsed = inner {
+            return parsed
+        }
         var raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if raw.last == "%" { raw = raw.dropLast().trimmingCharacters(in: .whitespaces) }
         if raw.contains(",") {
@@ -332,7 +577,70 @@ private struct WireAvatarInfo: Decodable {
         return value
     }
 
-    let avatarList: [LossyDecodable<Agent>]
+    @inline(__always)
+    private static func parseSimpleASCIIDouble(_ ptr: UnsafePointer<UInt8>, _ start: Int, _ end: Int) -> Double? {
+        var i = start
+        var negative = false
+        if i < end && (ptr[i] == 0x2D || ptr[i] == 0x2B) {
+            negative = ptr[i] == 0x2D
+            i &+= 1
+        }
+        let numStart = i
+        var intPart: UInt64 = 0
+        var digits = 0
+        while i < end {
+            let d = ptr[i] &- 0x30
+            if d > 9 { break }
+            if digits < 15 {
+                intPart = intPart &* 10 &+ UInt64(d)
+                digits &+= 1
+            } else {
+                // Fall back to Swift Double parsing for very long strings
+                let slice = String(decoding: UnsafeBufferPointer(start: ptr + start, count: end - start), as: UTF8.self)
+                return Double(slice)
+            }
+            i &+= 1
+        }
+        if i == end {
+            guard digits > 0 else { return nil }
+            return negative ? -Double(intPart) : Double(intPart)
+        }
+        if ptr[i] == 0x2E { // '.'
+            i &+= 1
+            var fracPart: UInt64 = 0
+            var fracDigits = 0
+            while i < end {
+                let d = ptr[i] &- 0x30
+                if d > 9 { break }
+                if fracDigits < 6 {
+                    fracPart = fracPart &* 10 &+ UInt64(d)
+                    fracDigits &+= 1
+                } else {
+                    let slice = String(decoding: UnsafeBufferPointer(start: ptr + start, count: end - start), as: UTF8.self)
+                    return Double(slice)
+                }
+                i &+= 1
+            }
+            if i == end && (digits > 0 || fracDigits > 0) {
+                let scale: Double = switch fracDigits {
+                case 0: 1
+                case 1: 10
+                case 2: 100
+                case 3: 1_000
+                case 4: 10_000
+                case 5: 100_000
+                default: 1_000_000
+                }
+                let val = Double(intPart) + Double(fracPart) / scale
+                return negative ? -val : val
+            }
+        }
+        guard i > numStart else { return nil }
+        let slice = String(decoding: UnsafeBufferPointer(start: ptr + start, count: end - start), as: UTF8.self)
+        return Double(slice)
+    }
 
-    var agents: [Agent] { avatarList.compactMap(\.value) }
+    let avatarList: LossyArray<Agent>
+
+    var agents: [Agent] { avatarList.elements }
 }

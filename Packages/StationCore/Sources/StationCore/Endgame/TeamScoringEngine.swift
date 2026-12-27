@@ -1,4 +1,9 @@
+import Synchronization
+
 public struct TeamScoringEngine: Sendable {
+    private static let cache = Mutex<[(catalog: PublicCatalog, engine: TeamScoringEngine)]>([])
+    private static let cacheLimit = 2
+
     private let agents: [AgentID: CatalogAgent]
     private let profiles: [AgentID: AgentCombatProfile]
     private let standardAgents: Set<AgentID>
@@ -10,6 +15,13 @@ public struct TeamScoringEngine: Sendable {
     var limitedAgentIDs: Set<AgentID> { Set(agents.keys.filter(isLimited)) }
 
     public init(catalog: PublicCatalog = .bundled, overrides: TeamCombatCatalog = .init()) {
+        if overrides.agents.isEmpty && overrides.bosses.isEmpty,
+           let cached = Self.cache.withLock({ entries -> TeamScoringEngine? in
+               entries.first(where: { $0.catalog == catalog })?.engine
+           }) {
+            self = cached
+            return
+        }
         agents = Dictionary(catalog.agents.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         standardAgents = Set(catalog.standardPool.agents)
         let supported = catalog.teamCombat.agents.filter { $0.value.role != .unknown && $0.value.fieldTime != .unknown }
@@ -42,6 +54,17 @@ public struct TeamScoringEngine: Sendable {
         merge(catalog.teamCombat)
         merge(overrides)
         bosses = pool
+        if overrides.agents.isEmpty && overrides.bosses.isEmpty {
+            let built = self
+            Self.cache.withLock { entries in
+                if let idx = entries.firstIndex(where: { $0.catalog == catalog }) {
+                    entries[idx] = (catalog, built)
+                } else {
+                    if entries.count >= Self.cacheLimit { entries.removeFirst() }
+                    entries.append((catalog, built))
+                }
+            }
+        }
     }
 
     func namedBoss(_ name: String) -> NamedBoss? {
@@ -227,6 +250,9 @@ struct ScoringAgent {
     /// What this agent triggers with a second Anomaly agent. Nil when the kit lists no reaction.
     let reaction: CombatEffect?
     fileprivate let requires: EffectMask
+    fileprivate let baseNeeds: EffectMask
+    fileprivate let baseSupplies: EffectMask
+    fileprivate let baseJoinedSupplies: EffectMask
     /// The agent's level and how far it trails the roster's highest level, when the roster reports levels.
     let level: (level: Int, gap: Int)?
 
@@ -253,6 +279,15 @@ struct ScoringAgent {
         strength = (resolved.metaTier ?? resolved.scoringTier ?? bundledTier ?? .standard).strength
         reaction = [.disorder, .vortex, .refringe].first(where: resolved.supplies.contains)
         requires = EffectMask(resolved.requires)
+        var preNeeds = EffectMask(resolved.needs)
+        if let attr = agent?.attribute, resolved.role.dealsDamage {
+            if attr == .fire || attr == .ice { preNeeds.insert(.fireIceResistanceReduction) }
+            else if attr == .electric { preNeeds.insert(.electricDefenseIgnore) }
+            else if attr == .wind { preNeeds.insert(.windDamage) }
+        }
+        baseNeeds = preNeeds
+        baseSupplies = EffectMask(resolved.supplies)
+        baseJoinedSupplies = EffectMask(resolved.joinedSupplies)
         self.level = level
     }
 
@@ -304,6 +339,9 @@ private struct EffectMask: OptionSet {
     static let buildup = of(.anomalyBuildup)
     static let freeze = of(.freeze)
     static let frostbite = of(.frostbite)
+    static let fireIceResistanceReduction = of(.fireIceResistanceReduction)
+    static let electricDefenseIgnore = of(.electricDefenseIgnore)
+    static let windDamage = of(.windDamage)
     /// Reaction-enabling effects that still help the primary carry even when the secondary carry's own element is resisted.
     static let resistedSecondaryEffects = Self([.disorder, .vortex, .refringe, .anomalyBuildup])
     /// A second supplier adds nothing to these: one source of stun windows, Ether Veil, Quick Assist, shields, or healing is enough.
@@ -338,34 +376,22 @@ struct ScoringRoster {
 
         init(_ supplier: ScoringAgent, _ consumer: ScoringAgent) {
             joins = supplier.joins(with: consumer)
-            let sameAnomaly = supplier.agent?.attribute == consumer.agent?.attribute
+            let sAttr = supplier.agent?.attribute
+            let cAttr = consumer.agent?.attribute
+            let sameAnomaly = sAttr == cAttr
                 && supplier.agent?.subAttribute == consumer.agent?.subAttribute
                 && !supplier.profile.canDisorderSameAttribute && !consumer.profile.canDisorderSameAttribute
             reacts = !sameAnomaly && supplier.archetype?.family == .anomaly && consumer.archetype?.family == .anomaly
-            var needs = consumer.profile.needs
-            if sameAnomaly { needs.remove(.disorder) }
-            if (consumer.agent?.attribute == .fire || consumer.agent?.attribute == .ice), consumer.profile.role.dealsDamage {
-                needs.insert(.fireIceResistanceReduction)
-            }
-            if consumer.agent?.attribute == .electric, consumer.profile.role.dealsDamage {
-                needs.insert(.electricDefenseIgnore)
-            }
-            if consumer.agent?.attribute == .wind, consumer.profile.role.dealsDamage {
-                needs.insert(.windDamage)
-            }
-            if consumer.agent?.attribute == .lumiflux || supplier.agent?.attribute == .lumiflux {
+            var needs = consumer.baseNeeds
+            if sameAnomaly || cAttr == .lumiflux || sAttr == .lumiflux || cAttr == .wind || sAttr == .wind {
                 needs.remove(.disorder)
             }
-            var available = supplier.profile.supplies
-            if consumer.agent?.attribute == .wind || supplier.agent?.attribute == .wind {
-                needs.remove(.disorder)
-                if consumer.agent?.attribute == .wind, supplier.agent?.attribute != .wind,
-                   supplier.agent?.attribute != .lumiflux, supplier.profile.supplies.contains(.disorder) {
-                    available.insert(.vortex)
-                }
+            var available = supplier.baseSupplies
+            if cAttr == .wind, sAttr != .wind, sAttr != .lumiflux, available.contains(.disorder) {
+                available.insert(.vortex)
             }
-            supplies = EffectMask(available.intersection(needs))
-            joinedSupplies = EffectMask(supplier.profile.joinedSupplies.intersection(needs)).subtracting(supplies)
+            supplies = available.intersection(needs)
+            joinedSupplies = supplier.baseJoinedSupplies.intersection(needs).subtracting(supplies)
         }
     }
 

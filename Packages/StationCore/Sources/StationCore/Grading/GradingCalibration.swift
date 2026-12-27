@@ -30,11 +30,57 @@ enum GradingCalibration {
         return (top1 + top2 + top3 + top4) + upgrades * top1
     }
 
+    /// Precomputes the top-5 substat weights for a profile once so all 6 disc slots compute their ceiling in O(1).
+    struct SlotCeilingTable {
+        private let s1: StatKind?; private let w1: Double
+        private let s2: StatKind?; private let w2: Double
+        private let s3: StatKind?; private let w3: Double
+        private let s4: StatKind?; private let w4: Double
+        private let w5: Double
+
+        init(profile: AgentBuildProfile) {
+            var k1: StatKind? = nil, v1 = 0.0
+            var k2: StatKind? = nil, v2 = 0.0
+            var k3: StatKind? = nil, v3 = 0.0
+            var k4: StatKind? = nil, v4 = 0.0
+            var v5 = 0.0
+            for (stat, w) in profile.substatWeights where w.isFinite && w > 0 && DiscSlot.substatPool.contains(stat) {
+                if w >= v1 {
+                    v5 = v4; k4 = k3; v4 = v3; k3 = k2; v3 = v2; k2 = k1; v2 = v1; k1 = stat; v1 = w
+                } else if w >= v2 {
+                    v5 = v4; k4 = k3; v4 = v3; k3 = k2; v3 = v2; k2 = stat; v2 = w
+                } else if w >= v3 {
+                    v5 = v4; k4 = k3; v4 = v3; k3 = stat; v3 = w
+                } else if w >= v4 {
+                    v5 = v4; k4 = stat; v4 = w
+                } else if w > v5 {
+                    v5 = w
+                }
+            }
+            s1 = k1; w1 = v1; s2 = k2; w2 = v2; s3 = k3; w3 = v3; s4 = k4; w4 = v4; w5 = v5
+        }
+
+        @inline(__always)
+        func ceiling(excluding mainStat: StatKind) -> Double {
+            let t1: Double, t2: Double, t3: Double, t4: Double
+            if mainStat == s1 {
+                t1 = w2; t2 = w3; t3 = w4; t4 = w5
+            } else if mainStat == s2 {
+                t1 = w1; t2 = w3; t3 = w4; t4 = w5
+            } else if mainStat == s3 {
+                t1 = w1; t2 = w2; t3 = w4; t4 = w5
+            } else if mainStat == s4 {
+                t1 = w1; t2 = w2; t3 = w3; t4 = w5
+            } else {
+                t1 = w1; t2 = w2; t3 = w3; t4 = w4
+            }
+            return (t1 + t2 + t3 + t4) + 5.0 * t1
+        }
+    }
+
     static func slotCeiling(excluding mainStat: StatKind, profile: AgentBuildProfile) -> Double {
         var top1 = 0.0, top2 = 0.0, top3 = 0.0, top4 = 0.0
-        for stat in DiscSlot.substatPool where stat != mainStat {
-            let w = profile.weight(of: stat)
-            guard w.isFinite && w > 0 else { continue }
+        for (stat, w) in profile.substatWeights where stat != mainStat && w.isFinite && w > 0 && DiscSlot.substatPool.contains(stat) {
             if w >= top1 {
                 top4 = top3; top3 = top2; top2 = top1; top1 = w
             } else if w >= top2 {
@@ -45,8 +91,7 @@ enum GradingCalibration {
                 top4 = w
             }
         }
-        let upgrades = Double(DiscRollSteps.maximumLevel(of: .s) / 3)
-        return (top1 + top2 + top3 + top4) + upgrades * top1
+        return (top1 + top2 + top3 + top4) + 5.0 * top1
     }
 
     static func penalty(_ fit: AgentBuildProfile.MainStatFit) -> Double {

@@ -65,43 +65,84 @@ public struct StatCalculator: Sendable {
                 props[stat.id] = Self.saturatingAdd(props[stat.id, default: 0], stat.value)
             }
         }
+        // Track up to 6 distinct set IDs inline to avoid Dictionary(grouping:) heap allocations.
+        var setIDs = (0, 0, 0, 0, 0, 0)
+        var setCounts = (0, 0, 0, 0, 0, 0)
+        var setUnique = 0
         for disc in discs {
-            for amount in [disc.main] + disc.subs.map(\.amount) {
-                props[amount.stat.discPropertyID] = Self.saturatingAdd(
-                    props[amount.stat.discPropertyID, default: 0],
-                    amount.stat.raw(amount.value)
-                )
+            let mainID = disc.main.stat.discPropertyID
+            props[mainID] = Self.saturatingAdd(props[mainID, default: 0], disc.main.stat.raw(disc.main.value))
+            for sub in disc.subs {
+                let id = sub.amount.stat.discPropertyID
+                props[id] = Self.saturatingAdd(props[id, default: 0], sub.amount.stat.raw(sub.amount.value))
+            }
+            let sid = disc.setID
+            if setUnique > 0 && setIDs.0 == sid { setCounts.0 &+= 1 }
+            else if setUnique > 1 && setIDs.1 == sid { setCounts.1 &+= 1 }
+            else if setUnique > 2 && setIDs.2 == sid { setCounts.2 &+= 1 }
+            else if setUnique > 3 && setIDs.3 == sid { setCounts.3 &+= 1 }
+            else if setUnique > 4 && setIDs.4 == sid { setCounts.4 &+= 1 }
+            else if setUnique > 5 && setIDs.5 == sid { setCounts.5 &+= 1 }
+            else {
+                switch setUnique {
+                case 0: setIDs.0 = sid; setCounts.0 = 1
+                case 1: setIDs.1 = sid; setCounts.1 = 1
+                case 2: setIDs.2 = sid; setCounts.2 = 1
+                case 3: setIDs.3 = sid; setCounts.3 = 1
+                case 4: setIDs.4 = sid; setCounts.4 = 1
+                default: setIDs.5 = sid; setCounts.5 = 1
+                }
+                setUnique &+= 1
             }
         }
-        for (setID, pieces) in Dictionary(grouping: discs, by: \.setID) where pieces.count >= 2 {
-            guard let set = tables.discSets[setID] else { throw .discSet(setID) }
+        for idx in 0..<setUnique {
+            let sid: Int
+            let cnt: Int
+            switch idx {
+            case 0: sid = setIDs.0; cnt = setCounts.0
+            case 1: sid = setIDs.1; cnt = setCounts.1
+            case 2: sid = setIDs.2; cnt = setCounts.2
+            case 3: sid = setIDs.3; cnt = setCounts.3
+            case 4: sid = setIDs.4; cnt = setCounts.4
+            default: sid = setIDs.5; cnt = setCounts.5
+            }
+            guard cnt >= 2 else { continue }
+            guard let set = tables.discSets[sid] else { throw .discSet(sid) }
             for bonus in set.bonus {
                 props[bonus.id] = Self.saturatingAdd(props[bonus.id, default: 0], bonus.value)
             }
         }
 
-        var raw = Dictionary(Self.totals.map { ($0.stat, Self.total($0, props)) }, uniquingKeysWith: { _, latest in latest })
+        var raw: [StatKind: Int] = [:]
+        raw.reserveCapacity(Self.totals.count)
+        for t in Self.totals {
+            raw[t.stat] = Self.total(t, props)
+        }
         if agentID == Self.benBigger {
             let bonus = Self.saturatingMul(raw[.def, default: 0], Self.benDEFToATKPercent[progression.coreEnhancement]) / 100
             raw[.atk] = Self.saturatingAdd(raw[.atk, default: 0], bonus)
         }
-        var shown = Self.alwaysShown.union(agent.damageStats)
-        if agent.specialty == .rupture {
+        let isRupture = agent.specialty == .rupture
+        if isRupture {
             let fromATK = Self.saturatingMul(raw[.atk, default: 0], 3) / 10
             let fromHP = raw[.hp, default: 0] / 10
             raw[.sheerForce] = Self.saturatingAdd(raw[.sheerForce, default: 0], Self.saturatingAdd(fromATK, fromHP))
-            shown.insert(.sheerForce)
         }
-        return raw.reduce(into: StatSheet()) { sheet, entry in
-            if shown.contains(entry.key) || entry.value != 0 {
-                sheet[entry.key] = entry.key.value(fromRaw: Double(entry.value))
+        var sheet: StatSheet = [:]
+        sheet.reserveCapacity(raw.count)
+        for (stat, val) in raw {
+            if val != 0 || Self.alwaysShown.contains(stat) || agent.damageStats.contains(stat)
+                || (isRupture && stat == .sheerForce) {
+                sheet[stat] = stat.value(fromRaw: Double(val))
             }
         }
+        return sheet
     }
 
     private static func agentProps(_ agent: EnkaTables.Agent, _ progression: Progression) -> [Int: Int] {
         let promotion = agent.promotionProps[progression.promotion - 1]
         var props: [Int: Int] = [:]
+        props.reserveCapacity(agent.baseProps.count + 16)
         for (id, base) in agent.baseProps {
             let baseScaled = saturatingMul(base, 10_000)
             let growth = saturatingMul(agent.growthProps[id, default: 0], progression.level - 1)
@@ -144,7 +185,37 @@ public struct StatCalculator: Sendable {
 }
 
 private extension StatKind {
-    var discPropertyID: Int { propertyIDs[propertyIDs.count - 1] }
+    var discPropertyID: Int {
+        switch self {
+        case .hp: 11101
+        case .hpPercent: 11102
+        case .flatHP: 11103
+        case .atk: 12101
+        case .atkPercent: 12102
+        case .flatATK: 12103
+        case .def: 13101
+        case .defPercent: 13102
+        case .flatDEF: 13103
+        case .impact: 12201
+        case .impactPercent: 12202
+        case .critRate: 20103
+        case .critDMG: 21103
+        case .penRatio: 23103
+        case .pen: 23203
+        case .energyRegen: 30503
+        case .energyRegenPercent: 30502
+        case .anomalyProficiency: 31203
+        case .anomalyMastery: 31403
+        case .anomalyMasteryPercent: 31402
+        case .physicalDMG: 31503
+        case .fireDMG: 31603
+        case .iceDMG: 31703
+        case .electricDMG: 31803
+        case .etherDMG: 31903
+        case .sheerForce: 12303
+        case .windDMG: 32303
+        }
+    }
 
     func raw(_ value: Double) -> Int {
         guard value.isFinite else { return 0 }

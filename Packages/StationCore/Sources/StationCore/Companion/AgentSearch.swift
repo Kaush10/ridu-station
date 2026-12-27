@@ -1,3 +1,5 @@
+import Synchronization
+
 public enum AgentSearchToken: SearchToken, Codable {
     case attribute(Attribute)
     case specialty(Specialty)
@@ -46,9 +48,31 @@ public struct AgentSearchQuery: Hashable, Sendable {
 }
 
 public enum AgentSearchEngine {
-    public static func search(_ query: AgentSearchQuery, in agents: [CatalogAgent], builtAgentIDs: Set<AgentID> = [])
-        -> SearchResults<CatalogAgent, AgentSearchToken>
-    {
+    private struct AgentCacheKey: Hashable, Sendable {
+        let agents: [CatalogAgent]
+        let builtAgentIDs: Set<AgentID>
+    }
+
+    private typealias AgentDocument = SearchDocument<CatalogAgent, AgentSearchToken>
+    private typealias BangbooDocument = SearchDocument<CatalogBangboo, AgentSearchToken>
+
+    private static let cacheLimit = 4
+    private static let agentDocCache = Mutex<[(key: AgentCacheKey, docs: [AgentDocument])]>([])
+    private static let bangbooDocCache = Mutex<[(key: [CatalogBangboo], docs: [BangbooDocument])]>([])
+
+    private static func cachedAgentDocuments(for agents: [CatalogAgent], builtAgentIDs: Set<AgentID>) -> [AgentDocument] {
+        let key = AgentCacheKey(agents: agents, builtAgentIDs: builtAgentIDs)
+        if let hit = agentDocCache.withLock({ entries -> [AgentDocument]? in
+            guard let index = entries.firstIndex(where: { $0.key == key }) else { return nil }
+            let entry = entries[index]
+            if index != entries.count - 1 {
+                entries.remove(at: index)
+                entries.append(entry)
+            }
+            return entry.docs
+        }) {
+            return hit
+        }
         let documents = agents.map { agent in
             let attribute = AgentSearchToken.attribute(agent.attribute)
             var tokens: [AgentSearchToken] = [attribute, .specialty(agent.specialty)]
@@ -57,6 +81,50 @@ public enum AgentSearchEngine {
             return SearchDocument(agent, name: agent.name, aliases: [agent.fullName], tokens: tokens,
                                   tokenAliases: [attribute: agent.subAttribute.map { [$0.rawValue] } ?? []])
         }
+        agentDocCache.withLock { entries in
+            if let existing = entries.firstIndex(where: { $0.key == key }) {
+                entries.remove(at: existing)
+            } else if entries.count >= cacheLimit {
+                entries.removeFirst()
+            }
+            entries.append((key, documents))
+        }
+        return documents
+    }
+
+    private static func cachedBangbooDocuments(for bangboos: [CatalogBangboo]) -> [BangbooDocument] {
+        if let hit = bangbooDocCache.withLock({ entries -> [BangbooDocument]? in
+            guard let index = entries.firstIndex(where: { $0.key == bangboos }) else { return nil }
+            let entry = entries[index]
+            if index != entries.count - 1 {
+                entries.remove(at: index)
+                entries.append(entry)
+            }
+            return entry.docs
+        }) {
+            return hit
+        }
+        let documents = bangboos.map { bangboo in
+            var tokens: [AgentSearchToken] = []
+            if let attribute = bangboo.attribute { tokens.append(.attribute(attribute)) }
+            if bangboo.rarity == .s || bangboo.rarity == .a { tokens.append(.rank(bangboo.rarity)) }
+            return SearchDocument(bangboo, name: bangboo.name, tokens: tokens)
+        }
+        bangbooDocCache.withLock { entries in
+            if let existing = entries.firstIndex(where: { $0.key == bangboos }) {
+                entries.remove(at: existing)
+            } else if entries.count >= cacheLimit {
+                entries.removeFirst()
+            }
+            entries.append((bangboos, documents))
+        }
+        return documents
+    }
+
+    public static func search(_ query: AgentSearchQuery, in agents: [CatalogAgent], builtAgentIDs: Set<AgentID> = [])
+        -> SearchResults<CatalogAgent, AgentSearchToken>
+    {
+        let documents = cachedAgentDocuments(for: agents, builtAgentIDs: builtAgentIDs)
         return SearchEngine.search(documents, text: query.text, tokens: query.tokens, singular: "agent", plural: "agents",
                                    excludingTextToken: query.tokens.isEmpty ? nil : .built)
     }
@@ -64,12 +132,7 @@ public enum AgentSearchEngine {
     public static func searchBangboos(_ query: AgentSearchQuery, in bangboos: [CatalogBangboo])
         -> SearchResults<CatalogBangboo, AgentSearchToken>
     {
-        let documents = bangboos.map { bangboo in
-            var tokens: [AgentSearchToken] = []
-            if let attribute = bangboo.attribute { tokens.append(.attribute(attribute)) }
-            if bangboo.rarity == .s || bangboo.rarity == .a { tokens.append(.rank(bangboo.rarity)) }
-            return SearchDocument(bangboo, name: bangboo.name, tokens: tokens)
-        }
+        let documents = cachedBangbooDocuments(for: bangboos)
         return SearchEngine.search(documents, text: query.text, tokens: query.tokens, singular: "Bangboo", plural: "Bangboos")
     }
 }

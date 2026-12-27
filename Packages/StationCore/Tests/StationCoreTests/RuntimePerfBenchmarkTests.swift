@@ -390,4 +390,143 @@ struct RuntimePerfBenchmarkTests {
         #expect(h1 != h2)
         #expect(h2.snapshots(of: AgentID(1011), for: uid).isEmpty)
     }
+
+    @Test func pullLuckRenewalDPMatchesStepByStepReference() {
+        func stepByStepPercentile(observed: Int, pulls: Int, guaranteed: Bool, model: PityModel) -> Double {
+            guard pulls > 0 else { return 50 }
+            let hard = model.hardPity
+            let rate = model.featuredRate
+            let slots = observed + 1
+            let strideCount = hard * 2
+            var prev = Array(repeating: 0.0, count: slots * strideCount)
+            var next = Array(repeating: 0.0, count: slots * strideCount)
+            prev[guaranteed ? hard : 0] = 1.0
+            for _ in 0..<pulls {
+                for i in next.indices { next[i] = 0 }
+                for c in 0..<slots {
+                    let base = c * strideCount
+                    for g in 0..<2 {
+                        let gBase = base + g * hard
+                        let winRate = g == 1 ? 1.0 : rate
+                        for p in 0..<hard {
+                            let mass = prev[gBase + p]
+                            guard mass > 0 else { continue }
+                            let hit = model.rate(atPull: p + 1)
+                            let miss = 1 - hit
+                            if miss > 0 && p + 1 < hard {
+                                next[gBase + p + 1] += mass * miss
+                            }
+                            if hit > 0 {
+                                let featuredMass = mass * hit * winRate
+                                if c + 1 < slots {
+                                    next[(c + 1) * strideCount] += featuredMass
+                                }
+                                let offMass = mass * hit * (1 - winRate)
+                                if offMass > 0 {
+                                    next[base + hard] += offMass
+                                }
+                            }
+                        }
+                    }
+                }
+                swap(&prev, &next)
+            }
+            var below = 0.0
+            for c in 0..<observed {
+                for i in 0..<strideCount { below += prev[c * strideCount + i] }
+            }
+            var equal = 0.0
+            for i in 0..<strideCount { equal += prev[observed * strideCount + i] }
+            return (below + 0.5 * equal) * 100
+        }
+
+        let engine = GachaProbabilityEngine()
+        let cases: [(SignalChannel, Int, Int, Bool)] = [
+            (.exclusive, 40, 0, false),
+            (.exclusive, 40, 1, true),
+            (.exclusive, 180, 3, false),
+            (.exclusive, 320, 4, true),
+            (.wEngine, 240, 4, false),
+            (.bangboo, 160, 2, false),
+        ]
+        for (channel, pulls, observed, guaranteed) in cases {
+            let model = engine.model(for: channel)
+            let ref = stepByStepPercentile(observed: observed, pulls: pulls, guaranteed: guaranteed, model: model)
+            let fast = PullLuck.percentile(of: observed, in: pulls, guaranteed: guaranteed, model: model)
+            #expect(abs(fast - ref) < 1e-9)
+        }
+    }
+
+    @Test func fastPullHistoriesEncoderMatchesFoundationJSONAndEscaping() throws {
+        let uid = try #require(GameUID(rawValue: "1000000042"))
+        let baseDate = Date(timeIntervalSince1970: 1_735_689_600)
+        var records: [PullRecord] = []
+        for i in 0..<40 {
+            let name = i == 0 ? "Quote \"A\" \\ Slash\nTab\tCtrl\u{01}" : "Agent \(i)"
+            records.append(PullRecord(
+                id: PullID(rawValue: 1_700_000_000_000_000_001 + UInt64(i)),
+                channel: [.exclusive, .wEngine, .stable, .bangboo][i % 4],
+                itemID: 1011 + (i % 5),
+                name: name,
+                kind: [.agent, .wEngine, .agent, .bangboo][i % 4],
+                rarity: i == 5 ? .s : (i % 10 == 0 ? .a : .b),
+                time: baseDate.addingTimeInterval(Double(i) * 60 + (i == 3 ? 0.5 : 0))
+            ))
+        }
+        var archive = PublicArchive()
+        archive.pulls.merge(records, for: uid)
+        let exported = try PublicBackupCodec.export(archive, exportedAt: baseDate, timeZone: .gmt)
+        let decoded = try PublicBackupCodec.decode(exported.data)
+        #expect(decoded.archive == archive)
+        // Standard JSONEncoder must produce byte-identical JSON to FastPullHistoriesEncoder.
+        let standard = try StoreFiles.encoder().encode(archive)
+        let fast = try StoreFiles.encodeArchive(archive)
+        #expect(fast == standard)
+    }
+
+    @Test func fastUIGFParserMatchesStandardDecodingAcrossOrdersAndEscapes() throws {
+        let uid = try #require(GameUID(rawValue: "1000000042"))
+        let now = Date(timeIntervalSince1970: 1_767_225_600)
+        let json = """
+        {"info":{"export_timestamp":1767225600,"version":"v4.0"},"nap":[{"uid":"1000000042","timezone":8,"list":[
+          {"gacha_type":"2","id":"1700000000000000003","item_id":"1091","name":"Miyabi","rank_type":"4","time":"2025-05-01 12:02:00"},
+          {"gacha_type":"3","id":"1700000000000000002","item_id":"14109","name":"Hailstorm","rank_type":"4","time":"2025-05-01 12:01:00"},
+          {"gacha_type":"102","id":"1700000000000000001","item_id":"1011","name":"RerunSkip","rank_type":"3","time":"2025-05-01 12:00:00"}
+        ]}]}
+        """
+        let summary = try UIGFPullImport.read(Data(json.utf8), selected: uid, archive: PullHistory(), now: now)
+        #expect(summary.addedCount == 2)
+        #expect(summary.skippedReruns == 1)
+        #expect(summary.history.records.map(\.id.rawValue) == [1_700_000_000_000_000_002, 1_700_000_000_000_000_003])
+
+        let escaped = """
+        {"info":{"export_timestamp":1767225600,"version":"v4.0"},"nap":[{"uid":"1000000042","timezone":0,"list":[
+          {"gacha_type":"2","id":"1700000000000000010","item_id":"1091","name":"Miyabi \\"Frost\\"","rank_type":"4","time":"2025-05-01 12:00:00"}
+        ]}]}
+        """
+        let escapedSummary = try UIGFPullImport.read(Data(escaped.utf8), selected: uid, archive: PullHistory(), now: now)
+        #expect(escapedSummary.history.records.first?.name == #"Miyabi "Frost""#)
+    }
+
+    @Test func agentSearchCacheReflectsBuiltSetAndCatalogMutations() {
+        let catalog = PublicCatalog.bundled
+        let first = AgentSearchEngine.search(AgentSearchQuery(text: "", tokens: [.built]),
+                                             in: catalog.agents, builtAgentIDs: [AgentID(1011)])
+        let second = AgentSearchEngine.search(AgentSearchQuery(text: "", tokens: [.built]),
+                                              in: catalog.agents, builtAgentIDs: [AgentID(1011), AgentID(1091)])
+        #expect(first.matches.count == 1)
+        #expect(second.matches.count == 2)
+    }
+
+    @Test func teamScoringEngineCacheHonorsOverrides() {
+        let base = TeamScoringEngine(catalog: .bundled)
+        let cached = TeamScoringEngine(catalog: .bundled)
+        #expect(base.limitedAgentIDs == cached.limitedAgentIDs)
+        let custom = TeamScoringEngine(
+            catalog: .bundled,
+            overrides: TeamCombatCatalog(bosses: ["custom": BossMatchupProfile(weaknesses: [.ice])])
+        )
+        #expect(custom.boss(named: "custom")?.weaknesses == [.ice])
+        #expect(base.boss(named: "custom") == nil)
+    }
 }

@@ -219,7 +219,7 @@ public actor StationPublicStore {
         guard next != archive else { return }
         let data: Data
         do {
-            data = try StoreFiles.encoder().encode(next)
+            data = try StoreFiles.encodeArchive(next)
         } catch {
             throw .unencodable
         }

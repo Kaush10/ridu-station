@@ -5,10 +5,21 @@ struct GradingCredit {
     private(set) var diagnostics: [BuildGrade.Diagnostic] = []
     private(set) var kitTargets: [BuildGrade.KitTarget] = []
 
+    init(build: AgentBuild, profile: AgentBuildProfile, readings: [DiscRollSteps.Reading]) {
+        for overcap in profile.overcaps {
+            applyOvercap(overcap, total: build.stats[overcap.stat] ?? 0, discs: build.discs, readings: readings)
+        }
+        applyKitRequirements(build: build, profile: profile)
+    }
+
     init(build: AgentBuild, profile: AgentBuildProfile, sRankRolls: [[StatKind: Double]]) {
         for overcap in profile.overcaps {
             applyOvercap(overcap, total: build.stats[overcap.stat] ?? 0, sRankRolls: sRankRolls)
         }
+        applyKitRequirements(build: build, profile: profile)
+    }
+
+    private mutating func applyKitRequirements(build: AgentBuild, profile: AgentBuildProfile) {
         for requirement in profile.kitRequirements {
             guard let evaluation = requirement.evaluate(build) else { continue }
             kitTargets.append(BuildGrade.KitTarget(requirement: requirement, evaluation: evaluation))
@@ -18,13 +29,33 @@ struct GradingCredit {
         }
     }
 
-    func multiplier(for stat: StatKind) -> Double { multipliers[stat] ?? 1 }
+    @inline(__always)
+    func multiplier(for stat: StatKind) -> Double {
+        multipliers.isEmpty ? 1 : (multipliers[stat] ?? 1)
+    }
+
+    private mutating func applyOvercap(_ overcap: AgentBuildProfile.Overcap, total: Double,
+                                       discs: [DriveDisc], readings: [DiscRollSteps.Reading]) {
+        guard total.isFinite, overcap.limit.isFinite, total > overcap.limit,
+              let step = DiscRollSteps.sRankStep(overcap.stat), step.isFinite, step > 0 else { return }
+        var rolls = 0.0
+        for index in discs.indices {
+            guard let rarity = discs[index].rarity, let count = readings[index].rolls[overcap.stat] else { continue }
+            rolls += Double(count) * DiscRollSteps.sRankEquivalent(overcap.stat, rarity: rarity)
+        }
+        finishOvercap(overcap, total: total, step: step, rolls: rolls)
+    }
 
     private mutating func applyOvercap(_ overcap: AgentBuildProfile.Overcap, total: Double,
                                        sRankRolls: [[StatKind: Double]]) {
         guard total.isFinite, overcap.limit.isFinite, total > overcap.limit,
-              let step = DiscRollSteps.sRank[overcap.stat], step.isFinite, step > 0 else { return }
-        let rolls = sRankRolls.compactMap { $0[overcap.stat] }.reduce(0, +)
+              let step = DiscRollSteps.sRankStep(overcap.stat), step.isFinite, step > 0 else { return }
+        let rolls = sRankRolls.reduce(0.0) { $0 + ($1[overcap.stat] ?? 0) }
+        finishOvercap(overcap, total: total, step: step, rolls: rolls)
+    }
+
+    private mutating func finishOvercap(_ overcap: AgentBuildProfile.Overcap, total: Double,
+                                        step: Double, rolls: Double) {
         guard rolls.isFinite else { return }
         let dead = min(rolls, max(0, (total - overcap.limit) / step))
         if rolls > 0 { scale(overcap.stat, by: (rolls - dead) / rolls) }
@@ -37,20 +68,31 @@ struct GradingCredit {
               total.isFinite,
               requirement.target.isFinite,
               let stat = KitRequirement.scalingStats[requirement.stat] else { return }
-        let amounts = discs.flatMap { [$0.main] + $0.subs.map(\.amount) }
-        let flat = amounts.filter { $0.stat == stat.flat }.map(\.value).reduce(0, +)
-        let percent = amounts.filter { $0.stat == stat.percent }.map(\.value).reduce(0, +)
+        var flat = 0.0
+        var percent = 0.0
+        var subFlat = 0.0
+        var subPercent = 0.0
+        for disc in discs {
+            if disc.main.stat == stat.flat {
+                flat += disc.main.value
+            } else if disc.main.stat == stat.percent {
+                percent += disc.main.value
+            }
+            for sub in disc.subs {
+                if sub.amount.stat == stat.flat {
+                    flat += sub.amount.value
+                    subFlat += sub.amount.value
+                } else if sub.amount.stat == stat.percent {
+                    percent += sub.amount.value
+                    subPercent += sub.amount.value
+                }
+            }
+        }
         let denominator = 1 + percent / 100
         guard flat.isFinite, denominator.isFinite, denominator > 0 else { return }
         let base = (total - flat) / denominator
         guard base.isFinite else { return }
-        let fromSubstats = discs.flatMap(\.subs).map(\.amount).reduce(0.0) { points, amount in
-            switch amount.stat {
-            case stat.flat: points + amount.value
-            case stat.percent: points + amount.value / 100 * base
-            default: points
-            }
-        }
+        let fromSubstats = subFlat + subPercent / 100 * base
         guard fromSubstats.isFinite, fromSubstats > 0 else { return }
         let aboveCapShare = min(1, max(0, (total - requirement.target) / fromSubstats))
         let factor = 1 - aboveCapShare * (1 - credit)

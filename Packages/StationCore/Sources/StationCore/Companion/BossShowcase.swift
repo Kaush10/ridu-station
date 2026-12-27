@@ -40,17 +40,25 @@ public struct BossShowcase: Equatable, Identifiable, Sendable {
 
     public static func project(catalog: PublicCatalog, currentCycle: DeadlyAssaultCycleBrief? = nil,
                                intel: [BossIntel] = [], archive: EndgameArchive = .init(), uid: GameUID? = nil) -> [BossShowcase] {
-        let catalogEntries = Dictionary(
-            catalog.endgame.bosses.map { (CatalogEndgame.Boss.key($0.name), $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
+        var catalogEntries: [String: CatalogEndgame.Boss] = [:]
+        catalogEntries.reserveCapacity(catalog.endgame.bosses.count)
+        var canonicalKeyByName: [String: String] = [:]
+        canonicalKeyByName.reserveCapacity(catalog.endgame.bosses.count)
+        for boss in catalog.endgame.bosses {
+            let key = CatalogEndgame.Boss.key(boss.name)
+            canonicalKeyByName[boss.name] = key
+            if catalogEntries[key] == nil { catalogEntries[key] = boss }
+        }
         var bosses: [BossShowcase] = []
+        bosses.reserveCapacity(catalog.endgame.bosses.count + 4)
         var indices: [String: Int] = [:]
+        indices.reserveCapacity(catalog.endgame.bosses.count + 4)
 
         func bossID(_ name: String) -> String {
+            if let direct = canonicalKeyByName[name] { return direct }
             let key = CatalogEndgame.Boss.key(name)
-            guard !key.contains("???"), let entry = catalog.endgame.boss(named: name) else { return key }
-            let canonical = CatalogEndgame.Boss.key(entry.name)
+            guard !key.contains("???"), let entry = catalog.endgame.boss(forKey: key) else { return key }
+            let canonical = canonicalKeyByName[entry.name] ?? CatalogEndgame.Boss.key(entry.name)
             return canonical.contains("???") ? key : canonical
         }
 
@@ -69,7 +77,11 @@ public struct BossShowcase: Equatable, Identifiable, Sendable {
             bosses[index].stages.append(stage)
         }
         for entry in catalog.endgame.bosses {
-            _ = register(entry.name)
+            let id = canonicalKeyByName[entry.name] ?? CatalogEndgame.Boss.key(entry.name)
+            if indices[id] == nil {
+                indices[id] = bosses.count
+                bosses.append(BossShowcase(id: id, name: id.contains("???") ? entry.name : entry.name, catalogEntry: entry))
+            }
         }
 
         let cycles = uid.map { archive.assaultCycles(of: $0).map(\.cycle) } ?? []
@@ -96,10 +108,17 @@ public struct BossShowcase: Equatable, Identifiable, Sendable {
             if bosses[index].intel == nil { bosses[index].intel = detail }
         }
 
+        let bundledEndgame = PublicCatalog.bundled.endgame
         for index in bosses.indices where !bosses[index].isMasked {
             let boss = bosses[index]
             let recordedArt = boss.runs.lazy.compactMap(\.run.portraitURL).first
-            bosses[index].portraitURL = catalog.bossPortrait(named: boss.name, intel: boss.intel, recordedArt: recordedArt)
+            let entry = boss.catalogEntry
+            let local = bundledEndgame.boss(forKey: boss.id)
+            let resolvedEntry = entry ?? local.flatMap { catalog.endgame.boss(named: $0.name) }
+            bosses[index].portraitURL = resolvedEntry?.portraitURL.flatMap(CompanionURL.https)
+                ?? local?.portraitURL
+                ?? boss.intel?.portraitURL.flatMap(CompanionURL.https)
+                ?? recordedArt.flatMap(CompanionURL.https)
         }
         return bosses.filter { !$0.id.isEmpty }
     }

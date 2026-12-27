@@ -138,6 +138,18 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
         return recorded
     }
 
+    mutating func recordBatch(_ snapshots: [BuildSnapshot], for uid: GameUID) {
+        guard !snapshots.isEmpty else { return }
+        var next = tracks
+        var changed = false
+        for snapshot in snapshots {
+            if next[uid, default: [:]][snapshot.agentID, default: Track()].record(snapshot) {
+                changed = true
+            }
+        }
+        if changed { storage = Storage(next) }
+    }
+
     public func snapshots(of agent: AgentID, for uid: GameUID) -> [BuildSnapshot] {
         tracks[uid]?[agent]?.snapshots ?? []
     }

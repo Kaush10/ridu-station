@@ -92,21 +92,34 @@ public struct PublicArchive: Hashable, Sendable {
     public mutating func recordBuilds(_ builds: [AgentBuild], for uid: GameUID, readAt: Date,
                                       now: Date = .distantFuture, profiles: AgentBuildProfiles? = nil,
                                       catalog: PublicCatalog = .bundled) {
+        guard !builds.isEmpty else { return }
         let profiles = profiles ?? catalog.buildProfiles
-        for build in builds {
-            roster.recordBuild(build, for: uid, readAt: readAt, now: now)
-        }
+        roster.recordBuilds(builds, for: uid, readAt: readAt, now: now)
         let current = roster[uid]
+        let summaryByID: [AgentID: HoYoLABAgentSummary]
+        if let summaries = current.agents?.value {
+            var map: [AgentID: HoYoLABAgentSummary] = [:]
+            map.reserveCapacity(summaries.count)
+            for s in summaries where map[s.id] == nil { map[s.id] = s }
+            summaryByID = map
+        } else {
+            summaryByID = [:]
+        }
+        var pending: [BuildSnapshot] = []
+        pending.reserveCapacity(builds.count)
         for agent in Set(builds.map(\.agentID)).sorted() {
             guard let build = current.build(of: agent)?.value else { continue }
             if let latest = self.builds.snapshots(of: agent, for: uid).last(where: { $0.takenAt <= now })?.build,
                latest.wears(sameLoadoutAs: build) { continue }
-            let summary = current.agents?.value.first { $0.id == agent }
+            let summary = summaryByID[agent]
             let entry = catalog.agent(agent)
             let profile = profiles.profile(for: agent, specialty: summary?.specialty ?? entry?.specialty,
                                            attribute: summary?.attribute ?? entry?.attribute)
-            self.builds.record(BuildSnapshot(build: build, grade: DiscGradingEngine.grade(build, profile: profile),
-                                             takenAt: readAt), for: uid)
+            pending.append(BuildSnapshot(build: build, grade: DiscGradingEngine.grade(build, profile: profile),
+                                         takenAt: readAt))
+        }
+        if !pending.isEmpty {
+            self.builds.recordBatch(pending, for: uid)
         }
     }
 

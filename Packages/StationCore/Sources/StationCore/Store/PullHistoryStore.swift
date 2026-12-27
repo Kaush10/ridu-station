@@ -13,6 +13,12 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
         histories[uid] ?? PullHistory()
     }
 
+    var rawHistories: [GameUID: PullHistory] { histories }
+
+    var totalRecordCount: Int {
+        histories.values.reduce(0) { $0 &+ $1.records.count }
+    }
+
     mutating func setDecodedHistories(_ decoded: [GameUID: PullHistory]) {
         histories = decoded
     }
