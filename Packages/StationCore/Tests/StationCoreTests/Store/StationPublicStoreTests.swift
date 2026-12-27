@@ -156,6 +156,18 @@ struct StationPublicStoreTests {
         }
     }
 
+    @Test func unchangedWidgetFactsRepairACorruptSnapshotWithoutLosingTheFeed() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        let patrol = StoreFixtures.event("Area Patrol", kind: .doubleDrop(.areaPatrol), start: "2026-12-02T11:00:00-05:00",
+                                        end: "2027-02-24T05:59:59-05:00")
+        try await store.setWidgetFacts(.init(feed: [patrol], checkIn: nil, gate: .open))
+        let saved = try #require(PublicWidgetSnapshot.read(from: folder.url))
+        try Data("{".utf8).write(to: folder.file(PublicWidgetSnapshot.fileName))
+        try await store.setWidgetFacts(.init(feed: nil, checkIn: nil, gate: .open))
+        #expect(PublicWidgetSnapshot.read(from: folder.url) == saved)
+    }
+
     @Test func widgetFactsReachTheWidgetAndSurviveAWriteAndAReopen() async throws {
         let folder = TemporaryFolder()
         let store = try StationPublicStore(folder: folder.url, now: now)

@@ -244,6 +244,13 @@ struct PublicEventsFeedClientTests {
         let defended = await PublicEventsFeedClient(session: rollbackServer.session, now: { later })
             .fetch(caching: cache)
         #expect(defended.content.version == "3.5")
+
+        // The body still dates the feed if a write was interrupted before the sidecar landed.
+        try Data("broken".utf8).write(to: CatalogCache.metadataURL(for: cache))
+        let recovered = await PublicEventsFeedClient(session: rollbackServer.session, now: { later })
+            .fetch(caching: cache)
+        #expect(recovered.content.version == "3.5")
+        #expect(PublicEventsFeedClient.cached(at: cache)?.content.version == "3.5")
     }
 
     @Test(arguments: [

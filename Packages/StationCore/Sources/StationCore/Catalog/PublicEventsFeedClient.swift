@@ -45,43 +45,22 @@ public struct PublicEventsFeedClient: Sendable {
     /// OTA primary -> direct upstream -> last-known-good disk cache -> bundled snapshot.
     /// Live reads use conditional ETag/304 caching and are saved atomically (excluded from backup) at `cache`.
     public func fetch(caching cache: URL? = nil) async -> CatalogFeed<Snapshot> {
-        let cachedEntry = cache.flatMap { Self.readCachedEntry(at: $0, now: now(), maxFutureSkew: maxFutureSkew) }
+        let cachedEntry = cache.flatMap { CatalogCache.read($0, now: now(), maxFutureSkew: maxFutureSkew, parse: Self.parseWithMetadata) }
         let sources = CatalogOTA.deduplicated([otaURL, url])
         var lastError: CatalogError?
 
         for sourceURL in sources {
             do throws(CatalogError) {
-                let etag = cachedEntry?.metadata?.source == sourceURL ? cachedEntry?.metadata?.etag : nil
-                var request = URLRequest(url: sourceURL, cachePolicy: .reloadIgnoringLocalCacheData)
-                request.setValue(etag, forHTTPHeaderField: "If-None-Match")
-                let (data, response) = try await CatalogHTTP.response(for: request, session: session,
-                                                                      allowNotModified: etag != nil)
-                let responseTag = response.value(forHTTPHeaderField: "ETag")
-                if response.statusCode == 304, let cachedEntry, let cache {
-                    let fetchedAt = now()
-                    CatalogCache.updateMetadata(at: cache, source: sourceURL, etag: responseTag ?? etag,
-                                                fetchedAt: fetchedAt, generatedAt: cachedEntry.metadata?.generatedAt)
-                    return CatalogFeed(content: cachedEntry.snapshot, origin: .live(fetchedAt: fetchedAt))
-                }
-
-                let parsed = try Self.parseWithMetadata(data)
-                let fetchedAt = now()
-                if let generatedAt = parsed.generatedAt {
-                    try CatalogFreshness.validate(remote: generatedAt, current: cachedEntry?.metadata?.generatedAt,
-                                                  now: fetchedAt, maxFutureSkew: maxFutureSkew)
-                }
-                if let cache {
-                    CatalogCache.keep(data, at: cache, source: sourceURL, etag: responseTag,
-                                      fetchedAt: fetchedAt, generatedAt: parsed.generatedAt)
-                }
-                return CatalogFeed(content: parsed.snapshot, origin: .live(fetchedAt: fetchedAt))
+                let entry = try await CatalogCache.fetch(from: sourceURL, session: session, cache: cache, cached: cachedEntry,
+                                                         now: now, maxFutureSkew: maxFutureSkew, parse: Self.parseWithMetadata)
+                return CatalogFeed(content: entry.content, origin: .live(fetchedAt: entry.fetchedAt))
             } catch {
                 lastError = error
             }
         }
 
         if let cachedEntry {
-            return CatalogFeed(content: cachedEntry.snapshot, origin: .live(fetchedAt: cachedEntry.fetchedAt))
+            return CatalogFeed(content: cachedEntry.content, origin: .live(fetchedAt: cachedEntry.fetchedAt))
         }
         return CatalogFeed(content: Self.bundled, origin: .bundled(fallbackFrom: lastError))
     }
@@ -91,27 +70,9 @@ public struct PublicEventsFeedClient: Sendable {
     public static func cached(at cache: URL, now: Date = Date(),
                               maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew)
         -> CatalogFeed<Snapshot>? {
-        guard let entry = readCachedEntry(at: cache, now: now, maxFutureSkew: maxFutureSkew) else { return nil }
-        return CatalogFeed(content: entry.snapshot, origin: .live(fetchedAt: entry.fetchedAt))
-    }
-
-    private static func readCachedEntry(at cache: URL, now: Date = Date(),
-                                        maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew)
-        -> (snapshot: Snapshot, fetchedAt: Date, metadata: CatalogCache.Metadata?)? {
-        guard let entry = CatalogCache.readEntry(cache),
-              let parsed = try? parseWithMetadata(entry.data)
+        guard let entry = CatalogCache.read(cache, now: now, maxFutureSkew: maxFutureSkew, parse: parseWithMetadata)
         else { return nil }
-        if let generatedAt = parsed.generatedAt,
-           (try? CatalogFreshness.validate(remote: generatedAt, current: nil,
-                                           now: now, maxFutureSkew: maxFutureSkew)) == nil {
-            return nil
-        }
-        if let recordedGeneratedAt = entry.metadata?.generatedAt,
-           (try? CatalogFreshness.validate(remote: recordedGeneratedAt, current: nil,
-                                           now: now, maxFutureSkew: maxFutureSkew)) == nil {
-            return nil
-        }
-        return (parsed.snapshot, entry.fetchedAt, entry.metadata)
+        return CatalogFeed(content: entry.content, origin: .live(fetchedAt: entry.fetchedAt))
     }
 
     static func parse(_ data: Data) throws(CatalogError) -> Snapshot {

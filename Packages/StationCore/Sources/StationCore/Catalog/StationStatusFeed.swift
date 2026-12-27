@@ -198,42 +198,21 @@ public struct StationStatusClient: Sendable {
     /// OTA primary -> optional fallback URLs -> last-known-good disk cache -> safe default status.
     /// Never throws or blocks launch when offline or unavailable.
     public func fetch(caching cache: URL? = nil) async -> CatalogFeed<StationStatus> {
-        let cachedEntry = cache.flatMap { Self.readCachedEntry(at: $0, now: now(), maxFutureSkew: maxFutureSkew) }
+        let cachedEntry = cache.flatMap { CatalogCache.read($0, now: now(), maxFutureSkew: maxFutureSkew, parse: Self.parseWithMetadata) }
         var lastError: CatalogError?
 
         for sourceURL in urls {
             do throws(CatalogError) {
-                let etag = cachedEntry?.metadata?.source == sourceURL ? cachedEntry?.metadata?.etag : nil
-                var request = URLRequest(url: sourceURL, cachePolicy: .reloadIgnoringLocalCacheData)
-                request.setValue(etag, forHTTPHeaderField: "If-None-Match")
-                let (data, response) = try await CatalogHTTP.response(for: request, session: session,
-                                                                      allowNotModified: etag != nil)
-                let responseTag = response.value(forHTTPHeaderField: "ETag")
-                if response.statusCode == 304, let cachedEntry, let cache {
-                    let fetchedAt = now()
-                    CatalogCache.updateMetadata(at: cache, source: sourceURL, etag: responseTag ?? etag,
-                                                fetchedAt: fetchedAt, generatedAt: cachedEntry.metadata?.generatedAt)
-                    return CatalogFeed(content: cachedEntry.status, origin: .live(fetchedAt: fetchedAt))
-                }
-
-                let status = try StationStatus.decode(data)
-                let fetchedAt = now()
-                if let generatedAt = status.generatedAt {
-                    try CatalogFreshness.validate(remote: generatedAt, current: cachedEntry?.metadata?.generatedAt,
-                                                  now: fetchedAt, maxFutureSkew: maxFutureSkew)
-                }
-                if let cache {
-                    CatalogCache.keep(data, at: cache, source: sourceURL, etag: responseTag,
-                                      fetchedAt: fetchedAt, generatedAt: status.generatedAt)
-                }
-                return CatalogFeed(content: status, origin: .live(fetchedAt: fetchedAt))
+                let entry = try await CatalogCache.fetch(from: sourceURL, session: session, cache: cache, cached: cachedEntry,
+                                                         now: now, maxFutureSkew: maxFutureSkew, parse: Self.parseWithMetadata)
+                return CatalogFeed(content: entry.content, origin: .live(fetchedAt: entry.fetchedAt))
             } catch {
                 lastError = error
             }
         }
 
         if let cachedEntry {
-            return CatalogFeed(content: cachedEntry.status, origin: .live(fetchedAt: cachedEntry.fetchedAt))
+            return CatalogFeed(content: cachedEntry.content, origin: .live(fetchedAt: cachedEntry.fetchedAt))
         }
         return CatalogFeed(content: .default, origin: .bundled(fallbackFrom: lastError))
     }
@@ -243,26 +222,13 @@ public struct StationStatusClient: Sendable {
     public static func cached(at cache: URL, now: Date = Date(),
                               maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew)
         -> CatalogFeed<StationStatus>? {
-        guard let entry = readCachedEntry(at: cache, now: now, maxFutureSkew: maxFutureSkew) else { return nil }
-        return CatalogFeed(content: entry.status, origin: .live(fetchedAt: entry.fetchedAt))
+        guard let entry = CatalogCache.read(cache, now: now, maxFutureSkew: maxFutureSkew, parse: parseWithMetadata)
+        else { return nil }
+        return CatalogFeed(content: entry.content, origin: .live(fetchedAt: entry.fetchedAt))
     }
 
-    private static func readCachedEntry(at cache: URL, now: Date = Date(),
-                                        maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew)
-        -> (status: StationStatus, fetchedAt: Date, metadata: CatalogCache.Metadata?)? {
-        guard let entry = CatalogCache.readEntry(cache),
-              let status = try? StationStatus.decode(entry.data)
-        else { return nil }
-        if let generatedAt = status.generatedAt,
-           (try? CatalogFreshness.validate(remote: generatedAt, current: nil,
-                                           now: now, maxFutureSkew: maxFutureSkew)) == nil {
-            return nil
-        }
-        if let recordedGeneratedAt = entry.metadata?.generatedAt,
-           (try? CatalogFreshness.validate(remote: recordedGeneratedAt, current: nil,
-                                           now: now, maxFutureSkew: maxFutureSkew)) == nil {
-            return nil
-        }
-        return (status, entry.fetchedAt, entry.metadata)
+    private static func parseWithMetadata(_ data: Data) throws(CatalogError) -> (StationStatus, Date?) {
+        let status = try StationStatus.decode(data)
+        return (status, status.generatedAt)
     }
 }

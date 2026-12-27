@@ -232,7 +232,7 @@ public actor StationPublicStore {
         archiveData = data
         notifyChangeSubscribers()
         do {
-            try refreshWidget(facts: facts)
+            try refreshWidget(facts: facts, replacing: widget)
         } catch {
             StationLog.record(.store(.widgetSnapshotWriteFailed))
         }
@@ -244,9 +244,9 @@ public actor StationPublicStore {
         try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
             try reloadArchive(from: folder.appending(path: Self.archiveFileName))
             guard profiles.map({ $0 == archive.profiles }) ?? true else { return }
-            widget = PublicWidgetSnapshot.read(from: folder) ?? widget
-            let previous = widget?.facts(for: archive.profiles.selectedUID) ?? .none
-            try refreshWidget(facts: facts.keepingFeed(of: previous))
+            let saved = PublicWidgetSnapshot.read(from: folder)
+            let previous = (saved ?? widget)?.facts(for: archive.profiles.selectedUID) ?? .none
+            try refreshWidget(facts: facts.keepingFeed(of: previous), replacing: saved)
         }
     }
 
@@ -269,10 +269,10 @@ public actor StationPublicStore {
         notifyChangeSubscribers()
     }
 
-    private func refreshWidget(facts: PublicWidgetFacts) throws(StationPublicStoreError) {
+    private func refreshWidget(facts: PublicWidgetFacts, replacing saved: PublicWidgetSnapshot?)
+        throws(StationPublicStoreError) {
         let next = PublicWidgetSnapshot(archive: archive, facts: facts)
-        guard next != widget else { return }
-        try Self.write(next, in: folder)
+        if next != saved { try Self.write(next, in: folder) }
         widget = next
     }
 

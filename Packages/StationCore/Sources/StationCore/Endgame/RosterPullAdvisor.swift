@@ -7,7 +7,12 @@ public struct RosterPullAdvisor: Sendable {
                 currentAssault: DeadlyAssaultCycleBrief? = nil) {
         self.scorer = scorer
         var pool = scorer.bosses
-        for stage in currentAssault?.stages ?? [] where stage.mode == .trial {
+        for (index, stage) in (currentAssault?.stages ?? []).enumerated() where stage.mode == .trial {
+            // Fully masked rooms have no canonical name. Keep each live matchup under its own slot.
+            if stage.bossName == "???" {
+                pool["???-\(index)"] = (stage.bossName, scorer.boss(for: stage))
+                continue
+            }
             let canonical = scorer.namedBoss(stage.bossName)?.name ?? stage.bossName
             let key = TeamCombatCatalog.bossKey(canonical)
             let name = stage.bossName.contains("???") ? stage.bossName : canonical
