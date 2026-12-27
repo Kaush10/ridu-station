@@ -57,7 +57,7 @@ public struct BossShowcase: Equatable, Identifiable, Sendable {
             seenKeys.reserveCapacity(catalogBosses.count)
             for idx in catalogBosses.indices {
                 let id = catalogKeys[idx]
-                guard !id.isEmpty, seenKeys.insert(id).inserted else { continue }
+                guard seenKeys.insert(id).inserted else { continue }
                 let entry = catalogBosses[idx]
                 var showcase = BossShowcase(id: id, name: entry.name, catalogEntry: entry)
                 if !catalogMasked[idx] {
@@ -67,7 +67,7 @@ public struct BossShowcase: Equatable, Identifiable, Sendable {
                 }
                 bosses.append(showcase)
             }
-            return bosses
+            return bosses.filter { !$0.id.isEmpty }
         }
 
         let catalogEntries = endgame.canonicalBossByKey
@@ -125,9 +125,9 @@ public struct BossShowcase: Equatable, Identifiable, Sendable {
 
         for detail in intel {
             let nameID = bossID(detail.name)
-            guard !nameID.contains("???") else { continue }
+            guard !CatalogEndgame.containsTripleQuestionMark(nameID) else { continue }
             let wikiID = bossID(detail.wikiTitle)
-            let wikiIndex = wikiID.contains("???") ? nil : indices[wikiID]
+            let wikiIndex = CatalogEndgame.containsTripleQuestionMark(wikiID) ? nil : indices[wikiID]
             let index = indices[nameID] ?? wikiIndex ?? register(detail.name)
             if bosses[index].intel == nil { bosses[index].intel = detail }
         }

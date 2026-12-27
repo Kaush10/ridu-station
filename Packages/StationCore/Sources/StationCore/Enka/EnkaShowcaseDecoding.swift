@@ -1076,53 +1076,97 @@ private enum FastEnkaShowcaseParser {
         memcmp(ptr + start, literal.utf8Start, len) == 0
     }
 
-    private static func skipJSONValue(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool {
+    private static let maxSkipDepth = 64
+
+    /// Strictly validates and skips RFC 8259 JSON values in ignored fields.
+    /// Returns `false` on any escape sequence, raw control byte, mismatched delimiter,
+    /// malformed literal/number, or deep nesting so `JSONDecoder` owns every edge case.
+    private static func skipJSONValue(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int,
+                                      depth: Int = 0) -> Bool {
+        guard depth < maxSkipDepth else { return false }
         skipWS(ptr, count, &i)
         guard i < count else { return false }
         let b = ptr[i]
         switch b {
-        case 0x22:
+        case 0x22: // '"'
+            return skipPlainString(ptr, count, &i)
+        case 0x7B: // '{'
             i &+= 1
-            while i < count {
-                let c = ptr[i]
-                if c == 0x22 { i &+= 1; return true }
-                if c == 0x5C { i &+= 2; continue }
+            skipWS(ptr, count, &i)
+            guard i < count else { return false }
+            if ptr[i] == 0x7D { i &+= 1; return true }
+            while true {
+                skipWS(ptr, count, &i)
+                guard skipPlainString(ptr, count, &i) else { return false }
+                skipWS(ptr, count, &i)
+                guard i < count, ptr[i] == 0x3A else { return false }
                 i &+= 1
+                guard skipJSONValue(ptr, count, &i, depth: depth &+ 1) else { return false }
+                skipWS(ptr, count, &i)
+                guard i < count else { return false }
+                if ptr[i] == 0x2C { i &+= 1; continue }
+                if ptr[i] == 0x7D { i &+= 1; return true }
+                return false
             }
-            return false
-        case 0x7B, 0x5B:
-            var depth = 0
-            while i < count {
-                let c = ptr[i]
-                if c == 0x22 {
-                    i &+= 1
-                    while i < count {
-                        let sc = ptr[i]
-                        if sc == 0x22 { i &+= 1; break }
-                        if sc == 0x5C { i &+= 2; continue }
-                        i &+= 1
-                    }
-                    continue
-                }
-                if c == 0x7B || c == 0x5B {
-                    depth &+= 1
-                } else if c == 0x7D || c == 0x5D {
-                    depth &-= 1
-                    if depth == 0 { i &+= 1; return true }
-                }
-                i &+= 1
+        case 0x5B: // '['
+            i &+= 1
+            skipWS(ptr, count, &i)
+            guard i < count else { return false }
+            if ptr[i] == 0x5D { i &+= 1; return true }
+            while true {
+                guard skipJSONValue(ptr, count, &i, depth: depth &+ 1) else { return false }
+                skipWS(ptr, count, &i)
+                guard i < count else { return false }
+                if ptr[i] == 0x2C { i &+= 1; continue }
+                if ptr[i] == 0x5D { i &+= 1; return true }
+                return false
             }
-            return false
+        case 0x74: // 'true'
+            guard i &+ 4 <= count,
+                  ptr[i &+ 1] == 0x72, ptr[i &+ 2] == 0x75, ptr[i &+ 3] == 0x65 else { return false }
+            i &+= 4
+            return true
+        case 0x66: // 'false'
+            guard i &+ 5 <= count,
+                  ptr[i &+ 1] == 0x61, ptr[i &+ 2] == 0x6C, ptr[i &+ 3] == 0x73, ptr[i &+ 4] == 0x65 else { return false }
+            i &+= 5
+            return true
+        case 0x6E: // 'null'
+            return consumeNull(ptr, count, &i)
+        case 0x2D, 0x30...0x39: // JSON number
+            return skipJSONNumber(ptr, count, &i)
         default:
-            let start = i
-            while i < count {
-                let c = ptr[i]
-                if c == 0x2C || c == 0x7D || c == 0x5D || c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09 {
-                    break
-                }
-                i &+= 1
-            }
-            return i > start
+            return false
         }
+    }
+
+    private static func skipJSONNumber(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool {
+        if ptr[i] == 0x2D {
+            i &+= 1
+            guard i < count else { return false }
+        }
+        if ptr[i] == 0x30 {
+            i &+= 1
+            if i < count, ptr[i] &- 0x30 <= 9 { return false } // leading zero forbidden
+        } else {
+            let first = ptr[i] &- 0x31
+            guard first <= 8 else { return false } // must start with '1'...'9'
+            i &+= 1
+            while i < count, ptr[i] &- 0x30 <= 9 { i &+= 1 }
+        }
+        if i < count, ptr[i] == 0x2E { // '.'
+            i &+= 1
+            let fracStart = i
+            while i < count, ptr[i] &- 0x30 <= 9 { i &+= 1 }
+            guard i > fracStart else { return false }
+        }
+        if i < count, (ptr[i] == 0x65 || ptr[i] == 0x45) { // 'e' / 'E'
+            i &+= 1
+            if i < count, (ptr[i] == 0x2B || ptr[i] == 0x2D) { i &+= 1 }
+            let expStart = i
+            while i < count, ptr[i] &- 0x30 <= 9 { i &+= 1 }
+            guard i > expStart else { return false }
+        }
+        return true
     }
 }

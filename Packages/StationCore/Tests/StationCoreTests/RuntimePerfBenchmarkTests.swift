@@ -571,6 +571,30 @@ struct RuntimePerfBenchmarkTests {
         let fallback = try EnkaShowcase(response: Data(fallbackJSON.utf8), uid: uid, calculator: calc, fetchedAt: now)
         #expect(fallback.player.nickname == #"Proxy "One""#)
         #expect(fallback.unresolvedAgents == [AgentID(999999)])
+
+        // Valid ignored fields (decimals/exponents, booleans, null, nested objects/arrays) decode cleanly.
+        let validIgnored = """
+        {"uid":"1000000042","ttl":60,"extraNum":-12.5e+2,"extraBool":true,"extraFalse":false,"extraNull":null,\
+        "extraObj":{"a":[1,0,-3.25,"ok",{"nested":false}]},"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Uid":1000000042,"Nickname":"Proxy","Level":60}}}}
+        """
+        let decodedValid = try EnkaShowcase(response: Data(validIgnored.utf8), uid: uid, calculator: calc, fetchedAt: now)
+        #expect(decodedValid.player.nickname == "Proxy")
+
+        // Malformed ignored fields and invalid strings must fall back to JSONDecoder and throw .malformedResponse.
+        let malformedCases = [
+            #"{"extra": garbage,"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Nickname":"Proxy","Level":60}}}}"#,
+            #"{"extra": 123abc,"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Nickname":"Proxy","Level":60}}}}"#,
+            #"{"extra": tru,"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Nickname":"Proxy","Level":60}}}}"#,
+            #"{"extra": {],"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Nickname":"Proxy","Level":60}}}}"#,
+            #"{"extra": [1, 2},"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Nickname":"Proxy","Level":60}}}}"#,
+            #"{"extra": {"a": garbage},"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Nickname":"Proxy","Level":60}}}}"#,
+            "{\"PlayerInfo\":{\"SocialDetail\":{\"ProfileDetail\":{\"Nickname\":\"bad\u{07}ctrl\",\"Level\":60}}}}",
+        ]
+        for bad in malformedCases {
+            #expect(throws: EnkaError.malformedResponse) {
+                _ = try EnkaShowcase(response: Data(bad.utf8), uid: uid, calculator: calc, fetchedAt: now)
+            }
+        }
     }
 
     @Test func publicCatalogBuildProfilesCacheHonorsOverrides() throws {
