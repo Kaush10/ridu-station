@@ -124,7 +124,8 @@ public struct AgentRoster: Hashable, Codable, Sendable {
 
     /// Each agent's level from HoYoLAB's agent list. Empty until that list is read.
     var levels: [AgentID: Int] {
-        Dictionary(agents?.value.map { ($0.id, $0.level) } ?? [], uniquingKeysWith: { _, last in last })
+        Dictionary(agents?.value.compactMap { (1...60).contains($0.level) ? ($0.id, $0.level) : nil } ?? [],
+                   uniquingKeysWith: { _, last in last })
     }
 
     public var builtAgents: [AgentID] { builds.keys.sorted() }

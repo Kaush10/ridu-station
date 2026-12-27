@@ -244,7 +244,12 @@ public struct PullHistory: Hashable, Sendable {
 
 extension PullHistory: Codable {
     public init(from decoder: Decoder) throws {
-        self.init(records: try decoder.singleValueContainer().decode([PullRecord].self))
+        let container = try decoder.singleValueContainer()
+        let decoded = try container.decode([PullRecord].self)
+        self.init(records: decoded)
+        if records.count != decoded.count, !decoded.allSatisfy({ self[$0.id]?.isSamePull(as: $0) == true }) {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Conflicting records for one pull ID")
+        }
     }
 
     public func encode(to encoder: Encoder) throws {

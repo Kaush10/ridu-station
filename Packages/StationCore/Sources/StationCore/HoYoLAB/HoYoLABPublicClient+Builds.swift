@@ -16,7 +16,7 @@ extension HoYoLABPublicClient {
     public func agentBuild(_ agent: AgentID, for role: GameRole) async throws(HoYoLABError) -> AgentBuild {
         let query = [URLQueryItem(name: "id_list[]", value: String(agent.rawValue))]
         let payload = try await transport.read(.agentDetail, role: role, extra: query).payload(WireAvatarInfo.self)
-        guard let wire = payload.agents.first(where: { $0.id == agent.rawValue }), let build = wire.build else {
+        guard let build = payload.agents.lazy.filter({ $0.id == agent.rawValue }).compactMap(\.build).first else {
             throw .decodeError
         }
         return build
@@ -208,7 +208,7 @@ private struct WireAvatarInfo: Decodable {
         }
 
         var substat: DiscSubstat? {
-            amount.map { DiscSubstat($0, rolls: level.flatMap { $0 >= 1 ? .exact($0) : nil } ?? .unknown) }
+            amount.map { DiscSubstat($0, rolls: level.flatMap { (1...6).contains($0) ? .exact($0) : nil } ?? .unknown) }
         }
     }
 
@@ -238,7 +238,9 @@ private struct WireAvatarInfo: Decodable {
 
         var disc: DriveDisc? {
             guard let slot = DiscSlot(rawValue: equipmentType),
-                  let main = (mainProperties ?? []).compactMap(\.value).first?.amount,
+                  let main = (mainProperties ?? []).lazy.compactMap(\.value?.amount).first(where: {
+                      slot.allowedMainStats.contains($0.stat)
+                  }),
                   let suitId = equipSuit?.suitId else { return nil }
             var seenStats: Set<StatKind> = [main.stat]
             let subs = (properties ?? []).compactMap(\.value).compactMap(\.substat).filter { sub in
@@ -258,9 +260,10 @@ private struct WireAvatarInfo: Decodable {
         // W-Engines ascend at levels 10, 20, 30, 40 and 50; HoYoLAB omits the stage, so a level on a
         // breakpoint counts as not yet ascended.
         var engine: EquippedEngine? {
-            guard id > 0, (0...60).contains(level) else { return nil }
+            let refinement = star ?? 1
+            guard id > 0, (0...60).contains(level), (1...5).contains(refinement) else { return nil }
             return EquippedEngine(id: id, rarity: rarity.flatMap(Rarity.known), level: level,
-                                  modification: min(5, max(0, (level - 1) / 10)), refinement: max(1, star ?? 1))
+                                  modification: min(5, max(0, (level - 1) / 10)), refinement: refinement)
         }
     }
 
@@ -313,9 +316,20 @@ private struct WireAvatarInfo: Decodable {
     /// Nil for text that isn't a number, or is one no stat comes near. Saving and showing a build turn these into whole
     /// numbers, which traps on a value too large for one.
     static func number(_ text: String) -> Double? {
-        let number = Double(text.replacingOccurrences(of: "%", with: "").replacingOccurrences(of: ",", with: "")
-            .trimmingCharacters(in: .whitespaces))
-        return number.flatMap { abs($0) < 1_000_000_000 ? $0 : nil }
+        var raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.last == "%" { raw = raw.dropLast().trimmingCharacters(in: .whitespaces) }
+        if raw.contains(",") {
+            if raw.wholeMatch(of: /[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?/) != nil {
+                raw.removeAll { $0 == "," }
+            } else if raw.wholeMatch(of: /[+-]?(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+),[0-9]{1,2}/) != nil {
+                raw.removeAll { $0 == "." }
+                raw = raw.replacingOccurrences(of: ",", with: ".")
+            } else {
+                return nil
+            }
+        }
+        guard let value = Double(raw), abs(value) < 1_000_000_000 else { return nil }
+        return value
     }
 
     let avatarList: [LossyDecodable<Agent>]

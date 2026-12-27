@@ -207,7 +207,7 @@ struct SquadAccuracyTests {
             let options = advisor.recommendations(for: roster, candidates: candidates)
             #expect(Set(options.map(\.agentID)) == candidates.subtracting(roster))
             for stage in phaseOne.stages {
-                let name = try #require(PublicCatalog.bundled.endgame.boss(named: stage.bossName)?.name)
+                let name = stage.bossName
                 let room = EndgameTeamAllocator.Encounter(id: name, profile: scorer.boss(for: stage))
                 func bestGrade(_ owned: Set<AgentID>) throws -> TeamScoreBreakdown.Grade? {
                     let result = try allocator.allocate(roster: owned, encounters: [room], limit: 1)

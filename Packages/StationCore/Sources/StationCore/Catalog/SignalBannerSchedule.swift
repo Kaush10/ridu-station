@@ -16,10 +16,13 @@ public struct SignalBannerSchedule: Hashable, Sendable {
     /// When the last banner of the current version ends: the next patch.
     /// `nil` when no phase is active (for example, during inter-patch maintenance gaps or before the first phase).
     public let versionEnds: Date?
+    private let availableBanners: [SignalBanner]
 
     public init(_ banners: [SignalBanner], region: ServerRegion, at now: Date) {
         self.region = region
         self.now = now
+        availableBanners = banners.filter { $0.window.status(at: now, on: region) != .ended }
+            .sorted { $0.window.start.instant(on: region) < $1.window.start.instant(on: region) }
         let phases = Dictionary(grouping: banners) { PhaseKey(version: $0.version, number: $0.phase) }
             .compactMap { key, banners in Self.phase(key, banners, on: region) }
             .sorted {
@@ -47,11 +50,10 @@ public struct SignalBannerSchedule: Hashable, Sendable {
             names = [engine.name]
             channel = .wEngine
         }
-        let featuring = ([current, next].compactMap(\.self).flatMap(\.banners)).filter { banner in
+        return availableBanners.first { banner in
             banner.channel == channel
                 && banner.featuredS.contains { name in names.contains { $0.caseInsensitiveCompare(name) == .orderedSame } }
         }
-        return featuring.first { $0.window.status(at: now, on: region) == .active } ?? featuring.first
     }
 
     private struct PhaseKey: Hashable {

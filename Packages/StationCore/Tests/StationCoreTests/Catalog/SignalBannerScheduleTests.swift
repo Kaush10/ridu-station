@@ -80,6 +80,18 @@ struct SignalBannerScheduleTests {
         #expect(SignalBannerSchedule([], region: .america, at: now).versionEnds == nil)
     }
 
+    @Test func targetLookupSkipsExpiredWindowsAndFindsLaterPhases() throws {
+        let target = try #require(PullTarget(agent: AgentID(1091), copy: .mindscape(0)))
+        let expired = SignalBanner(id: "early", name: "Early", channel: .exclusive, featuredS: ["Hoshimi Miyabi"],
+                                   featuredA: [], version: "3.4", phase: 1,
+                                   window: try #require(EventWindow(start: .instant(now.addingTimeInterval(-60)),
+                                                                    end: .instant(now))))
+        let phases = [expired] + BannerFixtures.version34.filter { $0.name != "Frostbound Blade" }
+        #expect(SignalBannerSchedule(phases, region: .america, at: now).banner(for: target, in: catalog) == nil)
+        let upcoming = SignalBannerSchedule(phases + BannerFixtures.version35, region: .america, at: now)
+        #expect(upcoming.banner(for: target, in: catalog) == BannerFixtures.version35.first)
+    }
+
     @Test func versionEndsFollowsOnlyTheActiveVersionAndDoesNotJumpAcrossMaintenanceGaps() throws {
         let twoVersions = BannerFixtures.version34 + BannerFixtures.version35
 

@@ -3,6 +3,20 @@ import Testing
 @testable import StationCore
 
 struct RosterTests {
+    @Test func anInvalidRosterLevelCannotPenalizeEverySquadMember() async throws {
+        let fixture = try Fixture.text("HoYoLAB/avatar-basic.json")
+        let payload = fixture.replacingOccurrences(of: #""level":1,"#, with: #""level":999,"#)
+        let server = StubServer { _ in .json(payload) }
+        let agents = try await HoYoLABFixtures.client(server).agents(for: HoYoLABFixtures.america)
+        var roster = AgentRoster()
+        roster.recordAgents(agents, readAt: StoreFixtures.now)
+        let restored = try JSONDecoder().decode(AgentRoster.self, from: JSONEncoder().encode(roster))
+        let room = EndgameTeamAllocator.Encounter(id: "1", profile: .init())
+        let result = try EndgameTeamAllocator().allocate(roster: restored, encounters: [room])
+        let team = try #require(result.options.first?.teams.first)
+        #expect(team.breakdown.reasons.filter { $0.kind == .underleveled }.map(\.points) == [-40])
+    }
+
     @Test func readsTheAgentRoster() async throws {
         let server = StubServer { _ in HoYoLABFixtures.json("avatar-basic") }
         let agents = try await HoYoLABFixtures.client(server).agents(for: HoYoLABFixtures.america)

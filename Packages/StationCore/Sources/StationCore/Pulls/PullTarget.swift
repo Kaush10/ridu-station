@@ -178,7 +178,7 @@ public struct PullGoal: Hashable, Codable, Sendable, Identifiable {
         }
     }
 
-    func withFreshID() -> Self { Self(id: UUID(), kind: kind) }
+    func withID(_ id: UUID) -> Self { Self(id: id, kind: kind) }
 
     private enum CodingKeys: String, CodingKey { case id, kind, target, channel, label, isDuplicate }
     private enum KindKey: String, Codable { case named, generic }

@@ -70,7 +70,8 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
     }
 
     public func verifiedPity(on channel: SignalChannel, for uid: GameUID, standardPool: StandardPool) -> GachaPity? {
-        guard let evidence = pityEvidence?[uid]?[channel] else { return nil }
+        guard let evidence = pityEvidence?[uid]?[channel],
+              evidence.pullsSinceS < GachaProbabilityEngine().model(for: channel).hardPity else { return nil }
         let all = history(of: uid).records
         var lastMatch: PullRecord?
         var lastS: PullRecord?
@@ -109,13 +110,12 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
         }
         for (uid, date) in other.syncDates ?? [:] {
             let previous = merged.lastSyncedAt(for: uid)
-            let isNewer = previous.map { date > $0 } ?? true
-            let fillsTieEvidence = previous == date && (merged.pityEvidence?[uid]?.isEmpty ?? true)
-            if let evidence = other.pityEvidence?[uid], isNewer || (fillsTieEvidence && !evidence.isEmpty) {
+            if previous.map({ date > $0 }) ?? true {
                 merged.recordSync(for: uid, at: date)
-                merged.setPityEvidence(evidence, for: uid)
-            } else if isNewer {
-                merged.recordSync(for: uid, at: date)
+                if let evidence = other.pityEvidence?[uid] { merged.setPityEvidence(evidence, for: uid) }
+            } else if previous == date, let incoming = other.pityEvidence?[uid], !incoming.isEmpty {
+                let local = merged.pityEvidence?[uid] ?? [:]
+                merged.setPityEvidence(local.merging(incoming) { saved, _ in saved }, for: uid)
             }
         }
         return merged

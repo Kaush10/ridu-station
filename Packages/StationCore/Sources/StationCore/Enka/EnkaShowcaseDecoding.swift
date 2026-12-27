@@ -16,10 +16,13 @@ extension EnkaShowcase {
         let avatars = wire.playerInfo.showcaseDetail?.avatarList ?? []
         var builds: [AgentBuild] = []
         var unresolved: [AgentID] = []
+        var seen = Set<AgentID>()
         for entry in avatars {
             switch entry {
             case .avatar(let avatar):
+                guard !seen.contains(AgentID(avatar.id)) else { continue }
                 if let build = avatar.build(calculator: calculator) {
+                    seen.insert(build.agentID)
                     builds.append(build)
                 } else {
                     unresolved.append(AgentID(avatar.id))
@@ -31,7 +34,7 @@ extension EnkaShowcase {
             }
         }
         self.builds = builds
-        unresolvedAgents = unresolved
+        unresolvedAgents = unresolved.filter { seen.insert($0).inserted }
         refreshesAt = fetchedAt.addingTimeInterval(TimeInterval(min(max(0, wire.ttl ?? 0), Self.longestWait)))
     }
 }
@@ -144,7 +147,7 @@ private struct WireAvatar: Decodable {
                                                            coreEnhancement: coreSkillEnhancement)
         else { return nil }
         var engine: EquippedEngine?
-        if let weapon = weapon?.value, let row = tables.engines[weapon.id] {
+        if let weapon = weapon?.value, (1...5).contains(weapon.upgradeLevel), let row = tables.engines[weapon.id] {
             let candidate = EquippedEngine(id: weapon.id, rarity: row.rarity, level: weapon.level,
                                            modification: weapon.breakLevel, refinement: weapon.upgradeLevel)
             if tables.engineStats(candidate) != nil {
@@ -232,25 +235,26 @@ private struct WireEquipped: Decodable {
         guard let slot = DiscSlot(rawValue: slot),
               let row = tables.discs[equipment.id],
               tables.discSets[row.setID] != nil,
-              let main = equipment.mainProperties.compactMap(\.value).first
+              let (mainStat, base) = equipment.mainProperties.lazy.compactMap({ entry -> (StatKind, Int)? in
+                  guard let main = entry.value, let stat = StatKind(propertyID: main.propertyID),
+                        slot.allowedMainStats.contains(stat) else { return nil }
+                  return (stat, main.propertyValue)
+              }).first
         else { return .skipUnknown }
-        guard (0...EnkaTables.largestNumber).contains(main.propertyValue) else { return .corrupt }
-        guard let mainStat = StatKind(propertyID: main.propertyID),
-              slot.allowedMainStats.contains(mainStat),
-              let mainValue = tables.discMainValue(base: main.propertyValue, rarity: row.rarity,
-                                                   level: equipment.level)
+        guard (0...EnkaTables.largestNumber).contains(base) else { return .corrupt }
+        guard let mainValue = tables.discMainValue(base: base, rarity: row.rarity, level: equipment.level)
         else { return .skipUnknown }
         var subs: [DiscSubstat] = []
         var seenStats: Set<StatKind> = [mainStat]
         for sub in equipment.randomProperties.compactMap(\.value) {
-            guard (0...EnkaTables.largestNumber).contains(sub.propertyValue),
-                  (1...6).contains(sub.propertyLevel) else { return .corrupt }
-            guard let stat = StatKind(propertyID: sub.propertyID),
+            guard let rolls = sub.propertyLevel, let stat = StatKind(propertyID: sub.propertyID),
                   DiscSlot.substatPool.contains(stat),
                   seenStats.insert(stat).inserted,
                   subs.count < 4 else { continue }
-            subs.append(DiscSubstat(StatAmount(stat, stat.value(fromRaw: Double(sub.propertyValue * sub.propertyLevel))),
-                                    rolls: .exact(sub.propertyLevel)))
+            guard (0...EnkaTables.largestNumber).contains(sub.propertyValue),
+                  (1...6).contains(rolls) else { return .corrupt }
+            subs.append(DiscSubstat(StatAmount(stat, stat.value(fromRaw: Double(sub.propertyValue * rolls))),
+                                    rolls: .exact(rolls)))
         }
         guard let disc = DriveDisc(slot: slot, setID: row.setID, rarity: row.rarity, level: equipment.level,
                                    main: StatAmount(mainStat, mainStat.value(fromRaw: Double(mainValue))),
@@ -286,7 +290,7 @@ private struct WireEquipment: Decodable {
 private struct WireProperty: Decodable {
     let propertyID: Int
     let propertyValue: Int
-    let propertyLevel: Int
+    let propertyLevel: Int?
 
     enum CodingKeys: String, CodingKey {
         case propertyID = "PropertyId", propertyValue = "PropertyValue", propertyLevel = "PropertyLevel"
