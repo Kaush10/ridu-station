@@ -203,6 +203,32 @@ struct EnkaTablesTests {
         ])
     }
 
+    @Test func lateOTAResponseKeepsTheNewerTablesAndValidator() async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        let staging = EnkaFixtures.temporaryDirectory()
+        defer {
+            try? FileManager.default.removeItem(at: cache)
+            try? FileManager.default.removeItem(at: staging)
+        }
+        let current = try Self.otaBundle()
+        let newer = StubServer { _ in .json(200, current, headers: ["ETag": "current"]) }
+        _ = await EnkaTables.refreshed(session: newer.session, cacheDirectory: staging, now: { CatalogSample.fixtureNow })
+
+        let old = try Self.otaBundle(generatedAt: "2026-12-01T00:00:00Z")
+        let outdated = Data(String(decoding: old, as: UTF8.self).replacingOccurrences(of: "Fixture Agent", with: "Old").utf8)
+        let delayed = StubServer { _ in
+            // A second refresh publishes while this request is in flight.
+            try? FileManager.default.moveItem(at: staging, to: cache)
+            return .json(200, outdated, headers: ["ETag": "old"])
+        }
+        let result = await EnkaTables.refreshed(session: delayed.session, cacheDirectory: cache, now: { CatalogSample.fixtureNow })
+        #expect(result.agentName(AgentID(9991)) == "Fixture Agent")
+        #expect(EnkaTables.cached(in: cache).agentName(AgentID(9991)) == "Fixture Agent")
+        let unchanged = StubServer { _ in .json("", status: 304) }
+        _ = await EnkaTables.refreshed(session: unchanged.session, cacheDirectory: cache, now: { CatalogSample.fixtureNow })
+        #expect(unchanged.requests.first?.header("If-None-Match") == "current")
+    }
+
     @Test func otaPrimaryBundleETag304RollbackGuardAndCorruptCacheFallback() async throws {
         let cache = EnkaFixtures.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: cache) }

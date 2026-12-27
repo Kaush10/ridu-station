@@ -164,6 +164,27 @@ struct StationStatusFeedTests {
         #expect(offlineServer.requests.allSatisfy { $0.header("If-None-Match") == nil })
     }
 
+    @Test(arguments: [200, 304])
+    func delayedResponseCannotRollBackAStatusPublishedDuringTheRequest(code: Int) async throws {
+        let folder = TemporaryFolder()
+        let cache = folder.file("status.json")
+        let source = StationStatusClient.defaultOTAURL
+        let now = CatalogSample.fixtureNow
+        let old = Data(#"{"schemaVersion":1,"generatedAt":"2026-12-01T00:00:00Z","featureFlags":{"otaEvents":false}}"#.utf8)
+        let new = Data(#"{"schemaVersion":1,"generatedAt":"2026-12-02T00:00:00Z","featureFlags":{"otaEvents":true}}"#.utf8)
+        let first = StubServer { _ in .json(200, old, headers: ["ETag": "old"]) }
+        _ = await StationStatusClient(session: first.session, now: { now }).fetch(caching: cache)
+        let generated = try #require(StationStatus.decode(new).generatedAt)
+        let delayed = StubServer { _ in
+            CatalogCache.keep(new, at: cache, source: source, etag: "current", fetchedAt: now, generatedAt: generated)
+            return .json(code, code == 304 ? Data() : old, headers: ["ETag": "old"])
+        }
+        let result = await StationStatusClient(session: delayed.session, now: { now }).fetch(caching: cache)
+        #expect(result.content.isEnabled("otaEvents"))
+        #expect(StationStatusClient.cached(at: cache, now: now)?.content.isEnabled("otaEvents") == true)
+        #expect(CatalogCache.readMetadata(for: cache)?.etag == "current")
+    }
+
     @Test func rejectsFutureSkewedCachedStatusAndMetadata() async throws {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

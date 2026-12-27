@@ -35,7 +35,7 @@ public struct PublicBannersFeedClient: Sendable {
     /// OTA primary -> direct upstream -> last-known-good disk cache -> bundled snapshot.
     /// Live reads use conditional ETag/304 caching and are saved atomically (excluded from backup) at `cache`.
     public func banners(on region: ServerRegion, caching cache: URL? = nil) async -> CatalogFeed<[SignalBanner]> {
-        let cachedEntry = cache.flatMap { Self.readCachedEntry(at: $0, now: now(), maxFutureSkew: maxFutureSkew) }
+        let cachedEntry = cache.flatMap { CatalogCache.read($0, now: now(), maxFutureSkew: maxFutureSkew, parse: Self.parseWithMetadata) }
         var directError: CatalogError?
         let directURL: URL?
         do throws(CatalogError) {
@@ -49,32 +49,9 @@ public struct PublicBannersFeedClient: Sendable {
 
         for sourceURL in sources {
             do throws(CatalogError) {
-                let etag = cachedEntry?.metadata?.source == sourceURL ? cachedEntry?.metadata?.etag : nil
-                var req = URLRequest(url: sourceURL, cachePolicy: .reloadIgnoringLocalCacheData)
-                req.setValue(etag, forHTTPHeaderField: "If-None-Match")
-                let (data, response) = try await CatalogHTTP.response(for: req, session: session,
-                                                                      allowNotModified: etag != nil)
-                let responseTag = response.value(forHTTPHeaderField: "ETag")
-                if response.statusCode == 304, let cachedEntry, let cache {
-                    let fetchedAt = now()
-                    CatalogCache.updateMetadata(at: cache, source: sourceURL, etag: responseTag ?? etag,
-                                                fetchedAt: fetchedAt, generatedAt: cachedEntry.metadata?.generatedAt)
-                    return CatalogFeed(content: Self.current(cachedEntry.banners, at: fetchedAt, on: region),
-                                       origin: .live(fetchedAt: fetchedAt))
-                }
-
-                let parsed = try Self.parseWithMetadata(data)
-                let fetchedAt = now()
-                if let generatedAt = parsed.generatedAt {
-                    try CatalogFreshness.validate(remote: generatedAt, current: cachedEntry?.metadata?.generatedAt,
-                                                  now: fetchedAt, maxFutureSkew: maxFutureSkew)
-                }
-                if let cache {
-                    CatalogCache.keep(data, at: cache, source: sourceURL, etag: responseTag,
-                                      fetchedAt: fetchedAt, generatedAt: parsed.generatedAt)
-                }
-                return CatalogFeed(content: Self.current(parsed.banners, at: fetchedAt, on: region),
-                                   origin: .live(fetchedAt: fetchedAt))
+                let entry = try await CatalogCache.fetch(from: sourceURL, session: session, cache: cache, cached: cachedEntry,
+                                                         now: now, maxFutureSkew: maxFutureSkew, parse: Self.parseWithMetadata)
+                return CatalogFeed(content: Self.current(entry.content, at: entry.fetchedAt, on: region), origin: .live(fetchedAt: entry.fetchedAt))
             } catch {
                 lastError = error
             }
@@ -84,7 +61,7 @@ public struct PublicBannersFeedClient: Sendable {
             lastError = directError
         }
         if let cachedEntry {
-            return CatalogFeed(content: Self.current(cachedEntry.banners, at: now(), on: region),
+            return CatalogFeed(content: Self.current(cachedEntry.content, at: now(), on: region),
                                origin: .live(fetchedAt: cachedEntry.fetchedAt))
         }
         return CatalogFeed(content: Self.current(Self.bundled, at: now(), on: region),
@@ -96,27 +73,9 @@ public struct PublicBannersFeedClient: Sendable {
     public static func cached(at cache: URL, now: Date, on region: ServerRegion,
                               maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew)
         -> CatalogFeed<[SignalBanner]>? {
-        guard let entry = readCachedEntry(at: cache, now: now, maxFutureSkew: maxFutureSkew) else { return nil }
-        return CatalogFeed(content: current(entry.banners, at: now, on: region), origin: .live(fetchedAt: entry.fetchedAt))
-    }
-
-    private static func readCachedEntry(at cache: URL, now: Date = Date(),
-                                        maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew)
-        -> (banners: [SignalBanner], fetchedAt: Date, metadata: CatalogCache.Metadata?)? {
-        guard let entry = CatalogCache.readEntry(cache),
-              let parsed = try? parseWithMetadata(entry.data)
+        guard let entry = CatalogCache.read(cache, now: now, maxFutureSkew: maxFutureSkew, parse: parseWithMetadata)
         else { return nil }
-        if let generatedAt = parsed.generatedAt,
-           (try? CatalogFreshness.validate(remote: generatedAt, current: nil,
-                                           now: now, maxFutureSkew: maxFutureSkew)) == nil {
-            return nil
-        }
-        if let recordedGeneratedAt = entry.metadata?.generatedAt,
-           (try? CatalogFreshness.validate(remote: recordedGeneratedAt, current: nil,
-                                           now: now, maxFutureSkew: maxFutureSkew)) == nil {
-            return nil
-        }
-        return (parsed.banners, entry.fetchedAt, entry.metadata)
+        return CatalogFeed(content: current(entry.content, at: now, on: region), origin: .live(fetchedAt: entry.fetchedAt))
     }
 
     public static func current(_ banners: [SignalBanner], at now: Date, on region: ServerRegion) -> [SignalBanner] {

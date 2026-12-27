@@ -61,6 +61,17 @@ enum CatalogOTA {
 /// A feed's last live bytes on disk, dated by sidecar metadata or the file's modification time,
 /// written atomically and excluded from iCloud/iTunes backup (App Store Guideline 2.23).
 enum CatalogCache {
+    private static let feedLock = NSLock()
+
+    struct Entry<Value: Sendable>: Sendable {
+        let content: Value
+        let fetchedAt: Date
+        let generatedAt: Date?
+        let metadata: Metadata?
+    }
+
+    typealias Parser<Value> = @Sendable (Data) throws(CatalogError) -> (Value, Date?)
+
     struct Metadata: Codable, Hashable, Sendable {
         var source: URL
         var etag: String?
@@ -85,27 +96,58 @@ enum CatalogCache {
         excludeFromBackup(url)
     }
 
-    static func keep(_ data: Data, at url: URL) {
-        try? writeAtomically(data, to: url)
-    }
-
     static func keep(_ data: Data, at url: URL, source: URL, etag: String?, fetchedAt: Date,
                      generatedAt: Date? = nil) {
+        let metadata = Metadata(source: source, etag: etag, fetchedAt: fetchedAt, generatedAt: generatedAt)
+        feedLock.withLock { write(data, metadata: metadata, to: url) }
+    }
+
+    private static func write(_ data: Data?, metadata: Metadata, to url: URL) {
         do {
-            try writeAtomically(data, to: url)
-            let metadata = Metadata(source: source, etag: etag, fetchedAt: fetchedAt, generatedAt: generatedAt)
+            if let data {
+                try writeAtomically(data, to: url)
+            } else {
+                excludeFromBackup(url)
+            }
             try writeAtomically(PropertyListEncoder().encode(metadata), to: metadataURL(for: url))
         } catch {
-            // Disk caches are best-effort; the verified in-memory snapshot remains usable.
+            // Disk caches are best-effort. The verified in-memory snapshot remains usable.
         }
     }
 
-    static func updateMetadata(at url: URL, source: URL, etag: String?, fetchedAt: Date,
-                               generatedAt: Date? = nil) {
-        excludeFromBackup(url)
-        let metadata = Metadata(source: source, etag: etag, fetchedAt: fetchedAt, generatedAt: generatedAt)
-        if let encoded = try? PropertyListEncoder().encode(metadata) {
-            try? writeAtomically(encoded, to: metadataURL(for: url))
+    static func fetch<Value>(from source: URL, session: URLSession, cache: URL?, cached: Entry<Value>?,
+                             now: @Sendable () -> Date, maxFutureSkew: TimeInterval, parse: Parser<Value>)
+        async throws(CatalogError) -> Entry<Value> {
+        let etag = cached?.metadata?.source == source ? cached?.metadata?.etag : nil
+        var request = URLRequest(url: source, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        let (data, response) = try await CatalogHTTP.response(for: request, session: session, allowNotModified: etag != nil)
+        let unchanged = response.statusCode == 304
+        let content: Value
+        let generatedAt: Date?
+        if unchanged, let cached {
+            content = cached.content
+            generatedAt = cached.generatedAt
+        } else {
+            (content, generatedAt) = try parse(data)
+        }
+        let fetchedAt = now()
+        if !unchanged, let generatedAt {
+            try CatalogFreshness.validate(remote: generatedAt, current: cached?.generatedAt,
+                                          now: fetchedAt, maxFutureSkew: maxFutureSkew)
+        }
+        let tag = response.value(forHTTPHeaderField: "ETag") ?? (unchanged ? etag : nil)
+        let metadata = Metadata(source: source, etag: tag, fetchedAt: fetchedAt, generatedAt: generatedAt)
+        let result = Entry(content: content, fetchedAt: fetchedAt, generatedAt: generatedAt, metadata: metadata)
+        guard let cache else { return result }
+        return feedLock.withLock {
+            // A 304 validates only the payload we requested. A late download must be newer to win.
+            if readMetadata(for: cache) != cached?.metadata,
+               let latest = readEntry(cache, now: fetchedAt, maxFutureSkew: maxFutureSkew, parse: parse) {
+                guard !unchanged, let generatedAt, let saved = latest.generatedAt, generatedAt > saved else { return latest }
+            }
+            write(unchanged ? nil : data, metadata: metadata, to: cache)
+            return result
         }
     }
 
@@ -114,23 +156,24 @@ enum CatalogCache {
         return try? PropertyListDecoder().decode(Metadata.self, from: data)
     }
 
-    static func readEntry(_ url: URL) -> (data: Data, fetchedAt: Date, metadata: Metadata?)? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        let metadata = readMetadata(for: url)
-        let fetchedAt: Date
-        if let recorded = metadata?.fetchedAt {
-            fetchedAt = recorded
-        } else if let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {
-            fetchedAt = modified
-        } else {
-            return nil
-        }
-        return (data, fetchedAt, metadata)
+    static func read<Value>(_ url: URL, now: Date, maxFutureSkew: TimeInterval, parse: Parser<Value>) -> Entry<Value>? {
+        feedLock.withLock { readEntry(url, now: now, maxFutureSkew: maxFutureSkew, parse: parse) }
     }
 
-    static func read(_ url: URL) -> (Data, Date)? {
-        guard let entry = readEntry(url) else { return nil }
-        return (entry.data, entry.fetchedAt)
+    private static func readEntry<Value>(_ url: URL, now: Date, maxFutureSkew: TimeInterval,
+                                         parse: Parser<Value>) -> Entry<Value>? {
+        guard let data = try? Data(contentsOf: url), let (content, generatedAt) = try? parse(data) else { return nil }
+        let metadata = readMetadata(for: url)
+        for case let date? in [generatedAt, metadata?.generatedAt] {
+            guard (try? CatalogFreshness.validate(remote: date, current: nil, now: now, maxFutureSkew: maxFutureSkew)) != nil
+            else { return nil }
+        }
+        // An interrupted write may leave a validator from a different generation.
+        let matching = metadata?.generatedAt == generatedAt ? metadata : nil
+        guard let fetchedAt = matching?.fetchedAt
+            ?? (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+        else { return nil }
+        return Entry(content: content, fetchedAt: fetchedAt, generatedAt: generatedAt, metadata: matching)
     }
 }
 

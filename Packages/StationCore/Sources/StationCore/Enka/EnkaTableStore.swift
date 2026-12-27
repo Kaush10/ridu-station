@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public struct EnkaTableLoader: Sendable {
     private enum Storage: Sendable {
@@ -34,7 +35,7 @@ extension EnkaTables {
     public static let schemaVersion = 1
     public static let defaultOTAURL = CatalogOTA.url("enka-v1.json")
 
-    private struct CacheMetadata: Codable, Sendable {
+    private struct CacheMetadata: Codable, Equatable, Sendable {
         var otaSource: URL?
         var otaETag: String?
         var fileETags: [String: String]
@@ -42,6 +43,8 @@ extension EnkaTables {
         var generatedAt: Date?
     }
 
+    // Serialize the multi-file snapshot and publication, never the network requests.
+    private static let cacheLock = Mutex(())
     private static let metadataFileName = ".meta.plist"
 
     public static let bundled: EnkaTables = {
@@ -56,7 +59,9 @@ extension EnkaTables {
     }()
 
     public static func cached(in cacheDirectory: URL) -> EnkaTables {
-        (try? EnkaTables(directory: storeDirectory(in: cacheDirectory))) ?? bundled
+        cacheLock.withLock { _ in
+            (try? EnkaTables(directory: storeDirectory(in: cacheDirectory))) ?? bundled
+        }
     }
 
     /// Refreshes Enka stat tables using ordered failover:
@@ -67,7 +72,7 @@ extension EnkaTables {
                                  otaURL: URL? = defaultOTAURL,
                                  now: @escaping @Sendable () -> Date = { Date() },
                                  maxFutureSkew: TimeInterval = CatalogFreshness.defaultMaxFutureSkew) async -> EnkaTables {
-        let cachedState = readCachedState(in: cacheDirectory)
+        let cachedState = cacheLock.withLock { _ in readCachedState(in: cacheDirectory) }
 
         if let otaURL,
            let tables = await refreshFromOTA(url: otaURL, session: session, cacheDirectory: cacheDirectory,
@@ -79,11 +84,14 @@ extension EnkaTables {
            let tables = try? EnkaTables(files: files) {
             let metadata = CacheMetadata(otaSource: nil, otaETag: nil, fileETags: fileETags,
                                          fetchedAt: now(), generatedAt: nil)
-            try? store(files, metadata: metadata, in: cacheDirectory)
-            return tables
+            return publish(tables, files: files, metadata: metadata, replacing: cachedState?.metadata, in: cacheDirectory)
         }
 
-        return cachedState?.tables ?? bundled
+        return cacheLock.withLock { _ in
+            if readMetadata(in: cacheDirectory) != cachedState?.metadata,
+               let latest = readCachedState(in: cacheDirectory) { return latest.tables }
+            return cachedState?.tables ?? bundled
+        }
     }
 
     static func storeDirectory(in cacheDirectory: URL) -> URL {
@@ -99,9 +107,13 @@ extension EnkaTables {
             files[file] = data
         }
         guard let tables = try? EnkaTables(files: files) else { return nil }
-        let metaURL = directory.appending(path: metadataFileName)
-        let metadata = (try? Data(contentsOf: metaURL)).flatMap { try? PropertyListDecoder().decode(CacheMetadata.self, from: $0) }
-        return (tables, files, metadata)
+        return (tables, files, readMetadata(in: cacheDirectory))
+    }
+
+    private static func readMetadata(in cacheDirectory: URL) -> CacheMetadata? {
+        let url = storeDirectory(in: cacheDirectory).appending(path: metadataFileName)
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? PropertyListDecoder().decode(CacheMetadata.self, from: data)
     }
 
     private static func refreshFromOTA(
@@ -116,14 +128,10 @@ extension EnkaTables {
         guard let (data, response) = try? await session.httpData(for: request) else { return nil }
         let responseTag = response.value(forHTTPHeaderField: "ETag")
 
-        if response.statusCode == 304, etag != nil, let cached {
-            var metadata = cached.metadata ?? CacheMetadata(otaSource: url, otaETag: etag, fileETags: [:],
-                                                            fetchedAt: now(), generatedAt: nil)
-            metadata.otaSource = url
+        if response.statusCode == 304, etag != nil, let cached, var metadata = cached.metadata {
             metadata.otaETag = responseTag ?? etag
             metadata.fetchedAt = now()
-            writeMetadata(metadata, in: cacheDirectory)
-            return cached.tables
+            return publish(cached.tables, files: nil, metadata: metadata, replacing: cached.metadata, in: cacheDirectory)
         }
 
         guard (200..<300).contains(response.statusCode),
@@ -139,8 +147,7 @@ extension EnkaTables {
         guard let tables = try? EnkaTables(files: bundle.files) else { return nil }
         let metadata = CacheMetadata(otaSource: url, otaETag: responseTag, fileETags: [:],
                                      fetchedAt: fetchedAt, generatedAt: bundle.generatedAt)
-        try? store(bundle.files, metadata: metadata, in: cacheDirectory)
-        return tables
+        return publish(tables, files: bundle.files, metadata: metadata, replacing: cached?.metadata, in: cacheDirectory)
     }
 
     static func parseOTABundle(_ data: Data) -> (files: [EnkaTableFile: Data], generatedAt: Date?)? {
@@ -227,6 +234,25 @@ extension EnkaTables {
         }
         guard response.statusCode == 200 else { return nil }
         return (data, responseTag)
+    }
+
+    private static func publish(_ tables: EnkaTables, files: [EnkaTableFile: Data]?, metadata: CacheMetadata,
+                                replacing original: CacheMetadata?, in cacheDirectory: URL) -> EnkaTables {
+        cacheLock.withLock { _ in
+            // A 304 validates only the snapshot we requested. An overlapping download can
+            // supersede a changed cache only when its generation is demonstrably newer.
+            if let current = readMetadata(in: cacheDirectory), current != original,
+               let latest = readCachedState(in: cacheDirectory) {
+                guard files != nil, let incoming = metadata.generatedAt, let saved = current.generatedAt,
+                      incoming > saved else { return latest.tables }
+            }
+            if let files {
+                try? store(files, metadata: metadata, in: cacheDirectory)
+            } else {
+                writeMetadata(metadata, in: cacheDirectory)
+            }
+            return tables
+        }
     }
 
     private static func writeMetadata(_ metadata: CacheMetadata, in cacheDirectory: URL) {
