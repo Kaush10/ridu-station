@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public struct PublicCatalog: Hashable, Sendable {
     public static let schemaVersion = 1
@@ -27,12 +28,17 @@ public struct PublicCatalog: Hashable, Sendable {
         let bangboosByID: [Int: CatalogBangboo]
         let discSetsByID: [Int: DiscSet]
         let discSetsByDomain: [DiscSet.CleanupDomain: [DiscSet]]
+        let cachedBuildProfiles = Mutex<AgentBuildProfiles?>(nil)
 
         init(generatedAt: Date, agents: [CatalogAgent], wEngines: [CatalogWEngine], bangboos: [CatalogBangboo],
              discSets: [DiscSet], coming: [ComingAgent], codes: [RedemptionCodeEntry],
              endgame: CatalogEndgame, standardPool: StandardPool, teamCombat: TeamCombatCatalog,
              patchVersion: String?, buildOverrides: [AgentID: CatalogBuildOverride]?,
-             buildProfileOverrides: [AgentID: AgentBuildProfileOverride]) {
+             buildProfileOverrides: [AgentID: AgentBuildProfileOverride],
+             agentsByID: [AgentID: CatalogAgent], agentsByNameKey: [String: CatalogAgent],
+             wEnginesByID: [Int: CatalogWEngine], signatureWEngineByAgent: [AgentID: CatalogWEngine],
+             bangboosByID: [Int: CatalogBangboo], discSetsByID: [Int: DiscSet],
+             discSetsByDomain: [DiscSet.CleanupDomain: [DiscSet]]) {
             self.patchVersion = patchVersion
             self.buildOverrides = buildOverrides
             self.generatedAt = generatedAt
@@ -46,63 +52,13 @@ public struct PublicCatalog: Hashable, Sendable {
             self.standardPool = standardPool
             self.teamCombat = teamCombat
             self.buildProfileOverrides = buildProfileOverrides
-
-            var byAgentID: [AgentID: CatalogAgent] = [:]
-            byAgentID.reserveCapacity(agents.count)
-            var byName: [String: CatalogAgent] = [:]
-            byName.reserveCapacity(agents.count * 2)
-            // fullName fallback first, then name overrides (first match wins, matching linear scan semantics).
-            for agent in agents {
-                byAgentID[agent.id] = agent
-                let fullKey = agent.fullName.lowercased()
-                if byName[fullKey] == nil { byName[fullKey] = agent }
-            }
-            var seenNames: Set<String> = []
-            seenNames.reserveCapacity(agents.count)
-            for agent in agents {
-                let nameKey = agent.name.lowercased()
-                if seenNames.insert(nameKey).inserted {
-                    byName[nameKey] = agent
-                }
-            }
-            agentsByID = byAgentID
-            agentsByNameKey = byName
-
-            var byEngineID: [Int: CatalogWEngine] = [:]
-            byEngineID.reserveCapacity(wEngines.count)
-            var sigByAgent: [AgentID: CatalogWEngine] = [:]
-            sigByAgent.reserveCapacity(wEngines.count)
-            for engine in wEngines {
-                byEngineID[engine.id] = engine
-                if let owner = engine.signatureAgent {
-                    if let existing = sigByAgent[owner] {
-                        if existing.rarity != .s && engine.rarity == .s {
-                            sigByAgent[owner] = engine
-                        }
-                    } else {
-                        sigByAgent[owner] = engine
-                    }
-                }
-            }
-            wEnginesByID = byEngineID
-            signatureWEngineByAgent = sigByAgent
-
-            var byBangbooID: [Int: CatalogBangboo] = [:]
-            byBangbooID.reserveCapacity(bangboos.count)
-            for bangboo in bangboos {
-                if let id = bangboo.id { byBangbooID[id] = bangboo }
-            }
-            bangboosByID = byBangbooID
-
-            var bySetID: [Int: DiscSet] = [:]
-            bySetID.reserveCapacity(discSets.count)
-            var byDomain: [DiscSet.CleanupDomain: [DiscSet]] = [:]
-            for set in discSets {
-                bySetID[set.id] = set
-                byDomain[set.routineCleanup, default: []].append(set)
-            }
-            discSetsByID = bySetID
-            discSetsByDomain = byDomain
+            self.agentsByID = agentsByID
+            self.agentsByNameKey = agentsByNameKey
+            self.wEnginesByID = wEnginesByID
+            self.signatureWEngineByAgent = signatureWEngineByAgent
+            self.bangboosByID = bangboosByID
+            self.discSetsByID = discSetsByID
+            self.discSetsByDomain = discSetsByDomain
         }
     }
 
@@ -122,6 +78,18 @@ public struct PublicCatalog: Hashable, Sendable {
     public var standardPool: StandardPool { storage.standardPool }
     public var teamCombat: TeamCombatCatalog { storage.teamCombat }
     public var buildProfileOverrides: [AgentID: AgentBuildProfileOverride] { storage.buildProfileOverrides }
+
+    func cachedBuildProfiles(_ build: () -> AgentBuildProfiles) -> AgentBuildProfiles {
+        if let cached = storage.cachedBuildProfiles.withLock({ $0 }) {
+            return cached
+        }
+        let computed = build()
+        return storage.cachedBuildProfiles.withLock { slot in
+            if let existing = slot { return existing }
+            slot = computed
+            return computed
+        }
+    }
 
     public static func == (lhs: PublicCatalog, rhs: PublicCatalog) -> Bool {
         if lhs.storage === rhs.storage { return true }
@@ -164,52 +132,177 @@ public struct PublicCatalog: Hashable, Sendable {
                 teamCombat: TeamCombatCatalog = .init(), patchVersion: String? = nil,
                 buildOverrides: [AgentID: CatalogBuildOverride]? = nil,
                 buildProfileOverrides: [AgentID: AgentBuildProfileOverride] = [:]) throws(CatalogError) {
-        if let id = agents.map(\.id).firstDuplicate { throw .invalid(.duplicateAgent(id)) }
-        if let id = wEngines.map(\.id).firstDuplicate { throw .invalid(.duplicateWEngine(id)) }
-        if let name = bangboos.map(\.name).firstDuplicate { throw .invalid(.duplicateBangboo(name)) }
-        if let id = bangboos.compactMap(\.id).firstDuplicate { throw .invalid(.duplicateBangboo(String(id))) }
-        if let id = discSets.map(\.id).firstDuplicate { throw .invalid(.duplicateDiscSet(id)) }
-        let setsByDomain = Dictionary(grouping: discSets, by: \.routineCleanup)
-        if let unpaired = setsByDomain.first(where: { $0.value.count != 2 })?.key {
-            throw .invalid(.unpairedCleanupDomain(unpaired))
-        }
-        if let id = coming.compactMap(\.agentID).firstDuplicate { throw .invalid(.duplicateAgent(id)) }
-        if let id = standardPool.agents.firstDuplicate { throw .invalid(.duplicateAgent(id)) }
-        if let id = standardPool.wEngines.firstDuplicate { throw .invalid(.duplicateWEngine(id)) }
-        if let boss = endgame.bosses.map({ CatalogEndgame.Boss.key($0.name) }).firstDuplicate {
-            throw .invalid(.duplicateEndgameBoss(boss))
-        }
-        let agentIDs = Set(agents.map(\.id))
-        if let unknown = coming.compactMap(\.agentID).first(where: { !agentIDs.contains($0) }) {
-            throw .invalid(.unknownComingAgent(unknown))
-        }
-        if let code = codes.map(\.code).firstDuplicate { throw .invalid(.duplicateCode(code)) }
-        let combatIDs = teamCombat.agents.flatMap { owner, profile in
-            [owner] + profile.join.compactMap { condition in
-                if case let .agent(id) = condition { return id }
-                return nil
+        var byAgentID: [AgentID: CatalogAgent] = [:]
+        byAgentID.reserveCapacity(agents.count)
+        for agent in agents {
+            guard byAgentID.updateValue(agent, forKey: agent.id) == nil else {
+                throw .invalid(.duplicateAgent(agent.id))
             }
         }
-        if let unknown = combatIDs.sorted().first(where: { !agentIDs.contains($0) }) {
-            throw .invalid(.unknownCombatAgent(unknown))
+
+        var byEngineID: [Int: CatalogWEngine] = [:]
+        byEngineID.reserveCapacity(wEngines.count)
+        var sigByAgent: [AgentID: CatalogWEngine] = [:]
+        sigByAgent.reserveCapacity(wEngines.count)
+        for engine in wEngines {
+            guard byEngineID.updateValue(engine, forKey: engine.id) == nil else {
+                throw .invalid(.duplicateWEngine(engine.id))
+            }
+            if let owner = engine.signatureAgent {
+                if let existing = sigByAgent[owner] {
+                    if existing.rarity != .s && engine.rarity == .s {
+                        sigByAgent[owner] = engine
+                    }
+                } else {
+                    sigByAgent[owner] = engine
+                }
+            }
         }
-        if let duplicate = teamCombat.bosses.keys.map(TeamCombatCatalog.bossKey).sorted().firstDuplicate {
-            throw .invalid(.duplicateCombatBoss(duplicate))
+
+        var seenBangbooNames: Set<String> = []
+        seenBangbooNames.reserveCapacity(bangboos.count)
+        for bangboo in bangboos {
+            guard seenBangbooNames.insert(bangboo.name).inserted else {
+                throw .invalid(.duplicateBangboo(bangboo.name))
+            }
+        }
+        var byBangbooID: [Int: CatalogBangboo] = [:]
+        byBangbooID.reserveCapacity(bangboos.count)
+        for bangboo in bangboos {
+            if let id = bangboo.id {
+                guard byBangbooID.updateValue(bangboo, forKey: id) == nil else {
+                    throw .invalid(.duplicateBangboo(String(id)))
+                }
+            }
+        }
+
+        var bySetID: [Int: DiscSet] = [:]
+        bySetID.reserveCapacity(discSets.count)
+        var byDomain: [DiscSet.CleanupDomain: [DiscSet]] = [:]
+        byDomain.reserveCapacity(discSets.count / 2 + 1)
+        for set in discSets {
+            guard bySetID.updateValue(set, forKey: set.id) == nil else {
+                throw .invalid(.duplicateDiscSet(set.id))
+            }
+            byDomain[set.routineCleanup, default: []].append(set)
+        }
+        for (domain, pair) in byDomain where pair.count != 2 {
+            throw .invalid(.unpairedCleanupDomain(domain))
+        }
+
+        var seenComing: Set<AgentID> = []
+        for entry in coming {
+            if let id = entry.agentID, !seenComing.insert(id).inserted {
+                throw .invalid(.duplicateAgent(id))
+            }
+        }
+        if !standardPool.agents.isEmpty {
+            var seenPoolAgents: Set<AgentID> = []
+            seenPoolAgents.reserveCapacity(standardPool.agents.count)
+            for id in standardPool.agents {
+                guard seenPoolAgents.insert(id).inserted else { throw .invalid(.duplicateAgent(id)) }
+            }
+        }
+        if !standardPool.wEngines.isEmpty {
+            var seenPoolEngines: Set<Int> = []
+            seenPoolEngines.reserveCapacity(standardPool.wEngines.count)
+            for id in standardPool.wEngines {
+                guard seenPoolEngines.insert(id).inserted else { throw .invalid(.duplicateWEngine(id)) }
+            }
+        }
+        if !endgame.bossKeys.isEmpty {
+            var seenBossKeys: Set<String> = []
+            seenBossKeys.reserveCapacity(endgame.bossKeys.count)
+            for key in endgame.bossKeys {
+                guard seenBossKeys.insert(key).inserted else { throw .invalid(.duplicateEndgameBoss(key)) }
+            }
+        }
+        for entry in coming {
+            if let id = entry.agentID, byAgentID[id] == nil {
+                throw .invalid(.unknownComingAgent(id))
+            }
+        }
+        if !codes.isEmpty {
+            var seenCodes: Set<String> = []
+            seenCodes.reserveCapacity(codes.count)
+            for entry in codes {
+                guard seenCodes.insert(entry.code).inserted else { throw .invalid(.duplicateCode(entry.code)) }
+            }
+        }
+        if !teamCombat.agents.isEmpty {
+            var smallestUnknown: AgentID?
+            for (owner, profile) in teamCombat.agents {
+                if byAgentID[owner] == nil {
+                    if smallestUnknown == nil || owner < smallestUnknown! { smallestUnknown = owner }
+                }
+                for condition in profile.join {
+                    if case let .agent(id) = condition, byAgentID[id] == nil {
+                        if smallestUnknown == nil || id < smallestUnknown! { smallestUnknown = id }
+                    }
+                }
+            }
+            if let unknown = smallestUnknown {
+                throw .invalid(.unknownCombatAgent(unknown))
+            }
+        }
+        if !teamCombat.bosses.isEmpty {
+            if let duplicate = teamCombat.bosses.keys.map(TeamCombatCatalog.bossKey).sorted().firstDuplicate {
+                throw .invalid(.duplicateCombatBoss(duplicate))
+            }
         }
         if let buildOverrides {
-            let setIDs = Set(discSets.map(\.id))
             for (id, override) in buildOverrides {
-                guard agentIDs.contains(id), override.profileAgentID.map(agentIDs.contains) ?? true,
-                      (override.preferredFourPiece ?? []).isSubset(of: setIDs),
-                      (override.preferredTwoPiece ?? []).isSubset(of: setIDs) else {
+                guard byAgentID[id] != nil,
+                      override.profileAgentID.map({ byAgentID[$0] != nil }) ?? true,
+                      override.preferredFourPiece?.allSatisfy({ bySetID[$0] != nil }) ?? true,
+                      override.preferredTwoPiece?.allSatisfy({ bySetID[$0] != nil }) ?? true else {
                     throw .invalid(.invalidBuildOverride(id))
                 }
             }
         }
+
+        // fullName fallback first, then name overrides (first match wins, matching linear scan semantics).
+        var byName: [String: CatalogAgent] = [:]
+        byName.reserveCapacity(agents.count * 2)
+        for agent in agents {
+            let fullKey = Self.fastLowercased(agent.fullName)
+            if byName[fullKey] == nil { byName[fullKey] = agent }
+        }
+        var seenNames: Set<String> = []
+        seenNames.reserveCapacity(agents.count)
+        for agent in agents {
+            let nameKey = Self.fastLowercased(agent.name)
+            if seenNames.insert(nameKey).inserted {
+                byName[nameKey] = agent
+            }
+        }
+
         storage = Storage(generatedAt: generatedAt, agents: agents, wEngines: wEngines, bangboos: bangboos,
                           discSets: discSets, coming: coming, codes: codes, endgame: endgame,
                           standardPool: standardPool, teamCombat: teamCombat, patchVersion: patchVersion,
-                          buildOverrides: buildOverrides, buildProfileOverrides: buildProfileOverrides)
+                          buildOverrides: buildOverrides, buildProfileOverrides: buildProfileOverrides,
+                          agentsByID: byAgentID, agentsByNameKey: byName, wEnginesByID: byEngineID,
+                          signatureWEngineByAgent: sigByAgent, bangboosByID: byBangbooID,
+                          discSetsByID: bySetID, discSetsByDomain: byDomain)
+    }
+
+    @inline(__always)
+    private static func fastLowercased(_ text: String) -> String {
+        var hasUpper = false
+        for b in text.utf8 {
+            if b >= 0x80 { return text.lowercased() }
+            if b >= 0x41 && b <= 0x5A { hasUpper = true }
+        }
+        if !hasUpper { return text }
+        let count = text.utf8.count
+        return String(unsafeUninitializedCapacity: count) { buf in
+            var idx = 0
+            for b in text.utf8 {
+                buf[idx] = (b >= 0x41 && b <= 0x5A) ? (b &+ 32) : b
+                idx &+= 1
+            }
+            return count
+        }
     }
 
     public static let bundled: PublicCatalog = {
@@ -235,7 +328,7 @@ public struct PublicCatalog: Hashable, Sendable {
     }
 
     public func agent(named name: String) -> CatalogAgent? {
-        storage.agentsByNameKey[name.lowercased()]
+        storage.agentsByNameKey[Self.fastLowercased(name)]
             ?? storage.agents.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
             ?? storage.agents.first { $0.fullName.caseInsensitiveCompare(name) == .orderedSame }
     }

@@ -26,24 +26,46 @@ public struct StatCalculator: Sendable {
         case discSet(Int)
     }
 
-    private struct Total {
-        let stat: StatKind
-        let family: Int
+    private static let totalStats: [StatKind] = [
+        .hp, .atk, .impact, .sheerForce, .def, .critRate, .critDMG, .penRatio, .pen,
+        .energyRegen, .anomalyProficiency, .anomalyMastery,
+        .physicalDMG, .fireDMG, .iceDMG, .electricDMG, .etherDMG, .windDMG,
+    ]
+
+    private static let alwaysShownMask: UInt32 =
+        StatKind.hp.bitMask | StatKind.atk.bitMask | StatKind.def.bitMask | StatKind.impact.bitMask
+        | StatKind.critRate.bitMask | StatKind.critDMG.bitMask | StatKind.penRatio.bitMask | StatKind.pen.bitMask
+        | StatKind.anomalyProficiency.bitMask | StatKind.anomalyMastery.bitMask
+
+    @inline(__always)
+    private static func propSlot(for propertyID: Int) -> Int? {
+        let kind = propertyID % 100
+        guard kind >= 1 && kind <= 3 else { return nil }
+        let family = propertyID / 100
+        let familyIdx: Int
+        switch family {
+        case 111: familyIdx = 0
+        case 121: familyIdx = 1
+        case 122: familyIdx = 2
+        case 123: familyIdx = 3
+        case 131: familyIdx = 4
+        case 201: familyIdx = 5
+        case 211: familyIdx = 6
+        case 231: familyIdx = 7
+        case 232: familyIdx = 8
+        case 305: familyIdx = 9
+        case 312: familyIdx = 10
+        case 314: familyIdx = 11
+        case 315: familyIdx = 12
+        case 316: familyIdx = 13
+        case 317: familyIdx = 14
+        case 318: familyIdx = 15
+        case 319: familyIdx = 16
+        case 323: familyIdx = 17
+        default: return nil
+        }
+        return familyIdx &* 3 &+ (kind &- 1)
     }
-
-    private static let totals: [Total] = [
-        Total(stat: .hp, family: 111), Total(stat: .atk, family: 121), Total(stat: .impact, family: 122),
-        Total(stat: .sheerForce, family: 123), Total(stat: .def, family: 131), Total(stat: .critRate, family: 201),
-        Total(stat: .critDMG, family: 211), Total(stat: .penRatio, family: 231), Total(stat: .pen, family: 232),
-        Total(stat: .energyRegen, family: 305), Total(stat: .anomalyProficiency, family: 312),
-        Total(stat: .anomalyMastery, family: 314), Total(stat: .physicalDMG, family: 315),
-        Total(stat: .fireDMG, family: 316), Total(stat: .iceDMG, family: 317), Total(stat: .electricDMG, family: 318),
-        Total(stat: .etherDMG, family: 319), Total(stat: .windDMG, family: 323),
-    ]
-
-    private static let alwaysShown: Set<StatKind> = [
-        .hp, .atk, .def, .impact, .critRate, .critDMG, .penRatio, .pen, .anomalyProficiency, .anomalyMastery,
-    ]
 
     private static let benBigger = AgentID(1121)
     // Ben_UniqueSkill_01…07_Desc: "He gains 40%/46%/52%/60%/66%/72%/80% of his initial DEF as ATK".
@@ -58,119 +80,147 @@ public struct StatCalculator: Sendable {
     public func stats(for agentID: AgentID, progression: Progression, engine: EquippedEngine?,
                       discs: [DriveDisc]) throws(MissingData) -> StatSheet {
         guard let agent = tables.agents[agentID] else { throw .agent(agentID) }
-        var props = Self.agentProps(agent, progression)
+        let enginePair: (main: EnkaProperty, secondary: EnkaProperty)?
         if let engine {
-            guard let engineStats = tables.engineStats(engine) else { throw .engine(engine.id) }
-            for stat in engineStats {
-                props[stat.id] = Self.saturatingAdd(props[stat.id, default: 0], stat.value)
-            }
+            guard let pair = tables.engineStatPair(engine) else { throw .engine(engine.id) }
+            enginePair = pair
+        } else {
+            enginePair = nil
         }
-        // Track up to 6 distinct set IDs inline to avoid Dictionary(grouping:) heap allocations.
-        var setIDs = (0, 0, 0, 0, 0, 0)
-        var setCounts = (0, 0, 0, 0, 0, 0)
-        var setUnique = 0
-        for disc in discs {
-            let mainID = disc.main.stat.discPropertyID
-            props[mainID] = Self.saturatingAdd(props[mainID, default: 0], disc.main.stat.raw(disc.main.value))
-            for sub in disc.subs {
-                let id = sub.amount.stat.discPropertyID
-                props[id] = Self.saturatingAdd(props[id, default: 0], sub.amount.stat.raw(sub.amount.value))
+
+        return try withUnsafeTemporaryAllocation(of: Int.self, capacity: 54) { props throws(MissingData) in
+            props.initialize(repeating: 0)
+            defer { props.deinitialize() }
+
+            @inline(__always)
+            func addProp(_ id: Int, _ value: Int) {
+                guard let slot = Self.propSlot(for: id) else { return }
+                props[slot] = Self.saturatingAdd(props[slot], value)
             }
-            let sid = disc.setID
-            if setUnique > 0 && setIDs.0 == sid { setCounts.0 &+= 1 }
-            else if setUnique > 1 && setIDs.1 == sid { setCounts.1 &+= 1 }
-            else if setUnique > 2 && setIDs.2 == sid { setCounts.2 &+= 1 }
-            else if setUnique > 3 && setIDs.3 == sid { setCounts.3 &+= 1 }
-            else if setUnique > 4 && setIDs.4 == sid { setCounts.4 &+= 1 }
-            else if setUnique > 5 && setIDs.5 == sid { setCounts.5 &+= 1 }
-            else {
-                switch setUnique {
-                case 0: setIDs.0 = sid; setCounts.0 = 1
-                case 1: setIDs.1 = sid; setCounts.1 = 1
-                case 2: setIDs.2 = sid; setCounts.2 = 1
-                case 3: setIDs.3 = sid; setCounts.3 = 1
-                case 4: setIDs.4 = sid; setCounts.4 = 1
-                default: setIDs.5 = sid; setCounts.5 = 1
+
+            let promotion = agent.promotionProps[progression.promotion - 1]
+            let levelDelta = progression.level - 1
+            for (id, base) in agent.baseProps {
+                let baseScaled = Self.saturatingMul(base, 10_000)
+                let growth = Self.saturatingMul(agent.growthProps[id, default: 0], levelDelta)
+                let grown = Self.saturatingAdd(baseScaled, growth) / 10_000
+                let total = Self.saturatingAdd(grown, promotion[id, default: 0])
+                if let slot = Self.propSlot(for: id) {
+                    props[slot] = total
                 }
-                setUnique &+= 1
             }
-        }
-        for idx in 0..<setUnique {
-            let sid: Int
-            let cnt: Int
-            switch idx {
-            case 0: sid = setIDs.0; cnt = setCounts.0
-            case 1: sid = setIDs.1; cnt = setCounts.1
-            case 2: sid = setIDs.2; cnt = setCounts.2
-            case 3: sid = setIDs.3; cnt = setCounts.3
-            case 4: sid = setIDs.4; cnt = setCounts.4
-            default: sid = setIDs.5; cnt = setCounts.5
+            for (id, value) in agent.coreProps[progression.coreEnhancement] {
+                addProp(id, value)
             }
-            guard cnt >= 2 else { continue }
-            guard let set = tables.discSets[sid] else { throw .discSet(sid) }
-            for bonus in set.bonus {
-                props[bonus.id] = Self.saturatingAdd(props[bonus.id, default: 0], bonus.value)
+            if let enginePair {
+                addProp(enginePair.main.id, enginePair.main.value)
+                addProp(enginePair.secondary.id, enginePair.secondary.value)
             }
-        }
 
-        var raw: [StatKind: Int] = [:]
-        raw.reserveCapacity(Self.totals.count)
-        for t in Self.totals {
-            raw[t.stat] = Self.total(t, props)
-        }
-        if agentID == Self.benBigger {
-            let bonus = Self.saturatingMul(raw[.def, default: 0], Self.benDEFToATKPercent[progression.coreEnhancement]) / 100
-            raw[.atk] = Self.saturatingAdd(raw[.atk, default: 0], bonus)
-        }
-        let isRupture = agent.specialty == .rupture
-        if isRupture {
-            let fromATK = Self.saturatingMul(raw[.atk, default: 0], 3) / 10
-            let fromHP = raw[.hp, default: 0] / 10
-            raw[.sheerForce] = Self.saturatingAdd(raw[.sheerForce, default: 0], Self.saturatingAdd(fromATK, fromHP))
-        }
-        var sheet: StatSheet = [:]
-        sheet.reserveCapacity(raw.count)
-        for (stat, val) in raw {
-            if val != 0 || Self.alwaysShown.contains(stat) || agent.damageStats.contains(stat)
-                || (isRupture && stat == .sheerForce) {
-                sheet[stat] = stat.value(fromRaw: Double(val))
+            // Track up to 6 distinct set IDs inline to avoid Dictionary(grouping:) heap allocations.
+            var setIDs = (0, 0, 0, 0, 0, 0)
+            var setCounts = (0, 0, 0, 0, 0, 0)
+            var setUnique = 0
+            for disc in discs {
+                addProp(disc.main.stat.discPropertyID, disc.main.stat.raw(disc.main.value))
+                for sub in disc.subs {
+                    addProp(sub.amount.stat.discPropertyID, sub.amount.stat.raw(sub.amount.value))
+                }
+                let sid = disc.setID
+                if setUnique > 0 && setIDs.0 == sid { setCounts.0 &+= 1 }
+                else if setUnique > 1 && setIDs.1 == sid { setCounts.1 &+= 1 }
+                else if setUnique > 2 && setIDs.2 == sid { setCounts.2 &+= 1 }
+                else if setUnique > 3 && setIDs.3 == sid { setCounts.3 &+= 1 }
+                else if setUnique > 4 && setIDs.4 == sid { setCounts.4 &+= 1 }
+                else if setUnique > 5 && setIDs.5 == sid { setCounts.5 &+= 1 }
+                else {
+                    switch setUnique {
+                    case 0: setIDs.0 = sid; setCounts.0 = 1
+                    case 1: setIDs.1 = sid; setCounts.1 = 1
+                    case 2: setIDs.2 = sid; setCounts.2 = 1
+                    case 3: setIDs.3 = sid; setCounts.3 = 1
+                    case 4: setIDs.4 = sid; setCounts.4 = 1
+                    default: setIDs.5 = sid; setCounts.5 = 1
+                    }
+                    setUnique &+= 1
+                }
+            }
+            for idx in 0..<setUnique {
+                let sid: Int
+                let cnt: Int
+                switch idx {
+                case 0: sid = setIDs.0; cnt = setCounts.0
+                case 1: sid = setIDs.1; cnt = setCounts.1
+                case 2: sid = setIDs.2; cnt = setCounts.2
+                case 3: sid = setIDs.3; cnt = setCounts.3
+                case 4: sid = setIDs.4; cnt = setCounts.4
+                default: sid = setIDs.5; cnt = setCounts.5
+                }
+                guard cnt >= 2 else { continue }
+                guard let set = tables.discSets[sid] else { throw .discSet(sid) }
+                for bonus in set.bonus {
+                    addProp(bonus.id, bonus.value)
+                }
+            }
+
+            return withUnsafeTemporaryAllocation(of: Int.self, capacity: 18) { raw in
+                raw.initialize(repeating: 0)
+                defer { raw.deinitialize() }
+                for idx in 0..<18 {
+                    let baseSlot = idx &* 3
+                    raw[idx] = Self.computeTotal(
+                        isHP: idx == 0,
+                        base: props[baseSlot],
+                        pct: props[baseSlot &+ 1],
+                        flat: props[baseSlot &+ 2]
+                    )
+                }
+                if agentID == Self.benBigger {
+                    // idx 4 = .def, idx 1 = .atk
+                    let bonus = Self.saturatingMul(raw[4], Self.benDEFToATKPercent[progression.coreEnhancement]) / 100
+                    raw[1] = Self.saturatingAdd(raw[1], bonus)
+                }
+                let isRupture = agent.specialty == .rupture
+                if isRupture {
+                    // idx 1 = .atk, idx 0 = .hp, idx 3 = .sheerForce
+                    let fromATK = Self.saturatingMul(raw[1], 3) / 10
+                    let fromHP = raw[0] / 10
+                    raw[3] = Self.saturatingAdd(raw[3], Self.saturatingAdd(fromATK, fromHP))
+                }
+                var showMask = Self.alwaysShownMask
+                for stat in agent.damageStats { showMask |= stat.bitMask }
+                if isRupture { showMask |= StatKind.sheerForce.bitMask }
+
+                var sheet: StatSheet = [:]
+                sheet.reserveCapacity(18)
+                for idx in 0..<18 {
+                    let val = raw[idx]
+                    let stat = Self.totalStats[idx]
+                    if val != 0 || (showMask & stat.bitMask) != 0 {
+                        sheet[stat] = stat.value(fromRaw: Double(val))
+                    }
+                }
+                return sheet
             }
         }
-        return sheet
     }
 
-    private static func agentProps(_ agent: EnkaTables.Agent, _ progression: Progression) -> [Int: Int] {
-        let promotion = agent.promotionProps[progression.promotion - 1]
-        var props: [Int: Int] = [:]
-        props.reserveCapacity(agent.baseProps.count + 16)
-        for (id, base) in agent.baseProps {
-            let baseScaled = saturatingMul(base, 10_000)
-            let growth = saturatingMul(agent.growthProps[id, default: 0], progression.level - 1)
-            let grown = saturatingAdd(baseScaled, growth) / 10_000
-            props[id] = saturatingAdd(grown, promotion[id, default: 0])
-        }
-        for (id, value) in agent.coreProps[progression.coreEnhancement] {
-            props[id] = saturatingAdd(props[id, default: 0], value)
-        }
-        return props
-    }
-
-    private static func total(_ total: Total, _ props: [Int: Int]) -> Int {
-        let base = props[total.family * 100 + 1, default: 0]
-        let factor = saturatingAdd(10_000, props[total.family * 100 + 2, default: 0])
+    @inline(__always)
+    private static func computeTotal(isHP: Bool, base: Int, pct: Int, flat: Int) -> Int {
+        let factor = saturatingAdd(10_000, pct)
         let (scaled, overflow) = base.multipliedReportingOverflow(by: factor)
         let rounded: Int
         if !overflow {
             // In-game panels (HoYoLAB reads, Enka's own calculator) round HP up and every other stat down.
-            rounded = total.stat == .hp ? saturatingAdd(scaled, 9_999) / 10_000 : scaled / 10_000
+            rounded = isHP ? saturatingAdd(scaled, 9_999) / 10_000 : scaled / 10_000
         } else {
             let (q, r) = base.quotientAndRemainder(dividingBy: 10_000)
             let whole = saturatingMul(q, factor)
             let rem = saturatingMul(r, factor)
-            let remDiv = total.stat == .hp ? saturatingAdd(rem, 9_999) / 10_000 : rem / 10_000
+            let remDiv = isHP ? saturatingAdd(rem, 9_999) / 10_000 : rem / 10_000
             rounded = saturatingAdd(whole, remDiv)
         }
-        return saturatingAdd(rounded, props[total.family * 100 + 3, default: 0])
+        return saturatingAdd(rounded, flat)
     }
 
     private static func saturatingAdd(_ lhs: Int, _ rhs: Int) -> Int {

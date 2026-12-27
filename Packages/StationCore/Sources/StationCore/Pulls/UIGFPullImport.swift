@@ -145,9 +145,10 @@ public enum UIGFPullImport {
 
 extension PullRecord {
     /// The name is left out because it depends on the export's language.
+    @inline(__always)
     func isSamePull(as other: PullRecord) -> Bool {
         id == other.id && channel == other.channel && itemID == other.itemID && rarity == other.rarity
-            && time == other.time
+            && timeReferenceInterval == other.timeReferenceInterval
     }
 }
 
@@ -408,10 +409,11 @@ private enum FastUIGFParser {
             var skipped = 0
             var strictlyAscending = true
             var strictlyDescending = true
-            var cachedNameStart = 0
-            var cachedNameLen = 0
-            var cachedName = ""
-            let maxInstant = now.addingTimeInterval(clockTolerance)
+            var nameCache = NameCache()
+            var dayCache = DayCache()
+            let maxRef = now.addingTimeInterval(clockTolerance).timeIntervalSinceReferenceDate
+            let minSupportedRef = GameClock.supportedInstants.lowerBound.timeIntervalSinceReferenceDate
+            let maxSupportedRef = GameClock.supportedInstants.upperBound.timeIntervalSinceReferenceDate
 
             for account in matchingAccounts {
                 guard let hours = account.timezone, (-12...14).contains(hours) else { return nil }
@@ -427,10 +429,10 @@ private enum FastUIGFParser {
                     guard totalRows <= UIGFPullImport.maximumPullsPerAccount else { return .failure(.tooLarge) }
                     skipWS(ptr, end, &pos)
                     guard let parsed = parsePullObject(ptr, end, &pos, accountUID: account.uid,
-                                                       utcOffset: utcOffset, maxInstant: maxInstant,
-                                                       cachedNameStart: &cachedNameStart,
-                                                       cachedNameLen: &cachedNameLen,
-                                                       cachedName: &cachedName) else {
+                                                       utcOffset: utcOffset, maxRef: maxRef,
+                                                       minSupportedRef: minSupportedRef,
+                                                       maxSupportedRef: maxSupportedRef,
+                                                       nameCache: &nameCache, dayCache: &dayCache) else {
                         return nil
                     }
                     switch parsed {
@@ -469,24 +471,25 @@ private enum FastUIGFParser {
                 sortedRecords = byID.values.sorted { $0.id < $1.id }
             }
 
-            var lastEx: Date?
-            var lastWE: Date?
-            var lastSt: Date?
-            var lastBb: Date?
+            var lastEx = -Double.infinity
+            var lastWE = -Double.infinity
+            var lastSt = -Double.infinity
+            var lastBb = -Double.infinity
             for rec in sortedRecords {
+                let t = rec.timeReferenceInterval
                 switch rec.channel {
                 case .exclusive:
-                    if let prev = lastEx, rec.time < prev { return .failure(.contradictoryPulls) }
-                    lastEx = rec.time
+                    if t < lastEx { return .failure(.contradictoryPulls) }
+                    lastEx = t
                 case .wEngine:
-                    if let prev = lastWE, rec.time < prev { return .failure(.contradictoryPulls) }
-                    lastWE = rec.time
+                    if t < lastWE { return .failure(.contradictoryPulls) }
+                    lastWE = t
                 case .stable:
-                    if let prev = lastSt, rec.time < prev { return .failure(.contradictoryPulls) }
-                    lastSt = rec.time
+                    if t < lastSt { return .failure(.contradictoryPulls) }
+                    lastSt = t
                 case .bangboo:
-                    if let prev = lastBb, rec.time < prev { return .failure(.contradictoryPulls) }
-                    lastBb = rec.time
+                    if t < lastBb { return .failure(.contradictoryPulls) }
+                    lastBb = t
                 }
             }
 
@@ -500,15 +503,117 @@ private enum FastUIGFParser {
         }
     }
 
+    private struct NameCache {
+        var starts = (0, 0, 0, 0, 0, 0, 0, 0)
+        var lens = (0, 0, 0, 0, 0, 0, 0, 0)
+        var values = ("", "", "", "", "", "", "", "")
+
+        @inline(__always)
+        mutating func intern(_ ptr: UnsafePointer<UInt8>, start: Int, len: Int) -> String? {
+            let slot = (len &+ Int(ptr[start]) &+ Int(ptr[start &+ len &- 1])) & 7
+            let hitLen: Int
+            let hitStart: Int
+            switch slot {
+            case 0: hitLen = lens.0; hitStart = starts.0
+            case 1: hitLen = lens.1; hitStart = starts.1
+            case 2: hitLen = lens.2; hitStart = starts.2
+            case 3: hitLen = lens.3; hitStart = starts.3
+            case 4: hitLen = lens.4; hitStart = starts.4
+            case 5: hitLen = lens.5; hitStart = starts.5
+            case 6: hitLen = lens.6; hitStart = starts.6
+            default: hitLen = lens.7; hitStart = starts.7
+            }
+            if hitLen == len && memcmp(ptr + start, ptr + hitStart, len) == 0 {
+                switch slot {
+                case 0: return values.0
+                case 1: return values.1
+                case 2: return values.2
+                case 3: return values.3
+                case 4: return values.4
+                case 5: return values.5
+                case 6: return values.6
+                default: return values.7
+                }
+            }
+            var isASCII = true
+            var k = start
+            let end = start &+ len
+            while k < end {
+                if ptr[k] >= 0x80 { isASCII = false; break }
+                k &+= 1
+            }
+            let decoded: String
+            if isASCII {
+                guard len >= 1 && len <= 100 else { return nil }
+                decoded = String(decoding: UnsafeBufferPointer(start: ptr + start, count: len), as: UTF8.self)
+            } else {
+                guard let text = String(bytes: UnsafeBufferPointer(start: ptr + start, count: len), encoding: .utf8),
+                      (1...100).contains(text.count) else { return nil }
+                decoded = text
+            }
+            switch slot {
+            case 0: starts.0 = start; lens.0 = len; values.0 = decoded
+            case 1: starts.1 = start; lens.1 = len; values.1 = decoded
+            case 2: starts.2 = start; lens.2 = len; values.2 = decoded
+            case 3: starts.3 = start; lens.3 = len; values.3 = decoded
+            case 4: starts.4 = start; lens.4 = len; values.4 = decoded
+            case 5: starts.5 = start; lens.5 = len; values.5 = decoded
+            case 6: starts.6 = start; lens.6 = len; values.6 = decoded
+            default: starts.7 = start; lens.7 = len; values.7 = decoded
+            }
+            return decoded
+        }
+    }
+
+    private struct DayCache {
+        var year = -1
+        var month = -1
+        var day = -1
+        var daySeconds = 0
+
+        @inline(__always)
+        mutating func secondsSinceEpoch(_ ptr: UnsafePointer<UInt8>, _ offset: Int, _ length: Int) -> Int? {
+            guard length == 19,
+                  ptr[offset &+ 4] == 0x2D, ptr[offset &+ 7] == 0x2D,
+                  (ptr[offset &+ 10] == 0x20 || ptr[offset &+ 10] == 0x54),
+                  ptr[offset &+ 13] == 0x3A, ptr[offset &+ 16] == 0x3A else { return nil }
+            @inline(__always)
+            func d2(_ p: Int) -> Int? {
+                let a = ptr[p] &- 0x30
+                let b = ptr[p &+ 1] &- 0x30
+                guard a <= 9 && b <= 9 else { return nil }
+                return Int(a) &* 10 &+ Int(b)
+            }
+            guard let yHi = d2(offset), let yLo = d2(offset &+ 2),
+                  let m = d2(offset &+ 5), let d = d2(offset &+ 8),
+                  let h = d2(offset &+ 11), let min = d2(offset &+ 14), let s = d2(offset &+ 17),
+                  h <= 23, min <= 59, s <= 59 else { return nil }
+            let y = yHi &* 100 &+ yLo
+            let baseDaySec: Int
+            if y == year && m == month && d == day {
+                baseDaySec = daySeconds
+            } else {
+                guard let gameDay = GameDay(year: y, month: m, day: d) else { return nil }
+                year = y; month = m; day = d
+                baseDaySec = gameDay.index &* 86_400
+                daySeconds = baseDaySec
+            }
+            return baseDaySec &+ h &* 3600 &+ min &* 60 &+ s
+        }
+    }
+
     private enum PullParseResult {
         case record(PullRecord)
         case skipRerun
     }
 
+    private static let earliestEpochSeconds = earliest.secondsSinceEpoch
+
     private static func parsePullObject(
         _ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int,
-        accountUID: String, utcOffset: Int, maxInstant: Date,
-        cachedNameStart: inout Int, cachedNameLen: inout Int, cachedName: inout String
+        accountUID: String, utcOffset: Int, maxRef: Double,
+        minSupportedRef: Double, maxSupportedRef: Double,
+        nameCache: inout NameCache, dayCache: inout DayCache
     ) -> PullParseResult? {
         guard i < count, ptr[i] == 0x7B else { return nil } // '{'
         i &+= 1
@@ -524,7 +629,7 @@ private enum FastUIGFParser {
         var hasName = false
         var name = ""
         var hasTime = false
-        var wallClock = earliest
+        var wallSeconds = 0
 
         skipWS(ptr, count, &i)
         guard i < count, ptr[i] != 0x7D else { return nil }
@@ -563,17 +668,9 @@ private enum FastUIGFParser {
                     let nStart = sStart &+ 1
                     let nLen = (i &- 1) &- nStart
                     guard nLen > 0, ptr[nStart] > 0x20, ptr[nStart] < 0x7F,
-                          ptr[nStart &+ nLen &- 1] > 0x20, ptr[nStart &+ nLen &- 1] < 0x7F else { return nil }
-                    if nLen == cachedNameLen && memcmp(ptr + nStart, ptr + cachedNameStart, nLen) == 0 {
-                        name = cachedName
-                    } else {
-                        guard let decoded = decodeASCIIOrUTF8(ptr, nStart, nStart &+ nLen),
-                              (1...100).contains(decoded.count) else { return nil }
-                        cachedNameStart = nStart
-                        cachedNameLen = nLen
-                        cachedName = decoded
-                        name = decoded
-                    }
+                          ptr[nStart &+ nLen &- 1] > 0x20, ptr[nStart &+ nLen &- 1] < 0x7F,
+                          let interned = nameCache.intern(ptr, start: nStart, len: nLen) else { return nil }
+                    name = interned
                     hasName = true
                 } else if equalsLiteral(ptr, keyStart, keyStart &+ 4, "time") {
                     guard !hasTime else { return nil }
@@ -581,9 +678,9 @@ private enum FastUIGFParser {
                     guard skipPlainString(ptr, count, &i) else { return nil }
                     let tStart = sStart &+ 1
                     let tLen = (i &- 1) &- tStart
-                    guard let parsed = UIGFPull.parseWallClockBytes(ptr, tStart, tLen),
-                          parsed >= earliest else { return nil }
-                    wallClock = parsed
+                    guard let sec = dayCache.secondsSinceEpoch(ptr, tStart, tLen),
+                          sec >= earliestEpochSeconds else { return nil }
+                    wallSeconds = sec
                     hasTime = true
                 } else {
                     guard skipJSONValue(ptr, count, &i) else { return nil }
@@ -641,10 +738,10 @@ private enum FastUIGFParser {
         }
         guard hasID, hasItemID, hasRank, hasName, hasTime,
               let kind = PullItemKind(itemID: itemIDRaw) else { return nil }
-        let instant = wallClock.instant(atUTCOffset: utcOffset)
-        guard GameClock.supportedInstants.contains(instant), instant <= maxInstant else { return nil }
+        let ref = (Double(wallSeconds) - Double(utcOffset)) - Date.timeIntervalBetween1970AndReferenceDate
+        guard ref >= minSupportedRef, ref < maxSupportedRef, ref <= maxRef else { return nil }
         return .record(PullRecord(id: PullID(rawValue: pullIDRaw), channel: channel, itemID: itemIDRaw,
-                                  name: name, kind: kind, rarity: rarity, time: instant))
+                                  name: name, kind: kind, rarity: rarity, timeReferenceInterval: ref))
     }
 
     private static func parseInfoVersion(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> String? {

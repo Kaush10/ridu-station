@@ -136,15 +136,16 @@ public struct PullHistory: Hashable, Sendable {
         let hard3 = engine.model(for: .bangboo).hardPity
 
         @inline(__always)
-        func step(record: PullRecord, tracksFeatured: Bool, hardPity: Int,
+        func step(ptr: UnsafePointer<PullRecord>, tracksFeatured: Bool, hardPity: Int,
                   total: inout Int, sinceS: inout Int, sinceA: inout Int,
                   guaranteed: inout Bool, sRanks: inout [SRankPull]) {
             total &+= 1
             sinceS &+= 1
             sinceA &+= 1
-            if record.rarity >= .a { sinceA = 0 }
-            guard record.rarity == .s else { return }
-            let offBanner = standardPool.contains(record.itemID)
+            let rarity = ptr.pointee.rarity
+            if rarity >= .a { sinceA = 0 }
+            guard rarity == .s else { return }
+            let offBanner = standardPool.contains(ptr.pointee.itemID)
             let gap = sinceS > hardPity || (guaranteed && offBanner)
             let startKnown = !sRanks.isEmpty && !gap
             let outcome: SRankPull.Outcome = switch (tracksFeatured, offBanner, startKnown) {
@@ -153,26 +154,33 @@ public struct PullHistory: Hashable, Sendable {
             case (true, false, true): guaranteed ? .guaranteed : .won
             case (true, false, false): .noFiftyFifty
             }
-            sRanks.append(SRankPull(record: record, pity: sinceS, outcome: outcome, isFullStreak: startKnown,
+            sRanks.append(SRankPull(record: ptr.pointee, pity: sinceS, outcome: outcome, isFullStreak: startKnown,
                                     hasGap: gap))
             sinceS = 0
             if tracksFeatured { guaranteed = offBanner }
         }
 
-        for record in storage.records {
-            switch record.channel {
-            case .exclusive:
-                step(record: record, tracksFeatured: true, hardPity: hard0,
-                     total: &total.0, sinceS: &sinceS.0, sinceA: &sinceA.0, guaranteed: &guaranteed.0, sRanks: &sRanks0)
-            case .wEngine:
-                step(record: record, tracksFeatured: true, hardPity: hard1,
-                     total: &total.1, sinceS: &sinceS.1, sinceA: &sinceA.1, guaranteed: &guaranteed.1, sRanks: &sRanks1)
-            case .stable:
-                step(record: record, tracksFeatured: false, hardPity: hard2,
-                     total: &total.2, sinceS: &sinceS.2, sinceA: &sinceA.2, guaranteed: &guaranteed.2, sRanks: &sRanks2)
-            case .bangboo:
-                step(record: record, tracksFeatured: false, hardPity: hard3,
-                     total: &total.3, sinceS: &sinceS.3, sinceA: &sinceA.3, guaranteed: &guaranteed.3, sRanks: &sRanks3)
+        storage.records.withUnsafeBufferPointer { buf in
+            guard let base = buf.baseAddress else { return }
+            var i = 0
+            let count = buf.count
+            while i < count {
+                let p = base + i
+                switch p.pointee.channel {
+                case .exclusive:
+                    step(ptr: p, tracksFeatured: true, hardPity: hard0,
+                         total: &total.0, sinceS: &sinceS.0, sinceA: &sinceA.0, guaranteed: &guaranteed.0, sRanks: &sRanks0)
+                case .wEngine:
+                    step(ptr: p, tracksFeatured: true, hardPity: hard1,
+                         total: &total.1, sinceS: &sinceS.1, sinceA: &sinceA.1, guaranteed: &guaranteed.1, sRanks: &sRanks1)
+                case .stable:
+                    step(ptr: p, tracksFeatured: false, hardPity: hard2,
+                         total: &total.2, sinceS: &sinceS.2, sinceA: &sinceA.2, guaranteed: &guaranteed.2, sRanks: &sRanks2)
+                case .bangboo:
+                    step(ptr: p, tracksFeatured: false, hardPity: hard3,
+                         total: &total.3, sinceS: &sinceS.3, sinceA: &sinceA.3, guaranteed: &guaranteed.3, sRanks: &sRanks3)
+                }
+                i &+= 1
             }
         }
 
@@ -201,26 +209,35 @@ public struct PullHistory: Hashable, Sendable {
         var sinceA = 0
         var sRanks: [SRankPull] = []
         var guaranteed = false
-        for record in storage.records where record.channel == channel {
-            totalPulls &+= 1
-            sinceS &+= 1
-            sinceA &+= 1
-            if record.rarity >= .a { sinceA = 0 }
-            guard record.rarity == .s else { continue }
-            let offBanner = standardPool.contains(record.itemID)
-            let gap = sinceS > hardPity || (guaranteed && offBanner)
-            let startKnown = !sRanks.isEmpty && !gap
-            let outcome: SRankPull.Outcome = switch (tracksFeatured, offBanner, startKnown) {
-            case (false, _, _): .noFiftyFifty
-            // A guaranteed S-rank is never off-banner, so this one lost even when its streak's start is missing.
-            case (true, true, _): .lost
-            case (true, false, true): guaranteed ? .guaranteed : .won
-            case (true, false, false): .noFiftyFifty
+        storage.records.withUnsafeBufferPointer { buf in
+            guard let base = buf.baseAddress else { return }
+            var i = 0
+            let count = buf.count
+            while i < count {
+                let p = base + i
+                i &+= 1
+                guard p.pointee.channel == channel else { continue }
+                totalPulls &+= 1
+                sinceS &+= 1
+                sinceA &+= 1
+                let rarity = p.pointee.rarity
+                if rarity >= .a { sinceA = 0 }
+                guard rarity == .s else { continue }
+                let offBanner = standardPool.contains(p.pointee.itemID)
+                let gap = sinceS > hardPity || (guaranteed && offBanner)
+                let startKnown = !sRanks.isEmpty && !gap
+                let outcome: SRankPull.Outcome = switch (tracksFeatured, offBanner, startKnown) {
+                case (false, _, _): .noFiftyFifty
+                // A guaranteed S-rank is never off-banner, so this one lost even when its streak's start is missing.
+                case (true, true, _): .lost
+                case (true, false, true): guaranteed ? .guaranteed : .won
+                case (true, false, false): .noFiftyFifty
+                }
+                sRanks.append(SRankPull(record: p.pointee, pity: sinceS, outcome: outcome, isFullStreak: startKnown,
+                                        hasGap: gap))
+                sinceS = 0
+                if tracksFeatured { guaranteed = offBanner }
             }
-            sRanks.append(SRankPull(record: record, pity: sinceS, outcome: outcome, isFullStreak: startKnown,
-                                    hasGap: gap))
-            sinceS = 0
-            if tracksFeatured { guaranteed = offBanner }
         }
         let isPityExact = !sRanks.isEmpty && sinceS < hardPity
         return ChannelSummary(channel: channel, totalPulls: totalPulls, pity: sinceS, aRankPity: sinceA,
@@ -230,21 +247,60 @@ public struct PullHistory: Hashable, Sendable {
     /// Every pull on the channel with its place in the streak, oldest first. Pity restarts after an S-rank.
     public func log(of channel: SignalChannel, standardPool: Set<Int> = [],
                     engine: GachaProbabilityEngine = GachaProbabilityEngine()) -> [LoggedPull] {
-        let summary = summary(of: channel, standardPool: standardPool, engine: engine)
+        let tracksFeatured = channel == .exclusive || channel == .wEngine
+        let hardPity = engine.model(for: channel).hardPity
         var result: [LoggedPull] = []
-        result.reserveCapacity(summary.totalPulls)
-        var streak = summary.sRanks.makeIterator()
-        var next = streak.next()
+        result.reserveCapacity(storage.records.count / 4 + 16)
+        var streakStart = 0
         var pity = 0
-        let openGap = summary.pity >= engine.model(for: channel).hardPity
-        for record in storage.records where record.channel == channel {
-            pity &+= 1
-            result.append(LoggedPull(record: record, pity: pity,
-                                     isPityExact: next?.isFullStreak ?? summary.isPityExact,
-                                     hasGap: next?.hasGap ?? openGap))
-            if record.rarity == .s {
+        var hasSRank = false
+        var guaranteed = false
+        storage.records.withUnsafeBufferPointer { buf in
+            guard let base = buf.baseAddress else { return }
+            var i = 0
+            let count = buf.count
+            while i < count {
+                let p = base + i
+                i &+= 1
+                guard p.pointee.channel == channel else { continue }
+                pity &+= 1
+                result.append(LoggedPull(record: p.pointee, pity: pity, isPityExact: false, hasGap: false))
+                guard p.pointee.rarity == .s else { continue }
+                let offBanner = standardPool.contains(p.pointee.itemID)
+                let gap = pity > hardPity || (guaranteed && offBanner)
+                let startKnown = hasSRank && !gap
+                if startKnown || gap {
+                    let end = result.count
+                    result.withUnsafeMutableBufferPointer { outBuf in
+                        guard let outBase = outBuf.baseAddress else { return }
+                        var idx = streakStart
+                        while idx < end {
+                            outBase[idx].isPityExact = startKnown
+                            outBase[idx].hasGap = gap
+                            idx &+= 1
+                        }
+                    }
+                }
+                hasSRank = true
                 pity = 0
-                next = streak.next()
+                streakStart = result.count
+                if tracksFeatured { guaranteed = offBanner }
+            }
+        }
+        if streakStart < result.count {
+            let isPityExact = hasSRank && pity < hardPity
+            let openGap = pity >= hardPity
+            if isPityExact || openGap {
+                let end = result.count
+                result.withUnsafeMutableBufferPointer { outBuf in
+                    guard let outBase = outBuf.baseAddress else { return }
+                    var idx = streakStart
+                    while idx < end {
+                        outBase[idx].isPityExact = isPityExact
+                        outBase[idx].hasGap = openGap
+                        idx &+= 1
+                    }
+                }
             }
         }
         return result
@@ -255,8 +311,8 @@ public struct PullHistory: Hashable, Sendable {
         public let pity: Int
         /// False before the first S-rank on the channel, where earlier pulls may be missing, and in a streak that runs
         /// past hard pity, which is missing an S-rank. `pity` then only counts the saved pulls.
-        public let isPityExact: Bool
-        public let hasGap: Bool
+        public internal(set) var isPityExact: Bool
+        public internal(set) var hasGap: Bool
 
         public var id: PullID { record.id }
     }

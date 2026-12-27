@@ -11,7 +11,7 @@ public enum DiscGradingEngine {
         return BuildGrade.Slot(
             slot: disc.slot, main: disc.main, reading: reading,
             effectiveRolls: rawEffective, discEffectiveRolls: rawEffective,
-            theoreticalMaxWeightedRolls: GradingCalibration.slotCeiling(excluding: disc.main.stat, profile: profile))
+            theoreticalMaxWeightedRolls: profile.slotCeilingTable.ceiling(excluding: disc.main.stat))
     }
 
     static func hasCompleteSlots(_ discs: [DriveDisc]) -> Bool {
@@ -30,7 +30,7 @@ public enum DiscGradingEngine {
         }
         guard let profile else { return .noProfile }
         var readings: [DiscRollSteps.Reading] = []
-        readings.reserveCapacity(discs.count)
+        readings.reserveCapacity(6)
         var anyUngraded = false
         for disc in discs {
             let r = DiscRollSteps.reading(for: disc, from: build.source)
@@ -44,9 +44,9 @@ public enum DiscGradingEngine {
             return .ungraded(map)
         }
         let credit = GradingCredit(build: build, profile: profile, readings: readings)
-        let ceilingTable = GradingCalibration.SlotCeilingTable(profile: profile)
+        let ceilingTable = profile.slotCeilingTable
         var slots: [BuildGrade.Slot] = []
-        slots.reserveCapacity(discs.count)
+        slots.reserveCapacity(6)
         var ceiling = 0.0
         for index in discs.indices {
             let built = slot(discs[index], reading: readings[index], profile: profile, credit: credit,
@@ -54,20 +54,24 @@ public enum DiscGradingEngine {
             ceiling += built.calibratedCeiling
             slots.append(built)
         }
-        let mainStats = mainStatAdjustments(discs, profile: profile, ceiling: ceiling)
         var offRoleMainPenalty = 0.0
         var adjustments: [BuildGrade.Adjustment] = []
-        adjustments.reserveCapacity(mainStats.count + 2)
+        adjustments.reserveCapacity(5)
         var diagnostics = credit.diagnostics
-        for entry in mainStats {
-            adjustments.append(entry.adjustment)
-            if let diag = entry.diagnostic { diagnostics.append(diag) }
-            if case .mainStat(_, _, .offRole) = entry.adjustment.reason {
+        for disc in discs {
+            guard let rule = profile.mainStatRule(for: disc.slot) else { continue }
+            let fit = rule.fit(disc.main.stat)
+            let penalty = GradingCalibration.penalty(fit)
+            adjustments.append(BuildGrade.Adjustment(reason: .mainStat(disc.slot, disc.main.stat, fit),
+                                                     effectiveRolls: 0 - penalty * ceiling))
+            if fit == .offRole {
+                diagnostics.append(.offRoleMainStat(disc.slot, disc.main.stat, optimal: rule.optimal))
                 offRoleMainPenalty += GradingCalibration.penalty(.offRole)
             }
         }
         let sets = setEvaluation(discs, profile: profile)
-        adjustments.append(contentsOf: sets.adjustments)
+        adjustments.append(sets.fourPieceAdjustment)
+        adjustments.append(sets.twoPieceAdjustment)
         return .graded(BuildGrade.Report(
             roleClass: profile.roleClass, slots: slots,
             adjustments: adjustments,
@@ -81,6 +85,53 @@ public enum DiscGradingEngine {
         for disc: DriveDisc, reading: DiscRollSteps.Reading, profile: AgentBuildProfile, credit: GradingCredit?
     ) -> (effective: Double, discEffective: Double) {
         guard let rarity = disc.rarity else { return (0, 0) }
+        // Fast path: when exact rolls are stored on `disc.subs`, avoid iterating the `[StatKind: Int]` dictionary.
+        if case .exact = reading {
+            let subs = disc.subs
+            let n = subs.count
+            if n == 0 { return (0, 0) }
+            if n <= 4 {
+                var k0 = subs[0].amount.stat
+                var v0: Int = if case .exact(let c) = subs[0].rolls { c } else { 0 }
+                var k1 = StatKind.hp, k2 = StatKind.hp, k3 = StatKind.hp
+                var v1 = 0, v2 = 0, v3 = 0
+                if n >= 2 {
+                    k1 = subs[1].amount.stat
+                    if case .exact(let c) = subs[1].rolls { v1 = c }
+                    if k1.rawValueOrder < k0.rawValueOrder { swap(&k0, &k1); swap(&v0, &v1) }
+                }
+                if n >= 3 {
+                    k2 = subs[2].amount.stat
+                    if case .exact(let c) = subs[2].rolls { v2 = c }
+                    if k2.rawValueOrder < k1.rawValueOrder { swap(&k1, &k2); swap(&v1, &v2) }
+                    if k1.rawValueOrder < k0.rawValueOrder { swap(&k0, &k1); swap(&v0, &v1) }
+                }
+                if n == 4 {
+                    k3 = subs[3].amount.stat
+                    if case .exact(let c) = subs[3].rolls { v3 = c }
+                    if k3.rawValueOrder < k2.rawValueOrder { swap(&k2, &k3); swap(&v2, &v3) }
+                    if k2.rawValueOrder < k1.rawValueOrder { swap(&k1, &k2); swap(&v1, &v2) }
+                    if k1.rawValueOrder < k0.rawValueOrder { swap(&k0, &k1); swap(&v0, &v1) }
+                }
+                var discEffective = 0.0
+                var effective = 0.0
+                let hasCredit = credit != nil
+                @inline(__always)
+                func accum(_ stat: StatKind, _ rollCount: Int) {
+                    let sRolls = Double(rollCount) * DiscRollSteps.sRankEquivalent(stat, rarity: rarity)
+                    let weighted = profile.weight(of: stat) * sRolls
+                    discEffective += weighted
+                    if hasCredit, let credit {
+                        effective += weighted * credit.multiplier(for: stat)
+                    }
+                }
+                accum(k0, v0)
+                if n >= 2 { accum(k1, v1) }
+                if n >= 3 { accum(k2, v2) }
+                if n == 4 { accum(k3, v3) }
+                return (hasCredit ? effective : discEffective, discEffective)
+            }
+        }
         let rolls = reading.rolls
         let count = rolls.count
         if count == 0 { return (0, 0) }
@@ -98,24 +149,25 @@ public enum DiscGradingEngine {
                 }
                 n &+= 1
             }
-            if n >= 2 && k1.rawValue < k0.rawValue { swap(&k0, &k1); swap(&v0, &v1) }
+            if n >= 2 && k1.rawValueOrder < k0.rawValueOrder { swap(&k0, &k1); swap(&v0, &v1) }
             if n >= 3 {
-                if k2.rawValue < k1.rawValue { swap(&k1, &k2); swap(&v1, &v2) }
-                if k1.rawValue < k0.rawValue { swap(&k0, &k1); swap(&v0, &v1) }
+                if k2.rawValueOrder < k1.rawValueOrder { swap(&k1, &k2); swap(&v1, &v2) }
+                if k1.rawValueOrder < k0.rawValueOrder { swap(&k0, &k1); swap(&v0, &v1) }
             }
             if n == 4 {
-                if k3.rawValue < k2.rawValue { swap(&k2, &k3); swap(&v2, &v3) }
-                if k2.rawValue < k1.rawValue { swap(&k1, &k2); swap(&v1, &v2) }
-                if k1.rawValue < k0.rawValue { swap(&k0, &k1); swap(&v0, &v1) }
+                if k3.rawValueOrder < k2.rawValueOrder { swap(&k2, &k3); swap(&v2, &v3) }
+                if k2.rawValueOrder < k1.rawValueOrder { swap(&k1, &k2); swap(&v1, &v2) }
+                if k1.rawValueOrder < k0.rawValueOrder { swap(&k0, &k1); swap(&v0, &v1) }
             }
             var discEffective = 0.0
             var effective = 0.0
+            let hasCredit = credit != nil
             @inline(__always)
             func accum(_ stat: StatKind, _ rollCount: Int) {
                 let sRolls = Double(rollCount) * DiscRollSteps.sRankEquivalent(stat, rarity: rarity)
                 let weighted = profile.weight(of: stat) * sRolls
                 discEffective += weighted
-                if let credit {
+                if hasCredit, let credit {
                     effective += weighted * credit.multiplier(for: stat)
                 }
             }
@@ -123,11 +175,11 @@ public enum DiscGradingEngine {
             if n >= 2 { accum(k1, v1) }
             if n >= 3 { accum(k2, v2) }
             if n == 4 { accum(k3, v3) }
-            return (credit == nil ? discEffective : effective, discEffective)
+            return (hasCredit ? effective : discEffective, discEffective)
         }
         var discEffective = 0.0
         var effective = 0.0
-        for (stat, rollCount) in rolls.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+        for (stat, rollCount) in rolls.sorted(by: { $0.key.rawValueOrder < $1.key.rawValueOrder }) {
             let sRolls = Double(rollCount) * DiscRollSteps.sRankEquivalent(stat, rarity: rarity)
             let weighted = profile.weight(of: stat) * sRolls
             discEffective += weighted
@@ -147,25 +199,46 @@ public enum DiscGradingEngine {
             theoreticalMaxWeightedRolls: ceilingTable.ceiling(excluding: disc.main.stat))
     }
 
-    private static func mainStatAdjustments(_ discs: [DriveDisc], profile: AgentBuildProfile, ceiling: Double)
-        -> [(adjustment: BuildGrade.Adjustment, diagnostic: BuildGrade.Diagnostic?)] {
-        discs.compactMap { disc in
-            guard let rule = profile.mainStatRule(for: disc.slot) else { return nil }
-            let fit = rule.fit(disc.main.stat)
-            let adjustment = BuildGrade.Adjustment(reason: .mainStat(disc.slot, disc.main.stat, fit),
-                                                   effectiveRolls: 0 - GradingCalibration.penalty(fit) * ceiling)
-            let diagnostic: BuildGrade.Diagnostic? = fit == .offRole
-                ? .offRoleMainStat(disc.slot, disc.main.stat, optimal: rule.optimal) : nil
-            return (adjustment, diagnostic)
-        }
-    }
-
     private static func setEvaluation(_ discs: [DriveDisc], profile: AgentBuildProfile)
-        -> (fourPieceSetID: Int?, fourPieceFit: BuildGrade.SetFit, adjustments: [BuildGrade.Adjustment]) {
-        var counts: [Int: Int] = [:]
-        counts.reserveCapacity(4)
-        for disc in discs { counts[disc.setID, default: 0] += 1 }
-        let fourPieceSet = counts.first { $0.value >= 4 }?.key
+        -> (fourPieceSetID: Int?, fourPieceFit: BuildGrade.SetFit,
+            fourPieceAdjustment: BuildGrade.Adjustment, twoPieceAdjustment: BuildGrade.Adjustment) {
+        var setIDs = (0, 0, 0, 0, 0, 0)
+        var setCounts = (0, 0, 0, 0, 0, 0)
+        var unique = 0
+        for disc in discs {
+            let sid = disc.setID
+            if unique > 0 && setIDs.0 == sid { setCounts.0 &+= 1 }
+            else if unique > 1 && setIDs.1 == sid { setCounts.1 &+= 1 }
+            else if unique > 2 && setIDs.2 == sid { setCounts.2 &+= 1 }
+            else if unique > 3 && setIDs.3 == sid { setCounts.3 &+= 1 }
+            else if unique > 4 && setIDs.4 == sid { setCounts.4 &+= 1 }
+            else if unique > 5 && setIDs.5 == sid { setCounts.5 &+= 1 }
+            else {
+                switch unique {
+                case 0: setIDs.0 = sid; setCounts.0 = 1
+                case 1: setIDs.1 = sid; setCounts.1 = 1
+                case 2: setIDs.2 = sid; setCounts.2 = 1
+                case 3: setIDs.3 = sid; setCounts.3 = 1
+                case 4: setIDs.4 = sid; setCounts.4 = 1
+                default: setIDs.5 = sid; setCounts.5 = 1
+                }
+                unique &+= 1
+            }
+        }
+        var fourPieceSet: Int?
+        for idx in 0..<unique {
+            let sid: Int
+            let cnt: Int
+            switch idx {
+            case 0: sid = setIDs.0; cnt = setCounts.0
+            case 1: sid = setIDs.1; cnt = setCounts.1
+            case 2: sid = setIDs.2; cnt = setCounts.2
+            case 3: sid = setIDs.3; cnt = setCounts.3
+            case 4: sid = setIDs.4; cnt = setCounts.4
+            default: sid = setIDs.5; cnt = setCounts.5
+            }
+            if cnt >= 4 { fourPieceSet = sid; break }
+        }
         let fourPieceFit: BuildGrade.SetFit = switch fourPieceSet {
         case nil: .missing
         case .some where profile.preferredFourPiece.isEmpty: .unguided
@@ -173,10 +246,21 @@ public enum DiscGradingEngine {
         case .some: .offProfile
         }
 
-        let idealTwoPiece = GradingCalibration.idealTwoPieceWeight(for: profile)
+        let idealTwoPiece = profile.idealTwoPieceWeight
         var bestTwoPieceID: Int?
         var bestTwoPieceWeight = -Double.infinity
-        for (setID, count) in counts where count >= 2 && setID != fourPieceSet {
+        for idx in 0..<unique {
+            let setID: Int
+            let count: Int
+            switch idx {
+            case 0: setID = setIDs.0; count = setCounts.0
+            case 1: setID = setIDs.1; count = setCounts.1
+            case 2: setID = setIDs.2; count = setCounts.2
+            case 3: setID = setIDs.3; count = setCounts.3
+            case 4: setID = setIDs.4; count = setCounts.4
+            default: setID = setIDs.5; count = setCounts.5
+            }
+            guard count >= 2, setID != fourPieceSet else { continue }
             let weight = GradingCalibration.twoPieceStatWeight(setID: setID, profile: profile, ideal: idealTwoPiece)
             if bestTwoPieceID == nil || weight > bestTwoPieceWeight || (weight == bestTwoPieceWeight && setID < bestTwoPieceID!) {
                 bestTwoPieceID = setID
@@ -206,10 +290,8 @@ public enum DiscGradingEngine {
         return (
             fourPieceSetID: fourPieceSet,
             fourPieceFit: fourPieceFit,
-            adjustments: [
-                BuildGrade.Adjustment(reason: .fourPiece(setID: fourPieceSet, fourPieceFit), effectiveRolls: 0),
-                BuildGrade.Adjustment(reason: .twoPiece(setID: bestTwoPieceID, twoPieceFit), effectiveRolls: twoPieceDiff),
-            ]
+            fourPieceAdjustment: BuildGrade.Adjustment(reason: .fourPiece(setID: fourPieceSet, fourPieceFit), effectiveRolls: 0),
+            twoPieceAdjustment: BuildGrade.Adjustment(reason: .twoPiece(setID: bestTwoPieceID, twoPieceFit), effectiveRolls: twoPieceDiff)
         )
     }
 }

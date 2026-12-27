@@ -93,13 +93,39 @@ extension BuildDiff {
         let oldSlots = Self.slotRolls(before, profile: profile), newSlots = Self.slotRolls(after, profile: profile)
         return changed.map { item in
             SlotChange(slot: item.slot, kind: item.kind, before: item.old, after: item.new,
-                       effectiveRollsBefore: oldSlots[item.slot], effectiveRollsAfter: newSlots[item.slot])
+                       effectiveRollsBefore: Self.roll(for: item.slot, in: oldSlots),
+                       effectiveRollsAfter: Self.roll(for: item.slot, in: newSlots))
         }
     }
 
-    private static func slotRolls(_ build: AgentBuild, profile: AgentBuildProfile?) -> [DiscSlot: Double] {
-        guard let report = DiscGradingEngine.grade(build, profile: profile).report else { return [:] }
-        return Dictionary(report.slots.map { ($0.slot, $0.effectiveRolls) }, uniquingKeysWith: { _, latest in latest })
+    @inline(__always)
+    private static func roll(for slot: DiscSlot, in rolls: (Double?, Double?, Double?, Double?, Double?, Double?)) -> Double? {
+        switch slot {
+        case .one: rolls.0
+        case .two: rolls.1
+        case .three: rolls.2
+        case .four: rolls.3
+        case .five: rolls.4
+        case .six: rolls.5
+        }
+    }
+
+    private static func slotRolls(_ build: AgentBuild, profile: AgentBuildProfile?) -> (Double?, Double?, Double?, Double?, Double?, Double?) {
+        guard let report = DiscGradingEngine.grade(build, profile: profile).report else {
+            return (nil, nil, nil, nil, nil, nil)
+        }
+        var out: (Double?, Double?, Double?, Double?, Double?, Double?) = (nil, nil, nil, nil, nil, nil)
+        for slot in report.slots {
+            switch slot.slot {
+            case .one: out.0 = slot.effectiveRolls
+            case .two: out.1 = slot.effectiveRolls
+            case .three: out.2 = slot.effectiveRolls
+            case .four: out.3 = slot.effectiveRolls
+            case .five: out.4 = slot.effectiveRolls
+            case .six: out.5 = slot.effectiveRolls
+            }
+        }
+        return out
     }
 }
 
@@ -131,7 +157,8 @@ extension AgentBuild {
 }
 
 extension StatKind {
-    var order: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+    @inline(__always)
+    var order: Int { bitIndex }
 }
 
 extension DriveDisc {

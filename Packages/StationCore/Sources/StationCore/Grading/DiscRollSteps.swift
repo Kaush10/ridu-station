@@ -54,17 +54,32 @@ public enum DiscRollSteps {
         guard disc.level <= maximumLevel(of: rarity) else { return .ungraded(.levelAboveRarityMaximum) }
         let subs = disc.subs
         var allExact = !subs.isEmpty
+        let upgrades = disc.level / 3
+        let maxPerLine = upgrades + 1
+        var exactTotal = 0
+        var exactValid = allExact
         for sub in subs {
             let value = sub.amount.value
             if !value.isFinite || value <= 0 {
                 return .ungraded(.offStep(sub.amount.stat))
             }
-            if case .exact = sub.rolls {
-                continue
+            if case .exact(let count) = sub.rolls {
+                if count < 1 || count > maxPerLine { exactValid = false }
+                exactTotal &+= count
+            } else {
+                allExact = false
+                exactValid = false
             }
-            allExact = false
+        }
+        if allExact {
+            let base = startingLines(of: rarity)
+            let starting = exactTotal - upgrades
+            if exactValid {
+                exactValid = starting >= base && starting <= base + 1 && subs.count == min(4, exactTotal)
+            }
         }
         if source == .enka, allExact {
+            guard exactValid else { return .ungraded(.impossibleRollTotal) }
             var counts: [StatKind: Int] = [:]
             counts.reserveCapacity(subs.count)
             for sub in subs {
@@ -72,11 +87,10 @@ public enum DiscRollSteps {
                     counts[sub.amount.stat] = count
                 }
             }
-            guard legalCounts(counts, level: disc.level, rarity: rarity) else { return .ungraded(.impossibleRollTotal) }
             return .exact(counts)
         }
         let reading = inferred(disc, rarity: rarity)
-        if case .ungraded = reading, source == .hoyolab, allExact {
+        if case .ungraded = reading, source == .hoyolab, allExact, exactValid {
             var counts: [StatKind: Int] = [:]
             counts.reserveCapacity(subs.count)
             for sub in subs {
@@ -84,9 +98,7 @@ public enum DiscRollSteps {
                     counts[sub.amount.stat] = count
                 }
             }
-            if legalCounts(counts, level: disc.level, rarity: rarity) {
-                return .inferred(counts)
-            }
+            return .inferred(counts)
         }
         return reading
     }

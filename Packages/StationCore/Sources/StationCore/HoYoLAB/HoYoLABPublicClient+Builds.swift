@@ -269,7 +269,7 @@ private struct WireAvatarInfo: Decodable {
             var main: StatAmount?
             if let mainProperties {
                 for entry in mainProperties.elements {
-                    if let amount = entry.amount, slot.allowedMainStats.contains(amount.stat) {
+                    if let amount = entry.amount, slot.allowsMainStat(amount.stat) {
                         main = amount
                         break
                     }
@@ -278,12 +278,14 @@ private struct WireAvatarInfo: Decodable {
             guard let main else { return nil }
             var subs: [DiscSubstat] = []
             subs.reserveCapacity(4)
+            var seenSubMask: UInt32 = 0
             if let properties {
                 for entry in properties.elements {
                     guard let sub = entry.substat,
                           sub.amount.stat != main.stat,
-                          DiscSlot.substatPool.contains(sub.amount.stat),
-                          !subs.contains(where: { $0.amount.stat == sub.amount.stat }) else { continue }
+                          DiscSlot.isSubstat(sub.amount.stat),
+                          (seenSubMask & sub.amount.stat.bitMask) == 0 else { continue }
+                    seenSubMask |= sub.amount.stat.bitMask
                     subs.append(sub)
                     if subs.count == 4 { break }
                 }

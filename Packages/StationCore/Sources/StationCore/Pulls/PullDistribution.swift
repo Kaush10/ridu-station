@@ -42,12 +42,27 @@ public struct PullDistribution: Hashable, Sendable {
                     guard let aPtr = aBuf.baseAddress, let bPtr = bBuf.baseAddress, let rPtr = rBuf.baseAddress else {
                         return
                     }
+                    var bLo = 0
+                    while bLo < bCount && bPtr[bLo] == 0 { bLo &+= 1 }
+                    guard bLo < bCount else { return }
+                    var bHi = bCount &- 1
+                    while bHi > bLo && bPtr[bHi] == 0 { bHi &-= 1 }
+
                     var i = 0
                     while i < aCount {
                         let a = aPtr[i]
                         if a != 0 {
-                            var j = 0
-                            while j < bCount {
+                            let aVec = SIMD4<Double>(repeating: a)
+                            var j = bLo
+                            let jLimit4 = bHi &- 3
+                            while j <= jLimit4 {
+                                let bVec = UnsafeRawPointer(bPtr + j).loadUnaligned(as: SIMD4<Double>.self)
+                                let dst = UnsafeMutableRawPointer(rPtr + (i &+ j))
+                                let cur = dst.loadUnaligned(as: SIMD4<Double>.self)
+                                dst.storeBytes(of: cur.addingProduct(aVec, bVec), as: SIMD4<Double>.self)
+                                j &+= 4
+                            }
+                            while j <= bHi {
                                 rPtr[i &+ j] += a * bPtr[j]
                                 j &+= 1
                             }

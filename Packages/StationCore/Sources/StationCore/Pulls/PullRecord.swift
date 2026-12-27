@@ -37,7 +37,10 @@ public struct PullRecord: Hashable, Codable, Sendable, Identifiable {
     public let name: String
     public let kind: PullItemKind
     public let rarity: Rarity
-    public let time: Date
+    let timeReferenceInterval: Double
+
+    @inline(__always)
+    public var time: Date { Date(timeIntervalSinceReferenceDate: timeReferenceInterval) }
 
     public init(id: PullID, channel: SignalChannel, itemID: Int, name: String, kind: PullItemKind, rarity: Rarity,
                 time: Date) {
@@ -47,6 +50,44 @@ public struct PullRecord: Hashable, Codable, Sendable, Identifiable {
         self.name = name
         self.kind = kind
         self.rarity = rarity
-        self.time = time
+        self.timeReferenceInterval = time.timeIntervalSinceReferenceDate
+    }
+
+    @inline(__always)
+    init(id: PullID, channel: SignalChannel, itemID: Int, name: String, kind: PullItemKind, rarity: Rarity,
+         timeReferenceInterval: Double) {
+        self.id = id
+        self.channel = channel
+        self.itemID = itemID
+        self.name = name
+        self.kind = kind
+        self.rarity = rarity
+        self.timeReferenceInterval = timeReferenceInterval
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, channel, itemID, name, kind, rarity, time
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(PullID.self, forKey: .id)
+        channel = try c.decode(SignalChannel.self, forKey: .channel)
+        itemID = try c.decode(Int.self, forKey: .itemID)
+        name = try c.decode(String.self, forKey: .name)
+        kind = try c.decode(PullItemKind.self, forKey: .kind)
+        rarity = try c.decode(Rarity.self, forKey: .rarity)
+        timeReferenceInterval = try c.decode(Date.self, forKey: .time).timeIntervalSinceReferenceDate
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(channel, forKey: .channel)
+        try c.encode(itemID, forKey: .itemID)
+        try c.encode(name, forKey: .name)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(rarity, forKey: .rarity)
+        try c.encode(time, forKey: .time)
     }
 }

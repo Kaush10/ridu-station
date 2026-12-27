@@ -118,6 +118,25 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
     public let assaultLineups: [AssaultLineup]
     public let shiyuWindows: [Window]
     private let bossesByKey: [String: Boss]
+    let bossKeys: [String]
+    let bossIsMasked: [Bool]
+    let canonicalKeyByName: [String: String]
+    let canonicalBossByKey: [String: Boss]
+    let sanitizedPortraitURLs: [URL?]
+
+    @inline(__always)
+    static func containsTripleQuestionMark(_ text: String) -> Bool {
+        var streak = 0
+        for byte in text.utf8 {
+            if byte == 0x3F { // '?'
+                streak &+= 1
+                if streak == 3 { return true }
+            } else {
+                streak = 0
+            }
+        }
+        return false
+    }
 
     public init(bosses: [Boss], assaultLineups: [AssaultLineup], shiyuWindows: [Window]) {
         self.bosses = bosses
@@ -138,15 +157,33 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
                 }
             }
         }
-        var canonical: Set<String> = []
-        canonical.reserveCapacity(bosses.count)
+        var keys: [String] = []
+        keys.reserveCapacity(bosses.count)
+        var masked: [Bool] = []
+        masked.reserveCapacity(bosses.count)
+        var byName: [String: String] = [:]
+        byName.reserveCapacity(bosses.count)
+        var canonicalMap: [String: Boss] = [:]
+        canonicalMap.reserveCapacity(bosses.count)
+        var portraits: [URL?] = []
+        portraits.reserveCapacity(bosses.count)
         for boss in bosses {
             let k = Boss.key(boss.name)
-            if canonical.insert(k).inserted {
+            keys.append(k)
+            masked.append(Self.containsTripleQuestionMark(k))
+            byName[boss.name] = k
+            if canonicalMap[k] == nil {
+                canonicalMap[k] = boss
                 byKey[k] = boss
             }
+            portraits.append(boss.portraitURL.flatMap(CompanionURL.https))
         }
         bossesByKey = byKey
+        bossKeys = keys
+        bossIsMasked = masked
+        canonicalKeyByName = byName
+        canonicalBossByKey = canonicalMap
+        sanitizedPortraitURLs = portraits
     }
 
     public static func == (lhs: CatalogEndgame, rhs: CatalogEndgame) -> Bool {
