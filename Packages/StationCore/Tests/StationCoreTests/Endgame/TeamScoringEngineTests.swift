@@ -9,6 +9,41 @@ struct TeamScoringEngineTests {
     private let astra = AgentID(1311)
     private let yuzuha = AgentID(1411)
 
+    @Test func concurrentScansAndPullsMatchSerialResultsAcrossRosters() async throws {
+        let ids = [1601, 1661, 1101, 1561, 1581, 1261, 1371, 1451, 1481, 1321, 1091, 1191].map(AgentID.init(_:))
+        let rooms: [EndgameTeamAllocator.Encounter] = [
+            .init(id: "first", profile: .init(weaknesses: [.fire])),
+            .init(id: "second", profile: .init(resistances: [.ice])),
+            .init(id: "third", profile: .init()),
+        ]
+        let overrides = TeamCombatCatalog(bosses: ["Trial": rooms[0].profile])
+        let reference = TeamScoringEngine(overrides: overrides)
+        let shared = TeamScoringEngine(overrides: overrides)
+        let allocator = EndgameTeamAllocator(scorer: shared)
+        let advisor = RosterPullAdvisor(scorer: shared)
+        let cases = try [0, 1, 2, 9, 10, 12].map { count in
+            let roster = Set(ids.prefix(count))
+            let levels = Dictionary(uniqueKeysWithValues: ids.prefix(count).enumerated().map {
+                ($1, $0 == count % 3 ? 30 : 60)
+            })
+            let scan = try EndgameTeamAllocator(scorer: reference).allocate(roster: roster, levels: levels, encounters: rooms)
+            let pulls = RosterPullAdvisor(scorer: reference).recommendations(for: roster)
+            return (roster, levels, scan, pulls)
+        }
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<4 {
+                for (roster, levels, scan, pulls) in cases {
+                    group.addTask {
+                        let result = try allocator.allocate(roster: roster, levels: levels, encounters: rooms)
+                        #expect(result == scan)
+                        #expect(advisor.recommendations(for: roster) == pulls)
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+    }
+
     @Test func unusedBuffCannotRaiseTheSupportQuality() {
         let team = [ellen, lycaon, yuzuha]
         let better = AgentCombatProfile(role: .support, fieldTime: .offField,
