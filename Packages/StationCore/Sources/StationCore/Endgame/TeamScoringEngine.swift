@@ -4,12 +4,27 @@ public struct TeamScoringEngine: Sendable {
     private static let cache = Mutex<[(catalog: PublicCatalog, engine: TeamScoringEngine)]>([])
     private static let cacheLimit = 2
 
+    private final class PreparedCache: @unchecked Sendable {
+        private let lock = Mutex<PreparedCatalog?>(nil)
+
+        func getOrBuild(_ build: () -> PreparedCatalog) -> PreparedCatalog {
+            if let existing = lock.withLock({ $0 }) { return existing }
+            let built = build()
+            return lock.withLock { slot in
+                if let existing = slot { return existing }
+                slot = built
+                return built
+            }
+        }
+    }
+
     private let agents: [AgentID: CatalogAgent]
     private let profiles: [AgentID: AgentCombatProfile]
     private let standardAgents: Set<AgentID>
     typealias NamedBoss = (name: String, profile: BossMatchupProfile)
     let bosses: [String: NamedBoss]
     private let bossAliases: [String: String]
+    private let preparedCache: PreparedCache
 
     var agentIDs: Set<AgentID> { Set(agents.keys) }
     var limitedAgentIDs: Set<AgentID> { Set(agents.keys.filter(isLimited)) }
@@ -54,6 +69,7 @@ public struct TeamScoringEngine: Sendable {
         merge(catalog.teamCombat)
         merge(overrides)
         bosses = pool
+        preparedCache = PreparedCache()
         if overrides.agents.isEmpty && overrides.bosses.isEmpty {
             let built = self
             Self.cache.withLock { entries in
@@ -97,8 +113,12 @@ public struct TeamScoringEngine: Sendable {
                                       archetype: nil, reasons: [reason])
         }
         let roster = prepare(Set(team), levels: levels)
-        let slots = TeamSlots(team.isEmpty ? 0 : 1, team.count < 2 ? 0 : 2, team.count < 3 ? 0 : 3)
-        let deployment = team.compactMap { id in roster.units.firstIndex { $0.id == id } }
+        let deployment = team.compactMap { roster.slot(for: $0) }
+        let slots = TeamSlots(
+            deployment.isEmpty ? 0 : deployment[0],
+            deployment.count < 2 ? 0 : deployment[1],
+            deployment.count < 3 ? 0 : deployment[2]
+        )
         return roster.breakdown(slots, against: roster.prepare(boss), mode: mode, deployment: deployment)
     }
 
@@ -114,31 +134,127 @@ public struct TeamScoringEngine: Sendable {
     func attribute(of id: AgentID) -> Attribute? { agents[id]?.attribute }
 
     func prepare(_ ids: Set<AgentID>, levels: [AgentID: Int] = [:]) -> ScoringRoster {
-        let ready = levels.values.max() ?? 0
-        let units = ids.sorted().compactMap { id in
-            agents[id].map { agent in
-                ScoringAgent(agent: agent, profile: profiles[id], level: levels[id].map { (level: $0, gap: ready - $0) })
+        let catalog = preparedCache.getOrBuild {
+            PreparedCatalog(agents: agents, profiles: profiles)
+        }
+        var activeSlots: [Int] = []
+        activeSlots.reserveCapacity(ids.count)
+        for id in ids {
+            if let slot = catalog.idToSlot[id] {
+                activeSlots.append(slot)
             }
         }
-        return ScoringRoster(units: [.vacancy] + units)
+        activeSlots.sort()
+        return ScoringRoster(catalog: catalog, activeSlots: activeSlots, levels: levels)
     }
 }
 
-struct TeamSlots: Comparable {
-    let first: Int
-    let second: Int
-    let third: Int
+struct RosterMask: Equatable, Sendable {
+    var lo: UInt64
+    var hi: UInt64
 
-    init(_ first: Int, _ second: Int, _ third: Int) {
-        self.first = min(first, second, third)
-        self.third = max(first, second, third)
-        self.second = first + second + third - self.first - self.third
+    static let empty = RosterMask(lo: 0, hi: 0)
+
+    @inline(__always)
+    static func bit(_ index: Int) -> RosterMask {
+        if index < 64 {
+            return RosterMask(lo: UInt64(1) &<< index, hi: 0)
+        } else {
+            return RosterMask(lo: 0, hi: UInt64(1) &<< (index &- 64))
+        }
     }
 
+    @inline(__always)
+    static func of(_ slots: TeamSlots) -> RosterMask {
+        var lo: UInt64 = 0
+        var hi: UInt64 = 0
+        let a = slots.first
+        let b = slots.second
+        let c = slots.third
+        if a != 0 { if a < 64 { lo |= UInt64(1) &<< a } else { hi |= UInt64(1) &<< (a &- 64) } }
+        if b != 0 { if b < 64 { lo |= UInt64(1) &<< b } else { hi |= UInt64(1) &<< (b &- 64) } }
+        if c != 0 { if c < 64 { lo |= UInt64(1) &<< c } else { hi |= UInt64(1) &<< (c &- 64) } }
+        return RosterMask(lo: lo, hi: hi)
+    }
+
+    @inline(__always)
+    mutating func insert(_ index: Int) {
+        if index < 64 {
+            lo |= UInt64(1) &<< index
+        } else {
+            hi |= UInt64(1) &<< (index &- 64)
+        }
+    }
+
+    @inline(__always)
+    func intersects(_ other: RosterMask) -> Bool {
+        ((lo & other.lo) | (hi & other.hi)) != 0
+    }
+
+    @inline(__always)
+    func union(_ other: RosterMask) -> RosterMask {
+        RosterMask(lo: lo | other.lo, hi: hi | other.hi)
+    }
+
+    @inline(__always)
+    mutating func formIntersection(_ other: RosterMask) {
+        lo &= other.lo
+        hi &= other.hi
+    }
+
+    @inline(__always)
+    func above(_ index: Int) -> RosterMask {
+        if index < 63 {
+            let keepLo = UInt64.max &<< (index &+ 1)
+            return RosterMask(lo: lo & keepLo, hi: hi)
+        } else if index == 63 {
+            return RosterMask(lo: 0, hi: hi)
+        } else {
+            let shift = index &- 63
+            let keepHi = shift >= 64 ? 0 : (UInt64.max &<< shift)
+            return RosterMask(lo: 0, hi: hi & keepHi)
+        }
+    }
+
+    @inline(__always)
+    mutating func popLowestBit() -> Int? {
+        if lo != 0 {
+            let bit = lo.trailingZeroBitCount
+            lo &= lo &- 1
+            return bit
+        }
+        if hi != 0 {
+            let bit = hi.trailingZeroBitCount &+ 64
+            hi &= hi &- 1
+            return bit
+        }
+        return nil
+    }
+}
+
+struct TeamSlots: Comparable, Hashable {
+    private let _first: UInt16
+    private let _second: UInt16
+    private let _third: UInt16
+
+    @inline(__always) var first: Int { Int(_first) }
+    @inline(__always) var second: Int { Int(_second) }
+    @inline(__always) var third: Int { Int(_third) }
+
+    @inline(__always)
+    init(_ first: Int, _ second: Int, _ third: Int) {
+        let lo = min(first, second, third)
+        let hi = max(first, second, third)
+        self._first = UInt16(lo)
+        self._second = UInt16(first &+ second &+ third &- lo &- hi)
+        self._third = UInt16(hi)
+    }
+
+    @inline(__always)
     init(sorted first: Int, _ second: Int, _ third: Int) {
-        self.first = first
-        self.second = second
-        self.third = third
+        self._first = UInt16(first)
+        self._second = UInt16(second)
+        self._third = UInt16(third)
     }
 
     static func forEach(pins: [Int], available: [Int], size: Int, _ visit: (TeamSlots) -> Void) {
@@ -249,10 +365,10 @@ struct ScoringAgent {
     let strength: (rank: Int, carry: Int, partner: Int)
     /// What this agent triggers with a second Anomaly agent. Nil when the kit lists no reaction.
     let reaction: CombatEffect?
-    fileprivate let requires: EffectMask
-    fileprivate let baseNeeds: EffectMask
-    fileprivate let baseSupplies: EffectMask
-    fileprivate let baseJoinedSupplies: EffectMask
+    let requires: EffectMask
+    let baseNeeds: EffectMask
+    let baseSupplies: EffectMask
+    let baseJoinedSupplies: EffectMask
     /// The agent's level and how far it trails the roster's highest level, when the roster reports levels.
     let level: (level: Int, gap: Int)?
 
@@ -294,6 +410,9 @@ struct ScoringAgent {
     func joins(with ally: ScoringAgent) -> Bool { meets(profile.join, with: ally) }
 
     /// Whether this ally earns the agent a slot, with or without the Additional Ability.
+    func fitsWithoutJoin(with ally: ScoringAgent) -> Bool { meets(profile.playsWithoutJoin, with: ally) }
+
+    /// Whether this ally earns the agent a slot, with or without the Additional Ability.
     func fits(with ally: ScoringAgent) -> Bool { joins(with: ally) || meets(profile.playsWithoutJoin, with: ally) }
 
     private func meets(_ conditions: [AgentCombatProfile.JoinCondition], with ally: ScoringAgent) -> Bool {
@@ -311,23 +430,57 @@ struct ScoringAgent {
     }
 }
 
-private struct EffectMask: OptionSet {
+struct EffectMask: OptionSet, Sendable {
     let rawValue: UInt64
 
     private static let effects = CombatEffect.allCases
     private static let maskByEffect = Dictionary(effects.enumerated().map {
         ($0.element, Self(rawValue: 1 << $0.offset))
     }, uniquingKeysWith: { _, last in last })
-    private static let weights = effects.map { effect in
-        switch effect {
-        case .sheerForce: 9
-        case .stunWindow, .disorder, .aftershock, .defense, .refringe, .laceration, .vortex: 5
-        case .attack, .crit, .anomalyProficiency, .anomalyBuildup, .damage, .decibels: 4
-        case .daze, .health, .fireDamage, .iceDamage, .etherDamage, .windDamage, .defenseReduction, .penetration, .aftershockPenetration:
-            3
-        default: 2
+
+    private static let weight3PlusMask: UInt64 = {
+        var mask: UInt64 = 0
+        for (offset, effect) in effects.enumerated() {
+            switch effect {
+            case .sheerForce,
+                 .stunWindow, .disorder, .aftershock, .defense, .refringe, .laceration, .vortex,
+                 .attack, .crit, .anomalyProficiency, .anomalyBuildup, .damage, .decibels,
+                 .daze, .health, .fireDamage, .iceDamage, .etherDamage, .windDamage, .defenseReduction, .penetration, .aftershockPenetration:
+                mask |= UInt64(1) << offset
+            default:
+                break
+            }
         }
-    }
+        return mask
+    }()
+    private static let weight4PlusMask: UInt64 = {
+        var mask: UInt64 = 0
+        for (offset, effect) in effects.enumerated() {
+            switch effect {
+            case .sheerForce,
+                 .stunWindow, .disorder, .aftershock, .defense, .refringe, .laceration, .vortex,
+                 .attack, .crit, .anomalyProficiency, .anomalyBuildup, .damage, .decibels:
+                mask |= UInt64(1) << offset
+            default:
+                break
+            }
+        }
+        return mask
+    }()
+    private static let weight5PlusMask: UInt64 = {
+        var mask: UInt64 = 0
+        for (offset, effect) in effects.enumerated() {
+            switch effect {
+            case .sheerForce,
+                 .stunWindow, .disorder, .aftershock, .defense, .refringe, .laceration, .vortex:
+                mask |= UInt64(1) << offset
+            default:
+                break
+            }
+        }
+        return mask
+    }()
+    private static let weight9Mask: UInt64 = of(.sheerForce).rawValue
 
     init(rawValue: UInt64) { self.rawValue = rawValue }
 
@@ -344,6 +497,7 @@ private struct EffectMask: OptionSet {
     static let buildup = of(.anomalyBuildup)
     static let freeze = of(.freeze)
     static let frostbite = of(.frostbite)
+    static let freezeOrFrostbite: Self = [.freeze, .frostbite]
     static let fireIceResistanceReduction = of(.fireIceResistanceReduction)
     static let electricDefenseIgnore = of(.electricDefenseIgnore)
     static let windDamage = of(.windDamage)
@@ -353,17 +507,13 @@ private struct EffectMask: OptionSet {
     static let nonStacking = Self([.stunWindow, .etherVeil, .quickAssist, .shield, .healing])
     static let nonStackingStunBurst = nonStacking.subtracting(.stunWindow)
 
+    @inline(__always)
     var points: Int {
-        var bits = rawValue
-        var points = 0
-        Self.weights.withUnsafeBufferPointer { weights in
-            guard let ptr = weights.baseAddress else { return }
-            while bits != 0 {
-                points &+= ptr[bits.trailingZeroBitCount]
-                bits &= bits &- 1
-            }
-        }
-        return points
+        2 &* rawValue.nonzeroBitCount
+            &+ (rawValue & Self.weight3PlusMask).nonzeroBitCount
+            &+ (rawValue & Self.weight4PlusMask).nonzeroBitCount
+            &+ (rawValue & Self.weight5PlusMask).nonzeroBitCount
+            &+ ((rawValue & Self.weight9Mask) != 0 ? 4 : 0)
     }
 
     var effects: [CombatEffect] {
@@ -371,18 +521,96 @@ private struct EffectMask: OptionSet {
     }
 }
 
+private final class PreparedCatalog: Sendable {
+    let idToSlot: [AgentID: Int]
+    let units: [ScoringAgent]
+    let fastUnits: [ScoringRoster.FastUnit]
+    let pairs: [ScoringRoster.Pair]
+    let canUseBitmask: Bool
+    let fitsMask: [RosterMask]
+    let fittedByMask: [RosterMask]
+    let joinIsEmptyMask: RosterMask
+    let profiledMask: RosterMask
+    let carryMask: RosterMask
+    let nonCarryMask: RosterMask
+
+    init(agents: [AgentID: CatalogAgent], profiles: [AgentID: AgentCombatProfile]) {
+        let sortedIDs = agents.keys.sorted()
+        var slotByID: [AgentID: Int] = [:]
+        slotByID.reserveCapacity(sortedIDs.count)
+        var builtUnits: [ScoringAgent] = []
+        builtUnits.reserveCapacity(sortedIDs.count + 1)
+        builtUnits.append(.vacancy)
+        for id in sortedIDs {
+            guard let agent = agents[id] else { continue }
+            slotByID[id] = builtUnits.count
+            builtUnits.append(ScoringAgent(agent: agent, profile: profiles[id], level: nil))
+        }
+        let width = builtUnits.count
+        let builtFast = builtUnits.map(ScoringRoster.FastUnit.init)
+        var builtPairs: [ScoringRoster.Pair] = []
+        builtPairs.reserveCapacity(width * width)
+        for sIdx in 0..<width {
+            let supplier = builtUnits[sIdx]
+            for cIdx in 0..<width {
+                builtPairs.append(ScoringRoster.Pair(supplier, builtUnits[cIdx], consumerFast: builtFast[cIdx]))
+            }
+        }
+        let bitmaskCapable = width < 128
+        var fits = Array(repeating: RosterMask.empty, count: bitmaskCapable ? width : 0)
+        var fittedBy = Array(repeating: RosterMask.empty, count: bitmaskCapable ? width : 0)
+        var joinEmpty = RosterMask.empty
+        var profiled = RosterMask.empty
+        var carries = RosterMask.empty
+        var nonCarries = RosterMask.empty
+        if bitmaskCapable {
+            for i in 1..<width {
+                let u = builtFast[i]
+                if u.joinIsEmpty { joinEmpty.insert(i) }
+                if u.hasProfile {
+                    profiled.insert(i)
+                    if u.isCarry { carries.insert(i) } else { nonCarries.insert(i) }
+                }
+                let row = i * width
+                for j in 1..<width {
+                    if builtPairs[row + j].fits {
+                        fits[i].insert(j)
+                        fittedBy[j].insert(i)
+                    }
+                }
+            }
+        }
+        idToSlot = slotByID
+        units = builtUnits
+        fastUnits = builtFast
+        pairs = builtPairs
+        canUseBitmask = bitmaskCapable
+        fitsMask = fits
+        fittedByMask = fittedBy
+        joinIsEmptyMask = joinEmpty
+        profiledMask = profiled
+        carryMask = carries
+        nonCarryMask = nonCarries
+    }
+}
+
 struct ScoringRoster {
-    private struct Pair {
+    fileprivate struct Pair: Sendable {
         let joins: Bool
         let fits: Bool
         /// Two Anomaly agents react with each other unless both apply the same element.
         let reacts: Bool
+        let hasFreezeOrFrostbite: Bool
+        let baseApplied: UInt8
+        let joinedApplied: UInt8
         let supplies: EffectMask
         let joinedSupplies: EffectMask
+        let allSupplies: EffectMask
 
-        init(_ supplier: ScoringAgent, _ consumer: ScoringAgent) {
-            joins = supplier.joins(with: consumer)
-            fits = supplier.fits(with: consumer)
+        init(_ supplier: ScoringAgent, _ consumer: ScoringAgent, consumerFast: FastUnit) {
+            let joined = supplier.joins(with: consumer)
+            joins = joined
+            fits = joined || supplier.fitsWithoutJoin(with: consumer)
             let sAttr = supplier.agent?.attribute
             let cAttr = consumer.agent?.attribute
             let sameAnomaly = sAttr == cAttr
@@ -397,8 +625,15 @@ struct ScoringRoster {
             if cAttr == .wind, sAttr != .wind, sAttr != .lumiflux, available.contains(.disorder) {
                 available.insert(.vortex)
             }
-            supplies = available.intersection(needs)
-            joinedSupplies = supplier.baseJoinedSupplies.intersection(needs).subtracting(supplies)
+            let base = available.intersection(needs)
+            let extra = supplier.baseJoinedSupplies.intersection(needs).subtracting(base)
+            let all = base.union(extra)
+            supplies = base
+            joinedSupplies = extra
+            allSupplies = all
+            hasFreezeOrFrostbite = !all.intersection(.freezeOrFrostbite).isEmpty
+            baseApplied = UInt8(ScoringRoster.pairApplied(consumerFast, base))
+            joinedApplied = UInt8(ScoringRoster.pairApplied(consumerFast, all))
         }
     }
 
@@ -408,6 +643,8 @@ struct ScoringRoster {
             let affinity: ElementalAffinity
             let points: Int
             let buff: Int
+
+            static let neutral = Matchup(shill: .neutral, affinity: .neutral, points: 0, buff: 0)
         }
 
         fileprivate let matchups: [Matchup]
@@ -420,6 +657,8 @@ struct ScoringRoster {
         fileprivate let dazeSlowdown: Bool
         fileprivate let buildupSlowdown: Bool
         let minimumDefensiveAssists: Int
+        /// Exact upper bound on positive score delta over a non-Lumiflux, non-freeze/frostbite `BaseLead.baseScore`.
+        let maxBonus: Int
 
         @inline(__always)
         func isCarryViable(_ index: Int) -> Bool {
@@ -435,8 +674,11 @@ struct ScoringRoster {
             return m1.affinity != .resistance || m2.affinity != .resistance
         }
 
-        init(_ boss: BossMatchupProfile, units: [ScoringAgent]) {
-            matchups = units.map { unit in
+        init(_ boss: BossMatchupProfile, units: [ScoringAgent], activeSlots: [Int]) {
+            var built = Array(repeating: Matchup.neutral, count: units.count)
+            let noWeaknesses = boss.weaknesses.isEmpty
+            for slot in activeSlots {
+                let unit = units[slot]
                 let shill = unit.archetype.flatMap { boss.shill[$0] ?? boss.shill[$0.family] } ?? .neutral
                 let affinity: ElementalAffinity = if let attribute = unit.agent?.attribute {
                     boss.resistances.contains(attribute) ? .resistance : boss.weaknesses.contains(attribute) ? .weakness : .neutral
@@ -446,11 +688,12 @@ struct ScoringRoster {
                 let element = switch affinity {
                 case .resistance: -46
                 case .weakness: 7
-                case .neutral: boss.weaknesses.isEmpty ? 0 : -6
+                case .neutral: noWeaknesses ? 0 : -6
                 }
                 let buffed = unit.agent.map { affinity != .resistance && boss.buffedAttributes.contains($0.attribute) } ?? false
-                return Matchup(shill: shill, affinity: affinity, points: element, buff: buffed ? 8 : 0)
+                built[slot] = Matchup(shill: shill, affinity: affinity, points: element, buff: buffed ? 8 : 0)
             }
+            matchups = built
             var suppressed: EffectMask = []
             if !boss.freezable { suppressed.insert(.freeze) }
             if !boss.freezable && !boss.elementalStates.contains(.frostbite) { suppressed.insert(.frostbite) }
@@ -463,6 +706,17 @@ struct ScoringRoster {
             dazeSlowdown = boss.debuffs.contains(.dazeSlowdown)
             buildupSlowdown = boss.debuffs.contains(.buildupSlowdown)
             minimumDefensiveAssists = boss.minimumDefensiveAssists
+            var maxShillRaw = 0
+            for rating in boss.shill.values where rating.rawValue > maxShillRaw {
+                maxShillRaw = rating.rawValue
+            }
+            maxBonus = (noWeaknesses ? 0 : 7)
+                + (boss.buffedAttributes.isEmpty ? 0 : 8)
+                + maxShillRaw * 8
+                + (parries ? 6 : 0)
+                + (vortex ? 18 : 0)
+                + (disorders ? 7 : 0)
+                + (stunWindows ? 6 : 0)
         }
     }
 
@@ -489,10 +743,10 @@ struct ScoringRoster {
     }
 
     /// Trivial value-type mirror of `ScoringAgent` with zero ARC-managed fields for the hot evaluation loop.
-    private struct FastUnit {
+    fileprivate struct FastUnit: Sendable {
         let hasProfile: Bool
         let joinIsEmpty: Bool
-        let levelGap: Int
+        var levelGap: Int
         let isDefensive: Bool
         let isOnField: Bool
         let isOffField: Bool
@@ -557,41 +811,168 @@ struct ScoringRoster {
     }
 
     let units: [ScoringAgent]
+    let activeSlots: [Int]
+    let canUseBitmask: Bool
+    private let catalog: PreparedCatalog
     private let fastUnits: [FastUnit]
     private let pairs: [Pair]
+    private let levels: [AgentID: Int]
+    private let readyLevel: Int
 
-    init(units: [ScoringAgent]) {
-        self.units = units
-        fastUnits = units.map(FastUnit.init)
-        pairs = units.flatMap { supplier in units.map { Pair(supplier, $0) } }
-    }
-
-    struct LegalTeam {
-        let slots: TeamSlots
-        let mask: UInt64
-        let defensive: UInt8
-        /// Non-zero carry slot indices when no Lumiflux unit is present (enables O(1) stage viability check).
-        let carry1: Int
-        let carry2: Int
-        let neutralGraded: Int
-
-        @inline(__always)
-        func canBeStrictLegal(against stage: Stage) -> Bool {
-            if Int(defensive) < stage.minimumDefensiveAssists { return false }
-            if carry1 != 0 {
-                if carry2 == 0 {
-                    return stage.isCarryViable(carry1)
+    fileprivate init(catalog: PreparedCatalog, activeSlots: [Int], levels: [AgentID: Int]) {
+        self.catalog = catalog
+        self.units = catalog.units
+        self.activeSlots = activeSlots
+        self.canUseBitmask = catalog.canUseBitmask
+        self.pairs = catalog.pairs
+        self.levels = levels
+        let ready = levels.values.max() ?? 0
+        self.readyLevel = ready
+        if levels.isEmpty {
+            self.fastUnits = catalog.fastUnits
+        } else {
+            var patched = catalog.fastUnits
+            for slot in activeSlots {
+                if let id = catalog.units[slot].id, let lvl = levels[id] {
+                    patched[slot].levelGap = ready - lvl
                 }
-                return stage.isCarryPairViable(carry1, carry2)
             }
-            return true
+            self.fastUnits = patched
         }
     }
 
-    func prepare(_ boss: BossMatchupProfile) -> Stage { Stage(boss, units: units) }
+    func slot(for id: AgentID) -> Int? { catalog.idToSlot[id] }
+
+    /// Boss-independent base evaluation for one carry lead of a 3-agent strict-legal team.
+    struct BaseLead: Sendable {
+        let baseScore: Int16
+        /// Bit flags:
+        /// 0: baseCapped (missed reaction or missing required enabler)
+        /// 1: primaryHasDisorder
+        /// 2: primaryHasStunWindow
+        /// 3: needsDazeCounter (familyKind != 0 && familyKind != 3 && !primaryHasDaze)
+        /// 4: needsBuildupCounter (familyKind == 3 && !primaryHasBuildup)
+        /// 5: vortexPartnerAndSupplier
+        /// 6: vortexHasDriver
+        /// 7: vortexHasPartner
+        /// 8: nonLeadDealsDamageA
+        /// 9: nonLeadDealsDamageB
+        /// 10: nonLeadDealsDamageC
+        let flags: UInt16
+
+        static let zero = BaseLead(baseScore: 0, flags: 0)
+    }
+
+    struct LegalTeam: Sendable {
+        let slots: TeamSlots
+        let defensive: UInt8
+        /// 0 = slow fallback, 1 = 1-carry always fast, 2 = 2-carry always fast,
+        /// 3 = 1-carry fast when `stage.suppressedEffects == .freezeOrFrostbite`,
+        /// 4 = 2-carry fast when `stage.suppressedEffects == .freezeOrFrostbite`.
+        let fastKind: UInt8
+        let carry1: UInt16
+        let carry2: UInt16
+        let base1: BaseLead
+        let base2: BaseLead
+        /// Exact upper bound on baseScore across leads (`Int16.max` when `fastKind == 0 || 3 || 4`).
+        let maxBaseScore: Int16
+        let mask: RosterMask
+    }
+
+    func prepare(_ boss: BossMatchupProfile) -> Stage { Stage(boss, units: units, activeSlots: activeSlots) }
+
+    @inline(__always)
+    private func makeLegalTeam(
+        a: Int, b: Int, c: Int, width: Int, useMask: Bool,
+        uPtr: UnsafePointer<FastUnit>, pPtr: UnsafePointer<Pair>,
+        neutral: Stage?, bestByCarry: inout [Int: Int]
+    ) -> LegalTeam {
+        let slots = TeamSlots(sorted: a, b, c)
+        let uA = uPtr[a]
+        let uB = uPtr[b]
+        let uC = uPtr[c]
+        let ab = pPtr[a &* width &+ b]
+        let ac = pPtr[a &* width &+ c]
+        let ba = pPtr[b &* width &+ a]
+        let bc = pPtr[b &* width &+ c]
+        let ca = pPtr[c &* width &+ a]
+        let cb = pPtr[c &* width &+ b]
+
+        let defensive = UInt8((uA.isDefensive ? 1 : 0) &+ (uB.isDefensive ? 1 : 0) &+ (uC.isDefensive ? 1 : 0))
+        let hasLumiflux = uA.isLumiflux || uB.isLumiflux || uC.isLumiflux
+        var c1 = 0
+        var c2 = 0
+        if !hasLumiflux {
+            if uA.isCarry { c1 = a }
+            if uB.isCarry { if c1 == 0 { c1 = b } else { c2 = b } }
+            if uC.isCarry { if c1 == 0 { c1 = c } else { c2 = c } }
+        }
+        let mask: RosterMask = useMask ? RosterMask.of(slots) : .empty
+
+        var fastKind: UInt8 = 0
+        var b1 = BaseLead.zero
+        var b2 = BaseLead.zero
+        var maxBase: Int16 = .max
+
+        if !hasLumiflux {
+            let computed = Self.computeTeamBases(
+                a: a, b: b, c: c, c1: c1, c2: c2,
+                uA: uA, uB: uB, uC: uC,
+                ab: ab, ac: ac, ba: ba, bc: bc, ca: ca, cb: cb
+            )
+            fastKind = computed.fastKind
+            b1 = computed.base1
+            b2 = computed.base2
+            maxBase = computed.maxBaseScore
+        }
+
+        if let neutral {
+            let evalGraded: Int
+            let evalPrimary: Int
+            if fastKind == 1 || (fastKind == 3 && neutral.suppressedEffects == .freezeOrFrostbite) {
+                let s = Int(b1.baseScore)
+                evalGraded = (b1.flags & 1) != 0 ? min(s, TeamScoreBreakdown.Grade.excellentMinimum - 1) : s
+                evalPrimary = c1
+            } else if fastKind == 2 || (fastKind == 4 && neutral.suppressedEffects == .freezeOrFrostbite) {
+                let s1 = Int(b1.baseScore)
+                let g1 = (b1.flags & 1) != 0 ? min(s1, TeamScoreBreakdown.Grade.excellentMinimum - 1) : s1
+                let s2 = Int(b2.baseScore)
+                let g2 = (b2.flags & 1) != 0 ? min(s2, TeamScoreBreakdown.Grade.excellentMinimum - 1) : s2
+                if uPtr[c2].carryStrength > uPtr[c1].carryStrength {
+                    if s1 > s2 && g1 >= g2 {
+                        evalGraded = g1; evalPrimary = c1
+                    } else {
+                        evalGraded = g2; evalPrimary = c2
+                    }
+                } else {
+                    if s2 > s1 && g2 >= g1 {
+                        evalGraded = g2; evalPrimary = c2
+                    } else {
+                        evalGraded = g1; evalPrimary = c1
+                    }
+                }
+            } else {
+                let eval = evaluateFast(slots, against: neutral, strictOnly: true, lead: nil)
+                evalGraded = eval.graded
+                evalPrimary = eval.primary
+            }
+            if let existing = bestByCarry[evalPrimary] {
+                if evalGraded > existing { bestByCarry[evalPrimary] = evalGraded }
+            } else {
+                bestByCarry[evalPrimary] = evalGraded
+            }
+        }
+
+        return LegalTeam(
+            slots: slots, defensive: defensive, fastKind: fastKind,
+            carry1: UInt16(c1), carry2: UInt16(c2),
+            base1: b1, base2: b2, maxBaseScore: maxBase, mask: mask
+        )
+    }
 
     /// Filters all 3-slot teams for boss-independent strict legality (all profiled, all Additional Abilities active,
-    /// 1 or 2 carries). Optionally evaluates against `neutral` to record `neutralGraded` and `bestByCarry`.
+    /// 1 or 2 carries) and precomputes boss-independent `BaseLead` scores. Optionally updates `bestByCarry`
+    /// against `neutral`.
     func structurallyLegalTeams(
         pins: [Int],
         available: [Int],
@@ -601,60 +982,736 @@ struct ScoringRoster {
     ) -> [LegalTeam] {
         guard pins.count + available.count >= 3 else { return [] }
         let width = fastUnits.count
+        let useMask = canUseBitmask && self.canUseBitmask
+        let n = available.count
+        let estimatedCap: Int = switch pins.count {
+        case 0: min(max(n * 16, (n * n * n) / 9), 36_000)
+        case 1: min(max(n * 4, (n * n) / 3), 4_096)
+        case 2: n
+        default: 1
+        }
         var result: [LegalTeam] = []
-        result.reserveCapacity(pins.count == 1 ? available.count * 4 : available.count * 16)
+        result.reserveCapacity(estimatedCap)
+
         fastUnits.withUnsafeBufferPointer { uBuf in
             pairs.withUnsafeBufferPointer { pBuf in
                 guard let uPtr = uBuf.baseAddress, let pPtr = pBuf.baseAddress else { return }
-                TeamSlots.forEach(pins: pins, available: available, size: 3) { slots in
-                    let a = slots.first
-                    let b = slots.second
-                    let c = slots.third
-                    let uA = uPtr[a]
-                    let uB = uPtr[b]
-                    let uC = uPtr[c]
-                    guard uA.hasProfile && uB.hasProfile && uC.hasProfile else { return }
-                    let carries = (uA.isCarry ? 1 : 0) &+ (uB.isCarry ? 1 : 0) &+ (uC.isCarry ? 1 : 0)
-                    guard carries == 1 || carries == 2 else { return }
-                    let ab = pPtr[a &* width &+ b]
-                    let ac = pPtr[a &* width &+ c]
-                    guard uA.joinIsEmpty || ab.fits || ac.fits else { return }
-                    let ba = pPtr[b &* width &+ a]
-                    let bc = pPtr[b &* width &+ c]
-                    guard uB.joinIsEmpty || ba.fits || bc.fits else { return }
-                    let ca = pPtr[c &* width &+ a]
-                    let cb = pPtr[c &* width &+ b]
-                    guard uC.joinIsEmpty || ca.fits || cb.fits else { return }
 
-                    let defensive = UInt8((uA.isDefensive ? 1 : 0) &+ (uB.isDefensive ? 1 : 0) &+ (uC.isDefensive ? 1 : 0))
-                    var c1 = 0
-                    var c2 = 0
-                    if !(uA.isLumiflux || uB.isLumiflux || uC.isLumiflux) {
-                        if uA.isCarry { c1 = a }
-                        if uB.isCarry { if c1 == 0 { c1 = b } else { c2 = b } }
-                        if uC.isCarry { if c1 == 0 { c1 = c } else { c2 = c } }
-                    }
-                    let mask: UInt64 = canUseBitmask
-                        ? ((UInt64(1) << a) | (UInt64(1) << b) | (UInt64(1) << c))
-                        : 0
-                    let graded: Int
-                    if let neutral {
-                        let eval = evaluateFast(slots, against: neutral, strictOnly: true, lead: nil)
-                        graded = eval.graded
-                        if let existing = bestByCarry[eval.primary] {
-                            if graded > existing { bestByCarry[eval.primary] = graded }
-                        } else {
-                            bestByCarry[eval.primary] = graded
+                if useMask {
+                    let joinIsEmptyMask = catalog.joinIsEmptyMask
+                    let carryMask = catalog.carryMask
+                    let nonCarryMask = catalog.nonCarryMask
+                    let profiledMask = catalog.profiledMask
+
+                    var availMask = RosterMask.empty
+                    for slot in available { availMask.insert(slot) }
+                    availMask.formIntersection(profiledMask)
+
+                    catalog.fitsMask.withUnsafeBufferPointer { fBuf in
+                        catalog.fittedByMask.withUnsafeBufferPointer { fbBuf in
+                            guard let fPtr = fBuf.baseAddress, let fbPtr = fbBuf.baseAddress else { return }
+                            switch pins.count {
+                            case 0:
+                                var iterA = availMask
+                                while let a = iterA.popLowestBit() {
+                                    let uA = uPtr[a]
+                                    let aRow = a &* width
+                                    let aFits = fPtr[a]
+                                    let baseCForA = joinIsEmptyMask.union(fbPtr[a])
+                                    let afterA = availMask.above(a)
+                                    var iterB = afterA
+                                    while let b = iterB.popLowestBit() {
+                                        let uB = uPtr[b]
+                                        var validC = afterA.above(b)
+                                        let carriesAB = (uA.isCarry ? 1 : 0) &+ (uB.isCarry ? 1 : 0)
+                                        if carriesAB == 0 {
+                                            validC.formIntersection(carryMask)
+                                        } else if carriesAB == 2 {
+                                            validC.formIntersection(nonCarryMask)
+                                        }
+                                        if !(uA.joinIsEmpty || pPtr[aRow &+ b].fits) {
+                                            validC.formIntersection(aFits)
+                                        }
+                                        if !(uB.joinIsEmpty || pPtr[b &* width &+ a].fits) {
+                                            validC.formIntersection(fPtr[b])
+                                        }
+                                        validC.formIntersection(baseCForA.union(fbPtr[b]))
+                                        while let c = validC.popLowestBit() {
+                                            result.append(makeLegalTeam(
+                                                a: a, b: b, c: c, width: width, useMask: true,
+                                                uPtr: uPtr, pPtr: pPtr, neutral: neutral, bestByCarry: &bestByCarry
+                                            ))
+                                        }
+                                    }
+                                }
+                            case 1:
+                                let p0 = pins[0]
+                                guard uPtr[p0].hasProfile else { return }
+                                let uP0 = uPtr[p0]
+                                let p0Row = p0 &* width
+                                let p0Fits = fPtr[p0]
+                                let baseCForP0 = joinIsEmptyMask.union(fbPtr[p0])
+                                var iterB = availMask
+                                while let b = iterB.popLowestBit() {
+                                    let uB = uPtr[b]
+                                    var validC = availMask.above(b)
+                                    let carriesPB = (uP0.isCarry ? 1 : 0) &+ (uB.isCarry ? 1 : 0)
+                                    if carriesPB == 0 {
+                                        validC.formIntersection(carryMask)
+                                    } else if carriesPB == 2 {
+                                        validC.formIntersection(nonCarryMask)
+                                    }
+                                    if !(uP0.joinIsEmpty || pPtr[p0Row &+ b].fits) {
+                                        validC.formIntersection(p0Fits)
+                                    }
+                                    if !(uB.joinIsEmpty || pPtr[b &* width &+ p0].fits) {
+                                        validC.formIntersection(fPtr[b])
+                                    }
+                                    validC.formIntersection(baseCForP0.union(fbPtr[b]))
+                                    while let c = validC.popLowestBit() {
+                                        let sorted = TeamSlots(p0, b, c)
+                                        result.append(makeLegalTeam(
+                                            a: sorted.first, b: sorted.second, c: sorted.third, width: width, useMask: true,
+                                            uPtr: uPtr, pPtr: pPtr, neutral: neutral, bestByCarry: &bestByCarry
+                                        ))
+                                    }
+                                }
+                            case 2:
+                                let p0 = pins[0], p1 = pins[1]
+                                let uP0 = uPtr[p0], uP1 = uPtr[p1]
+                                guard uP0.hasProfile && uP1.hasProfile else { return }
+                                var validC = availMask
+                                let carriesPP = (uP0.isCarry ? 1 : 0) &+ (uP1.isCarry ? 1 : 0)
+                                if carriesPP == 0 {
+                                    validC.formIntersection(carryMask)
+                                } else if carriesPP == 2 {
+                                    validC.formIntersection(nonCarryMask)
+                                }
+                                if !(uP0.joinIsEmpty || pPtr[p0 &* width &+ p1].fits) {
+                                    validC.formIntersection(fPtr[p0])
+                                }
+                                if !(uP1.joinIsEmpty || pPtr[p1 &* width &+ p0].fits) {
+                                    validC.formIntersection(fPtr[p1])
+                                }
+                                validC.formIntersection(joinIsEmptyMask.union(fbPtr[p0]).union(fbPtr[p1]))
+                                while let c = validC.popLowestBit() {
+                                    let sorted = TeamSlots(p0, p1, c)
+                                    result.append(makeLegalTeam(
+                                        a: sorted.first, b: sorted.second, c: sorted.third, width: width, useMask: true,
+                                        uPtr: uPtr, pPtr: pPtr, neutral: neutral, bestByCarry: &bestByCarry
+                                    ))
+                                }
+                            case 3:
+                                let sorted = TeamSlots(pins[0], pins[1], pins[2])
+                                let a = sorted.first, b = sorted.second, c = sorted.third
+                                let uA = uPtr[a], uB = uPtr[b], uC = uPtr[c]
+                                guard uA.hasProfile && uB.hasProfile && uC.hasProfile else { return }
+                                let carries = (uA.isCarry ? 1 : 0) &+ (uB.isCarry ? 1 : 0) &+ (uC.isCarry ? 1 : 0)
+                                guard carries == 1 || carries == 2 else { return }
+                                guard uA.joinIsEmpty || pPtr[a &* width &+ b].fits || pPtr[a &* width &+ c].fits else { return }
+                                guard uB.joinIsEmpty || pPtr[b &* width &+ a].fits || pPtr[b &* width &+ c].fits else { return }
+                                guard uC.joinIsEmpty || pPtr[c &* width &+ a].fits || pPtr[c &* width &+ b].fits else { return }
+                                result.append(makeLegalTeam(
+                                    a: a, b: b, c: c, width: width, useMask: true,
+                                    uPtr: uPtr, pPtr: pPtr, neutral: neutral, bestByCarry: &bestByCarry
+                                ))
+                            default:
+                                preconditionFailure("A team has at most three slots.")
+                            }
                         }
-                    } else {
-                        graded = 0
                     }
-                    result.append(LegalTeam(slots: slots, mask: mask, defensive: defensive,
-                                            carry1: c1, carry2: c2, neutralGraded: graded))
+                } else {
+                    TeamSlots.forEach(pins: pins, available: available, size: 3) { slots in
+                        let a = slots.first, b = slots.second, c = slots.third
+                        let uA = uPtr[a], uB = uPtr[b], uC = uPtr[c]
+                        guard uA.hasProfile && uB.hasProfile && uC.hasProfile else { return }
+                        let carries = (uA.isCarry ? 1 : 0) &+ (uB.isCarry ? 1 : 0) &+ (uC.isCarry ? 1 : 0)
+                        guard carries == 1 || carries == 2 else { return }
+                        guard uA.joinIsEmpty || pPtr[a &* width &+ b].fits || pPtr[a &* width &+ c].fits else { return }
+                        guard uB.joinIsEmpty || pPtr[b &* width &+ a].fits || pPtr[b &* width &+ c].fits else { return }
+                        guard uC.joinIsEmpty || pPtr[c &* width &+ a].fits || pPtr[c &* width &+ b].fits else { return }
+                        result.append(makeLegalTeam(
+                            a: a, b: b, c: c, width: width, useMask: false,
+                            uPtr: uPtr, pPtr: pPtr, neutral: neutral, bestByCarry: &bestByCarry
+                        ))
+                    }
                 }
             }
         }
         return result
+    }
+
+    @inline(__always)
+    private static func pairApplied(_ consumer: FastUnit, _ effects: EffectMask) -> Int {
+        guard !effects.isEmpty else { return 0 }
+        let pts = min(14, effects.points)
+        return consumer.dealsDamage ? consumer.scaledSynergy(pts) : pts
+    }
+
+    @inline(__always)
+    private static func dedupeMasks(_ left: inout EffectMask, _ leftPartner: Int,
+                                    _ right: inout EffectMask, _ rightPartner: Int, stunBurst: Bool) {
+        let exclusive = stunBurst ? EffectMask.nonStackingStunBurst : EffectMask.nonStacking
+        let shared = left.intersection(right).intersection(exclusive)
+        guard !shared.isEmpty else { return }
+        if leftPartner >= rightPartner { right.subtract(shared) } else { left.subtract(shared) }
+    }
+
+    @inline(__always)
+    private static func dedupeMasksTracked(_ left: inout EffectMask, _ leftPartner: Int,
+                                           _ right: inout EffectMask, _ rightPartner: Int, stunBurst: Bool) -> UInt8 {
+        let exclusive = stunBurst ? EffectMask.nonStackingStunBurst : EffectMask.nonStacking
+        let shared = left.intersection(right).intersection(exclusive)
+        guard !shared.isEmpty else { return 0 }
+        if leftPartner >= rightPartner {
+            right.subtract(shared)
+            return 2
+        } else {
+            left.subtract(shared)
+            return 1
+        }
+    }
+
+    @inline(__always)
+    private static func computeTeamBases(
+        a: Int, b: Int, c: Int, c1: Int, c2: Int,
+        uA: FastUnit, uB: FastUnit, uC: FastUnit,
+        ab: Pair, ac: Pair, ba: Pair, bc: Pair, ca: Pair, cb: Pair
+    ) -> (fastKind: UInt8, base1: BaseLead, base2: BaseLead, maxBaseScore: Int16) {
+        let firstJoined = uA.joinIsEmpty || ab.joins || ac.joins
+        let secondJoined = uB.joinIsEmpty || ba.joins || bc.joins
+        let thirdJoined = uC.joinIsEmpty || ca.joins || cb.joins
+
+        var firstToSecond = firstJoined ? ab.allSupplies : ab.supplies
+        var firstToThird = firstJoined ? ac.allSupplies : ac.supplies
+        var secondToFirst = secondJoined ? ba.allSupplies : ba.supplies
+        var secondToThird = secondJoined ? bc.allSupplies : bc.supplies
+        var thirdToFirst = thirdJoined ? ca.allSupplies : ca.supplies
+        var thirdToSecond = thirdJoined ? cb.allSupplies : cb.supplies
+
+        let usesFreeze = ab.hasFreezeOrFrostbite || ac.hasFreezeOrFrostbite
+            || ba.hasFreezeOrFrostbite || bc.hasFreezeOrFrostbite
+            || ca.hasFreezeOrFrostbite || cb.hasFreezeOrFrostbite
+            || (uA.isCarry && !uA.requires.intersection(.freezeOrFrostbite).isEmpty)
+            || (uB.isCarry && !uB.requires.intersection(.freezeOrFrostbite).isEmpty)
+            || (uC.isCarry && !uC.requires.intersection(.freezeOrFrostbite).isEmpty)
+
+        if usesFreeze {
+            firstToSecond.subtract(.freezeOrFrostbite)
+            firstToThird.subtract(.freezeOrFrostbite)
+            secondToFirst.subtract(.freezeOrFrostbite)
+            secondToThird.subtract(.freezeOrFrostbite)
+            thirdToFirst.subtract(.freezeOrFrostbite)
+            thirdToSecond.subtract(.freezeOrFrostbite)
+        }
+
+        let dA = dedupeMasksTracked(&secondToFirst, uB.partnerStrength, &thirdToFirst, uC.partnerStrength, stunBurst: uA.isStunBurst)
+        let dB = dedupeMasksTracked(&firstToSecond, uA.partnerStrength, &thirdToSecond, uC.partnerStrength, stunBurst: uB.isStunBurst)
+        let dC = dedupeMasksTracked(&firstToThird, uA.partnerStrength, &secondToThird, uB.partnerStrength, stunBurst: uC.isStunBurst)
+
+        let appAB = (!usesFreeze && dB != 1) ? Int(firstJoined ? ab.joinedApplied : ab.baseApplied) : pairApplied(uB, firstToSecond)
+        let appAC = (!usesFreeze && dC != 1) ? Int(firstJoined ? ac.joinedApplied : ac.baseApplied) : pairApplied(uC, firstToThird)
+        let appBA = (!usesFreeze && dA != 1) ? Int(secondJoined ? ba.joinedApplied : ba.baseApplied) : pairApplied(uA, secondToFirst)
+        let appBC = (!usesFreeze && dC != 2) ? Int(secondJoined ? bc.joinedApplied : bc.baseApplied) : pairApplied(uC, secondToThird)
+        let appCA = (!usesFreeze && dA != 2) ? Int(thirdJoined ? ca.joinedApplied : ca.baseApplied) : pairApplied(uA, thirdToFirst)
+        let appCB = (!usesFreeze && dB != 2) ? Int(thirdJoined ? cb.joinedApplied : cb.baseApplied) : pairApplied(uB, thirdToSecond)
+
+        let halfAB = (appAB &+ 1) / 2
+        let halfAC = (appAC &+ 1) / 2
+        let halfBA = (appBA &+ 1) / 2
+        let halfBC = (appBC &+ 1) / 2
+        let halfCA = (appCA &+ 1) / 2
+        let halfCB = (appCB &+ 1) / 2
+        let sumHalf = halfAB &+ halfAC &+ halfBA &+ halfBC &+ halfCA &+ halfCB
+
+        var shared = sumHalf &- (uA.levelGap &+ uB.levelGap &+ uC.levelGap)
+        let outA = firstToSecond.union(firstToThird)
+        let outB = secondToFirst.union(secondToThird)
+        let outC = thirdToFirst.union(thirdToSecond)
+        if !uA.dealsDamage && !outA.isEmpty {
+            shared &+= min(uA.partnerStrength, (outA.points &+ 1) / 2)
+        }
+        if !uB.dealsDamage && !outB.isEmpty {
+            shared &+= min(uB.partnerStrength, (outB.points &+ 1) / 2)
+        }
+        if !uC.dealsDamage && !outC.isEmpty {
+            shared &+= min(uC.partnerStrength, (outC.points &+ 1) / 2)
+        }
+
+        if uA.isAnomalySpecialty && uB.isAnomalySpecialty && uC.isAnomalySpecialty
+            && (uA.suppliesRefringe || uB.suppliesRefringe || uC.suppliesRefringe) {
+            shared &+= 12
+        }
+
+        let inA = secondToFirst.union(thirdToFirst)
+        let inB = firstToSecond.union(thirdToSecond)
+        let inC = firstToThird.union(secondToThird)
+        let usefulStunners = (uA.isStunner && outA.contains(.stunWindow) ? 1 : 0)
+            &+ (uB.isStunner && outB.contains(.stunWindow) ? 1 : 0)
+            &+ (uC.isStunner && outC.contains(.stunWindow) ? 1 : 0)
+        let usefulSupport = (uA.isSupportOrDefense && !outA.isEmpty)
+            || (uB.isSupportOrDefense && !outB.isEmpty)
+            || (uC.isSupportOrDefense && !outC.isEmpty)
+        let onField = (uA.isOnField ? 1 : 0) &+ (uB.isOnField ? 1 : 0) &+ (uC.isOnField ? 1 : 0)
+        let damageDealers = (uA.dealsDamage ? 1 : 0) &+ (uB.dealsDamage ? 1 : 0) &+ (uC.dealsDamage ? 1 : 0)
+        let reactsA = ab.reacts || ac.reacts
+        let reactsB = ab.reacts || bc.reacts
+        let reactsC = ac.reacts || bc.reacts
+
+        var sharedFlags: UInt16 = 0
+        let hasVortexPartner = uA.isVortexPartner || uB.isVortexPartner || uC.isVortexPartner
+        if hasVortexPartner {
+            sharedFlags |= (1 << 7)
+            if uA.suppliesVortex || uB.suppliesVortex || uC.suppliesVortex {
+                sharedFlags |= (1 << 5)
+                if (uA.isVortexPartner && !uA.isOffField)
+                    || (uB.isVortexPartner && !uB.isOffField)
+                    || (uC.isVortexPartner && !uC.isOffField) {
+                    sharedFlags |= (1 << 6)
+                }
+            }
+        }
+
+        let bonusA = (appBA &- halfBA) &+ (appCA &- halfCA)
+        let bonusB = (appAB &- halfAB) &+ (appCB &- halfCB)
+        let bonusC = (appAC &- halfAC) &+ (appBC &- halfBC)
+
+        let built1 = buildLeadBase(
+            lead: c1, a: a, b: b, c: c, uA: uA, uB: uB, uC: uC,
+            inA: inA, inB: inB, inC: inC,
+            firstToSecond: firstToSecond, firstToThird: firstToThird,
+            secondToFirst: secondToFirst, secondToThird: secondToThird,
+            thirdToFirst: thirdToFirst, thirdToSecond: thirdToSecond,
+            bonusA: bonusA, bonusB: bonusB, bonusC: bonusC,
+            shared: shared, sharedFlags: sharedFlags,
+            onField: onField, damageDealers: damageDealers,
+            usefulSupport: usefulSupport, usefulStunners: usefulStunners,
+            reactsA: reactsA, reactsB: reactsB, reactsC: reactsC,
+            usesFreeze: usesFreeze
+        )
+        guard built1.ok else { return (0, .zero, .zero, .max) }
+        if c2 == 0 {
+            return (usesFreeze ? 3 : 1, built1.base, .zero, usesFreeze ? .max : built1.base.baseScore)
+        }
+        let built2 = buildLeadBase(
+            lead: c2, a: a, b: b, c: c, uA: uA, uB: uB, uC: uC,
+            inA: inA, inB: inB, inC: inC,
+            firstToSecond: firstToSecond, firstToThird: firstToThird,
+            secondToFirst: secondToFirst, secondToThird: secondToThird,
+            thirdToFirst: thirdToFirst, thirdToSecond: thirdToSecond,
+            bonusA: bonusA, bonusB: bonusB, bonusC: bonusC,
+            shared: shared, sharedFlags: sharedFlags,
+            onField: onField, damageDealers: damageDealers,
+            usefulSupport: usefulSupport, usefulStunners: usefulStunners,
+            reactsA: reactsA, reactsB: reactsB, reactsC: reactsC,
+            usesFreeze: usesFreeze
+        )
+        guard built2.ok else { return (0, .zero, .zero, .max) }
+        let maxB: Int16 = usesFreeze ? .max : max(built1.base.baseScore, built2.base.baseScore)
+        return (usesFreeze ? 4 : 2, built1.base, built2.base, maxB)
+    }
+
+    @inline(__always)
+    private static func buildLeadBase(
+        lead: Int, a: Int, b: Int, c: Int,
+        uA: FastUnit, uB: FastUnit, uC: FastUnit,
+        inA: EffectMask, inB: EffectMask, inC: EffectMask,
+        firstToSecond: EffectMask, firstToThird: EffectMask,
+        secondToFirst: EffectMask, secondToThird: EffectMask,
+        thirdToFirst: EffectMask, thirdToSecond: EffectMask,
+        bonusA: Int, bonusB: Int, bonusC: Int,
+        shared: Int, sharedFlags: UInt16,
+        onField: Int, damageDealers: Int,
+        usefulSupport: Bool, usefulStunners: Int,
+        reactsA: Bool, reactsB: Bool, reactsC: Bool,
+        usesFreeze: Bool
+    ) -> (ok: Bool, base: BaseLead) {
+        let leadUnit: FastUnit
+        let primaryEffects: EffectMask
+        var s = shared
+        if lead == a {
+            leadUnit = uA
+            primaryEffects = inA
+            s &+= bonusA
+        } else if lead == b {
+            leadUnit = uB
+            primaryEffects = inB
+            s &+= bonusB
+        } else {
+            leadUnit = uC
+            primaryEffects = inC
+            s &+= bonusC
+        }
+        s &+= leadUnit.carryStrength
+
+        var flags = sharedFlags
+        var pairedDamage = false
+        if lead != a && uA.dealsDamage {
+            flags |= (1 << 8)
+            let toPrimary = (lead == b) ? firstToSecond : firstToThird
+            if toPrimary.contains(.disorder) || toPrimary.contains(.vortex) || (!uA.isOnField && !toPrimary.isEmpty) {
+                pairedDamage = true
+            }
+            let ft = (uA.isOnField && onField > 1) ? 2 : 6
+            let missed = !reactsA && uA.hasReaction
+            if missed { flags |= 1 }
+            let pp = damageDealers == 3 ? (uA.partnerStrength &* 3 &+ 1) / 4 : uA.partnerStrength
+            s &+= ft &+ (missed ? 0 : pp)
+        }
+        if lead != b && uB.dealsDamage {
+            flags |= (1 << 9)
+            let toPrimary = (lead == a) ? secondToFirst : secondToThird
+            if toPrimary.contains(.disorder) || toPrimary.contains(.vortex) || (!uB.isOnField && !toPrimary.isEmpty) {
+                pairedDamage = true
+            }
+            let ft = (uB.isOnField && onField > 1) ? 2 : 6
+            let missed = !reactsB && uB.hasReaction
+            if missed { flags |= 1 }
+            let pp = damageDealers == 3 ? (uB.partnerStrength &* 3 &+ 1) / 4 : uB.partnerStrength
+            s &+= ft &+ (missed ? 0 : pp)
+        }
+        if lead != c && uC.dealsDamage {
+            flags |= (1 << 10)
+            let toPrimary = (lead == a) ? thirdToFirst : thirdToSecond
+            if toPrimary.contains(.disorder) || toPrimary.contains(.vortex) || (!uC.isOnField && !toPrimary.isEmpty) {
+                pairedDamage = true
+            }
+            let ft = (uC.isOnField && onField > 1) ? 2 : 6
+            let missed = !reactsC && uC.hasReaction
+            if missed { flags |= 1 }
+            let pp = damageDealers == 3 ? (uC.partnerStrength &* 3 &+ 1) / 4 : uC.partnerStrength
+            s &+= ft &+ (missed ? 0 : pp)
+        }
+
+        if leadUnit.isOnField && onField == 1 {
+            s &+= 6
+        } else if onField > 1 {
+            s &+= (onField == 3) ? -16 : -5
+        }
+        if !usefulSupport && usefulStunners < 2 && !pairedDamage {
+            s &-= 8
+        }
+        let fk = leadUnit.familyKind
+        let hasStun = primaryEffects.contains(.stunWindow)
+        if !hasStun {
+            if fk == 1 { s &-= 11 }
+            else if fk == 2 { s &-= 5 }
+        }
+        let missing = usesFreeze
+            ? leadUnit.requires.subtracting(primaryEffects).subtracting(.freezeOrFrostbite)
+            : leadUnit.requires.subtracting(primaryEffects)
+        if !missing.isEmpty {
+            flags |= 1
+            s &-= 16 &* missing.rawValue.nonzeroBitCount
+        }
+        if primaryEffects.contains(.disorder) { flags |= (1 << 1) }
+        if hasStun { flags |= (1 << 2) }
+        if fk != 0 && fk != 3 && !primaryEffects.contains(.daze) { flags |= (1 << 3) }
+        if fk == 3 && !primaryEffects.contains(.buildup) { flags |= (1 << 4) }
+
+        if s < Int(Int16.min) || s >= Int(Int16.max) {
+            return (false, .zero)
+        }
+        return (true, BaseLead(baseScore: Int16(s), flags: flags))
+    }
+
+    @inline(__always)
+    private static func applyStage(base: BaseLead, defensive: Int, mLead: Stage.Matchup, stage: Stage) -> (score: Int, graded: Int) {
+        var score = Int(base.baseScore)
+        let flags = base.flags
+        var capped = (flags & 1) != 0
+        if mLead.points > 0 {
+            score &+= mLead.points
+        } else if mLead.affinity == .neutral && mLead.points < 0 {
+            if !(mLead.shill.rawValue > 0 || mLead.buff > 0) { capped = true }
+            score &+= mLead.points
+        }
+        if mLead.buff != 0 { score &+= mLead.buff }
+        score &+= mLead.shill.rawValue &* 8
+        if stage.parries && defensive > 0 { score &+= defensive &* 2 }
+        if stage.vortex {
+            if (flags & (1 << 5)) != 0 {
+                score &+= ((flags & (1 << 6)) != 0) ? 18 : 6
+            } else if (flags & (1 << 7)) != 0 && stage.windswept {
+                score &+= 4
+            }
+        }
+        if stage.disorders && (flags & (1 << 1)) != 0 { score &+= 7 }
+        if stage.stunWindows && (flags & (1 << 2)) != 0 { score &+= 6 }
+        if stage.dazeSlowdown && (flags & (1 << 3)) != 0 { score &-= 8 }
+        if stage.buildupSlowdown && (flags & (1 << 4)) != 0 { score &-= 9 }
+        let graded = capped ? min(score, TeamScoreBreakdown.Grade.excellentMinimum - 1) : score
+        return (score, graded)
+    }
+
+    @inline(__always)
+    private static func hasResistedSecondary(_ flags: UInt16, slots: TeamSlots, mPtr: UnsafePointer<Stage.Matchup>) -> Bool {
+        let risk = flags & 0x700
+        if risk == 0 { return false }
+        if (risk & (1 << 8)) != 0 && mPtr[slots.first].affinity == .resistance { return true }
+        if (risk & (1 << 9)) != 0 && mPtr[slots.second].affinity == .resistance { return true }
+        if (risk & (1 << 10)) != 0 && mPtr[slots.third].affinity == .resistance { return true }
+        return false
+    }
+
+    /// Evaluates strict-legal teams in `legalTeams` against `stage`, emitting only candidates whose `graded` score
+    /// meets the sliding window (`roomMax - margin`) or fixed floor (`minGraded`). Returns exact `(fullCount, maxGraded)`.
+    /// When `margin` is nil, `minGraded` is used as a fixed threshold (`Int.min` emits all strict-legal teams).
+    func scoreStrictLegal(
+        _ legalTeams: [LegalTeam],
+        against stage: Stage,
+        slidingMargin: Int? = nil,
+        minGraded: Int = Int.min,
+        _ emit: (TeamSlots, RosterMask, Int, Int, Int16, Int) -> Void
+    ) -> (fullCount: Int, maxGraded: Int) {
+        let minDef = stage.minimumDefensiveAssists
+        let fullSuppressed = stage.suppressedEffects == .freezeOrFrostbite
+        var fullCount = 0
+        var roomMax = Int.min
+        var cutoff = minGraded
+
+        fastUnits.withUnsafeBufferPointer { uBuf in
+            stage.matchups.withUnsafeBufferPointer { mBuf in
+                guard let uPtr = uBuf.baseAddress, let mPtr = mBuf.baseAddress else { return }
+                for team in legalTeams {
+                    if Int(team.defensive) < minDef { continue }
+                    let rawKind = team.fastKind
+                    let kind: UInt8 = if rawKind == 3 {
+                        fullSuppressed ? 1 : 0
+                    } else if rawKind == 4 {
+                        fullSuppressed ? 2 : 0
+                    } else {
+                        rawKind
+                    }
+
+                    if kind == 1 {
+                        let c1 = Int(team.carry1)
+                        let m1 = mPtr[c1]
+                        if m1.shill == .stronglyOpposes || m1.affinity == .resistance { continue }
+                        fullCount &+= 1
+                        let upper = Self.applyStage(base: team.base1, defensive: Int(team.defensive), mLead: m1, stage: stage)
+                        let score: Int
+                        let graded: Int
+                        let primary: Int
+                        if !Self.hasResistedSecondary(team.base1.flags, slots: team.slots, mPtr: mPtr) {
+                            score = upper.score; graded = upper.graded; primary = c1
+                        } else {
+                            if upper.graded < cutoff { continue }
+                            let eval = evaluateFast(team.slots, against: stage, strictOnly: true, lead: nil)
+                            score = eval.score; graded = eval.graded; primary = eval.primary
+                        }
+                        if graded > roomMax {
+                            roomMax = graded
+                            if let slidingMargin {
+                                let nextCut = roomMax &- slidingMargin
+                                if nextCut > cutoff { cutoff = nextCut }
+                            }
+                        }
+                        if graded < cutoff { continue }
+                        let s = team.slots
+                        let rA = (uPtr[s.first].dealsDamage && mPtr[s.first].affinity == .resistance) ? 0 : uPtr[s.first].rank
+                        let rB = (uPtr[s.second].dealsDamage && mPtr[s.second].affinity == .resistance) ? 0 : uPtr[s.second].rank
+                        let rC = (uPtr[s.third].dealsDamage && mPtr[s.third].affinity == .resistance) ? 0 : uPtr[s.third].rank
+                        emit(s, team.mask, graded, score, Int16(rA &+ rB &+ rC), primary)
+                    } else if kind == 2 {
+                        let c1 = Int(team.carry1)
+                        let c2 = Int(team.carry2)
+                        let m1 = mPtr[c1]
+                        let m2 = mPtr[c2]
+                        if m1.shill == .stronglyOpposes || m2.shill == .stronglyOpposes { continue }
+                        let r1Res = m1.affinity == .resistance
+                        let r2Res = m2.affinity == .resistance
+                        if r1Res && r2Res { continue }
+                        fullCount &+= 1
+                        let score: Int
+                        let graded: Int
+                        let primary: Int
+                        if !r1Res && !r2Res && !Self.hasResistedSecondary(team.base1.flags, slots: team.slots, mPtr: mPtr) {
+                            let q1 = uPtr[c1].carryStrength &+ m1.points &+ m1.buff &+ (m1.shill.rawValue &* 8)
+                            let q2 = uPtr[c2].carryStrength &+ m2.points &+ m2.buff &+ (m2.shill.rawValue &* 8)
+                            let res1 = Self.applyStage(base: team.base1, defensive: Int(team.defensive), mLead: m1, stage: stage)
+                            let res2 = Self.applyStage(base: team.base2, defensive: Int(team.defensive), mLead: m2, stage: stage)
+                            if q2 > q1 {
+                                if res1.score > res2.score && res1.graded >= res2.graded {
+                                    score = res1.score; graded = res1.graded; primary = c1
+                                } else {
+                                    score = res2.score; graded = res2.graded; primary = c2
+                                }
+                            } else {
+                                if res2.score > res1.score && res2.graded >= res1.graded {
+                                    score = res2.score; graded = res2.graded; primary = c2
+                                } else {
+                                    score = res1.score; graded = res1.graded; primary = c1
+                                }
+                            }
+                        } else {
+                            // At least one non-lead damage dealer is resisted: the unresisted carry's BaseLead is an exact upper bound.
+                            if r2Res {
+                                let upper = Self.applyStage(base: team.base1, defensive: Int(team.defensive), mLead: m1, stage: stage)
+                                if upper.graded < cutoff { continue }
+                            } else if r1Res {
+                                let upper = Self.applyStage(base: team.base2, defensive: Int(team.defensive), mLead: m2, stage: stage)
+                                if upper.graded < cutoff { continue }
+                            } else {
+                                let u1 = Self.applyStage(base: team.base1, defensive: Int(team.defensive), mLead: m1, stage: stage).graded
+                                let u2 = Self.applyStage(base: team.base2, defensive: Int(team.defensive), mLead: m2, stage: stage).graded
+                                if max(u1, u2) < cutoff { continue }
+                            }
+                            let eval = evaluateFast(team.slots, against: stage, strictOnly: true, lead: nil)
+                            score = eval.score; graded = eval.graded; primary = eval.primary
+                        }
+                        if graded > roomMax {
+                            roomMax = graded
+                            if let slidingMargin {
+                                let nextCut = roomMax &- slidingMargin
+                                if nextCut > cutoff { cutoff = nextCut }
+                            }
+                        }
+                        if graded < cutoff { continue }
+                        let s = team.slots
+                        let rA = (uPtr[s.first].dealsDamage && mPtr[s.first].affinity == .resistance) ? 0 : uPtr[s.first].rank
+                        let rB = (uPtr[s.second].dealsDamage && mPtr[s.second].affinity == .resistance) ? 0 : uPtr[s.second].rank
+                        let rC = (uPtr[s.third].dealsDamage && mPtr[s.third].affinity == .resistance) ? 0 : uPtr[s.third].rank
+                        emit(s, team.mask, graded, score, Int16(rA &+ rB &+ rC), primary)
+                    } else {
+                        let c1 = Int(team.carry1)
+                        if c1 != 0 {
+                            let c2 = Int(team.carry2)
+                            if c2 == 0 {
+                                let m1 = mPtr[c1]
+                                if m1.shill == .stronglyOpposes || m1.affinity == .resistance { continue }
+                            } else {
+                                let m1 = mPtr[c1]
+                                let m2 = mPtr[c2]
+                                if m1.shill == .stronglyOpposes || m2.shill == .stronglyOpposes { continue }
+                                if m1.affinity == .resistance && m2.affinity == .resistance { continue }
+                            }
+                        }
+                        let eval = evaluateFast(team.slots, against: stage, strictOnly: true, lead: nil)
+                        if eval.violations != 0 { continue }
+                        fullCount &+= 1
+                        let graded = eval.graded
+                        if graded > roomMax {
+                            roomMax = graded
+                            if let slidingMargin {
+                                let nextCut = roomMax &- slidingMargin
+                                if nextCut > cutoff { cutoff = nextCut }
+                            }
+                        }
+                        if graded < cutoff { continue }
+                        let s = team.slots
+                        let rA = (uPtr[s.first].dealsDamage && mPtr[s.first].affinity == .resistance) ? 0 : uPtr[s.first].rank
+                        let rB = (uPtr[s.second].dealsDamage && mPtr[s.second].affinity == .resistance) ? 0 : uPtr[s.second].rank
+                        let rC = (uPtr[s.third].dealsDamage && mPtr[s.third].affinity == .resistance) ? 0 : uPtr[s.third].rank
+                        emit(s, team.mask, graded, eval.score, Int16(rA &+ rB &+ rC), eval.primary)
+                    }
+                }
+            }
+        }
+        return (fullCount, roomMax)
+    }
+
+    /// Finds the highest strict-legal graded score against `stage` in `legalTeams` (sorted by `maxBaseScore` descending).
+    func bestStrictScore(
+        against stage: Stage,
+        in legalTeams: [LegalTeam],
+        stopAt: Int = TeamScoreBreakdown.Grade.excellentMinimum
+    ) -> Int? {
+        let minDef = stage.minimumDefensiveAssists
+        let maxBonus = stage.maxBonus
+        let fullSuppressed = stage.suppressedEffects == .freezeOrFrostbite
+        var best: Int?
+        fastUnits.withUnsafeBufferPointer { uBuf in
+            stage.matchups.withUnsafeBufferPointer { mBuf in
+                guard let uPtr = uBuf.baseAddress, let mPtr = mBuf.baseAddress else { return }
+                for team in legalTeams {
+                    if let current = best, team.maxBaseScore != .max, Int(team.maxBaseScore) &+ maxBonus <= current {
+                        break
+                    }
+                    if Int(team.defensive) < minDef { continue }
+                    let rawKind = team.fastKind
+                    let kind: UInt8 = if rawKind == 3 {
+                        fullSuppressed ? 1 : 0
+                    } else if rawKind == 4 {
+                        fullSuppressed ? 2 : 0
+                    } else {
+                        rawKind
+                    }
+                    let graded: Int
+                    if kind == 1 {
+                        let c1 = Int(team.carry1)
+                        let m1 = mPtr[c1]
+                        if m1.shill == .stronglyOpposes || m1.affinity == .resistance { continue }
+                        let upper = Self.applyStage(base: team.base1, defensive: Int(team.defensive), mLead: m1, stage: stage).graded
+                        if !Self.hasResistedSecondary(team.base1.flags, slots: team.slots, mPtr: mPtr) {
+                            graded = upper
+                        } else {
+                            if let current = best, upper <= current { continue }
+                            let eval = evaluateFast(team.slots, against: stage, strictOnly: true, lead: nil)
+                            graded = eval.graded
+                        }
+                    } else if kind == 2 {
+                        let c1 = Int(team.carry1)
+                        let c2 = Int(team.carry2)
+                        let m1 = mPtr[c1]
+                        let m2 = mPtr[c2]
+                        if m1.shill == .stronglyOpposes || m2.shill == .stronglyOpposes { continue }
+                        let r1Res = m1.affinity == .resistance
+                        let r2Res = m2.affinity == .resistance
+                        if r1Res && r2Res { continue }
+                        if !r1Res && !r2Res && !Self.hasResistedSecondary(team.base1.flags, slots: team.slots, mPtr: mPtr) {
+                            let q1 = uPtr[c1].carryStrength &+ m1.points &+ m1.buff &+ (m1.shill.rawValue &* 8)
+                            let q2 = uPtr[c2].carryStrength &+ m2.points &+ m2.buff &+ (m2.shill.rawValue &* 8)
+                            let res1 = Self.applyStage(base: team.base1, defensive: Int(team.defensive), mLead: m1, stage: stage)
+                            let res2 = Self.applyStage(base: team.base2, defensive: Int(team.defensive), mLead: m2, stage: stage)
+                            if q2 > q1 {
+                                graded = (res1.score > res2.score && res1.graded >= res2.graded) ? res1.graded : res2.graded
+                            } else {
+                                graded = (res2.score > res1.score && res2.graded >= res1.graded) ? res2.graded : res1.graded
+                            }
+                        } else {
+                            if let current = best {
+                                if r2Res {
+                                    if Self.applyStage(base: team.base1, defensive: Int(team.defensive), mLead: m1, stage: stage).graded <= current { continue }
+                                } else if r1Res {
+                                    if Self.applyStage(base: team.base2, defensive: Int(team.defensive), mLead: m2, stage: stage).graded <= current { continue }
+                                } else {
+                                    let u1 = Self.applyStage(base: team.base1, defensive: Int(team.defensive), mLead: m1, stage: stage).graded
+                                    let u2 = Self.applyStage(base: team.base2, defensive: Int(team.defensive), mLead: m2, stage: stage).graded
+                                    if max(u1, u2) <= current { continue }
+                                }
+                            }
+                            let eval = evaluateFast(team.slots, against: stage, strictOnly: true, lead: nil)
+                            graded = eval.graded
+                        }
+                    } else {
+                        let c1 = Int(team.carry1)
+                        if c1 != 0 {
+                            let c2 = Int(team.carry2)
+                            if c2 == 0 {
+                                let m1 = mPtr[c1]
+                                if m1.shill == .stronglyOpposes || m1.affinity == .resistance { continue }
+                            } else {
+                                let m1 = mPtr[c1]
+                                let m2 = mPtr[c2]
+                                if m1.shill == .stronglyOpposes || m2.shill == .stronglyOpposes { continue }
+                                if m1.affinity == .resistance && m2.affinity == .resistance { continue }
+                            }
+                        }
+                        let eval = evaluateFast(team.slots, against: stage, strictOnly: true, lead: nil)
+                        if eval.violations != 0 { continue }
+                        graded = eval.graded
+                    }
+                    if let current = best {
+                        if graded > current { best = graded }
+                    } else {
+                        best = graded
+                    }
+                    if graded >= stopAt { break }
+                }
+            }
+        }
+        return best
     }
 
     func archetype(at index: Int) -> AgentCombatProfile.Archetype? { units[index].archetype }
@@ -741,9 +1798,12 @@ struct ScoringRoster {
                 result.add(-24, .inactiveAdditionalAbility, "\(unit.name)'s Additional Ability is inactive.",
                            consumer: unit.id, violation: true)
             }
-            if let level = unit.level, level.gap > 0 {
-                result.add(-level.gap, .underleveled, "\(unit.name) is level \(level.level), \(level.gap) below your strongest agents.",
-                           consumer: unit.id)
+            if let id = unit.id, let lvl = levels[id] {
+                let gap = readyLevel - lvl
+                if gap > 0 {
+                    result.add(-gap, .underleveled, "\(unit.name) is level \(lvl), \(gap) below your strongest agents.",
+                               consumer: unit.id)
+                }
             }
             if unit.profile.assist == .defensive { defensive += 1 }
             if unit.profile.fieldTime == .onField { onField += 1 }
@@ -949,7 +2009,101 @@ struct ScoringRoster {
         return result
     }
 
-    /// Allocation-free, ARC-free fast path for `evaluate(..., explain: false, deployment: nil)`.
+    @inline(__always)
+    private static func checkMemberFast(
+        _ index: Int, _ unit: FastUnit, _ fits: Bool, _ matchup: Stage.Matchup, _ lead: Int?,
+        score: inout Int, violations: inout Int, defensive: inout Int, onField: inout Int,
+        damageDealers: inout Int, carries: inout Int, primaryEligible: inout Int,
+        primaryPoints: inout Int, primaryIdx: inout Int
+    ) {
+        guard index != 0 else { return }
+        if !unit.hasProfile {
+            score &-= 16
+            violations &+= 1
+        }
+        if !fits {
+            score &-= 24
+            violations &+= 1
+        }
+        if unit.levelGap > 0 {
+            score &-= unit.levelGap
+        }
+        if unit.isDefensive { defensive &+= 1 }
+        if unit.isOnField { onField &+= 1 }
+        if unit.dealsDamage { damageDealers &+= 1 }
+        guard unit.isCarry else { return }
+        carries &+= 1
+        if matchup.shill == .stronglyOpposes {
+            score &-= 36
+            violations &+= 1
+        }
+        let eligible = matchup.affinity == .resistance ? 0 : 1
+        let pts = unit.carryStrength &+ matchup.points &+ matchup.buff &+ shillPoints(matchup.shill)
+        let takesLead: Bool
+        if let lead {
+            takesLead = lead == index
+        } else {
+            takesLead = eligible > primaryEligible || (eligible == primaryEligible && pts > primaryPoints)
+        }
+        if takesLead {
+            primaryEligible = eligible
+            primaryPoints = pts
+            primaryIdx = index
+        }
+    }
+
+    @inline(__always)
+    private static func creditSupplierFast(
+        _ supplier: FastUnit, _ primaryIdx: Int,
+        _ idx1: Int, _ u1: FastUnit, _ e1: EffectMask,
+        _ idx2: Int, _ u2: FastUnit, _ e2: EffectMask,
+        score: inout Int
+    ) {
+        if !e1.isEmpty {
+            let applied = pairApplied(u1, e1)
+            score &+= (idx1 == primaryIdx) ? applied : ((applied &+ 1) / 2)
+        }
+        if !e2.isEmpty {
+            let applied = pairApplied(u2, e2)
+            score &+= (idx2 == primaryIdx) ? applied : ((applied &+ 1) / 2)
+        }
+        if !supplier.dealsDamage {
+            let used = e1.union(e2)
+            if !used.isEmpty {
+                let quality = min(supplier.partnerStrength, (used.points &+ 1) / 2)
+                if quality > 0 { score &+= quality }
+            }
+        }
+    }
+
+    @inline(__always)
+    private static func evalRoleFast(
+        _ idx: Int, _ unit: FastUnit, _ primaryIdx: Int, _ onField: Int, _ damageDealers: Int,
+        _ incoming: EffectMask, _ outgoing: EffectMask, _ reacts: Bool, _ toPrimary: EffectMask,
+        _ matchup: Stage.Matchup,
+        score: inout Int, ceiling: inout Int, primaryEffects: inout EffectMask,
+        usefulStunners: inout Int, usefulSupport: inout Bool, pairedDamage: inout Bool
+    ) {
+        guard idx != 0 else { return }
+        if unit.isStunner && outgoing.contains(.stunWindow) { usefulStunners &+= 1 }
+        if unit.isSupportOrDefense && !outgoing.isEmpty { usefulSupport = true }
+        if idx == primaryIdx {
+            primaryEffects = incoming
+        } else if unit.dealsDamage {
+            let usefulPair = toPrimary.contains(.disorder) || toPrimary.contains(.vortex)
+                || (!unit.isOnField && !toPrimary.isEmpty)
+            pairedDamage = pairedDamage || usefulPair
+            let fieldTimePoints = (unit.isOnField && onField > 1) ? 2 : 6
+            let missed = !reacts && unit.hasReaction
+            if missed { ceiling = TeamScoreBreakdown.Grade.excellentMinimum - 1 }
+            let partnerPoints = damageDealers == 3 ? (unit.partnerStrength &* 3 &+ 1) / 4 : unit.partnerStrength
+            let points = fieldTimePoints &+ (missed ? 0 : partnerPoints)
+            score &+= points
+            if matchup.affinity == .resistance { score &-= points }
+        }
+    }
+
+    /// Allocation-free, ARC-free, exclusivity-check-free fast path for `evaluate(..., explain: false, deployment: nil)`.
     /// Mirrors `evaluate` rule-for-rule so scores, violations, primary carry, and ceiling match identically.
     private func evaluateFast(_ team: TeamSlots, against stage: Stage, strictOnly: Bool, lead: Int?) -> Evaluation {
         let a = team.first
@@ -975,7 +2129,6 @@ struct ScoringRoster {
             mB = stage.matchups[b]
             mC = stage.matchups[c]
         } else {
-            // Compute deployment order in stack scalars without allocating [Int].
             var o0 = 0, o1 = 0, o2 = 0, oCount = 0
             if a != 0 { o0 = a; oCount = 1 }
             if b != 0 {
@@ -996,19 +2149,24 @@ struct ScoringRoster {
                     if stage.matchups[o1].points > stage.matchups[o0].points { swap(&o0, &o1) }
                 }
             }
-            func resolveMatchup(_ idx: Int, _ unit: FastUnit) -> Stage.Matchup {
-                let base = stage.matchups[idx]
-                guard unit.isLumiflux, oCount > 1 else { return base }
-                let nextIdx: Int
-                if idx == o0 { nextIdx = o1 }
-                else if idx == o1 { nextIdx = oCount == 3 ? o2 : o0 }
-                else { nextIdx = o0 }
+            let baseA = stage.matchups[a]
+            if first.isLumiflux && oCount > 1 {
+                let nextIdx = (a == o0) ? o1 : ((a == o1) ? (oCount == 3 ? o2 : o0) : o0)
                 let next = stage.matchups[nextIdx]
-                return .init(shill: base.shill, affinity: next.affinity, points: next.points, buff: next.buff)
-            }
-            mA = resolveMatchup(a, first)
-            mB = resolveMatchup(b, second)
-            mC = resolveMatchup(c, third)
+                mA = .init(shill: baseA.shill, affinity: next.affinity, points: next.points, buff: next.buff)
+            } else { mA = baseA }
+            let baseB = stage.matchups[b]
+            if second.isLumiflux && oCount > 1 {
+                let nextIdx = (b == o0) ? o1 : ((b == o1) ? (oCount == 3 ? o2 : o0) : o0)
+                let next = stage.matchups[nextIdx]
+                mB = .init(shill: baseB.shill, affinity: next.affinity, points: next.points, buff: next.buff)
+            } else { mB = baseB }
+            let baseC = stage.matchups[c]
+            if third.isLumiflux && oCount > 1 {
+                let nextIdx = (c == o0) ? o1 : ((c == o1) ? (oCount == 3 ? o2 : o0) : o0)
+                let next = stage.matchups[nextIdx]
+                mC = .init(shill: baseC.shill, affinity: next.affinity, points: next.points, buff: next.buff)
+            } else { mC = baseC }
         }
 
         let firstJoined = first.joinIsEmpty || ab.joins || ac.joins
@@ -1032,47 +2190,18 @@ struct ScoringRoster {
             violations &+= 1
         }
 
-        @inline(__always)
-        func checkMember(_ index: Int, _ unit: FastUnit, _ fits: Bool, _ matchup: Stage.Matchup) {
-            guard index != 0 else { return }
-            if !unit.hasProfile {
-                score &-= 16
-                violations &+= 1
-            }
-            if !fits {
-                score &-= 24
-                violations &+= 1
-            }
-            if unit.levelGap > 0 {
-                score &-= unit.levelGap
-            }
-            if unit.isDefensive { defensive &+= 1 }
-            if unit.isOnField { onField &+= 1 }
-            if unit.dealsDamage { damageDealers &+= 1 }
-            guard unit.isCarry else { return }
-            carries &+= 1
-            if matchup.shill == .stronglyOpposes {
-                score &-= 36
-                violations &+= 1
-            }
-            let eligible = matchup.affinity == .resistance ? 0 : 1
-            let pts = unit.carryStrength &+ matchup.points &+ matchup.buff &+ Self.shillPoints(matchup.shill)
-            let takesLead: Bool
-            if let lead {
-                takesLead = lead == index
-            } else {
-                takesLead = eligible > primaryEligible || (eligible == primaryEligible && pts > primaryPoints)
-            }
-            if takesLead {
-                primaryEligible = eligible
-                primaryPoints = pts
-                primaryIdx = index
-            }
-        }
-
-        checkMember(a, first, firstJoined || ab.fits || ac.fits, mA)
-        checkMember(b, second, secondJoined || ba.fits || bc.fits, mB)
-        checkMember(c, third, thirdJoined || ca.fits || cb.fits, mC)
+        Self.checkMemberFast(a, first, firstJoined || ab.fits || ac.fits, mA, lead,
+                             score: &score, violations: &violations, defensive: &defensive, onField: &onField,
+                             damageDealers: &damageDealers, carries: &carries, primaryEligible: &primaryEligible,
+                             primaryPoints: &primaryPoints, primaryIdx: &primaryIdx)
+        Self.checkMemberFast(b, second, secondJoined || ba.fits || bc.fits, mB, lead,
+                             score: &score, violations: &violations, defensive: &defensive, onField: &onField,
+                             damageDealers: &damageDealers, carries: &carries, primaryEligible: &primaryEligible,
+                             primaryPoints: &primaryPoints, primaryIdx: &primaryIdx)
+        Self.checkMemberFast(c, third, thirdJoined || ca.fits || cb.fits, mC, lead,
+                             score: &score, violations: &violations, defensive: &defensive, onField: &onField,
+                             damageDealers: &damageDealers, carries: &carries, primaryEligible: &primaryEligible,
+                             primaryPoints: &primaryPoints, primaryIdx: &primaryIdx)
 
         let primaryMatchup: Stage.Matchup = if primaryIdx == a { mA } else if primaryIdx == b { mB } else if primaryIdx == c { mC } else { stage.matchups[0] }
         let resistedPrimary = primaryMatchup.affinity == .resistance
@@ -1132,78 +2261,34 @@ struct ScoringRoster {
             secondToThird.formIntersection(.resistedSecondaryEffects)
         }
 
-        @inline(__always)
-        func dedupe(_ left: inout EffectMask, _ leftPartner: Int, _ right: inout EffectMask, _ rightPartner: Int,
-                    stunBurst: Bool) {
-            let exclusive = stunBurst ? EffectMask.nonStackingStunBurst : EffectMask.nonStacking
-            let shared = left.intersection(right).intersection(exclusive)
-            guard !shared.isEmpty else { return }
-            if leftPartner >= rightPartner { right.subtract(shared) } else { left.subtract(shared) }
-        }
+        Self.dedupeMasks(&secondToFirst, second.partnerStrength, &thirdToFirst, third.partnerStrength, stunBurst: first.isStunBurst)
+        Self.dedupeMasks(&firstToSecond, first.partnerStrength, &thirdToSecond, third.partnerStrength, stunBurst: second.isStunBurst)
+        Self.dedupeMasks(&firstToThird, first.partnerStrength, &secondToThird, second.partnerStrength, stunBurst: third.isStunBurst)
 
-        dedupe(&secondToFirst, second.partnerStrength, &thirdToFirst, third.partnerStrength, stunBurst: first.isStunBurst)
-        dedupe(&firstToSecond, first.partnerStrength, &thirdToSecond, third.partnerStrength, stunBurst: second.isStunBurst)
-        dedupe(&firstToThird, first.partnerStrength, &secondToThird, second.partnerStrength, stunBurst: third.isStunBurst)
-
-        @inline(__always)
-        func creditPair(_ supplier: FastUnit, _ consumerIdx: Int, _ consumer: FastUnit, _ effects: EffectMask) {
-            guard !effects.isEmpty else { return }
-            let pts = min(14, effects.points)
-            let applied = consumer.dealsDamage ? consumer.scaledSynergy(pts) : pts
-            score &+= (consumerIdx == primaryIdx) ? applied : ((applied &+ 1) / 2)
-        }
-
-        @inline(__always)
-        func creditSupplier(_ supplier: FastUnit, _ idx1: Int, _ u1: FastUnit, _ e1: EffectMask,
-                            _ idx2: Int, _ u2: FastUnit, _ e2: EffectMask) {
-            creditPair(supplier, idx1, u1, e1)
-            creditPair(supplier, idx2, u2, e2)
-            if !supplier.dealsDamage {
-                let used = e1.union(e2)
-                if !used.isEmpty {
-                    let quality = min(supplier.partnerStrength, (used.points &+ 1) / 2)
-                    if quality > 0 { score &+= quality }
-                }
-            }
-        }
-
-        creditSupplier(first, b, second, firstToSecond, c, third, firstToThird)
-        creditSupplier(second, a, first, secondToFirst, c, third, secondToThird)
-        creditSupplier(third, a, first, thirdToFirst, b, second, thirdToSecond)
+        Self.creditSupplierFast(first, primaryIdx, b, second, firstToSecond, c, third, firstToThird, score: &score)
+        Self.creditSupplierFast(second, primaryIdx, a, first, secondToFirst, c, third, secondToThird, score: &score)
+        Self.creditSupplierFast(third, primaryIdx, a, first, thirdToFirst, b, second, thirdToSecond, score: &score)
 
         var primaryEffects: EffectMask = []
         var usefulStunners = 0
         var usefulSupport = false
         var pairedDamage = false
 
-        @inline(__always)
-        func evalRole(_ idx: Int, _ unit: FastUnit, _ incoming: EffectMask, _ outgoing: EffectMask,
-                      _ reacts: Bool, _ toPrimary: EffectMask, _ matchup: Stage.Matchup) {
-            guard idx != 0 else { return }
-            if unit.isStunner && outgoing.contains(.stunWindow) { usefulStunners &+= 1 }
-            if unit.isSupportOrDefense && !outgoing.isEmpty { usefulSupport = true }
-            if idx == primaryIdx {
-                primaryEffects = incoming
-            } else if unit.dealsDamage {
-                let usefulPair = toPrimary.contains(.disorder) || toPrimary.contains(.vortex)
-                    || (!unit.isOnField && !toPrimary.isEmpty)
-                pairedDamage = pairedDamage || usefulPair
-                let fieldTimePoints = (unit.isOnField && onField > 1) ? 2 : 6
-                let missed = !reacts && unit.hasReaction
-                if missed { ceiling = TeamScoreBreakdown.Grade.excellentMinimum - 1 }
-                let partnerPoints = damageDealers == 3 ? (unit.partnerStrength &* 3 &+ 1) / 4 : unit.partnerStrength
-                let points = fieldTimePoints &+ (missed ? 0 : partnerPoints)
-                score &+= points
-                if matchup.affinity == .resistance { score &-= points }
-            }
-        }
-
-        evalRole(a, first, secondToFirst.union(thirdToFirst), firstToSecond.union(firstToThird),
-                 ab.reacts || ac.reacts, primaryIdx == b ? firstToSecond : firstToThird, mA)
-        evalRole(b, second, firstToSecond.union(thirdToSecond), secondToFirst.union(secondToThird),
-                 ab.reacts || bc.reacts, primaryIdx == a ? secondToFirst : secondToThird, mB)
-        evalRole(c, third, firstToThird.union(secondToThird), thirdToFirst.union(thirdToSecond),
-                 ac.reacts || bc.reacts, primaryIdx == a ? thirdToFirst : thirdToSecond, mC)
+        Self.evalRoleFast(a, first, primaryIdx, onField, damageDealers,
+                          secondToFirst.union(thirdToFirst), firstToSecond.union(firstToThird),
+                          ab.reacts || ac.reacts, primaryIdx == b ? firstToSecond : firstToThird, mA,
+                          score: &score, ceiling: &ceiling, primaryEffects: &primaryEffects,
+                          usefulStunners: &usefulStunners, usefulSupport: &usefulSupport, pairedDamage: &pairedDamage)
+        Self.evalRoleFast(b, second, primaryIdx, onField, damageDealers,
+                          firstToSecond.union(thirdToSecond), secondToFirst.union(secondToThird),
+                          ab.reacts || bc.reacts, primaryIdx == a ? secondToFirst : secondToThird, mB,
+                          score: &score, ceiling: &ceiling, primaryEffects: &primaryEffects,
+                          usefulStunners: &usefulStunners, usefulSupport: &usefulSupport, pairedDamage: &pairedDamage)
+        Self.evalRoleFast(c, third, primaryIdx, onField, damageDealers,
+                          firstToThird.union(secondToThird), thirdToFirst.union(thirdToSecond),
+                          ac.reacts || bc.reacts, primaryIdx == a ? thirdToFirst : thirdToSecond, mC,
+                          score: &score, ceiling: &ceiling, primaryEffects: &primaryEffects,
+                          usefulStunners: &usefulStunners, usefulSupport: &usefulSupport, pairedDamage: &pairedDamage)
 
         if primary.isOnField && onField == 1 {
             score &+= 6
