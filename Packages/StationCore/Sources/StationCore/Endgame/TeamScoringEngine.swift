@@ -4,14 +4,13 @@ public struct TeamScoringEngine: Sendable {
     private static let cache = Mutex<[(catalog: PublicCatalog, engine: TeamScoringEngine)]>([])
     private static let cacheLimit = 2
 
-    private final class PreparedCache: @unchecked Sendable {
+    private final class PreparedCache: Sendable {
         private let lock = Mutex<PreparedCatalog?>(nil)
 
         func getOrBuild(_ build: () -> PreparedCatalog) -> PreparedCatalog {
-            if let existing = lock.withLock({ $0 }) { return existing }
-            let built = build()
-            return lock.withLock { slot in
+            lock.withLock { slot in
                 if let existing = slot { return existing }
+                let built = build()
                 slot = built
                 return built
             }
@@ -369,15 +368,13 @@ struct ScoringAgent {
     let baseNeeds: EffectMask
     let baseSupplies: EffectMask
     let baseJoinedSupplies: EffectMask
-    /// The agent's level and how far it trails the roster's highest level, when the roster reports levels.
-    let level: (level: Int, gap: Int)?
 
     var id: AgentID? { agent?.id }
     var name: String { agent?.name ?? "Empty slot" }
 
     static let vacancy = ScoringAgent(agent: nil, profile: nil)
 
-    init(agent: CatalogAgent?, profile: AgentCombatProfile?, level: (level: Int, gap: Int)? = nil) {
+    init(agent: CatalogAgent?, profile: AgentCombatProfile?) {
         let inferred = agent.flatMap { AgentCombatProfile.Archetype(specialty: $0.specialty) }
         let role: AgentCombatProfile.Role = switch agent?.specialty {
         case .stun: .stunner
@@ -404,7 +401,6 @@ struct ScoringAgent {
         baseNeeds = preNeeds
         baseSupplies = EffectMask(resolved.supplies)
         baseJoinedSupplies = EffectMask(resolved.joinedSupplies)
-        self.level = level
     }
 
     func joins(with ally: ScoringAgent) -> Bool { meets(profile.join, with: ally) }
@@ -544,7 +540,7 @@ private final class PreparedCatalog: Sendable {
         for id in sortedIDs {
             guard let agent = agents[id] else { continue }
             slotByID[id] = builtUnits.count
-            builtUnits.append(ScoringAgent(agent: agent, profile: profiles[id], level: nil))
+            builtUnits.append(ScoringAgent(agent: agent, profile: profiles[id]))
         }
         let width = builtUnits.count
         let builtFast = builtUnits.map(ScoringRoster.FastUnit.init)
@@ -746,7 +742,7 @@ struct ScoringRoster {
     fileprivate struct FastUnit: Sendable {
         let hasProfile: Bool
         let joinIsEmpty: Bool
-        var levelGap: Int
+        var levelGap = 0
         let isDefensive: Bool
         let isOnField: Bool
         let isOffField: Bool
@@ -773,7 +769,6 @@ struct ScoringRoster {
         init(_ unit: ScoringAgent) {
             hasProfile = unit.hasProfile
             joinIsEmpty = unit.profile.join.isEmpty
-            levelGap = unit.level?.gap ?? 0
             isDefensive = unit.profile.assist == .defensive
             isOnField = unit.profile.fieldTime == .onField
             isOffField = unit.profile.fieldTime == .offField

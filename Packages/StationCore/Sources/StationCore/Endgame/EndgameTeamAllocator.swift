@@ -199,7 +199,7 @@ public struct EndgameTeamAllocator: Sendable {
                 for room in searchOrder {
                     let rMax = maxGraded[room]
                     roomMaxGraded.append(rMax)
-                    let minNeeded = floor &- (sumMax &- rMax)
+                    let minNeeded = Int(clamping: Int128(floor) - Int128(sumMax - rMax))
                     var byArch: [[Candidate]] = Array(repeating: [], count: 7)
                     if topLists[room].count == fullCounts[room] || minNeeded >= rMax &- windowMargin {
                         for candidate in topLists[room] where candidate.graded >= minNeeded {

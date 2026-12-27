@@ -98,6 +98,17 @@ struct EndgameTeamAllocatorTests {
         #expect(tooHigh.options.isEmpty)
     }
 
+    @Test func unrestrictedCreativeScanBreaksTiesByRoomID() throws {
+        let roster = Set([1101, 1261, 1561, 1581, 1601, 1661].map(AgentID.init(_:)))
+        let rooms = ["upper", "lower"].map { EndgameTeamAllocator.Encounter(id: $0, profile: .init()) }
+        let allocator = EndgameTeamAllocator()
+        let result = try allocator.allocate(roster: roster, encounters: rooms, limit: 2, mode: .creative(scoreFloor: .min))
+        let first = [1101, 1601, 1661]
+        let second = [1261, 1561, 1581]
+        let assignments = result.options.map { $0.teams.map { $0.agents.map(\.rawValue) } }
+        #expect(assignments == [[first, second], [second, first]])
+    }
+
     @Test func rankedOptionsMatchBruteForceAcrossTwoRooms() throws {
         let ids = [1091, 1131, 1141, 1151, 1161, 1191, 1311, 1321, 1371, 1391, 1451].map(AgentID.init(_:))
         let rooms: [EndgameTeamAllocator.Encounter] = [
