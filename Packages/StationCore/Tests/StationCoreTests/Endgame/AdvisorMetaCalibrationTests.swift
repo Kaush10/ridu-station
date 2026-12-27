@@ -172,6 +172,28 @@ struct AdvisorMetaCalibrationTests {
         #expect(top10.contains("Yixuan") && top10.contains("Miyabi"), "\(top10)")
     }
 
+    @Test func fullyMaskedStagesUseTheirLiveAffinitiesInBothAdvisorAndScan() throws {
+        let partners = try owned(["Astra Yao", "Lighter"])
+        let candidate = try id("Evelyn")
+        for resisted in [false, true] {
+            let stage = DeadlyAssaultStageBrief(
+                mode: .trial, bossName: "???", enemyLevel: 70,
+                weaknesses: resisted ? [] : [.fire], resistances: resisted ? [.fire] : [],
+                suggestedSpecialty: nil, stageMechanic: .init(paragraphs: []),
+                performanceRule: .init(paragraphs: []), targetScores: []
+            )
+            let cycle = DeadlyAssaultCycleBrief(cycleId: "masked", startsAt: .distantPast, endsAt: .distantFuture,
+                                                artworkURL: nil, selectableBuffs: [], stages: [stage], savedAt: nil)
+            let advisor = RosterPullAdvisor(scorer: scorer, currentAssault: cycle)
+            let pick = try #require(advisor.recommendations(for: partners, candidates: [candidate]).first)
+            let room = EndgameTeamAllocator.Encounter(id: stage.bossName, profile: scorer.boss(for: stage))
+            let scan = try EndgameTeamAllocator(scorer: scorer).allocate(roster: partners.union([candidate]),
+                                                                        encounters: [room], limit: 1)
+            #expect((scan.source == .strict) == !resisted)
+            #expect(pick.openedMatchups.contains("???") == (scan.source == .strict))
+        }
+    }
+
     @Test("Shape 6: Resisted-element and masked ??? bosses preserve spoiler masking and never over-grade resisted carries")
     func resistedAndMaskedBossScenario() throws {
         let roster = try owned([
