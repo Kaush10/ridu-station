@@ -24,7 +24,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
                 attribute = nil
                 art = inputs.remoteArt ? engine?.icon : nil
             case .bangboo:
-                let bangboo = catalog.bangboos.first { $0.id == record.itemID }
+                let bangboo = catalog.bangboo(record.itemID)
                 name = bangboo?.name ?? record.name
                 attribute = bangboo?.attribute
                 art = inputs.remoteArt ? bangboo?.portrait : nil
@@ -166,8 +166,10 @@ struct PullsHistoryBoard: Hashable, Sendable {
 
         func value(for inputs: PublicInputs, channel: SignalChannel, receipt: PullSyncReceipt? = nil,
                    result: Percentile? = nil) -> PullsHistoryBoard {
-            memo.value(for: Input(inputs, channel: channel, receipt: receipt, result: result)) {
-                PullsHistoryBoard(inputs, channel: channel, receipt: receipt, result: result)
+            let input = Input(inputs, channel: channel, receipt: receipt, result: result)
+            return memo.value(for: input) {
+                PullsHistoryBoard(inputs, channel: channel, receipt: receipt, result: result,
+                                  precomputedVerifiedPity: input.verifiedPity != nil)
             }
         }
     }
@@ -201,7 +203,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
     var pityFigure: String { pity >= model.hardPity ? "—" : isPityExact ? "\(pity)" : "\(pity)+" }
 
     init(_ inputs: PublicInputs, channel: SignalChannel, receipt: PullSyncReceipt? = nil, result: Percentile? = nil,
-         engine: GachaProbabilityEngine = GachaProbabilityEngine()) {
+         engine: GachaProbabilityEngine = GachaProbabilityEngine(), precomputedVerifiedPity: Bool? = nil) {
         let format = PullsFormat(region: inputs.region)
         let history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
         let luck = PullLuck(history: history, channel: channel, standardPool: inputs.catalog.standardPool.itemIDs,
@@ -226,9 +228,9 @@ struct PullsHistoryBoard: Hashable, Sendable {
         totalPulls = summary.totalPulls
         pity = summary.pity
         isPityExact = summary.isPityExact
-        let isPityVerified = inputs.uid.flatMap {
+        let isPityVerified = precomputedVerifiedPity ?? (inputs.uid.flatMap {
             inputs.archive.pulls.verifiedPity(on: channel, for: $0, standardPool: inputs.catalog.standardPool)
-        } != nil
+        } != nil)
         self.isPityVerified = isPityVerified
         next = if !summary.isPityExact {
             .unknown
@@ -469,21 +471,25 @@ struct PullsLog: Sendable {
 
     init(_ inputs: PublicInputs, channel: SignalChannel) {
         let format = PullsFormat(region: inputs.region)
-        let input = Input(inputs, channel: channel)
+        let history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
         let board = PullsHistoryBoard(inputs, channel: channel)
         let sRanks = Dictionary(board.sRanks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var faces: [Int: PullsHistoryBoard.Face] = [:]
+        faces.reserveCapacity(64)
         var counts: [Rarity: Int] = [:]
+        var kinds: Set<PullItemKind> = []
         let offset = Double(inputs.region.utcOffsetSeconds)
         var days: [Day] = []
-        var current: (id: Int, entries: [Entry])?
+        var currentID = Int.min
+        var currentEntries: [Entry] = []
 
         func close() {
-            guard let day = current, let first = day.entries.first else { return }
-            days.append(Day(id: day.id, title: format.recentDay(first.time, now: inputs.now), pulls: day.entries.count,
-                            entries: day.entries))
+            guard let first = currentEntries.first else { return }
+            days.append(Day(id: currentID, title: format.recentDay(first.time, now: inputs.now),
+                            pulls: currentEntries.count, entries: currentEntries))
+            currentEntries.removeAll(keepingCapacity: true)
         }
-        let logged = input.history.log(of: channel, standardPool: inputs.catalog.standardPool.itemIDs)
+        let logged = history.log(of: channel, standardPool: inputs.catalog.standardPool.itemIDs)
         for pull in logged.reversed() {
             let record = pull.record
             let face: PullsHistoryBoard.Face
@@ -492,6 +498,7 @@ struct PullsLog: Sendable {
             } else {
                 let built = PullsHistoryBoard.Face(record, inputs: inputs)
                 faces[record.itemID] = built
+                kinds.insert(built.kind)
                 face = built
             }
             let rarity = Self.rank(record.rarity)
@@ -499,18 +506,19 @@ struct PullsLog: Sendable {
             let entry = Entry(id: record.id, face: face, rarity: rarity, time: record.time, pity: pull.pity,
                               isPityExact: pull.isPityExact, sRank: sRanks[record.id], hasGap: pull.hasGap)
             let day = Int(((record.time.timeIntervalSince1970 + offset) / 86_400).rounded(.down))
-            if current?.id == day {
-                current?.entries.append(entry)
+            if currentID == day {
+                currentEntries.append(entry)
             } else {
                 close()
-                current = (day, [entry])
+                currentID = day
+                currentEntries.append(entry)
             }
         }
         close()
         self.board = board
         self.days = days
         self.counts = counts
-        kinds = Set(faces.values.map(\.kind))
+        self.kinds = kinds
     }
 
     /// A day keeps its full pull count, whatever the filter hides.

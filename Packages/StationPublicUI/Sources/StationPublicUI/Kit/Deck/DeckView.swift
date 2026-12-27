@@ -182,12 +182,25 @@ private struct DeckCardMenu<Menu: View>: ViewModifier {
 }
 
 struct DeckBandCards: Identifiable {
+    let id: String
     let section: String
     let cards: [DeckCard]
     let isFirst: Bool
     var isLast = false
 
-    var id: String { section + "/" + cards.map(\.id).joined(separator: "|") }
+    init(section: String, cards: [DeckCard], isFirst: Bool, isLast: Bool = false) {
+        self.section = section
+        self.cards = cards
+        self.isFirst = isFirst
+        self.isLast = isLast
+        var composed = section
+        composed.append("/")
+        for (idx, card) in cards.enumerated() {
+            if idx > 0 { composed.append("|") }
+            composed.append(card.id)
+        }
+        self.id = composed
+    }
 
     static func bands(in section: DeckSection) -> [DeckBandCards] {
         let cards = section.cards

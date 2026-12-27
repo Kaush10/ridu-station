@@ -15,6 +15,42 @@ enum AgentsDeckTarget: Hashable {
 }
 
 struct AgentsDeck: Hashable {
+    struct MemoInput: Equatable {
+        let board: AgentsBoard
+        let list: AgentsList
+        let query: AgentsQuery
+        let bangbooSearch: AgentSearchQuery
+        let bangboosSort: String
+        let catalog: PublicCatalog
+        let remoteArt: Bool
+        let region: ServerRegion
+    }
+
+    @MainActor final class Memo {
+        private var memo = StationLiveMemo<MemoInput, AgentsDeck>()
+
+        func value(
+            board: AgentsBoard, list: AgentsList, query: AgentsQuery, bangbooSearch: AgentSearchQuery,
+            bangboosSort: String, catalog: PublicCatalog, remoteArt: Bool, region: ServerRegion
+        ) -> AgentsDeck {
+            let input = MemoInput(
+                board: board, list: list, query: query, bangbooSearch: bangbooSearch,
+                bangboosSort: bangboosSort, catalog: catalog, remoteArt: remoteArt, region: region
+            )
+            return memo.value(for: input) {
+                switch list {
+                case .agents:
+                    return AgentsDeck.agents(board, query: query, catalog: catalog, remoteArt: remoteArt) {
+                        AgentsFormat.opens($0, region: region)
+                    }
+                case .bangboos:
+                    return AgentsDeck.bangboos(board, catalog: catalog.bangboos, search: bangbooSearch,
+                                               sort: bangboosSort)
+                }
+            }
+        }
+    }
+
     struct Summary: Hashable {
         let filters: String
         let count: String

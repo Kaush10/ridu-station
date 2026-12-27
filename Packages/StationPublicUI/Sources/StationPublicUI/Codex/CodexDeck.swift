@@ -23,6 +23,42 @@ struct CodexCover: Hashable {
 }
 
 struct CodexDeck: Hashable {
+    struct MemoInput: Equatable {
+        let board: CodexBoard
+        let query: CodexSearchQuery
+        let sort: String
+        let group: String?
+        let equippedOnly: Bool
+        let bossesCountdown: String?
+    }
+
+    struct MemoResult {
+        let matches: Set<String>?
+        let deck: CodexDeck
+    }
+
+    @MainActor final class Memo {
+        private var memo = StationLiveMemo<MemoInput, MemoResult>()
+
+        func value(
+            board: CodexBoard, engine: CodexSearchEngine, query: CodexSearchQuery,
+            sort: String, group: String?, equippedOnly: Bool, now: Date
+        ) -> MemoResult {
+            let category = CodexCategory(query.category)
+            let countdown = category == .bosses ? board.cycle?.brief.countdown(at: now, region: board.region) : nil
+            let input = MemoInput(
+                board: board, query: query, sort: sort, group: group,
+                equippedOnly: equippedOnly, bossesCountdown: countdown
+            )
+            return memo.value(for: input) {
+                let matches = CodexDeck.matches(query, engine: engine, board: board)
+                let deck = CodexDeck.make(board, query: query, matches: matches, sort: sort, group: group,
+                                          equippedOnly: equippedOnly, now: now)
+                return MemoResult(matches: matches, deck: deck)
+            }
+        }
+    }
+
     let category: CodexCategory
     let kind: DeckKind
     let sections: [DeckSection]

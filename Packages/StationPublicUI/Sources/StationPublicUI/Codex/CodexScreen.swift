@@ -18,6 +18,7 @@ struct CodexScreen: View {
     @State private var opens = 0
     @State private var browse: CodexBrowse?
     @State private var builds: AgentsBrowse?
+    @State private var deckMemo = CodexDeck.Memo()
     private let preferences = CodexPreferences()
 
     var body: some View {
@@ -28,10 +29,13 @@ struct CodexScreen: View {
         let query = navigation.codexSearch
         let category = CodexCategory(query.category)
         let engine = codex.engine
-        let matches = CodexDeck.matches(query, engine: engine, board: board)
-        let deck = CodexDeck.make(board, query: query, matches: matches, sort: preferences.sort(category).wrappedValue,
-                                  group: preferences.group(category)?.wrappedValue,
-                                  equippedOnly: preferences.equippedOnly.wrappedValue, now: inputs.now)
+        let projected = deckMemo.value(
+            board: board, engine: engine, query: query, sort: preferences.sort(category).wrappedValue,
+            group: preferences.group(category)?.wrappedValue,
+            equippedOnly: preferences.equippedOnly.wrappedValue, now: inputs.now
+        )
+        let matches = projected.matches
+        let deck = projected.deck
         let surface = CodexSearchSurface(engine: engine, remoteArt: inputs.remoteArt)
         let searched = matches != nil
         let loading = loadingSubject(category, board: board)

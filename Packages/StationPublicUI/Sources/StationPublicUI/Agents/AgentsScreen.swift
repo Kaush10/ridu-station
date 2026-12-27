@@ -24,6 +24,7 @@ struct AgentsScreen: View {
     @State private var opens = 0
     @State private var browse: AgentsBrowse?
     @State private var paged = DeckPageMark<AgentsDeckTarget>()
+    @State private var deckMemo = AgentsDeck.Memo()
     @AppStorage(CodexListScope.agents.layoutKey) private var agentsLayout = CodexListLayout.gallery
     @AppStorage(CodexListScope.agents.sortKey) private var agentsSort = "level"
     @AppStorage(CodexListScope.bangboos.layoutKey) private var bangboosLayout = CodexListLayout.gallery
@@ -349,17 +350,12 @@ struct AgentsScreen: View {
     }
 
     private func deck(_ board: AgentsBoard, query: AgentsQuery) -> AgentsDeck {
-        switch list {
-        case .agents:
-            let inputs = station.inputs
-            return AgentsDeck.agents(board, query: query, catalog: inputs.catalog,
-                                     remoteArt: inputs.remoteArt) {
-                AgentsFormat.opens($0, region: inputs.region)
-            }
-        case .bangboos:
-            return AgentsDeck.bangboos(board, catalog: station.inputs.catalog.bangboos, search: bangbooSearch,
-                                       sort: bangboosSort)
-        }
+        let inputs = station.inputs
+        return deckMemo.value(
+            board: board, list: list, query: query, bangbooSearch: bangbooSearch,
+            bangboosSort: bangboosSort, catalog: inputs.catalog, remoteArt: inputs.remoteArt,
+            region: inputs.region
+        )
     }
 
     private var layout: Binding<CodexListLayout> {
@@ -384,8 +380,8 @@ struct AgentsScreen: View {
         case .agents:
             return StationSearchFace(agentSurface(board))
         case .bangboos:
-            let catalog = station.inputs.catalog.bangboos
-            let owned = board.bangboos.compactMap { bangboo in catalog.first { $0.id == bangboo.id } }
+            let catalog = station.inputs.catalog
+            let owned = board.bangboos.compactMap { catalog.bangboo($0.id) }
             return StationSearchFace(BangbooSearchSurface(bangboos: owned, remoteArt: station.inputs.remoteArt))
         }
     }

@@ -143,6 +143,9 @@ public struct CodexBoard: Hashable, Sendable {
         }
     }
 
+    private final class IdentityToken: Sendable {}
+    private let identity = IdentityToken()
+
     public let bosses: [BossRow]
     public let wEngines: [WEngineRow]
     public let driveDiscs: [DriveDiscRow]
@@ -152,6 +155,31 @@ public struct CodexBoard: Hashable, Sendable {
     public let cycle: Cycle?
     public let region: ServerRegion
     public let currentCycleBuffCount: Int
+
+    public static func == (lhs: CodexBoard, rhs: CodexBoard) -> Bool {
+        if lhs.identity === rhs.identity { return true }
+        return lhs.region == rhs.region
+            && lhs.currentCycleBuffCount == rhs.currentCycleBuffCount
+            && lhs.cycle == rhs.cycle
+            && lhs.bosses == rhs.bosses
+            && lhs.wEngines == rhs.wEngines
+            && lhs.driveDiscs == rhs.driveDiscs
+            && lhs.bangboos == rhs.bangboos
+            && lhs.agents == rhs.agents
+            && lhs.coming == rhs.coming
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(region)
+        hasher.combine(currentCycleBuffCount)
+        hasher.combine(cycle)
+        hasher.combine(bosses)
+        hasher.combine(wEngines)
+        hasher.combine(driveDiscs)
+        hasher.combine(bangboos)
+        hasher.combine(agents)
+        hasher.combine(coming)
+    }
 
     /// Codex's board and its search engine, built together from one snapshot.
     struct Projection {
