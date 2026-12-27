@@ -79,12 +79,17 @@ public struct SignalSearchImporter: Sendable {
         public init() {}
 
         mutating func count(_ records: [PullRecord]) {
+            guard !records.isEmpty else { return }
             read += records.count
+            var maxRef = newest?.timeIntervalSinceReferenceDate ?? -Double.infinity
+            var minRef = oldest?.timeIntervalSinceReferenceDate ?? Double.infinity
             for record in records {
-                let time = record.time
-                newest = max(newest ?? time, time)
-                oldest = min(oldest ?? time, time)
+                let t = record.timeReferenceInterval
+                if t > maxRef { maxRef = t }
+                if t < minRef { minRef = t }
             }
+            newest = Date(timeIntervalSinceReferenceDate: maxRef)
+            oldest = Date(timeIntervalSinceReferenceDate: minRef)
         }
     }
 

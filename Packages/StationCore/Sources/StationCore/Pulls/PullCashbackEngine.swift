@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public enum PullCashbackProfile: Hashable, Sendable {
     case early
@@ -158,13 +159,24 @@ struct PullCashbackSolver {
     private static let cyclePruneThreshold = 1e-11
     private static let refundComponentThreshold = 1e-6
 
+    private struct SharedCycleKey: Hashable, Sendable {
+        let channel: SignalChannel
+        let pityModel: PityModel
+        let cashbackProfile: PullCashbackProfile
+        let startPity: Int
+        let startSub: Int
+    }
+
+    private static let sharedCycleCacheLimit = 32
+    private static let sharedCycleCache = Mutex<[SharedCycleKey: CycleTable]>([:])
+
     private struct CycleKey: Hashable {
         let channel: SignalChannel
         let startPity: Int
         let startSub: Int
     }
 
-    private struct MomentEntry {
+    private struct MomentEntry: Sendable {
         let netPulls: Int
         let remainder: Int
         let probability: Double
@@ -204,12 +216,12 @@ struct PullCashbackSolver {
         var aRankWithoutM6 = CycleMoments()
     }
 
-    private struct NetHit {
+    private struct NetHit: Sendable {
         let netPulls: Int
         let probability: Double
     }
 
-    private struct BudgetHit {
+    private struct BudgetHit: Sendable {
         let netPulls: Int
         let prob: Double
         let mean: Double
@@ -279,8 +291,8 @@ struct PullCashbackSolver {
         }
     }
 
-    private struct CycleTable {
-        struct FromRemainder {
+    private struct CycleTable: Sendable {
+        struct FromRemainder: Sendable {
             let hits: [MomentEntry]
             let hitsByEndRem: [[NetHit]]
             let summedHits: [NetHit]
@@ -551,6 +563,21 @@ struct PullCashbackSolver {
         func table(for channel: SignalChannel, startPity: Int) -> CycleTable {
             let key = CycleKey(channel: channel, startPity: startPity, startSub: startSub)
             if let cached = cycleCache[key] { return cached }
+            if startPity == 0 && startSub == 0 {
+                let sharedKey = SharedCycleKey(channel: channel, pityModel: probabilityEngine.model(for: channel),
+                                               cashbackProfile: cashbackProfile, startPity: 0, startSub: 0)
+                if let hit = Self.sharedCycleCache.withLock({ $0[sharedKey] }) {
+                    cycleCache[key] = hit
+                    return hit
+                }
+                let computed = computeCycleTable(channel: channel, startPity: 0, startSub: 0)
+                Self.sharedCycleCache.withLock { cache in
+                    if cache.count >= Self.sharedCycleCacheLimit { cache.removeAll(keepingCapacity: true) }
+                    cache[sharedKey] = computed
+                }
+                cycleCache[key] = computed
+                return computed
+            }
             let computed = computeCycleTable(channel: channel, startPity: startPity, startSub: startSub)
             cycleCache[key] = computed
             return computed

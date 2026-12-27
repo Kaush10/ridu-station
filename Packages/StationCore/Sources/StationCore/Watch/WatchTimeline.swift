@@ -38,17 +38,65 @@ public enum WatchTimeline {
     /// Charges, the daily reset, and each deadline's countdown, urgency and close, for the next day.
     public static func smartStack(_ snapshot: WatchStationSnapshot?, from now: Date) -> Plan {
         guard let snapshot else { return awaitingSnapshot(from: now) }
-        let end = now.addingTimeInterval(smartStackHorizon)
-        var marks = snapshot.battery?.nextMilestoneDates(from: now, through: end, limit: chargeLimit) ?? []
-        if let dailies = snapshot.dailies { marks.append(dailies.resetsAt) }
-        for timer in snapshot.openTimers(at: now) {
-            marks += countdown(to: timer.closesAt, from: now)
-            if timer.canTurnUrgent {
-                // The countdown redraw at exactly 48 hours still shows a non-urgent deadline.
-                marks.append(timer.closesAt.addingTimeInterval(1 - WatchStationSnapshot.Deadline.urgentWindow))
+        let nowRef = now.timeIntervalSinceReferenceDate
+        let endRef = nowRef + smartStackHorizon
+        let end = Date(timeIntervalSinceReferenceDate: endRef)
+
+        var rawMarks: [Double] = []
+        rawMarks.reserveCapacity(192)
+
+        if let battery = snapshot.battery {
+            for d in battery.nextMilestoneDates(from: now, through: end, limit: chargeLimit) {
+                let t = d.timeIntervalSinceReferenceDate
+                if t > nowRef && t <= endRef { rawMarks.append(t) }
             }
         }
-        return Plan(dates: [now] + Set(marks.filter { $0 > now && $0 <= end }).sorted(), reloadAt: end)
+        if let dailies = snapshot.dailies {
+            let t = dailies.resetsAt.timeIntervalSinceReferenceDate
+            if t > nowRef && t <= endRef { rawMarks.append(t) }
+        }
+        for timer in snapshot.timers where timer.closesAt.timeIntervalSinceReferenceDate > nowRef {
+            let closeRef = timer.closesAt.timeIntervalSinceReferenceDate
+            let remaining = closeRef - nowRef
+            if remaining > 0, remaining.isFinite {
+                let spanEnd = min(remaining, smartStackHorizon)
+                let offset = remaining.truncatingRemainder(dividingBy: 3600)
+                let hourlyLimit = min(spanEnd, remaining - 3600)
+                var h = offset == 0 ? 3600.0 : offset
+                while h <= hourlyLimit {
+                    let t = nowRef + h
+                    if t > nowRef && t <= endRef { rawMarks.append(t) }
+                    h += 3600.0
+                }
+                if remaining - 3600 < spanEnd {
+                    for m in 0..<60 {
+                        let rel = remaining - Double(m) * 60
+                        if rel > 0 && rel <= spanEnd {
+                            let t = nowRef + rel
+                            if t > nowRef && t <= endRef { rawMarks.append(t) }
+                        }
+                    }
+                }
+            }
+            if timer.canTurnUrgent {
+                // The countdown redraw at exactly 48 hours still shows a non-urgent deadline.
+                let t = closeRef + (1 - WatchStationSnapshot.Deadline.urgentWindow)
+                if t > nowRef && t <= endRef { rawMarks.append(t) }
+            }
+        }
+
+        rawMarks.sort()
+        var dates: [Date] = []
+        dates.reserveCapacity(rawMarks.count + 1)
+        dates.append(now)
+        var lastRef = -Double.infinity
+        for t in rawMarks {
+            if t != lastRef {
+                dates.append(Date(timeIntervalSinceReferenceDate: t))
+                lastRef = t
+            }
+        }
+        return Plan(dates: dates, reloadAt: end)
     }
 
     /// Where `WatchCountdown.coarse` changes: each whole hour left, then each minute of the last hour.

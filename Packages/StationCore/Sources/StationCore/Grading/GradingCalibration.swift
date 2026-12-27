@@ -31,20 +31,20 @@ enum GradingCalibration {
     }
 
     /// Precomputes the top-5 substat weights for a profile once so all 6 disc slots compute their ceiling in O(1).
-    struct SlotCeilingTable {
+    struct SlotCeilingTable: Sendable {
         private let s1: StatKind?; private let w1: Double
         private let s2: StatKind?; private let w2: Double
         private let s3: StatKind?; private let w3: Double
         private let s4: StatKind?; private let w4: Double
         private let w5: Double
 
-        init(profile: AgentBuildProfile) {
+        init(substatWeights: [StatKind: Double]) {
             var k1: StatKind? = nil, v1 = 0.0
             var k2: StatKind? = nil, v2 = 0.0
             var k3: StatKind? = nil, v3 = 0.0
             var k4: StatKind? = nil, v4 = 0.0
             var v5 = 0.0
-            for (stat, w) in profile.substatWeights where w.isFinite && w > 0 && DiscSlot.substatPool.contains(stat) {
+            for (stat, w) in substatWeights where w.isFinite && w > 0 && DiscSlot.isSubstat(stat) {
                 if w >= v1 {
                     v5 = v4; k4 = k3; v4 = v3; k3 = k2; v3 = v2; k2 = k1; v2 = v1; k1 = stat; v1 = w
                 } else if w >= v2 {
@@ -58,6 +58,10 @@ enum GradingCalibration {
                 }
             }
             s1 = k1; w1 = v1; s2 = k2; w2 = v2; s3 = k3; w3 = v3; s4 = k4; w4 = v4; w5 = v5
+        }
+
+        init(profile: AgentBuildProfile) {
+            self = profile.slotCeilingTable
         }
 
         @inline(__always)
@@ -78,20 +82,9 @@ enum GradingCalibration {
         }
     }
 
+    @inline(__always)
     static func slotCeiling(excluding mainStat: StatKind, profile: AgentBuildProfile) -> Double {
-        var top1 = 0.0, top2 = 0.0, top3 = 0.0, top4 = 0.0
-        for (stat, w) in profile.substatWeights where stat != mainStat && w.isFinite && w > 0 && DiscSlot.substatPool.contains(stat) {
-            if w >= top1 {
-                top4 = top3; top3 = top2; top2 = top1; top1 = w
-            } else if w >= top2 {
-                top4 = top3; top3 = top2; top2 = w
-            } else if w >= top3 {
-                top4 = top3; top3 = w
-            } else if w > top4 {
-                top4 = w
-            }
-        }
-        return (top1 + top2 + top3 + top4) + 5.0 * top1
+        profile.slotCeilingTable.ceiling(excluding: mainStat)
     }
 
     static func penalty(_ fit: AgentBuildProfile.MainStatFit) -> Double {
@@ -110,37 +103,49 @@ enum GradingCalibration {
         }
     }
 
-    static func idealTwoPieceWeight(for profile: AgentBuildProfile) -> Double {
+    private static let mainOnlyTwoPieceMask: UInt32 =
+        StatKind.energyRegenPercent.bitMask | StatKind.anomalyMasteryPercent.bitMask
+        | StatKind.impactPercent.bitMask | StatKind.penRatio.bitMask
+        | StatKind.physicalDMG.bitMask | StatKind.fireDMG.bitMask | StatKind.iceDMG.bitMask
+        | StatKind.electricDMG.bitMask | StatKind.etherDMG.bitMask | StatKind.windDMG.bitMask
+
+    static func sheetStatToMainTwoPiece(_ sheetStat: StatKind) -> StatKind? {
+        switch sheetStat {
+        case .energyRegen: .energyRegenPercent
+        case .anomalyMastery: .anomalyMasteryPercent
+        case .impact: .impactPercent
+        case .penRatio: .penRatio
+        default: nil
+        }
+    }
+
+    static func computeIdealTwoPieceWeight(
+        substatWeights: [StatKind: Double], optimalMainMask: UInt32, coreOrKitMainMask: UInt32
+    ) -> Double {
         var substatMax = 0.0
-        for w in profile.substatWeights.values where w.isFinite && w > substatMax {
+        for w in substatWeights.values where w.isFinite && w > substatMax {
             substatMax = w
         }
-        let valuedMainOnly = profile.slotFour.optimal.contains(where: isMainOnlyTwoPieceStat)
-            || profile.slotFive.optimal.contains(where: isMainOnlyTwoPieceStat)
-            || profile.slotSix.optimal.contains(where: isMainOnlyTwoPieceStat)
-            || profile.coreStats.contains(where: hasMainOnlyTwoPieceStat)
-            || profile.kitRequirements.contains { hasMainOnlyTwoPieceStat($0.stat) }
+        let valuedMainOnly = ((optimalMainMask | coreOrKitMainMask) & mainOnlyTwoPieceMask) != 0
         return valuedMainOnly ? max(substatMax, 1.0) : substatMax
     }
 
+    @inline(__always)
+    static func idealTwoPieceWeight(for profile: AgentBuildProfile) -> Double {
+        profile.idealTwoPieceWeight
+    }
+
     static func twoPieceStatWeight(setID: Int, profile: AgentBuildProfile, ideal: Double? = nil) -> Double {
-        let ideal = ideal ?? idealTwoPieceWeight(for: profile)
+        let ideal = ideal ?? profile.idealTwoPieceWeight
         if let bonusStat = EnkaTables.bundled.twoPieceStats[setID] {
-            if DiscSlot.substatPool.contains(bonusStat) {
+            if DiscSlot.isSubstat(bonusStat) {
                 return min(ideal, profile.weight(of: bonusStat))
             }
-            let isOptimalMain = profile.slotFour.optimal.contains(bonusStat)
-                || profile.slotFive.optimal.contains(bonusStat)
-                || profile.slotSix.optimal.contains(bonusStat)
-            let isCoreOrKit = mainStatSheetEquivalent(bonusStat).map { stat in
-                profile.coreStats.contains(stat) || profile.kitRequirements.contains { $0.stat == stat }
-            } ?? false
-            if isOptimalMain || isCoreOrKit {
+            let bit = bonusStat.bitMask
+            if ((profile.optimalMainMask | profile.coreOrKitMainMask) & bit) != 0 {
                 return ideal
             }
-            if profile.slotFour.allowed.contains(bonusStat)
-                || profile.slotFive.allowed.contains(bonusStat)
-                || profile.slotSix.allowed.contains(bonusStat) {
+            if (profile.allowedMainMask & bit) != 0 {
                 return 0.75 * ideal
             }
             return 0
@@ -156,37 +161,10 @@ enum GradingCalibration {
     /// Real stat diff (in weighted S-rank rolls) between the equipped 2-piece set and the agent's ideal 2-piece.
     /// Zero arbitrary penalty: any ideal 2-piece swap (AP vs AM vs ER vs Crit) scores 0.0 diff.
     static func twoPieceRollDiff(setID: Int?, profile: AgentBuildProfile, ideal: Double? = nil) -> Double {
-        let ideal = ideal ?? idealTwoPieceWeight(for: profile)
+        let ideal = ideal ?? profile.idealTwoPieceWeight
         guard ideal > 0 else { return 0 }
         guard let setID else { return -ideal * twoPieceRollEquivalent }
         let equipped = twoPieceStatWeight(setID: setID, profile: profile, ideal: ideal)
         return (equipped - ideal) * twoPieceRollEquivalent
-    }
-
-    private static func isMainOnlyTwoPieceStat(_ stat: StatKind) -> Bool {
-        switch stat {
-        case .energyRegenPercent, .anomalyMasteryPercent, .impactPercent, .penRatio,
-             .physicalDMG, .fireDMG, .iceDMG, .electricDMG, .etherDMG, .windDMG:
-            true
-        default:
-            false
-        }
-    }
-
-    private static func hasMainOnlyTwoPieceStat(_ sheetStat: StatKind) -> Bool {
-        switch sheetStat {
-        case .energyRegen, .anomalyMastery, .impact, .penRatio: true
-        default: false
-        }
-    }
-
-    private static func mainStatSheetEquivalent(_ stat: StatKind) -> StatKind? {
-        switch stat {
-        case .energyRegenPercent: .energyRegen
-        case .anomalyMasteryPercent: .anomalyMastery
-        case .impactPercent: .impact
-        case .penRatio: .penRatio
-        default: nil
-        }
     }
 }

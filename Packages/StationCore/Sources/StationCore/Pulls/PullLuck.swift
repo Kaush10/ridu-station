@@ -202,14 +202,10 @@ public struct PullLuck: Hashable, Sendable {
                             let aVec = SIMD4<Double>(repeating: av)
                             let jLimit4 = jMax &- 3
                             while j <= jLimit4 {
-                                let bVec = SIMD4<Double>(bPtr[j], bPtr[j &+ 1], bPtr[j &+ 2], bPtr[j &+ 3])
-                                let idx = i &+ j
-                                let cur = SIMD4<Double>(oPtr[idx], oPtr[idx &+ 1], oPtr[idx &+ 2], oPtr[idx &+ 3])
-                                let sum = cur + aVec * bVec
-                                oPtr[idx] = sum[0]
-                                oPtr[idx &+ 1] = sum[1]
-                                oPtr[idx &+ 2] = sum[2]
-                                oPtr[idx &+ 3] = sum[3]
+                                let bVec = UnsafeRawPointer(bPtr + j).loadUnaligned(as: SIMD4<Double>.self)
+                                let dst = UnsafeMutableRawPointer(oPtr + (i &+ j))
+                                let cur = dst.loadUnaligned(as: SIMD4<Double>.self)
+                                dst.storeBytes(of: cur.addingProduct(aVec, bVec), as: SIMD4<Double>.self)
                                 j &+= 4
                             }
                             while j <= jMax {

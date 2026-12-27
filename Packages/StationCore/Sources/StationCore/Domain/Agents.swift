@@ -46,8 +46,24 @@ public enum Rarity: String, Codable, CaseIterable, Comparable, Sendable {
         return rarity
     }
 
+    @inline(__always)
+    private var sortRank: Int {
+        switch self {
+        case .unknown: 0
+        case .b: 1
+        case .a: 2
+        case .s: 3
+        }
+    }
+
+    @inline(__always)
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(sortRank)
+    }
+
+    @inline(__always)
     public static func < (lhs: Rarity, rhs: Rarity) -> Bool {
-        allCases.firstIndex(of: lhs)! < allCases.firstIndex(of: rhs)!
+        lhs.sortRank < rhs.sortRank
     }
 }
 

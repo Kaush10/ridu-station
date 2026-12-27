@@ -42,9 +42,24 @@ public struct PityModel: Hashable, Sendable {
         return min(1, baseRate + softPityStep * Double(pull - softPityStart + 1))
     }
 
+    private static let cachedFreshExclusive = exclusive.computePullsToNextS(pity: 0)
+    private static let cachedFreshWEngine = wEngine.computePullsToNextS(pity: 0)
+    private static let cachedFeaturedExclusiveUnguaranteed = exclusive.computePullsToFeatured(pity: 0, guaranteed: false)
+    private static let cachedFeaturedWEngineUnguaranteed = wEngine.computePullsToFeatured(pity: 0, guaranteed: false)
+
     public func pullsToNextS(pity: Int) -> PullDistribution? {
         guard (0..<hardPity).contains(pity) else { return nil }
-        var probabilities = [0.0]
+        if pity == 0 {
+            if self == .exclusive || self == .stable { return Self.cachedFreshExclusive }
+            if self == .wEngine || self == .bangboo { return Self.cachedFreshWEngine }
+        }
+        return computePullsToNextS(pity: pity)
+    }
+
+    private func computePullsToNextS(pity: Int) -> PullDistribution {
+        var probabilities: [Double] = []
+        probabilities.reserveCapacity(hardPity - pity + 1)
+        probabilities.append(0.0)
         var survival = 1.0
         for pull in (pity + 1)...hardPity {
             let rate = rate(atPull: pull)
@@ -56,8 +71,23 @@ public struct PityModel: Hashable, Sendable {
     }
 
     public func pullsToFeatured(pity: Int, guaranteed: Bool) -> PullDistribution? {
-        guard let first = pullsToNextS(pity: pity) else { return nil }
-        guard !guaranteed, featuredRate < 1, let fresh = pullsToNextS(pity: 0) else { return first }
+        guard (0..<hardPity).contains(pity) else { return nil }
+        if pity == 0 {
+            if guaranteed || featuredRate >= 1 {
+                if self == .exclusive || self == .stable { return Self.cachedFreshExclusive }
+                if self == .wEngine || self == .bangboo { return Self.cachedFreshWEngine }
+            } else {
+                if self == .exclusive { return Self.cachedFeaturedExclusiveUnguaranteed }
+                if self == .wEngine { return Self.cachedFeaturedWEngineUnguaranteed }
+            }
+        }
+        return computePullsToFeatured(pity: pity, guaranteed: guaranteed)
+    }
+
+    private func computePullsToFeatured(pity: Int, guaranteed: Bool) -> PullDistribution {
+        let first = computePullsToNextS(pity: pity)
+        guard !guaranteed, featuredRate < 1 else { return first }
+        let fresh = (self == .exclusive ? Self.cachedFreshExclusive : self == .wEngine ? Self.cachedFreshWEngine : computePullsToNextS(pity: 0))
         return first.blended(featuredRate, with: first.convolved(with: fresh))
     }
 }

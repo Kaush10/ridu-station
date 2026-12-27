@@ -529,4 +529,73 @@ struct RuntimePerfBenchmarkTests {
         #expect(custom.boss(named: "custom")?.weaknesses == [.ice])
         #expect(base.boss(named: "custom") == nil)
     }
+
+    @Test func statKindFastTablesMatchDefinitions() {
+        for lhs in StatKind.allCases {
+            for rhs in StatKind.allCases {
+                #expect((lhs.rawValueOrder < rhs.rawValueOrder) == (lhs.rawValue < rhs.rawValue))
+            }
+            for propID in lhs.propertyIDs {
+                #expect(StatKind(propertyID: propID) == lhs)
+            }
+            #expect(String(describing: lhs.rawValueStaticUTF8) == lhs.rawValue)
+        }
+    }
+
+    @Test func enkaShowcaseFastPathMatchesEscapesAndLossyFallback() throws {
+        let uid = try #require(GameUID(rawValue: "1000000042"))
+        let now = Date(timeIntervalSince1970: 1_767_225_600)
+        let calc = StatCalculator(tables: .bundled)
+        let cleanJSON = """
+        {"uid":"1000000042","ttl":60,"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Uid":1000000042,"Nickname":"Proxy","Level":60,"ProfileId":0,"CallingCardId":3130001,"AvatarId":2021},"Desc":null},"ShowcaseDetail":{"AvatarList":[
+          {"Id":1091,"Level":60,"PromotionLevel":6,"TalentLevel":1,"CoreSkillEnhancement":6,
+           "SkillLevelList":[{"Index":0,"Level":12},{"Index":5,"Level":7}],
+           "Weapon":{"Id":14109,"Level":60,"BreakLevel":5,"UpgradeLevel":1},
+           "EquippedList":[{"Slot":1,"Equipment":{"Id":31041,"Level":15,
+             "MainStatList":[{"PropertyId":11103,"PropertyValue":550}],
+             "RandomPropertyList":[{"PropertyId":20103,"PropertyValue":240,"PropertyLevel":2}]}}]}
+        ]}}}
+        """
+        let clean = try EnkaShowcase(response: Data(cleanJSON.utf8), uid: uid, calculator: calc, fetchedAt: now)
+        #expect(clean.player.profilePictureID == nil)
+        #expect(clean.player.signature == "")
+        #expect(clean.builds.count == 1)
+        #expect(clean.builds[0].discs.count == 1)
+
+        // Escaped nickname + unresolved avatar triggers JSONDecoder fallback cleanly.
+        let fallbackJSON = """
+        {"uid":"1000000042","ttl":60,"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Uid":1000000042,"Nickname":"Proxy \\"One\\"","Level":60}},"ShowcaseDetail":{"AvatarList":[
+          {"Id":999999}
+        ]}}}
+        """
+        let fallback = try EnkaShowcase(response: Data(fallbackJSON.utf8), uid: uid, calculator: calc, fetchedAt: now)
+        #expect(fallback.player.nickname == #"Proxy "One""#)
+        #expect(fallback.unresolvedAgents == [AgentID(999999)])
+    }
+
+    @Test func publicCatalogBuildProfilesCacheHonorsOverrides() throws {
+        let base = PublicCatalog.bundled
+        let targetID = AgentID(1091)
+        let customSet: Set<Int> = [base.discSets[0].id]
+        let customized = try PublicCatalog(
+            generatedAt: base.generatedAt,
+            agents: base.agents,
+            wEngines: base.wEngines,
+            bangboos: base.bangboos,
+            discSets: base.discSets,
+            coming: base.coming,
+            codes: base.codes,
+            endgame: base.endgame,
+            standardPool: base.standardPool,
+            teamCombat: base.teamCombat,
+            patchVersion: base.patchVersion,
+            buildOverrides: [targetID: CatalogBuildOverride(preferredFourPiece: customSet)],
+            buildProfileOverrides: base.buildProfileOverrides
+        )
+        let first = customized.buildProfiles
+        let second = customized.buildProfiles
+        #expect(first == second)
+        #expect(first[targetID]?.preferredFourPiece == customSet)
+        #expect(base.buildProfiles[targetID]?.preferredFourPiece != customSet)
+    }
 }

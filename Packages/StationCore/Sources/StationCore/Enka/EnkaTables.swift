@@ -47,6 +47,7 @@ public struct EnkaTables: Sendable {
     let discLevelRates: [Rarity: [Int: Int]]
     let statNames: [Int: String]
     let twoPieceStats: [Int: StatKind]
+    private let engineBaseATKRanges: [Int: ClosedRange<Int>]
 
     init(agents: [AgentID: Agent], engines: [Int: Engine], discs: [Int: Disc], discSets: [Int: DiscSet],
          engineLevelRates: [Rarity: [Int: Int]], engineStars: [Rarity: [Int: EngineStar]],
@@ -60,6 +61,19 @@ public struct EnkaTables: Sendable {
         self.discLevelRates = discLevelRates
         self.statNames = statNames
         twoPieceStats = discSets.compactMapValues { set in set.bonus.first.flatMap { StatKind(propertyID: $0.id) } }
+
+        var ranges: [Int: ClosedRange<Int>] = [:]
+        ranges.reserveCapacity(engines.count)
+        for (id, row) in engines {
+            if let levelRate = engineLevelRates[row.rarity]?[60],
+               let star = engineStars[row.rarity]?[5],
+               let maximum = Self.scaled(row.main.value, rate: levelRate, bonus: star.mainRate),
+               Self.scaled(row.secondary.value, rate: star.secondaryRate) != nil,
+               row.main.value <= maximum {
+                ranges[id] = row.main.value...maximum
+            }
+        }
+        engineBaseATKRanges = ranges
     }
 
     public func agentName(_ id: AgentID) -> String? { agents[id]?.name }
@@ -73,31 +87,36 @@ public struct EnkaTables: Sendable {
     public func statName(propertyID: Int) -> String? { statNames[propertyID] }
 
     public func engineMaxLevelStats(id: Int) -> (baseATK: Int, secondary: StatAmount?)? {
-        let maxLevel = EquippedEngine(id: id, rarity: nil, level: 60, modification: 5, refinement: 1)
-        guard let stats = engineStats(maxLevel), stats.count == 2 else { return nil }
-        let secondary = stats[1]
-        return (stats[0].value, StatKind(propertyID: secondary.id).map { stat in
-            StatAmount(stat, stat.value(fromRaw: Double(secondary.value)))
+        guard let row = engines[id],
+              let levelRate = engineLevelRates[row.rarity]?[60],
+              let star = engineStars[row.rarity]?[5],
+              let main = Self.scaled(row.main.value, rate: levelRate, bonus: star.mainRate),
+              let secondary = Self.scaled(row.secondary.value, rate: star.secondaryRate)
+        else { return nil }
+        return (main, StatKind(propertyID: row.secondary.id).map { stat in
+            StatAmount(stat, stat.value(fromRaw: Double(secondary)))
         })
     }
 
+    @inline(__always)
     func engineBaseATK(id: Int) -> ClosedRange<Int>? {
-        guard let minimum = engines[id]?.main.value, let maximum = engineMaxLevelStats(id: id)?.baseATK,
-              minimum <= maximum else { return nil }
-        return minimum...maximum
+        engineBaseATKRanges[id]
     }
 
-    func engineStats(_ engine: EquippedEngine) -> [EnkaProperty]? {
+    @inline(__always)
+    func engineStatPair(_ engine: EquippedEngine) -> (main: EnkaProperty, secondary: EnkaProperty)? {
         guard let row = engines[engine.id],
               let levelRate = engineLevelRates[row.rarity]?[engine.level],
               let star = engineStars[row.rarity]?[engine.modification],
               let main = Self.scaled(row.main.value, rate: levelRate, bonus: star.mainRate),
               let secondary = Self.scaled(row.secondary.value, rate: star.secondaryRate)
         else { return nil }
-        return [
-            EnkaProperty(id: row.main.id, value: main),
-            EnkaProperty(id: row.secondary.id, value: secondary),
-        ]
+        return (EnkaProperty(id: row.main.id, value: main), EnkaProperty(id: row.secondary.id, value: secondary))
+    }
+
+    func engineStats(_ engine: EquippedEngine) -> [EnkaProperty]? {
+        guard let pair = engineStatPair(engine) else { return nil }
+        return [pair.main, pair.secondary]
     }
 
     func discMainValue(base: Int, rarity: Rarity, level: Int) -> Int? {

@@ -64,27 +64,29 @@ extension PublicCatalog {
     public var buildProfiles: AgentBuildProfiles {
         let hasSetOverrides = !(buildOverrides?.isEmpty ?? true)
         guard hasSetOverrides || !buildProfileOverrides.isEmpty else { return .standard }
-        let standard = AgentBuildProfiles.standard
-        var profiles = standard.byAgent
-        if let buildOverrides {
-            for (id, override) in buildOverrides {
-                guard let agent = agent(id),
-                      var profile = override.profileAgentID.flatMap({ standard[$0] })
-                        ?? standard.profile(for: id, specialty: agent.specialty, attribute: agent.attribute)
-                else { continue }
-                if let sets = override.preferredFourPiece { profile.preferredFourPiece = sets }
-                if let sets = override.preferredTwoPiece { profile.preferredTwoPiece = sets }
-                profiles[id] = profile
+        return cachedBuildProfiles {
+            let standard = AgentBuildProfiles.standard
+            var profiles = standard.byAgent
+            if let buildOverrides {
+                for (id, override) in buildOverrides {
+                    guard let agent = agent(id),
+                          var profile = override.profileAgentID.flatMap({ standard[$0] })
+                            ?? standard.profile(for: id, specialty: agent.specialty, attribute: agent.attribute)
+                    else { continue }
+                    if let sets = override.preferredFourPiece { profile.preferredFourPiece = sets }
+                    if let sets = override.preferredTwoPiece { profile.preferredTwoPiece = sets }
+                    profiles[id] = profile
+                }
             }
-        }
-        for agent in agents {
-            guard let row = buildProfileOverrides[agent.id] else { continue }
-            let base = profiles[agent.id]
-                ?? standard.profile(for: agent.id, specialty: agent.specialty, attribute: agent.attribute)
-            if let profile = row.profile(over: base, specialty: agent.specialty) {
-                profiles[agent.id] = profile
+            for agent in agents {
+                guard let row = buildProfileOverrides[agent.id] else { continue }
+                let base = profiles[agent.id]
+                    ?? standard.profile(for: agent.id, specialty: agent.specialty, attribute: agent.attribute)
+                if let profile = row.profile(over: base, specialty: agent.specialty) {
+                    profiles[agent.id] = profile
+                }
             }
+            return AgentBuildProfiles(profiles)
         }
-        return AgentBuildProfiles(profiles)
     }
 }

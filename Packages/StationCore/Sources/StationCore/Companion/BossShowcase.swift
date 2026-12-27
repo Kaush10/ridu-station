@@ -36,30 +36,53 @@ public struct BossShowcase: Equatable, Identifiable, Sendable {
     }
 
     private static let butcherID = CatalogEndgame.Boss.key("Dead End Butcher")
-    private var isMasked: Bool { id.contains("???") }
+    private var isMasked: Bool { CatalogEndgame.containsTripleQuestionMark(id) }
 
     public static func project(catalog: PublicCatalog, currentCycle: DeadlyAssaultCycleBrief? = nil,
                                intel: [BossIntel] = [], archive: EndgameArchive = .init(), uid: GameUID? = nil) -> [BossShowcase] {
-        var catalogEntries: [String: CatalogEndgame.Boss] = [:]
-        catalogEntries.reserveCapacity(catalog.endgame.bosses.count)
-        var canonicalKeyByName: [String: String] = [:]
-        canonicalKeyByName.reserveCapacity(catalog.endgame.bosses.count)
-        for boss in catalog.endgame.bosses {
-            let key = CatalogEndgame.Boss.key(boss.name)
-            canonicalKeyByName[boss.name] = key
-            if catalogEntries[key] == nil { catalogEntries[key] = boss }
+        let endgame = catalog.endgame
+        let catalogBosses = endgame.bosses
+        let catalogKeys = endgame.bossKeys
+        let catalogMasked = endgame.bossIsMasked
+        let sanitizedPortraits = endgame.sanitizedPortraitURLs
+        let bundledEndgame = PublicCatalog.bundled.endgame
+        let sameAsBundled = catalog == PublicCatalog.bundled
+
+        // Fast path: no external stages, intel, or archived cycles — project catalog bosses directly using precomputed keys & portraits.
+        let cycles = uid.map { archive.assaultCycles(of: $0).map(\.cycle) } ?? []
+        if (currentCycle?.stages.isEmpty ?? true), intel.isEmpty, cycles.isEmpty {
+            var bosses: [BossShowcase] = []
+            bosses.reserveCapacity(catalogBosses.count)
+            var seenKeys: Set<String> = []
+            seenKeys.reserveCapacity(catalogBosses.count)
+            for idx in catalogBosses.indices {
+                let id = catalogKeys[idx]
+                guard !id.isEmpty, seenKeys.insert(id).inserted else { continue }
+                let entry = catalogBosses[idx]
+                var showcase = BossShowcase(id: id, name: entry.name, catalogEntry: entry)
+                if !catalogMasked[idx] {
+                    let portrait = sanitizedPortraits[idx]
+                        ?? (sameAsBundled ? entry.portraitURL : bundledEndgame.boss(forKey: id)?.portraitURL)
+                    showcase.portraitURL = portrait
+                }
+                bosses.append(showcase)
+            }
+            return bosses
         }
+
+        let catalogEntries = endgame.canonicalBossByKey
+        let canonicalKeyByName = endgame.canonicalKeyByName
         var bosses: [BossShowcase] = []
-        bosses.reserveCapacity(catalog.endgame.bosses.count + 4)
+        bosses.reserveCapacity(catalogBosses.count + 4)
         var indices: [String: Int] = [:]
-        indices.reserveCapacity(catalog.endgame.bosses.count + 4)
+        indices.reserveCapacity(catalogBosses.count + 4)
 
         func bossID(_ name: String) -> String {
             if let direct = canonicalKeyByName[name] { return direct }
             let key = CatalogEndgame.Boss.key(name)
-            guard !key.contains("???"), let entry = catalog.endgame.boss(forKey: key) else { return key }
+            guard !CatalogEndgame.containsTripleQuestionMark(key), let entry = endgame.boss(forKey: key) else { return key }
             let canonical = canonicalKeyByName[entry.name] ?? CatalogEndgame.Boss.key(entry.name)
-            return canonical.contains("???") ? key : canonical
+            return CatalogEndgame.containsTripleQuestionMark(canonical) ? key : canonical
         }
 
         func register(_ name: String) -> Int {
@@ -68,7 +91,8 @@ public struct BossShowcase: Equatable, Identifiable, Sendable {
             let entry = catalogEntries[id]
             let index = bosses.count
             indices[id] = index
-            bosses.append(BossShowcase(id: id, name: id.contains("???") ? name : entry?.name ?? name, catalogEntry: entry))
+            let masked = CatalogEndgame.containsTripleQuestionMark(id)
+            bosses.append(BossShowcase(id: id, name: masked ? name : entry?.name ?? name, catalogEntry: entry))
             return index
         }
 
@@ -76,15 +100,15 @@ public struct BossShowcase: Equatable, Identifiable, Sendable {
             let index = register(stage.bossName)
             bosses[index].stages.append(stage)
         }
-        for entry in catalog.endgame.bosses {
-            let id = canonicalKeyByName[entry.name] ?? CatalogEndgame.Boss.key(entry.name)
+        for idx in catalogBosses.indices {
+            let id = catalogKeys[idx]
             if indices[id] == nil {
+                let entry = catalogBosses[idx]
                 indices[id] = bosses.count
-                bosses.append(BossShowcase(id: id, name: id.contains("???") ? entry.name : entry.name, catalogEntry: entry))
+                bosses.append(BossShowcase(id: id, name: entry.name, catalogEntry: entry))
             }
         }
 
-        let cycles = uid.map { archive.assaultCycles(of: $0).map(\.cycle) } ?? []
         for cycle in cycles {
             let modes: [(DeadlyAssaultStageBrief.Mode, [AssaultCycle.Run])] = [
                 (.trial, cycle.runs), (.adversity, cycle.hardChallenges),
@@ -108,13 +132,12 @@ public struct BossShowcase: Equatable, Identifiable, Sendable {
             if bosses[index].intel == nil { bosses[index].intel = detail }
         }
 
-        let bundledEndgame = PublicCatalog.bundled.endgame
         for index in bosses.indices where !bosses[index].isMasked {
             let boss = bosses[index]
             let recordedArt = boss.runs.lazy.compactMap(\.run.portraitURL).first
             let entry = boss.catalogEntry
             let local = bundledEndgame.boss(forKey: boss.id)
-            let resolvedEntry = entry ?? local.flatMap { catalog.endgame.boss(named: $0.name) }
+            let resolvedEntry = entry ?? local.flatMap { endgame.boss(named: $0.name) }
             bosses[index].portraitURL = resolvedEntry?.portraitURL.flatMap(CompanionURL.https)
                 ?? local?.portraitURL
                 ?? boss.intel?.portraitURL.flatMap(CompanionURL.https)

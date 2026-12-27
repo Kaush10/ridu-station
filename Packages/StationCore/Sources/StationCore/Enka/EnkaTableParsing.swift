@@ -44,16 +44,17 @@ extension EnkaTables {
     }
 
     init(files: [EnkaTableFile: Data]) throws(EnkaTablesUnreadable) {
-        let english = try Self.decode(WireLocs.self, .locs, files).english
+        let decoder = JSONDecoder()
+        let english = try Self.decode(WireLocs.self, .locs, files, decoder: decoder).english
         let name = { (key: String) in english[key] }
 
-        let agents = try Self.decode(LossyIntKeyedMap<WireAgent>.self, .avatars, files).entries.compactMapKeysAndValues { id, row in
+        let agents = try Self.decode(LossyIntKeyedMap<WireAgent>.self, .avatars, files, decoder: decoder).entries.compactMapKeysAndValues { id, row in
             row.agent(name: name).map { (AgentID(id), $0) }
         }
-        let engines = try Self.decode(LossyIntKeyedMap<WireEngine>.self, .weapons, files).entries.compactMapKeysAndValues { id, row in
+        let engines = try Self.decode(LossyIntKeyedMap<WireEngine>.self, .weapons, files, decoder: decoder).entries.compactMapKeysAndValues { id, row in
             row.engine(name: name).map { (id, $0) }
         }
-        let equipments = try Self.decode(WireEquipments.self, .equipments, files)
+        let equipments = try Self.decode(WireEquipments.self, .equipments, files, decoder: decoder)
         let discs = equipments.items.compactMapKeysAndValues { id, row in
             Rarity(enkaRarity: row.rarity).map { (id, Disc(rarity: $0, setID: row.suitID)) }
         }
@@ -65,30 +66,52 @@ extension EnkaTables {
                         return CompanionURL.https("https://enka.network" + path)
                     })
         }
-        let statNames = try Self.decode(LossyIntKeyedMap<WireProperty>.self, .property, files).entries.compactMapValues { name($0.nameKey) }
-        let engineLevelRates = try Self.levelRates(Self.decode(WireItems<WireLevelRate>.self, .weaponLevel, files))
-        let discLevelRates = try Self.levelRates(Self.decode(WireItems<WireLevelRate>.self, .equipmentLevel, files))
+        let statNames = try Self.decode(LossyIntKeyedMap<WireProperty>.self, .property, files, decoder: decoder).entries.compactMapValues { name($0.nameKey) }
+        let engineLevelRates = try Self.levelRates(Self.decode(WireItems<WireLevelRate>.self, .weaponLevel, files, decoder: decoder))
+        let discLevelRates = try Self.levelRates(Self.decode(WireItems<WireLevelRate>.self, .equipmentLevel, files, decoder: decoder))
         var engineStars: [Rarity: [Int: EngineStar]] = [:]
-        for row in try Self.decode(WireItems<WireStarRate>.self, .weaponStar, files).items {
+        for row in try Self.decode(WireItems<WireStarRate>.self, .weaponStar, files, decoder: decoder).items {
             guard let rarity = Rarity(enkaRarity: row.rarity) else { continue }
             engineStars[rarity, default: [:]][row.breakLevel] = EngineStar(mainRate: row.starRate,
                                                                             secondaryRate: row.randRate)
         }
 
-        guard !agents.isEmpty, agents.values.allSatisfy({ agent in
-            Self.fit(([agent.baseProps] + agent.promotionProps + agent.coreProps).flatMap(\.values))
-                && Self.fit(agent.growthProps.values, within: Self.largestGrowth)
-        }) else { throw EnkaTablesUnreadable(file: .avatars) }
-        guard !engines.isEmpty, Self.fit(engines.values.flatMap { [$0.main.value, $0.secondary.value] })
-        else { throw EnkaTablesUnreadable(file: .weapons) }
-        guard !discs.isEmpty, Self.fit(discSets.values.flatMap { $0.bonus.map(\.value) })
-        else { throw EnkaTablesUnreadable(file: .equipments) }
-        guard !engineLevelRates.isEmpty, Self.fit(engineLevelRates.values.flatMap(\.values))
+        guard !agents.isEmpty else { throw EnkaTablesUnreadable(file: .avatars) }
+        for agent in agents.values {
+            guard Self.fit(agent.baseProps.values),
+                  agent.promotionProps.allSatisfy({ Self.fit($0.values) }),
+                  agent.coreProps.allSatisfy({ Self.fit($0.values) }),
+                  Self.fit(agent.growthProps.values, within: Self.largestGrowth) else {
+                throw EnkaTablesUnreadable(file: .avatars)
+            }
+        }
+        guard !engines.isEmpty else { throw EnkaTablesUnreadable(file: .weapons) }
+        for engine in engines.values {
+            guard (-Self.largestNumber...Self.largestNumber).contains(engine.main.value),
+                  (-Self.largestNumber...Self.largestNumber).contains(engine.secondary.value) else {
+                throw EnkaTablesUnreadable(file: .weapons)
+            }
+        }
+        guard !discs.isEmpty else { throw EnkaTablesUnreadable(file: .equipments) }
+        for set in discSets.values {
+            for bonus in set.bonus {
+                guard (-Self.largestNumber...Self.largestNumber).contains(bonus.value) else {
+                    throw EnkaTablesUnreadable(file: .equipments)
+                }
+            }
+        }
+        guard !engineLevelRates.isEmpty, engineLevelRates.values.allSatisfy({ Self.fit($0.values) })
         else { throw EnkaTablesUnreadable(file: .weaponLevel) }
-        guard !engineStars.isEmpty,
-              Self.fit(engineStars.values.flatMap(\.values).flatMap { [$0.mainRate, $0.secondaryRate] })
-        else { throw EnkaTablesUnreadable(file: .weaponStar) }
-        guard !discLevelRates.isEmpty, Self.fit(discLevelRates.values.flatMap(\.values))
+        guard !engineStars.isEmpty else { throw EnkaTablesUnreadable(file: .weaponStar) }
+        for byLevel in engineStars.values {
+            for star in byLevel.values {
+                guard (-Self.largestNumber...Self.largestNumber).contains(star.mainRate),
+                      (-Self.largestNumber...Self.largestNumber).contains(star.secondaryRate) else {
+                    throw EnkaTablesUnreadable(file: .weaponStar)
+                }
+            }
+        }
+        guard !discLevelRates.isEmpty, discLevelRates.values.allSatisfy({ Self.fit($0.values) })
         else { throw EnkaTablesUnreadable(file: .equipmentLevel) }
 
         self.init(agents: agents, engines: engines, discs: discs, discSets: discSets,
@@ -97,8 +120,8 @@ extension EnkaTables {
     }
 
     private static func decode<T: Decodable>(_ type: T.Type, _ file: EnkaTableFile,
-                                             _ files: [EnkaTableFile: Data]) throws(EnkaTablesUnreadable) -> T {
-        guard let data = files[file], let value = try? JSONDecoder().decode(T.self, from: data) else {
+                                             _ files: [EnkaTableFile: Data], decoder: JSONDecoder) throws(EnkaTablesUnreadable) -> T {
+        guard let data = files[file], let value = try? decoder.decode(T.self, from: data) else {
             throw EnkaTablesUnreadable(file: file)
         }
         return value
@@ -124,6 +147,49 @@ private extension Dictionary {
     }
 }
 
+@inline(__always)
+private func parseCanonicalIntKey(_ text: String) -> Int? {
+    let utf8 = text.utf8
+    guard let first = utf8.first else { return nil }
+    var negative = false
+    var value: UInt64 = 0
+    var idx = utf8.startIndex
+    let end = utf8.endIndex
+    if first == 0x2D { // '-'
+        negative = true
+        idx = utf8.index(after: idx)
+        guard idx < end else { return nil }
+        let d0 = utf8[idx] &- 0x30
+        guard d0 >= 1 && d0 <= 9 else { return nil } // no "-0" or leading zeros
+        value = UInt64(d0)
+        idx = utf8.index(after: idx)
+    } else if first == 0x30 { // '0'
+        idx = utf8.index(after: idx)
+        return idx == end ? 0 : nil
+    } else {
+        let d0 = first &- 0x30
+        guard d0 >= 1 && d0 <= 9 else { return nil }
+        value = UInt64(d0)
+        idx = utf8.index(after: idx)
+    }
+    while idx < end {
+        let d = utf8[idx] &- 0x30
+        guard d <= 9 else { return nil }
+        let (mul, o1) = value.multipliedReportingOverflow(by: 10)
+        let (add, o2) = mul.addingReportingOverflow(UInt64(d))
+        guard !o1, !o2 else { return nil }
+        value = add
+        idx = utf8.index(after: idx)
+    }
+    if negative {
+        if value == UInt64(Int.max) + 1 { return Int.min }
+        guard value <= UInt64(Int.max) else { return nil }
+        return -Int(value)
+    }
+    guard value <= UInt64(Int.max) else { return nil }
+    return Int(value)
+}
+
 /// Decodes a JSON object keyed by integer strings while skipping non-integer metadata keys or
 /// individually unrecognized future entries, preserving all valid rows.
 private struct LossyIntKeyedMap<Value: Decodable>: Decodable {
@@ -134,7 +200,7 @@ private struct LossyIntKeyedMap<Value: Decodable>: Decodable {
         var parsed: [Int: Value] = [:]
         parsed.reserveCapacity(container.allKeys.count)
         for key in container.allKeys {
-            guard let id = Int(key.stringValue), String(id) == key.stringValue else { continue }
+            guard let id = parseCanonicalIntKey(key.stringValue) else { continue }
             if let value = try? container.decode(Value.self, forKey: key) {
                 parsed[id] = value
             }
@@ -151,7 +217,7 @@ private struct LossyIntPropMap: Decodable {
         var parsed: [Int: Int] = [:]
         parsed.reserveCapacity(container.allKeys.count)
         for key in container.allKeys {
-            guard let id = Int(key.stringValue), String(id) == key.stringValue else { continue }
+            guard let id = parseCanonicalIntKey(key.stringValue) else { continue }
             parsed[id] = try container.decode(Int.self, forKey: key)
         }
         values = parsed
@@ -165,6 +231,10 @@ private struct WireLocs: Decodable {
 
     init(from decoder: Decoder) throws {
         let root = try decoder.container(keyedBy: CodingKeys.self)
+        if let direct = try? root.decode([String: String].self, forKey: .english) {
+            english = direct
+            return
+        }
         let en = try root.nestedContainer(keyedBy: StringCodingKey.self, forKey: .english)
         var map: [String: String] = [:]
         map.reserveCapacity(en.allKeys.count)

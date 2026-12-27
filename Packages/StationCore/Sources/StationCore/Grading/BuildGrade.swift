@@ -35,15 +35,42 @@ extension BuildGrade {
         case god = "GOD"
         case zero = "ZERO"
 
+        @inline(__always)
         public init(score: Double) {
-            self = GradingCalibration.tierFloors.first { score >= $0.1 }?.0 ?? .b
+            if score >= 0.88 { self = .zero }
+            else if score >= 0.80 { self = .god }
+            else if score >= 0.71 { self = .sss }
+            else if score >= 0.62 { self = .ss }
+            else if score >= 0.52 { self = .s }
+            else if score >= 0.40 { self = .a }
+            else { self = .b }
         }
 
+        @inline(__always)
         public var minimumScore: Double {
-            GradingCalibration.tierFloors.first { $0.0 == self }?.1 ?? 0
+            switch self {
+            case .zero: 0.88
+            case .god: 0.80
+            case .sss: 0.71
+            case .ss: 0.62
+            case .s: 0.52
+            case .a: 0.40
+            case .b: 0
+            }
         }
 
-        public var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+        @inline(__always)
+        public var rank: Int {
+            switch self {
+            case .b: 0
+            case .a: 1
+            case .s: 2
+            case .ss: 3
+            case .sss: 4
+            case .god: 5
+            case .zero: 6
+            }
+        }
 
         public static func < (lhs: Tier, rhs: Tier) -> Bool { lhs.rank < rhs.rank }
     }
@@ -164,19 +191,42 @@ extension BuildGrade {
             self.coreStats = coreStats
             self.kitTargets = kitTargets
             self.fourPieceFit = fourPieceFit
-            precision = slots.map(\.reading.precision).min() ?? .ungradedHoYoLABOnly
-            effectiveRolls = slots.map(\.effectiveRolls).reduce(0, +)
-            theoreticalMaxWeightedRolls = slots.map(\.theoreticalMaxWeightedRolls).reduce(0, +)
+            var minPrecision: RollPrecision?
+            var totalEffective = 0.0
+            var totalCeiling = 0.0
+            for slot in slots {
+                let p = slot.reading.precision
+                if let current = minPrecision {
+                    if p < current { minPrecision = p }
+                } else {
+                    minPrecision = p
+                }
+                totalEffective += slot.effectiveRolls
+                totalCeiling += slot.theoreticalMaxWeightedRolls
+            }
+            precision = minPrecision ?? .ungradedHoYoLABOnly
+            effectiveRolls = totalEffective
+            theoreticalMaxWeightedRolls = totalCeiling
 
-            let rawScore = theoreticalMaxWeightedRolls > 0
-                ? (effectiveRolls + adjustments.map(\.effectiveRolls).reduce(0, +)) / theoreticalMaxWeightedRolls
-                : 0
+            var totalAdjustment = 0.0
+            for adj in adjustments { totalAdjustment += adj.effectiveRolls }
+            let rawScore = totalCeiling > 0 ? (totalEffective + totalAdjustment) / totalCeiling : 0
             discScore = rawScore.isFinite ? min(1, max(0, rawScore)) : 0
 
             let kitFloor: Double
-            if !kitTargets.isEmpty && kitTargets.contains(where: \.isMet) {
-                let attainment = kitTargets.map(\.progress).reduce(0, +) / Double(kitTargets.count)
-                kitFloor = max(0, GradingCalibration.kitMetFloor * attainment - offRoleMainPenalty)
+            if !kitTargets.isEmpty {
+                var anyMet = false
+                var progressSum = 0.0
+                for target in kitTargets {
+                    if target.isMet { anyMet = true }
+                    progressSum += target.progress
+                }
+                if anyMet {
+                    let attainment = progressSum / Double(kitTargets.count)
+                    kitFloor = max(0, GradingCalibration.kitMetFloor * attainment - offRoleMainPenalty)
+                } else {
+                    kitFloor = 0
+                }
             } else {
                 kitFloor = 0
             }

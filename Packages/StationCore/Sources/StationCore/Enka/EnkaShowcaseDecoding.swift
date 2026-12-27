@@ -7,7 +7,14 @@ extension EnkaShowcase {
 
     /// Reads an Enka `/api/zzz/uid/<uid>` response.
     public init(response data: Data, uid: GameUID, calculator: StatCalculator, fetchedAt: Date) throws(EnkaError) {
-        guard let wire = try? JSONDecoder().decode(WireResponse.self, from: data) else { throw .malformedResponse }
+        let wire: WireResponse
+        if let fast = FastEnkaShowcaseParser.decode(data) {
+            wire = fast
+        } else if let fallback = try? JSONDecoder().decode(WireResponse.self, from: data) {
+            wire = fallback
+        } else {
+            throw .malformedResponse
+        }
         let profile = wire.playerInfo.socialDetail.profileDetail
         player = Player(uid: uid, nickname: profile.nickname, interKnotLevel: profile.level,
                         signature: wire.playerInfo.socialDetail.desc ?? "",
@@ -45,6 +52,10 @@ private extension Optional<Int> {
 
 private struct LossyDecodable<Value: Decodable>: Decodable {
     let value: Value?
+
+    init(value: Value?) {
+        self.value = value
+    }
 
     init(from decoder: Decoder) throws {
         value = try? decoder.singleValueContainer().decode(Value.self)
@@ -149,6 +160,18 @@ private struct WireAvatar: Decodable {
         case equippedList = "EquippedList"
     }
 
+    init(id: Int, level: Int, promotionLevel: Int, talentLevel: Int, coreSkillEnhancement: Int,
+         skillLevelList: [WireSkill]?, weapon: LossyDecodable<WireWeapon>?, equippedList: [WireEquipped]?) {
+        self.id = id
+        self.level = level
+        self.promotionLevel = promotionLevel
+        self.talentLevel = talentLevel
+        self.coreSkillEnhancement = coreSkillEnhancement
+        self.skillLevelList = skillLevelList
+        self.weapon = weapon
+        self.equippedList = equippedList
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(Int.self, forKey: .id)
@@ -170,7 +193,7 @@ private struct WireAvatar: Decodable {
         if let weapon = weapon?.value, (1...5).contains(weapon.upgradeLevel), let row = tables.engines[weapon.id] {
             let candidate = EquippedEngine(id: weapon.id, rarity: row.rarity, level: weapon.level,
                                            modification: weapon.breakLevel, refinement: weapon.upgradeLevel)
-            if tables.engineStats(candidate) != nil {
+            if tables.engineStatPair(candidate) != nil {
                 engine = candidate
             }
         }
@@ -278,7 +301,7 @@ private struct WireEquipped: Decodable {
         var mainStat: StatKind?
         var base = 0
         for main in equipment.mainProperties {
-            if let stat = StatKind(propertyID: main.propertyID), slot.allowedMainStats.contains(stat) {
+            if let stat = StatKind(propertyID: main.propertyID), slot.allowsMainStat(stat) {
                 mainStat = stat
                 base = main.propertyValue
                 break
@@ -290,14 +313,16 @@ private struct WireEquipped: Decodable {
         else { return .skipUnknown }
         var subs: [DiscSubstat] = []
         subs.reserveCapacity(4)
+        var seenSubMask: UInt32 = 0
         for sub in equipment.randomProperties {
             guard let rolls = sub.propertyLevel, let stat = StatKind(propertyID: sub.propertyID),
                   stat != mainStat,
-                  DiscSlot.substatPool.contains(stat),
-                  !subs.contains(where: { $0.amount.stat == stat }),
+                  DiscSlot.isSubstat(stat),
+                  (seenSubMask & stat.bitMask) == 0,
                   subs.count < 4 else { continue }
             guard (0...EnkaTables.largestNumber).contains(sub.propertyValue),
                   (1...6).contains(rolls) else { return .corrupt }
+            seenSubMask |= stat.bitMask
             subs.append(DiscSubstat(StatAmount(stat, stat.value(fromRaw: Double(sub.propertyValue * rolls))),
                                     rolls: .exact(rolls)))
         }
@@ -320,6 +345,13 @@ private struct WireEquipment: Decodable {
         case mainProperties = "MainPropertyList", documentedMainProperties = "MainStatList"
     }
 
+    init(id: Int, level: Int, mainProperties: [WireProperty], randomProperties: [WireProperty]) {
+        self.id = id
+        self.level = level
+        self.mainProperties = mainProperties
+        self.randomProperties = randomProperties
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(Int.self, forKey: .id)
@@ -339,5 +371,758 @@ private struct WireProperty: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case propertyID = "PropertyId", propertyValue = "PropertyValue", propertyLevel = "PropertyLevel"
+    }
+}
+
+/// Fast UTF-8 byte scanner for clean Enka `/api/zzz/uid/<uid>` JSON responses.
+/// Returns `nil` on any escape sequence, unexpected value type, or lossy edge case so `JSONDecoder`
+/// preserves every lossy and error contract identically.
+private enum FastEnkaShowcaseParser {
+    static func decode(_ data: Data) -> WireResponse? {
+        data.withUnsafeBytes { raw in
+            guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
+            let count = raw.count
+            var i = 0
+            skipWS(ptr, count, &i)
+            guard i < count, ptr[i] == 0x7B else { return nil }
+            i &+= 1
+            var ttl: Int?
+            var playerInfo: WirePlayerInfo?
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] != 0x7D {
+                while true {
+                    skipWS(ptr, count, &i)
+                    let kStart = i
+                    guard skipPlainString(ptr, count, &i) else { return nil }
+                    let keyStart = kStart &+ 1
+                    let keyLen = (i &- 1) &- keyStart
+                    skipWS(ptr, count, &i)
+                    guard i < count, ptr[i] == 0x3A else { return nil }
+                    i &+= 1
+                    skipWS(ptr, count, &i)
+                    if keyLen == 3 && equalsLiteral(ptr, keyStart, 3, "ttl") {
+                        if consumeNull(ptr, count, &i) {
+                            ttl = nil
+                        } else if let v = parseSignedInt(ptr, count, &i) {
+                            ttl = v
+                        } else {
+                            return nil
+                        }
+                    } else if keyLen == 10 && equalsLiteral(ptr, keyStart, 10, "PlayerInfo") {
+                        guard let info = parsePlayerInfo(ptr, count, &i) else { return nil }
+                        playerInfo = info
+                    } else {
+                        guard skipJSONValue(ptr, count, &i) else { return nil }
+                    }
+                    skipWS(ptr, count, &i)
+                    guard i < count else { return nil }
+                    if ptr[i] == 0x2C { i &+= 1; continue }
+                    if ptr[i] == 0x7D { i &+= 1; break }
+                    return nil
+                }
+            } else {
+                i &+= 1
+            }
+            skipWS(ptr, count, &i)
+            guard i == count, let playerInfo else { return nil }
+            return WireResponse(ttl: ttl, playerInfo: playerInfo)
+        }
+    }
+
+    private static func parsePlayerInfo(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> WirePlayerInfo? {
+        guard i < count, ptr[i] == 0x7B else { return nil }
+        i &+= 1
+        var social: WireSocialDetail?
+        var showcase: WireShowcaseDetail?
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        if ptr[i] != 0x7D {
+            while true {
+                skipWS(ptr, count, &i)
+                let kStart = i
+                guard skipPlainString(ptr, count, &i) else { return nil }
+                let keyStart = kStart &+ 1
+                let keyLen = (i &- 1) &- keyStart
+                skipWS(ptr, count, &i)
+                guard i < count, ptr[i] == 0x3A else { return nil }
+                i &+= 1
+                skipWS(ptr, count, &i)
+                if keyLen == 12 && equalsLiteral(ptr, keyStart, 12, "SocialDetail") {
+                    guard let s = parseSocialDetail(ptr, count, &i) else { return nil }
+                    social = s
+                } else if keyLen == 14 && equalsLiteral(ptr, keyStart, 14, "ShowcaseDetail") {
+                    if consumeNull(ptr, count, &i) {
+                        showcase = nil
+                    } else if let s = parseShowcaseDetail(ptr, count, &i) {
+                        showcase = s
+                    } else {
+                        return nil
+                    }
+                } else {
+                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                }
+                skipWS(ptr, count, &i)
+                guard i < count else { return nil }
+                if ptr[i] == 0x2C { i &+= 1; continue }
+                if ptr[i] == 0x7D { i &+= 1; break }
+                return nil
+            }
+        } else {
+            i &+= 1
+        }
+        guard let social else { return nil }
+        return WirePlayerInfo(socialDetail: social, showcaseDetail: showcase)
+    }
+
+    private static func parseSocialDetail(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> WireSocialDetail? {
+        guard i < count, ptr[i] == 0x7B else { return nil }
+        i &+= 1
+        var profile: WireProfileDetail?
+        var desc: String?
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        if ptr[i] != 0x7D {
+            while true {
+                skipWS(ptr, count, &i)
+                let kStart = i
+                guard skipPlainString(ptr, count, &i) else { return nil }
+                let keyStart = kStart &+ 1
+                let keyLen = (i &- 1) &- keyStart
+                skipWS(ptr, count, &i)
+                guard i < count, ptr[i] == 0x3A else { return nil }
+                i &+= 1
+                skipWS(ptr, count, &i)
+                if keyLen == 13 && equalsLiteral(ptr, keyStart, 13, "ProfileDetail") {
+                    guard let p = parseProfileDetail(ptr, count, &i) else { return nil }
+                    profile = p
+                } else if keyLen == 4 && equalsLiteral(ptr, keyStart, 4, "Desc") {
+                    if consumeNull(ptr, count, &i) {
+                        desc = nil
+                    } else if let s = parsePlainString(ptr, count, &i) {
+                        desc = s
+                    } else {
+                        return nil
+                    }
+                } else {
+                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                }
+                skipWS(ptr, count, &i)
+                guard i < count else { return nil }
+                if ptr[i] == 0x2C { i &+= 1; continue }
+                if ptr[i] == 0x7D { i &+= 1; break }
+                return nil
+            }
+        } else {
+            i &+= 1
+        }
+        guard let profile else { return nil }
+        return WireSocialDetail(profileDetail: profile, desc: desc)
+    }
+
+    private static func parseProfileDetail(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> WireProfileDetail? {
+        guard i < count, ptr[i] == 0x7B else { return nil }
+        i &+= 1
+        var nickname: String?
+        var level: Int?
+        var profileID: Int?
+        var callingCardID: Int?
+        var avatarID: Int?
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        if ptr[i] != 0x7D {
+            while true {
+                skipWS(ptr, count, &i)
+                let kStart = i
+                guard skipPlainString(ptr, count, &i) else { return nil }
+                let keyStart = kStart &+ 1
+                let keyLen = (i &- 1) &- keyStart
+                skipWS(ptr, count, &i)
+                guard i < count, ptr[i] == 0x3A else { return nil }
+                i &+= 1
+                skipWS(ptr, count, &i)
+                switch keyLen {
+                case 5 where equalsLiteral(ptr, keyStart, 5, "Level"):
+                    guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                    level = v
+                case 8 where equalsLiteral(ptr, keyStart, 8, "Nickname"):
+                    guard let s = parsePlainString(ptr, count, &i) else { return nil }
+                    nickname = s
+                case 8 where equalsLiteral(ptr, keyStart, 8, "AvatarId"):
+                    if consumeNull(ptr, count, &i) { avatarID = nil }
+                    else if let v = parseSignedInt(ptr, count, &i) { avatarID = v }
+                    else { return nil }
+                case 9 where equalsLiteral(ptr, keyStart, 9, "ProfileId"):
+                    if consumeNull(ptr, count, &i) { profileID = nil }
+                    else if let v = parseSignedInt(ptr, count, &i) { profileID = v }
+                    else { return nil }
+                case 13 where equalsLiteral(ptr, keyStart, 13, "CallingCardId"):
+                    if consumeNull(ptr, count, &i) { callingCardID = nil }
+                    else if let v = parseSignedInt(ptr, count, &i) { callingCardID = v }
+                    else { return nil }
+                default:
+                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                }
+                skipWS(ptr, count, &i)
+                guard i < count else { return nil }
+                if ptr[i] == 0x2C { i &+= 1; continue }
+                if ptr[i] == 0x7D { i &+= 1; break }
+                return nil
+            }
+        } else {
+            i &+= 1
+        }
+        guard let nickname, let level else { return nil }
+        return WireProfileDetail(nickname: nickname, level: level, profileID: profileID,
+                                 callingCardID: callingCardID, avatarID: avatarID)
+    }
+
+    private static func parseShowcaseDetail(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> WireShowcaseDetail? {
+        guard i < count, ptr[i] == 0x7B else { return nil }
+        i &+= 1
+        var avatars: [WireAvatarEntry]?
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        if ptr[i] != 0x7D {
+            while true {
+                skipWS(ptr, count, &i)
+                let kStart = i
+                guard skipPlainString(ptr, count, &i) else { return nil }
+                let keyStart = kStart &+ 1
+                let keyLen = (i &- 1) &- keyStart
+                skipWS(ptr, count, &i)
+                guard i < count, ptr[i] == 0x3A else { return nil }
+                i &+= 1
+                skipWS(ptr, count, &i)
+                if keyLen == 10 && equalsLiteral(ptr, keyStart, 10, "AvatarList") {
+                    if consumeNull(ptr, count, &i) {
+                        avatars = nil
+                    } else if let list = parseAvatarList(ptr, count, &i) {
+                        avatars = list
+                    } else {
+                        return nil
+                    }
+                } else {
+                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                }
+                skipWS(ptr, count, &i)
+                guard i < count else { return nil }
+                if ptr[i] == 0x2C { i &+= 1; continue }
+                if ptr[i] == 0x7D { i &+= 1; break }
+                return nil
+            }
+        } else {
+            i &+= 1
+        }
+        return WireShowcaseDetail(avatarList: avatars)
+    }
+
+    private static func parseAvatarList(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> [WireAvatarEntry]? {
+        guard i < count, ptr[i] == 0x5B else { return nil }
+        i &+= 1
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        var result: [WireAvatarEntry] = []
+        if ptr[i] == 0x5D { i &+= 1; return result }
+        result.reserveCapacity(6)
+        while true {
+            skipWS(ptr, count, &i)
+            guard let avatar = parseAvatar(ptr, count, &i) else { return nil }
+            result.append(.avatar(avatar))
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x2C { i &+= 1; continue }
+            if ptr[i] == 0x5D { i &+= 1; return result }
+            return nil
+        }
+    }
+
+    private static func parseAvatar(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> WireAvatar? {
+        guard i < count, ptr[i] == 0x7B else { return nil }
+        i &+= 1
+        var id: Int?
+        var level: Int?
+        var promotionLevel = 1
+        var talentLevel = 0
+        var coreSkillEnhancement = 0
+        var skills: [WireSkill]?
+        var weapon: WireWeapon?
+        var equipped: [WireEquipped]?
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        if ptr[i] != 0x7D {
+            while true {
+                skipWS(ptr, count, &i)
+                let kStart = i
+                guard skipPlainString(ptr, count, &i) else { return nil }
+                let keyStart = kStart &+ 1
+                let keyLen = (i &- 1) &- keyStart
+                skipWS(ptr, count, &i)
+                guard i < count, ptr[i] == 0x3A else { return nil }
+                i &+= 1
+                skipWS(ptr, count, &i)
+                switch keyLen {
+                case 2 where equalsLiteral(ptr, keyStart, 2, "Id"):
+                    guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                    id = v
+                case 5 where equalsLiteral(ptr, keyStart, 5, "Level"):
+                    guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                    level = v
+                case 6 where equalsLiteral(ptr, keyStart, 6, "Weapon"):
+                    if consumeNull(ptr, count, &i) { weapon = nil }
+                    else if let w = parseWeapon(ptr, count, &i) { weapon = w }
+                    else { return nil }
+                case 11 where equalsLiteral(ptr, keyStart, 11, "TalentLevel"):
+                    if !consumeNull(ptr, count, &i) {
+                        guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                        talentLevel = v
+                    }
+                case 12 where equalsLiteral(ptr, keyStart, 12, "EquippedList"):
+                    if consumeNull(ptr, count, &i) { equipped = nil }
+                    else if let list = parseEquippedList(ptr, count, &i) { equipped = list }
+                    else { return nil }
+                case 14 where equalsLiteral(ptr, keyStart, 14, "PromotionLevel"):
+                    if !consumeNull(ptr, count, &i) {
+                        guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                        promotionLevel = v
+                    }
+                case 14 where equalsLiteral(ptr, keyStart, 14, "SkillLevelList"):
+                    if consumeNull(ptr, count, &i) { skills = nil }
+                    else if let list = parseSkillList(ptr, count, &i) { skills = list }
+                    else { return nil }
+                case 20 where equalsLiteral(ptr, keyStart, 20, "CoreSkillEnhancement"):
+                    if !consumeNull(ptr, count, &i) {
+                        guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                        coreSkillEnhancement = v
+                    }
+                default:
+                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                }
+                skipWS(ptr, count, &i)
+                guard i < count else { return nil }
+                if ptr[i] == 0x2C { i &+= 1; continue }
+                if ptr[i] == 0x7D { i &+= 1; break }
+                return nil
+            }
+        } else {
+            i &+= 1
+        }
+        guard let id, let level else { return nil }
+        return WireAvatar(
+            id: id, level: level, promotionLevel: promotionLevel, talentLevel: talentLevel,
+            coreSkillEnhancement: coreSkillEnhancement, skillLevelList: skills,
+            weapon: weapon.map(LossyDecodable.init(value:)), equippedList: equipped
+        )
+    }
+
+    private static func parseSkillList(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> [WireSkill]? {
+        guard i < count, ptr[i] == 0x5B else { return nil }
+        i &+= 1
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        var result: [WireSkill] = []
+        if ptr[i] == 0x5D { i &+= 1; return result }
+        result.reserveCapacity(6)
+        while true {
+            skipWS(ptr, count, &i)
+            guard i < count, ptr[i] == 0x7B else { return nil }
+            i &+= 1
+            var index: Int?
+            var level: Int?
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] != 0x7D {
+                while true {
+                    skipWS(ptr, count, &i)
+                    let kStart = i
+                    guard skipPlainString(ptr, count, &i) else { return nil }
+                    let keyStart = kStart &+ 1
+                    let keyLen = (i &- 1) &- keyStart
+                    skipWS(ptr, count, &i)
+                    guard i < count, ptr[i] == 0x3A else { return nil }
+                    i &+= 1
+                    skipWS(ptr, count, &i)
+                    if keyLen == 5 && equalsLiteral(ptr, keyStart, 5, "Index") {
+                        guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                        index = v
+                    } else if keyLen == 5 && equalsLiteral(ptr, keyStart, 5, "Level") {
+                        guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                        level = v
+                    } else {
+                        guard skipJSONValue(ptr, count, &i) else { return nil }
+                    }
+                    skipWS(ptr, count, &i)
+                    guard i < count else { return nil }
+                    if ptr[i] == 0x2C { i &+= 1; continue }
+                    if ptr[i] == 0x7D { i &+= 1; break }
+                    return nil
+                }
+            } else {
+                i &+= 1
+            }
+            guard let index, let level else { return nil }
+            result.append(WireSkill(index: index, level: level))
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x2C { i &+= 1; continue }
+            if ptr[i] == 0x5D { i &+= 1; return result }
+            return nil
+        }
+    }
+
+    private static func parseWeapon(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> WireWeapon? {
+        guard i < count, ptr[i] == 0x7B else { return nil }
+        i &+= 1
+        var id: Int?
+        var level: Int?
+        var breakLevel: Int?
+        var upgradeLevel: Int?
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        if ptr[i] != 0x7D {
+            while true {
+                skipWS(ptr, count, &i)
+                let kStart = i
+                guard skipPlainString(ptr, count, &i) else { return nil }
+                let keyStart = kStart &+ 1
+                let keyLen = (i &- 1) &- keyStart
+                skipWS(ptr, count, &i)
+                guard i < count, ptr[i] == 0x3A else { return nil }
+                i &+= 1
+                skipWS(ptr, count, &i)
+                switch keyLen {
+                case 2 where equalsLiteral(ptr, keyStart, 2, "Id"):
+                    guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                    id = v
+                case 5 where equalsLiteral(ptr, keyStart, 5, "Level"):
+                    guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                    level = v
+                case 10 where equalsLiteral(ptr, keyStart, 10, "BreakLevel"):
+                    guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                    breakLevel = v
+                case 12 where equalsLiteral(ptr, keyStart, 12, "UpgradeLevel"):
+                    guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                    upgradeLevel = v
+                default:
+                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                }
+                skipWS(ptr, count, &i)
+                guard i < count else { return nil }
+                if ptr[i] == 0x2C { i &+= 1; continue }
+                if ptr[i] == 0x7D { i &+= 1; break }
+                return nil
+            }
+        } else {
+            i &+= 1
+        }
+        guard let id, let level, let breakLevel, let upgradeLevel else { return nil }
+        return WireWeapon(id: id, level: level, breakLevel: breakLevel, upgradeLevel: upgradeLevel)
+    }
+
+    private static func parseEquippedList(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> [WireEquipped]? {
+        guard i < count, ptr[i] == 0x5B else { return nil }
+        i &+= 1
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        var result: [WireEquipped] = []
+        if ptr[i] == 0x5D { i &+= 1; return result }
+        result.reserveCapacity(6)
+        while true {
+            skipWS(ptr, count, &i)
+            guard i < count, ptr[i] == 0x7B else { return nil }
+            i &+= 1
+            var slot: Int?
+            var equipment: WireEquipment?
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] != 0x7D {
+                while true {
+                    skipWS(ptr, count, &i)
+                    let kStart = i
+                    guard skipPlainString(ptr, count, &i) else { return nil }
+                    let keyStart = kStart &+ 1
+                    let keyLen = (i &- 1) &- keyStart
+                    skipWS(ptr, count, &i)
+                    guard i < count, ptr[i] == 0x3A else { return nil }
+                    i &+= 1
+                    skipWS(ptr, count, &i)
+                    if keyLen == 4 && equalsLiteral(ptr, keyStart, 4, "Slot") {
+                        guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                        slot = v
+                    } else if keyLen == 9 && equalsLiteral(ptr, keyStart, 9, "Equipment") {
+                        guard let eq = parseEquipment(ptr, count, &i) else { return nil }
+                        equipment = eq
+                    } else {
+                        guard skipJSONValue(ptr, count, &i) else { return nil }
+                    }
+                    skipWS(ptr, count, &i)
+                    guard i < count else { return nil }
+                    if ptr[i] == 0x2C { i &+= 1; continue }
+                    if ptr[i] == 0x7D { i &+= 1; break }
+                    return nil
+                }
+            } else {
+                i &+= 1
+            }
+            guard let slot, let equipment else { return nil }
+            result.append(WireEquipped(slot: slot, equipment: equipment))
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x2C { i &+= 1; continue }
+            if ptr[i] == 0x5D { i &+= 1; return result }
+            return nil
+        }
+    }
+
+    private static func parseEquipment(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> WireEquipment? {
+        guard i < count, ptr[i] == 0x7B else { return nil }
+        i &+= 1
+        var id: Int?
+        var level: Int?
+        var mainProps: [WireProperty]?
+        var docMainProps: [WireProperty]?
+        var randomProps: [WireProperty]?
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        if ptr[i] != 0x7D {
+            while true {
+                skipWS(ptr, count, &i)
+                let kStart = i
+                guard skipPlainString(ptr, count, &i) else { return nil }
+                let keyStart = kStart &+ 1
+                let keyLen = (i &- 1) &- keyStart
+                skipWS(ptr, count, &i)
+                guard i < count, ptr[i] == 0x3A else { return nil }
+                i &+= 1
+                skipWS(ptr, count, &i)
+                switch keyLen {
+                case 2 where equalsLiteral(ptr, keyStart, 2, "Id"):
+                    guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                    id = v
+                case 5 where equalsLiteral(ptr, keyStart, 5, "Level"):
+                    guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                    level = v
+                case 12 where equalsLiteral(ptr, keyStart, 12, "MainStatList"):
+                    if consumeNull(ptr, count, &i) { docMainProps = nil }
+                    else if let list = parsePropertyList(ptr, count, &i) { docMainProps = list }
+                    else { return nil }
+                case 16 where equalsLiteral(ptr, keyStart, 16, "MainPropertyList"):
+                    if consumeNull(ptr, count, &i) { mainProps = nil }
+                    else if let list = parsePropertyList(ptr, count, &i) { mainProps = list }
+                    else { return nil }
+                case 18 where equalsLiteral(ptr, keyStart, 18, "RandomPropertyList"):
+                    if consumeNull(ptr, count, &i) { randomProps = nil }
+                    else if let list = parsePropertyList(ptr, count, &i) { randomProps = list }
+                    else { return nil }
+                default:
+                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                }
+                skipWS(ptr, count, &i)
+                guard i < count else { return nil }
+                if ptr[i] == 0x2C { i &+= 1; continue }
+                if ptr[i] == 0x7D { i &+= 1; break }
+                return nil
+            }
+        } else {
+            i &+= 1
+        }
+        guard let id, let level else { return nil }
+        return WireEquipment(id: id, level: level, mainProperties: mainProps ?? docMainProps ?? [],
+                             randomProperties: randomProps ?? [])
+    }
+
+    private static func parsePropertyList(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> [WireProperty]? {
+        guard i < count, ptr[i] == 0x5B else { return nil }
+        i &+= 1
+        skipWS(ptr, count, &i)
+        guard i < count else { return nil }
+        var result: [WireProperty] = []
+        if ptr[i] == 0x5D { i &+= 1; return result }
+        result.reserveCapacity(4)
+        while true {
+            skipWS(ptr, count, &i)
+            guard i < count, ptr[i] == 0x7B else { return nil }
+            i &+= 1
+            var propID: Int?
+            var propVal: Int?
+            var propLevel: Int?
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] != 0x7D {
+                while true {
+                    skipWS(ptr, count, &i)
+                    let kStart = i
+                    guard skipPlainString(ptr, count, &i) else { return nil }
+                    let keyStart = kStart &+ 1
+                    let keyLen = (i &- 1) &- keyStart
+                    skipWS(ptr, count, &i)
+                    guard i < count, ptr[i] == 0x3A else { return nil }
+                    i &+= 1
+                    skipWS(ptr, count, &i)
+                    if keyLen == 10 && equalsLiteral(ptr, keyStart, 10, "PropertyId") {
+                        guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                        propID = v
+                    } else if keyLen == 13 && equalsLiteral(ptr, keyStart, 13, "PropertyValue") {
+                        guard let v = parseSignedInt(ptr, count, &i) else { return nil }
+                        propVal = v
+                    } else if keyLen == 13 && equalsLiteral(ptr, keyStart, 13, "PropertyLevel") {
+                        if consumeNull(ptr, count, &i) { propLevel = nil }
+                        else if let v = parseSignedInt(ptr, count, &i) { propLevel = v }
+                        else { return nil }
+                    } else {
+                        guard skipJSONValue(ptr, count, &i) else { return nil }
+                    }
+                    skipWS(ptr, count, &i)
+                    guard i < count else { return nil }
+                    if ptr[i] == 0x2C { i &+= 1; continue }
+                    if ptr[i] == 0x7D { i &+= 1; break }
+                    return nil
+                }
+            } else {
+                i &+= 1
+            }
+            guard let propID, let propVal else { return nil }
+            result.append(WireProperty(propertyID: propID, propertyValue: propVal, propertyLevel: propLevel))
+            skipWS(ptr, count, &i)
+            guard i < count else { return nil }
+            if ptr[i] == 0x2C { i &+= 1; continue }
+            if ptr[i] == 0x5D { i &+= 1; return result }
+            return nil
+        }
+    }
+
+    @inline(__always)
+    private static func skipWS(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) {
+        while i < count {
+            let b = ptr[i]
+            if b == 0x20 || b == 0x0A || b == 0x0D || b == 0x09 { i &+= 1 } else { return }
+        }
+    }
+
+    @inline(__always)
+    private static func consumeNull(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool {
+        guard i &+ 4 <= count,
+              ptr[i] == 0x6E, ptr[i &+ 1] == 0x75, ptr[i &+ 2] == 0x6C, ptr[i &+ 3] == 0x6C else { return false }
+        i &+= 4
+        return true
+    }
+
+    @inline(__always)
+    private static func skipPlainString(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool {
+        guard i < count, ptr[i] == 0x22 else { return false }
+        i &+= 1
+        while i < count {
+            let b = ptr[i]
+            if b == 0x22 { i &+= 1; return true }
+            if b == 0x5C || b < 0x20 { return false }
+            i &+= 1
+        }
+        return false
+    }
+
+    @inline(__always)
+    private static func parsePlainString(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> String? {
+        let start = i
+        guard skipPlainString(ptr, count, &i) else { return nil }
+        let sStart = start &+ 1
+        let len = (i &- 1) &- sStart
+        if len == 0 { return "" }
+        var isASCII = true
+        var k = sStart
+        let end = sStart &+ len
+        while k < end {
+            if ptr[k] >= 0x80 { isASCII = false; break }
+            k &+= 1
+        }
+        if isASCII {
+            return String(decoding: UnsafeBufferPointer(start: ptr + sStart, count: len), as: UTF8.self)
+        }
+        return String(bytes: UnsafeBufferPointer(start: ptr + sStart, count: len), encoding: .utf8)
+    }
+
+    @inline(__always)
+    private static func parseSignedInt(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Int? {
+        guard i < count else { return nil }
+        var negative = false
+        if ptr[i] == 0x2D {
+            negative = true
+            i &+= 1
+        }
+        let start = i
+        var value: UInt64 = 0
+        while i < count {
+            let d = ptr[i] &- 0x30
+            if d > 9 { break }
+            let (mul, o1) = value.multipliedReportingOverflow(by: 10)
+            let (add, o2) = mul.addingReportingOverflow(UInt64(d))
+            guard !o1, !o2 else { return nil }
+            value = add
+            i &+= 1
+        }
+        guard i > start else { return nil }
+        if i &- start > 1, ptr[start] == 0x30 { return nil }
+        if i < count, (ptr[i] == 0x2E || ptr[i] == 0x65 || ptr[i] == 0x45) { return nil }
+        if negative {
+            if value == UInt64(Int.max) + 1 { return Int.min }
+            guard value <= UInt64(Int.max) else { return nil }
+            return -Int(value)
+        }
+        guard value <= UInt64(Int.max) else { return nil }
+        return Int(value)
+    }
+
+    @inline(__always)
+    private static func equalsLiteral(_ ptr: UnsafePointer<UInt8>, _ start: Int, _ len: Int, _ literal: StaticString) -> Bool {
+        memcmp(ptr + start, literal.utf8Start, len) == 0
+    }
+
+    private static func skipJSONValue(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool {
+        skipWS(ptr, count, &i)
+        guard i < count else { return false }
+        let b = ptr[i]
+        switch b {
+        case 0x22:
+            i &+= 1
+            while i < count {
+                let c = ptr[i]
+                if c == 0x22 { i &+= 1; return true }
+                if c == 0x5C { i &+= 2; continue }
+                i &+= 1
+            }
+            return false
+        case 0x7B, 0x5B:
+            var depth = 0
+            while i < count {
+                let c = ptr[i]
+                if c == 0x22 {
+                    i &+= 1
+                    while i < count {
+                        let sc = ptr[i]
+                        if sc == 0x22 { i &+= 1; break }
+                        if sc == 0x5C { i &+= 2; continue }
+                        i &+= 1
+                    }
+                    continue
+                }
+                if c == 0x7B || c == 0x5B {
+                    depth &+= 1
+                } else if c == 0x7D || c == 0x5D {
+                    depth &-= 1
+                    if depth == 0 { i &+= 1; return true }
+                }
+                i &+= 1
+            }
+            return false
+        default:
+            let start = i
+            while i < count {
+                let c = ptr[i]
+                if c == 0x2C || c == 0x7D || c == 0x5D || c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09 {
+                    break
+                }
+                i &+= 1
+            }
+            return i > start
+        }
     }
 }
