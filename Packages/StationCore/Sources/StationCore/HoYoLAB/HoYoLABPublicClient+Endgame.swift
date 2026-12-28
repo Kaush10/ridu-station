@@ -159,7 +159,8 @@ private struct WireShiyu: Decodable {
         let fastLayerTime: Int?
 
         func cycle(in region: ServerRegion) throws(HoYoLABError) -> ShiyuCycle? {
-            guard let opens = hadalBeginTime?.date(in: region), let closes = hadalEndTime?.date(in: region) else {
+            guard let opens = hadalBeginTime?.date(in: region), let closes = hadalEndTime?.date(in: region),
+                  opens < closes else {
                 return nil
             }
             let floors = allFloorDetail ?? []
@@ -304,7 +305,8 @@ private struct WireShiyu: Decodable {
         let fitfhLayerDetail: Detail?
 
         func cycle(in region: ServerRegion) throws(HoYoLABError) -> ShiyuCycle? {
-            guard let opens = hadalBeginTime?.date(in: region), let closes = hadalEndTime?.date(in: region) else {
+            guard let opens = hadalBeginTime?.date(in: region), let closes = hadalEndTime?.date(in: region),
+                  opens < closes else {
                 return nil
             }
             let rating = try wireRating(brief?.rating)
@@ -380,7 +382,8 @@ private struct WireAssault: Decodable {
     let hardRankPercent: Int?
 
     func cycle(in region: ServerRegion) -> AssaultCycle? {
-        guard let opens = startTime?.date(in: region), let closes = endTime?.date(in: region) else { return nil }
+        guard let opens = startTime?.date(in: region), let closes = endTime?.date(in: region),
+              opens < closes else { return nil }
         return AssaultCycle(id: zoneId, opens: opens, closes: closes, stars: totalStar ?? 0, score: totalScore ?? 0,
                             runs: (list ?? []).map { $0.run(in: region) },
                             topRankBasisPoints: rankPercent.flatMap { $0 > 0 ? $0 : nil },

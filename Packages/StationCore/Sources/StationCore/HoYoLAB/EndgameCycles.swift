@@ -263,14 +263,15 @@ public struct AssaultCycle: Hashable, Codable, Sendable {
             self.boss = boss
             self.stars = stars
             self.score = score
-            self.bossIcon = bossIcon
-            self.bossArt = bossArt
+            let masked = CatalogEndgame.containsTripleQuestionMark(CatalogEndgame.Boss.key(boss))
+            self.bossIcon = masked ? nil : bossIcon
+            self.bossArt = masked ? nil : bossArt
             self.buffs = buffs
             self.team = team
             self.challengedAt = challengedAt
             self.maxScore = maxScore
             let candidates = bossArtCandidates ?? [bossArt, bossIcon].compactMap { $0 }
-            self.bossArtCandidates = uniqueEndgameValues(candidates.compactMap(CompanionURL.https))
+            self.bossArtCandidates = masked ? [] : uniqueEndgameValues(candidates.compactMap(CompanionURL.https))
         }
 
         private enum CodingKeys: String, CodingKey {

@@ -66,10 +66,12 @@ struct AssaultRotationTests {
                                            artworkURL: nil, selectableBuffs: [], stages: stages, savedAt: nil)
         let matches = cycle.matchingStages([("???", []), ("Untranslated", [.wind]), ("Blasphemer", [])],
                                            mode: .trial, catalog: PublicCatalog.bundled.endgame)
-        #expect(matches.compactMap { $0 } == stages)
+        #expect(matches.first??.bossName == "???")
+        #expect(matches.dropFirst().compactMap { $0 } == Array(stages.dropFirst()))
         #expect(engine.boss(for: try #require(matches[0])).openings.contains(.parries))
         let alias = cycle.matchingStages([("Newborn Chain - ???", [])], mode: .trial, catalog: PublicCatalog.bundled.endgame)
-        #expect(alias.first == stages.first)
+        #expect(alias.first??.bossName == "Newborn Chain - ???")
+        #expect(alias.first??.weaknesses == stages.first?.weaknesses)
     }
 
     @Test func windOnlyRotationPrefersWindDamageWhileStrongIceStillClears() throws {

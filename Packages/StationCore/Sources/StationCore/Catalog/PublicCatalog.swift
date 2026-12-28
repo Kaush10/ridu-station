@@ -343,6 +343,7 @@ public struct PublicCatalog: Hashable, Sendable {
     }
 
     public func bossPortrait(named name: String, intel: BossIntel? = nil, recordedArt: URL? = nil) -> URL? {
+        guard !CatalogEndgame.containsTripleQuestionMark(CatalogEndgame.Boss.key(name)) else { return nil }
         let local = Self.bundled.endgame.boss(named: name)
         let boss = endgame.boss(named: name) ?? local.flatMap { endgame.boss(named: $0.name) }
         return boss?.portraitURL.flatMap(CompanionURL.https) ?? local?.portraitURL

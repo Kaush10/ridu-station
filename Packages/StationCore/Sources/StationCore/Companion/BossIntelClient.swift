@@ -67,7 +67,9 @@ public struct BossIntelClient: Sendable {
 
     public func boss(named name: String) async throws -> BossIntel {
         let requested = name.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !requested.isEmpty else { throw EncounterWikiError.missingArticle(name) }
+        guard !requested.isEmpty, !CatalogEndgame.containsTripleQuestionMark(CatalogEndgame.Boss.key(requested)) else {
+            throw EncounterWikiError.missingArticle(name)
+        }
         let title = PublicCatalog.bundled.endgame.boss(named: requested)?.name ?? requested
         let cached = try await cache.entry(for: "\(wiki.apiURL.absoluteString)|\(CatalogEndgame.Boss.key(title))",
                                            staleWhileRevalidate: true) {

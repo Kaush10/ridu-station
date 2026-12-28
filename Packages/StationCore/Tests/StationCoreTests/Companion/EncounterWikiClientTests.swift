@@ -128,12 +128,13 @@ struct EncounterWikiClientTests {
         #expect(history.map(\.stage.bossName) == ["Clockwork Sentinel", "Sentinel Prototype"])
     }
 
-    @Test func maskedEnemyOpensItsWikiArticleAndUsesTheBundledPortrait() async throws {
+    @Test func maskedEnemyCannotRevealItsWikiArticleOrPortrait() async throws {
         let server = EncounterWikiFixture.server()
         let client = BossIntelClient(session: server.session, cacheDirectory: cacheDirectory())
-        let boss = try await client.boss(named: "Newborn Chain - ???")
-        #expect(boss.wikiTitle == "Newborn Chain - Nameless Kelim")
-        #expect(boss.portraitURL?.path().contains("Enemy_Newborn_Chain_-_Nameless_Kelim.png") == true)
+        await #expect(throws: EncounterWikiError.missingArticle("Newborn Chain - ???")) {
+            try await client.boss(named: "Newborn Chain - ???")
+        }
+        #expect(server.requests.isEmpty)
     }
 
     @Test func newClientsKeepTheLastSuccessfulBossAndCycleTimestampsOffline() async throws {

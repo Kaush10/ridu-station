@@ -16,7 +16,9 @@ public struct DeadlyAssaultStageBrief: Hashable, Codable, Sendable {
     }
 
     public let mode: Mode
-    public let bossName: String
+    public fileprivate(set) var bossName: String
+    // Keep the matched combat rules without retaining the revealed name on a masked card.
+    fileprivate(set) var maskedMatchup: BossMatchupProfile?
     public let enemyLevel: Int
     public let weaknesses: [Attribute]
     public let resistances: [Attribute]
@@ -75,7 +77,9 @@ extension DeadlyAssaultCycleBrief {
                                catalog: CatalogEndgame) -> [DeadlyAssaultStageBrief?] {
         let stages = stages.filter { $0.mode == mode }
         func identity(_ name: String) -> String {
-            TeamCombatCatalog.bossKey(catalog.boss(named: name)?.name ?? PublicCatalog.bundled.endgame.boss(named: name)?.name ?? name)
+            let key = CatalogEndgame.Boss.key(name)
+            let boss = catalog.boss(forKey: key) ?? PublicCatalog.bundled.endgame.boss(forKey: key)
+            return TeamCombatCatalog.bossKey(boss?.name ?? name)
         }
         var matches = Array<DeadlyAssaultStageBrief?>(repeating: nil, count: cards.count)
         var remaining = Set(stages.indices)
@@ -94,6 +98,14 @@ extension DeadlyAssaultCycleBrief {
                 matches[index] = stages[slot]
                 remaining.remove(slot)
             }
+        }
+        for (index, card) in cards.enumerated() {
+            guard var match = matches[index],
+                  CatalogEndgame.containsTripleQuestionMark(CatalogEndgame.Boss.key(card.name)),
+                  !CatalogEndgame.containsTripleQuestionMark(CatalogEndgame.Boss.key(match.bossName)) else { continue }
+            match.maskedMatchup = TeamScoringEngine().boss(named: match.bossName)
+            match.bossName = card.name
+            matches[index] = match
         }
         return matches
     }
