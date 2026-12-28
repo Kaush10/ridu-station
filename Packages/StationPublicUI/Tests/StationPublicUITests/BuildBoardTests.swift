@@ -159,6 +159,19 @@ struct BuildBoardTests {
         #expect(reached.moved(to: -40).step(on: track) == 0)
     }
 
+    @Test func refinementKeyStaysOnTheTrackWhileItSpringsToTheFinger() {
+        let track = DrawerTabTrack(width: 338, count: 5)
+        // Still near R1 when the finger, put down on R5, has already moved half a step back.
+        #expect(RefinementSlide.travel(-0.5, from: 0, on: track) == 0)
+        #expect(RefinementSlide.travel(-0.5, from: 0.25, on: track) == -0.25)
+        #expect(RefinementSlide.travel(-0.5, from: 3, on: track) == -0.5)
+        #expect(RefinementSlide.travel(0.5, from: 4, on: track) == 0)
+        #expect(RefinementSlide.travel(0.5, from: 3.75, on: track) == 0.25)
+        // Past either end the key is on its spring, not the finger.
+        #expect(RefinementSlide.travel(0, from: 4.125, on: track) == 0)
+        #expect(RefinementSlide.travel(0, from: -0.125, on: track) == 0)
+    }
+
     @Test func discSocketsClearTheEngineAndEachOther() {
         for width: CGFloat in [256, 311, 338, 366] {
             let wheel = DiscWheel(width: width)
