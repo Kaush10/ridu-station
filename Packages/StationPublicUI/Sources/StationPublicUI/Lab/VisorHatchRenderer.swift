@@ -95,6 +95,8 @@ nonisolated final class VisorRenderCore: @unchecked Sendable {
     private var plateKey: PlateKey?
     private var soft: Soft?
     private var kernels: [Int: MPSImageGaussianBlur] = [:]
+    /// How long the live hatch's pipelines and blur took to build, in seconds.
+    private(set) var compileTime = 0.0
 
     /// The focus pull's targets, made with the first frame so no texture is allocated mid-swing: the hatch drawn
     /// sharp offscreen, then scaled to half size and blurred there.
@@ -140,27 +142,33 @@ nonisolated final class VisorRenderCore: @unchecked Sendable {
 
     /// Starts compiling the live hatch's pipelines, once per process, on Metal's compiler threads. The cold launch
     /// calls this as the app body is built, so no launch frame ever waits on a shader compile.
-    static func prewarm() { _ = live }
+    @MainActor static func prewarm() { _ = live }
 
     /// The live hatch's core, once Metal has built it.
     static func prewarmed() async -> VisorRenderCore? { await live.value }
 
     /// Reads the package bundle on the main actor, where SwiftPM's generated `Bundle.module` lives under the
-    /// package's default isolation, and hands it to the off-main compile.
-    private static let live = Task { @MainActor () -> VisorRenderCore? in
-        await build(colorFormat: .bgra8Unorm_srgb, bundle: .module)
-    }
+    /// package's default isolation, and compiles off it at once: a task on the main actor would only start once the
+    /// app's first layout let go of it.
+    @MainActor private static let live: Task<VisorRenderCore?, Never> = {
+        let bundle = Bundle.module
+        return Task.detached { await build(colorFormat: .bgra8Unorm_srgb, bundle: bundle) }
+    }()
 
     /// Loads the library and compiles the pipelines off the main actor.
     nonisolated private static func build(colorFormat: MTLPixelFormat, bundle: Bundle) async -> VisorRenderCore? {
+        let began = CACurrentMediaTime()
         guard let setup = setup(colorFormat: colorFormat, device: MTLCreateSystemDefaultDevice(), bundle: bundle),
               let hatch = try? await setup.device.makeRenderPipelineState(descriptor: setup.hatch),
               let bake = try? await setup.device.makeRenderPipelineState(descriptor: setup.bake),
               let composite = try? await setup.device.makeRenderPipelineState(descriptor: setup.composite) else {
             return nil
         }
-        return VisorRenderCore(device: setup.device, queue: setup.queue,
-                               pipelines: Pipelines(hatch: hatch, bake: bake, composite: composite))
+        let core = VisorRenderCore(device: setup.device, queue: setup.queue,
+                                   pipelines: Pipelines(hatch: hatch, bake: bake, composite: composite))
+        core.warmBlur(format: colorFormat)
+        core.compileTime = CACurrentMediaTime() - began
+        return core
     }
 
     nonisolated private static func setup(colorFormat: MTLPixelFormat, device: MTLDevice?, bundle: Bundle)
@@ -192,7 +200,7 @@ nonisolated final class VisorRenderCore: @unchecked Sendable {
     func encode(_ uniforms: VisorUniforms, blur: Double, into buffer: MTLCommandBuffer, target: MTLTexture) {
         let width = target.width, height = target.height
         bakePlate(uniforms, width: width, height: height, into: buffer)
-        let soft = softTargets(width: width, height: height, format: target.pixelFormat, warming: buffer)
+        let soft = softTargets(width: width, height: height, format: target.pixelFormat)
         guard blur >= 0.5, let soft else { return draw(uniforms, into: buffer, target: target) }
         draw(uniforms, into: buffer, target: soft.sharp)
         soft.scale.encode(commandBuffer: buffer, sourceTexture: soft.sharp, destinationTexture: soft.small)
@@ -227,12 +235,27 @@ nonisolated final class VisorRenderCore: @unchecked Sendable {
         encoder.endEncoding()
     }
 
-    /// Makes the focus pull's targets and every kernel it will use, then runs the blur once into them on `buffer`, so
-    /// Metal Performance Shaders has set up before the first soft frame. On device that first run cost a 10 ms frame.
-    private func softTargets(width: Int, height: Int, format: MTLPixelFormat, warming buffer: MTLCommandBuffer) -> Soft? {
+    /// Runs the focus pull once at every strength, so Metal Performance Shaders compiles its kernels behind the launch
+    /// ground. On a cold shader cache those compiles landed mid-opening, at up to 140 ms a frame.
+    private func warmBlur(format: MTLPixelFormat) {
+        guard let soft = makeSoft(width: 64, height: 64, format: format), let buffer = queue.makeCommandBuffer() else { return }
+        soft.scale.encode(commandBuffer: buffer, sourceTexture: soft.sharp, destinationTexture: soft.small)
+        // Half the blur's radius on a 3× screen, as `encode` asks for it.
+        for sigma in stride(from: 1, through: VisorPose.hatchBlurRadius * 3 / 2, by: 1) {
+            kernel(sigma: sigma).encode(commandBuffer: buffer, sourceTexture: soft.small, destinationTexture: soft.blurred)
+        }
+        buffer.commit()
+    }
+
+    private func softTargets(width: Int, height: Int, format: MTLPixelFormat) -> Soft? {
         if let soft, soft.sharp.width == width, soft.sharp.height == height, soft.sharp.pixelFormat == format {
             return soft
         }
+        soft = makeSoft(width: width, height: height, format: format)
+        return soft
+    }
+
+    private func makeSoft(width: Int, height: Int, format: MTLPixelFormat) -> Soft? {
         guard blurs else { return nil }
         func texture(_ format: MTLPixelFormat, _ width: Int, _ height: Int, _ usage: MTLTextureUsage) -> MTLTexture? {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height,
@@ -245,13 +268,7 @@ nonisolated final class VisorRenderCore: @unchecked Sendable {
         guard let sharp = texture(format, width, height, [.renderTarget, .shaderRead]),
               let small = texture(.rgba16Float, halfWidth, halfHeight, [.shaderRead, .shaderWrite]),
               let blurred = texture(.rgba16Float, halfWidth, halfHeight, [.shaderRead, .shaderWrite]) else { return nil }
-        let made = Soft(sharp: sharp, small: small, blurred: blurred, scale: MPSImageBilinearScale(device: device))
-        soft = made
-        let widest = VisorPose.hatchBlurRadius * Double(width) / 402 / 2
-        for sigma in stride(from: 1.0, through: widest.rounded(.up) + 1, by: 1) { _ = kernel(sigma: sigma) }
-        made.scale.encode(commandBuffer: buffer, sourceTexture: sharp, destinationTexture: small)
-        kernel(sigma: widest).encode(commandBuffer: buffer, sourceTexture: small, destinationTexture: blurred)
-        return made
+        return Soft(sharp: sharp, small: small, blurred: blurred, scale: MPSImageBilinearScale(device: device))
     }
 
     /// One Gaussian per whole pixel of sigma at half size, made once.
@@ -452,7 +469,8 @@ nonisolated final class VisorMetalRenderer: @unchecked Sendable {
     private let target = Mutex(Target())
     private let core = Mutex<VisorRenderCore?>(nil)
     private let stillDirty = Atomic(true)
-    private let landed = Atomic(false)
+    /// Frames drawn so far. Render thread only.
+    private var drawn = 0
     private let onLanded: @Sendable () -> Void
     /// Main thread only.
     private var loop: VisorRenderThread?
@@ -471,7 +489,7 @@ nonisolated final class VisorMetalRenderer: @unchecked Sendable {
     var isRunning: Bool { loop?.isRunning ?? false }
 
     /// Starts the render thread. Until Metal has built the pipelines, the view's ground stands in.
-    func start() {
+    @MainActor func start() {
         guard loop?.isRunning != true else { return }
         let loop = VisorRenderThread(ticker: .display) { [weak self] time, _ in self?.step(at: time) ?? .stop }
         self.loop = loop
@@ -479,8 +497,9 @@ nonisolated final class VisorMetalRenderer: @unchecked Sendable {
         loop.start()
         VisorRenderCore.prewarm()
         Task { @MainActor [weak self] in
-            let core = await VisorRenderCore.prewarmed()
-            self?.core.withLock { $0 = core }
+            guard let core = await VisorRenderCore.prewarmed(), let self else { return }
+            engine.stage.withLock { $0.compileTime = core.compileTime }
+            self.core.withLock { $0 = core }
         }
     }
 
@@ -507,15 +526,15 @@ nonisolated final class VisorMetalRenderer: @unchecked Sendable {
     private func step(at time: Double) -> VisorRenderThread.Next {
         guard let core = core.withLock({ $0 }) else { return .draw }
         if engine.isStill, !stillDirty.exchange(false, ordering: .acquiringAndReleasing) { return .idle }
-        let output = engine.render(at: time)
-        let next: VisorRenderThread.Next = output.done ? .stop : output.isStill ? .idle : .draw
         let began = CACurrentMediaTime()
         var waited = 0.0
-        let drew = target.withLock { target -> Bool in
-            guard target.points.width > 0 else { return false }
+        let output = target.withLock { target -> VisorEngine.Output? in
+            guard target.points.width > 0 else { return nil }
             let drawable = layer.nextDrawable()
             waited = CACurrentMediaTime() - began
-            guard let drawable, let buffer = core.queue.makeCommandBuffer() else { return false }
+            guard let drawable, let buffer = core.queue.makeCommandBuffer() else { return nil }
+            // Step the stage only with a drawable in hand, so no beat of the boot plays unseen.
+            let output = engine.render(at: time)
             let uniforms = VisorUniforms(output.frame, size: target.points, scale: target.scale, finish: output.finish,
                                          texture: output.texture, glare: output.glare, hardware: output.hardware,
                                          tilt: output.light, time: time)
@@ -528,11 +547,15 @@ nonisolated final class VisorMetalRenderer: @unchecked Sendable {
             }
             buffer.present(drawable)
             buffer.commit()
-            return true
+            // A committed frame isn't on the glass yet, and clearing the ground early shows the app for a frame. One
+            // drawable more than the layer holds means an earlier one has been shown and handed back.
+            drawn += 1
+            if output.isStill || drawn == layer.maximumDrawableCount + 1 { onLanded() }
+            return output
         }
+        guard let output else { return .draw }
         engine.noteDraw(wait: waited, encode: CACurrentMediaTime() - began - waited)
-        if drew, !landed.exchange(true, ordering: .acquiringAndReleasing) { onLanded() }
-        return next
+        return output.done ? .stop : output.isStill ? .idle : .draw
     }
 }
 
@@ -614,12 +637,16 @@ final class VisorHatchView: UIView {
         // Never block the render thread for good: a missing drawable skips one frame.
         layer.allowsNextDrawableTimeout = true
         renderer = VisorMetalRenderer(engine: controller.engine, layer: layer) { [weak surface] in
-            Task { @MainActor in surface?.backgroundColor = .clear }
+            Task { @MainActor in
+                surface?.backgroundColor = .clear
+                controller.engine.stage.withLock { $0.isGrounded = false }
+            }
         }
         super.init(frame: .zero)
         backgroundColor = .clear
         // The launch screen's ground until the first hatch frame lands, so nothing behind the hatch shows early.
         surface.backgroundColor = UIColor(PublicColor.ground)
+        controller.engine.stage.withLock { $0.isGrounded = true }
         surface.isUserInteractionEnabled = false
         addSubview(veil)
         addSubview(surface)

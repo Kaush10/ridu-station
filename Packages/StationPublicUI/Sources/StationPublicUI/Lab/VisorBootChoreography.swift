@@ -639,6 +639,9 @@ nonisolated struct VisorBootChoreography {
     static let steer = 0.24
     /// Option A: data this quick after the first frame is a cached open, and gets the pop instead of the ceremony.
     static let fastWindow = 0.30
+    /// Metal took longer than this to build the hatch: a cold shader cache, the first open after an install. The app may
+    /// already be ready, but the user has only seen the launch ground, so the hatch wakes before it opens.
+    static let coldCompile = 0.30
     /// A cached open still holds the dark visor this long, so the pop reads as a beat and not a flash.
     static let fastHold = 0.12
     /// On the slow path, once everything is in, the eyes look up at the user this long before the clip lets go.
@@ -681,6 +684,9 @@ nonisolated struct VisorBootChoreography {
     let wake: VisorWake
     let reduceMotion: Bool
     let hasCeiling: Bool
+    /// The hatch took over `coldCompile` to build, so when the data landed against its first frame says nothing about
+    /// how fast the launch was.
+    let isCold: Bool
     /// The app's data arrived (cached, live or offline).
     private(set) var dataAt: Double?
     /// The data came from the launch cache: a daily open, which pops however long the archive took.
@@ -693,11 +699,12 @@ nonisolated struct VisorBootChoreography {
     var readoutStyle = VisorReadoutStyle.standard
 
     init(start: Double, wake: VisorWake = .scan, reduceMotion: Bool = false, dataAt: Double? = nil,
-         readyAt: Double? = nil, hasCeiling: Bool = true) {
+         readyAt: Double? = nil, hasCeiling: Bool = true, isCold: Bool = false) {
         self.start = start
         self.wake = wake
         self.reduceMotion = reduceMotion
         self.hasCeiling = hasCeiling
+        self.isCold = isCold
         self.dataAt = dataAt.map { max($0, start) }
         self.readyAt = readyAt.map { max($0, start) }
     }
@@ -721,17 +728,17 @@ nonisolated struct VisorBootChoreography {
     }
 
     /// Option A: a cached open, or data in within `fastWindow` of the first frame.
-    var isFast: Bool { cached || dataAt.map { $0 - start <= Self.fastWindow } ?? false }
+    var isFast: Bool { cached || !isCold && dataAt.map { $0 - start <= Self.fastWindow } ?? false }
 
     /// The data was in before the first frame: the visor stays dark until the pop wakes it.
-    var holdsDark: Bool { !reduceMotion && dataAt.map { $0 <= start } ?? false }
+    var holdsDark: Bool { !reduceMotion && !isCold && dataAt.map { $0 <= start } ?? false }
 
     /// When the opening starts, and which one, once it is known. The unlock waits for the wake's eyes to be open.
     var opening: (kind: Opening, at: Double)? {
         let ceiling = hasCeiling ? start + Self.ceiling : nil
         guard let ready = [readyAt, ceiling].compactMap(\.self).min() else { return nil }
         if reduceMotion { return (.crossfade, ready) }
-        if isFast { return (.snap, max(ready, start + Self.fastHold)) }
+        if isFast { return (.snap, max(ready, start + (isCold ? wake.awake : Self.fastHold))) }
         // Ready, the eyes take the ready look first; the safety cap opens straight away.
         let looked = ready == readyAt ? ready + Self.readyLook : ready
         return (.unlock, max(looked, start + wake.awake))

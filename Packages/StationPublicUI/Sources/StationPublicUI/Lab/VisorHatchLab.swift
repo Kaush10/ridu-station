@@ -121,7 +121,10 @@ final class VisorHatchController {
     }
 
     /// One main-thread display-link callback: the calm gate's heartbeat.
-    func mainBeat(at time: Double, interval: Double) { engine.mainBeat(at: time, interval: interval) }
+    func mainBeat(at time: Double, interval: Double) {
+        engine.mainBeat(at: time, interval: interval)
+        syncPhase()
+    }
 
     func rest() { command { $0.rest() } }
 
