@@ -3,6 +3,31 @@ import Testing
 @testable import StationCore
 
 struct StationLogTests {
+    @Test func redactsRawAccountDescriptionsAndCredentialURLs() {
+        let id = EnkaFixtures.uid.rawValue
+        let text = "profile \(id) https://private-user:private-pass@example.test/?lang=en"
+        let safe = StationLog.redact(text)
+        #expect(!safe.contains(id))
+        #expect(!safe.contains("private"))
+        #expect(safe.contains("lang=en"))
+    }
+
+    @Test func archiveErrorsAndAccountPayloadsStayPrivate() throws {
+        let uid = EnkaFixtures.uid
+        #expect(!StationRedactor.redact(error: PublicArchiveError.unknownProfile(uid)).contains(uid.rawValue))
+        let payload = """
+        {"linkedAccount":"private-account","refresh_token":"private-refresh"}
+        authkey='private-key'
+        {"nickname":"private-player","token":"private-session","email":"private@example.test"}
+        Cookie: "private-first"; other=private-second
+        """
+        #expect(!StationLog.redact(payload).contains("private"))
+        let url = try #require(URL(string: "https://example.test/?access_token=private-value&lang=en"))
+        let redacted = StationRedactor.redact(url: url)
+        #expect(!redacted.contains("private"))
+        #expect(redacted.contains("lang=en"))
+    }
+
     @Test func accountMismatchDiagnosticsOmitTheLinkedAccount() {
         let failure = SignalSearchImporter.ImportError.differentAccount(EnkaFixtures.uid)
         #expect(!StationRedactor.redact(error: failure).contains(EnkaFixtures.uid.rawValue))

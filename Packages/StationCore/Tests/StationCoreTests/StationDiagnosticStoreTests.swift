@@ -3,6 +3,20 @@ import Testing
 @testable import StationCore
 
 struct StationDiagnosticStoreTests {
+    @Test func oversizedReportIsDiscardedBeforeAppending() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appending(path: "metric-kit-v1.json")
+        let metrics = String(repeating: #"{"metrics":{"cpuSeconds":7}},"#, count: 10_000)
+        try Data(#"{"schemaVersion":1,"payloads":[\#(metrics.dropLast())]}"#.utf8).write(to: file)
+        let store = StationDiagnosticStore(directory: directory)
+        try await store.record([.metrics(cpuSeconds: 3, scrollHitchTimeRatio: nil)])
+        let json = try await store.export(.json)
+        let report = try JSONDecoder().decode(Report.self, from: Data(json.utf8))
+        #expect(report.payloads == [.metrics(cpuSeconds: 3, scrollHitchTimeRatio: nil)])
+    }
+
     @Test func exportKeepsTheNewestSixteenPayloadsAcrossLaunches() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

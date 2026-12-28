@@ -47,6 +47,8 @@ public actor StationDiagnosticStore {
         directory: .cachesDirectory.appending(path: "RiduStationDiagnostics", directoryHint: .isDirectory)
     )
     private static let capacity = 16
+    // Even a full report of maximum-width numeric summaries fits well below this limit.
+    private static let maxReportBytes = 64 * 1024
     private let directory: URL
     private var file: URL { directory.appending(path: "metric-kit-v1.json") }
 
@@ -67,8 +69,8 @@ public actor StationDiagnosticStore {
         let report = try readRecoveringFromDecodeFailure()
         switch format {
         case .json:
-            let encoded = String(decoding: try StoreFiles.encoder().encode(report), as: UTF8.self)
-            return StationRedactor.redact(encoded)
+            // Only numeric summaries survive decoding. Free-text redaction can invalidate JSON numbers.
+            return String(decoding: try StoreFiles.encoder().encode(report), as: UTF8.self)
         case .text:
             let rendered = (["Ridu Station diagnostics (v\(report.schemaVersion))"] + report.payloads.map(\.text))
                 .joined(separator: "\n")
@@ -86,7 +88,19 @@ public actor StationDiagnosticStore {
     }
 
     private func read() throws -> Report {
-        guard let data = try StoreFiles.read(file) else { return Report(payloads: []) }
+        let data: Data
+        do {
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
+            data = try handle.read(upToCount: Self.maxReportBytes + 1) ?? Data()
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return Report(payloads: [])
+        } catch {
+            throw StoreFileError(file, error)
+        }
+        guard data.count <= Self.maxReportBytes else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Oversized diagnostics report"))
+        }
         let report = try StoreFiles.decoder().decode(Report.self, from: data)
         return Report(payloads: Array(report.payloads.suffix(Self.capacity)).map(\.sanitized))
     }
