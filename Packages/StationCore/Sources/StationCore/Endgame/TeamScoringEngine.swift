@@ -820,6 +820,7 @@ struct ScoringRoster {
         self.activeSlots = activeSlots
         self.canUseBitmask = catalog.canUseBitmask
         self.pairs = catalog.pairs
+        let levels = levels.filter { (1...60).contains($0.value) }
         self.levels = levels
         let ready = levels.values.max() ?? 0
         self.readyLevel = ready

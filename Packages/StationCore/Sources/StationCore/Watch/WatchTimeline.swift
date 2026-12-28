@@ -52,7 +52,7 @@ public enum WatchTimeline {
             }
         }
         if let dailies = snapshot.dailies {
-            let t = dailies.resetsAt.timeIntervalSinceReferenceDate
+            let t = (now < dailies.startsAt ? dailies.startsAt : dailies.resetsAt).timeIntervalSinceReferenceDate
             if t > nowRef && t <= endRef { rawMarks.append(t) }
         }
         for timer in snapshot.timers where timer.closesAt.timeIntervalSinceReferenceDate > nowRef {
@@ -154,10 +154,13 @@ public enum WatchCountdown {
 
 extension WatchStationSnapshot {
     public func weeklies(at date: Date) -> Weeklies {
-        Weeklies(
-            riduWeekly: weeklies.riduWeekly.flatMap { date < $0.resetsAt ? $0 : nil },
-            lostVoidBounty: weeklies.lostVoidBounty.flatMap { date < $0.resetsAt ? $0 : nil },
-            notoriousHuntClears: weeklies.weeklyResetsAt.flatMap { date < $0 ? weeklies.notoriousHuntClears : nil },
+        func current(until reset: Date) -> Bool {
+            reset.addingTimeInterval(-7 * 86_400) <= date && date < reset
+        }
+        return Weeklies(
+            riduWeekly: weeklies.riduWeekly.flatMap { current(until: $0.resetsAt) ? $0 : nil },
+            lostVoidBounty: weeklies.lostVoidBounty.flatMap { current(until: $0.resetsAt) ? $0 : nil },
+            notoriousHuntClears: weeklies.weeklyResetsAt.flatMap { current(until: $0) ? weeklies.notoriousHuntClears : nil },
             notoriousHuntMax: weeklies.notoriousHuntMax,
             weeklyResetsAt: weeklies.weeklyResetsAt.map { _ in region.clock.nextWeeklyReset(after: date) })
     }

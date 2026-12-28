@@ -78,6 +78,7 @@ struct PublicBoundaryTests {
         if ext == "swift" {
             let imports = source.matches(of: /(?m)^\h*(?:@\w+\h+)*(?:(?:public|package|internal|private|fileprivate)\h+)?import\h+(?:(?:struct|class|enum|func|protocol|typealias|var|let)\h+)?(\w+)/)
             var allowed = ticketImageFiles.contains(path) ? allowedImports.union(ticketImageImports) : allowedImports
+            if path == "Sources/StationCore/Store/CloudBackupRecord.swift" { allowed.insert("Compression") }
             if cloudKitFiles.contains(path) { allowed.insert("CloudKit") }
             for imported in imports where !allowed.contains(String(imported.1)) {
                 return "unexpected import of \(imported.1)"

@@ -101,6 +101,20 @@ struct RollPrecisionTests {
         #expect(DiscRollSteps.reading(for: disc, from: source) == .ungraded(.offStep(.critRate)))
     }
 
+    @Test(arguments: [BuildSource.hoyolab, .enka], [Rarity.s, .a, .b])
+    func exactCountsCannotExcuseAnImpossibleFixedStepValue(source: BuildSource, rarity: Rarity) throws {
+        let level = DiscRollSteps.maximumLevel(of: rarity)
+        let rolls = level / 3 - 2
+        let subs = try [StatKind.critDMG, .atkPercent, .pen].map { stat -> (StatKind, Double, SubstatRolls) in
+            let count = stat == .critDMG ? 1 : rolls
+            let step = try #require(DiscRollSteps.step(stat, rarity: rarity))
+            return (stat, step * Double(count), .exact(count))
+        }
+        let disc = try #require(GradingFixtures.disc(.one, rarity: rarity, level: level, main: .flatHP,
+                                                     [(.critRate, 240, .exact(1))] + subs))
+        #expect(DiscRollSteps.reading(for: disc, from: source) == .ungraded(.impossibleRollTotal))
+    }
+
     @Test func hoyolabExactRollLevelsGradeWhenDisplayedValueRoundsOffStep() throws {
         // A-rank flatATK is 2/3 of 19 (~12.67); 2 rolls can display as 25, which is 1.923 steps of 13 (> 0.05 tolerance).
         let roundedARank = try #require(GradingFixtures.disc(.one, rarity: .a, level: 12, main: .flatHP, [

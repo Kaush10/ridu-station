@@ -135,7 +135,7 @@ public struct RefundDistribution: Hashable, Sendable {
     }
 
     public func pullsNeeded(confidence: Double) -> Int {
-        for (pulls, value) in cumulative.enumerated() where value >= confidence - PullDistribution.tolerance {
+        for (pulls, value) in cumulative.enumerated() where value >= PullDistribution.threshold(for: confidence) {
             return pulls
         }
         return maxRefundedPulls
@@ -789,7 +789,9 @@ struct PullCashbackSolver {
     private func computeCycleTable(channel: SignalChannel, startPity: Int, startSub: Int) -> CycleTable {
         let pityModel = probabilityEngine.model(for: channel)
         let cashbackModel = ChannelCashbackModel.model(for: channel)
-        let maxPulls = pityModel.hardPity - startPity
+        // Custom ramps can reach certainty before hard pity.
+        let remaining = pityModel.hardPity - startPity
+        let maxPulls = (1...remaining).first { pityModel.rate(atPull: startPity + $0) == 1 } ?? remaining
         let aHardPity = cashbackModel.aRankHardPity
         let aLast = aHardPity - 1
         let aBaseRate = cashbackModel.aRankBaseRate

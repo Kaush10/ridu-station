@@ -307,7 +307,6 @@ public struct EndgameTeamAllocator: Sendable {
                                          useBitmask: Bool = false) -> [Combination] {
         guard lists.allSatisfy({ !$0.isEmpty }) else { return [] }
         var best: [Combination] = []
-        best.reserveCapacity(limit + 1)
         var chosen: [Candidate] = []
         chosen.reserveCapacity(lists.count)
         var remainingBestGraded = Array(repeating: 0, count: lists.count + 1)
@@ -388,7 +387,6 @@ public struct EndgameTeamAllocator: Sendable {
         var chosen: [[Candidate]] = []
         chosen.reserveCapacity(buckets.count)
         var best: [Combination] = []
-        best.reserveCapacity(limit + 1)
 
         func search(_ depth: Int, upperGraded: Int) {
             if depth == buckets.count {

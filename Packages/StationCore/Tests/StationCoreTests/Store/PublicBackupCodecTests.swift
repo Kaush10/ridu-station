@@ -167,6 +167,18 @@ struct PublicBackupCodecTests {
         #expect(PublicBackupCodec.applying(backup, to: phone, mode: .merge) == merged)
     }
 
+    @Test func twoDevicesExchangingMergedDefaultPlansConverge() throws {
+        let first = try #require(PullTarget(agent: AgentID(1371), copy: .mindscape(0)))
+        let second = try #require(PullTarget(agent: AgentID(1091), copy: .mindscape(0)))
+        let a = PullPlanner(queue: [first])
+        let b = PullPlanner(queue: [second])
+        let ab = a.merging(b)
+        let ba = b.merging(a)
+        #expect(b.merging(ab).plans.map(\.namedTargets) == [[second], [first]])
+        #expect(ab.merging(ba) == ab)
+        #expect(ba.merging(ab) == ba)
+    }
+
     enum PlanEdit: CaseIterable {
         case rename, addTarget, removeTarget, reorder, finish
     }
@@ -217,7 +229,7 @@ struct PublicBackupCodecTests {
         #expect(merged.activePlan?.id == next)
     }
 
-    @Test func aBackupNeverHoldsACookieEvenWithAFullVault() throws {
+    @Test func aBackupNeverHoldsACookieEvenWithAFullVault() async throws {
         let storage = MemorySecretStorage()
         let vault = PublicKeychainVault(storage: storage)
         let markers = ["MARKER-LTOKEN-7F3A", "MARKER-LTMID-0B21", "MARKER-COOKIE-TOKEN-91C2", "MARKER-MID-55D1",
@@ -225,18 +237,28 @@ struct PublicBackupCodecTests {
         let jar = try #require(HoYoLABCookieJar(cookieHeader:
             "ltoken_v2=\(markers[0]); ltuid_v2=200000042; ltmid_v2=\(markers[1]); cookie_token_v2=\(markers[2]); "
             + "account_mid_v2=\(markers[3]); account_id_v2=200000042; e_nap_token=\(markers[4])"))
-        try vault.save(jar)
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url)
+        let full = try StoreFixtures.fullArchive()
+        try await store.update { $0 = full }
+        try await store.linkHoYoLAB(jar, roles: [StoreFixtures.role], selecting: StoreFixtures.uid, in: vault)
         let stored = String(decoding: storage.everything, as: UTF8.self)
         #expect(markers.allSatisfy(stored.contains))
 
-        var archive = try StoreFixtures.fullArchive()
-        archive.profiles.upsert(StoreFixtures.role, linkedAccount: try #require(try vault.load(StoreFixtures.account)).accountID)
-        let bytes = try PublicBackupCodec.export(archive, exportedAt: now, timeZone: StoreFixtures.eastern).data
-        let text = String(decoding: bytes, as: UTF8.self)
-
-        #expect(text.contains(#""linkedAccount" : "200000042""#))
-        #expect(markers.filter(text.contains).isEmpty)
-        #expect(HoYoLABCookieJar.allowlist.filter(text.contains).isEmpty)
+        let file = try PublicBackupCodec.export(await store.archive, exportedAt: now, timeZone: StoreFixtures.eastern)
+        #expect(String(decoding: file.data, as: UTF8.self).contains(#""linkedAccount" : "200000042""#))
+        let cloud = MemoryCloudRecords()
+        let sync = CloudKitAutoSyncCoordinator(store: store, cloud: CloudKitBackupAdapter(records: cloud))
+        #expect(try await sync.sync() == .uploaded)
+        let compressed = try #require(await cloud.stored?.value.payload)
+        let payload = try (compressed as NSData).decompressed(using: .lzfse) as Data
+        let files = [StationPublicStore.archiveFileName, PublicWidgetSnapshot.fileName, CloudKitAutoSyncCoordinator.baselineFileName]
+        let persisted = try files.map { name in try #require(folder.bytes(name)) }
+        for data in persisted + [file.data, payload] {
+            let text = String(decoding: data, as: UTF8.self)
+            #expect(markers.filter(text.contains).isEmpty)
+            #expect(HoYoLABCookieJar.allowlist.filter(text.contains).isEmpty)
+        }
         #expect((HoYoLABCookieJar.self as Any.Type) as? any Encodable.Type == nil)
         #expect((PublicProfile.self as Any.Type) as? any Encodable.Type != nil)
     }

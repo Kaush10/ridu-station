@@ -100,6 +100,9 @@ public struct SavedPullPlan: Hashable, Codable, Sendable, Identifiable {
                   archivedAt: try c.decodeIfPresent(Date.self, forKey: .archivedAt),
                   archiveReceipt: try c.decodeIfPresent(ArchivedPlanReceipt.self, forKey: .archiveReceipt))
         progress = try c.decodeIfPresent(Progress.self, forKey: .progress)
+        if let progress, progress.pullsSpent < 0 {
+            throw DecodingError.dataCorruptedError(forKey: .progress, in: c, debugDescription: "Negative pull count")
+        }
     }
 
     fileprivate static func legacyGoalID(planID: UUID, index: Int) -> UUID {
@@ -219,17 +222,28 @@ public struct PullPlanner: Hashable, Sendable {
         var indexByID: [UUID: Int] = [:]
         for (index, plan) in plans.enumerated() { indexByID[plan.id] = index }
         let incomingIDs = Set(other.plans.map(\.id))
-        for incoming in other.plans {
+        // A prior merge on either device may have renamed this plan. Match each local
+        // copy once, reserving exact identities before looking for collision IDs.
+        let exactIDs = Set(other.plans.compactMap { incoming -> UUID? in
+            guard let index = indexByID[incoming.id], plans[index].hasSameContent(as: incoming) else { return nil }
+            return incoming.id
+        })
+        var unmatched = plans.filter { !exactIDs.contains($0.id) }
+        for incoming in other.plans where !exactIDs.contains(incoming.id) {
             if let index = indexByID[incoming.id], merged.plans[index].isLaterEdit(of: incoming) { continue }
             var plan = incoming
-            var collision = 0
-            while let index = indexByID[plan.id], !merged.plans[index].hasSameContent(as: incoming) {
-                repeat {
-                    collision += 1
-                    plan.id = SavedPullPlan.stableID("SavedPullPlan:\(incoming.id.uuidString):\(collision)")
-                } while incomingIDs.contains(plan.id)
-            }
-            if indexByID[plan.id] == nil {
+            if let match = unmatched.firstIndex(where: {
+                ($0.id.uuid.6 >> 4 == 8 || incoming.id.uuid.6 >> 4 == 8) && $0.hasSameContent(as: incoming)
+            }) {
+                plan.id = unmatched.remove(at: match).id
+            } else {
+                var collision = 0
+                while indexByID[plan.id] != nil {
+                    repeat {
+                        collision += 1
+                        plan.id = SavedPullPlan.stableID("SavedPullPlan:\(incoming.id.uuidString):\(collision)")
+                    } while incomingIDs.contains(plan.id)
+                }
                 indexByID[plan.id] = merged.plans.count
                 merged.plans.append(plan)
             }
@@ -507,7 +521,7 @@ public struct PullPlanner: Hashable, Sendable {
         }
         setPity(next, on: channel, at: now)
         var progress = plans[planIndex].progress ?? SavedPullPlan.Progress()
-        progress.pullsSpent += pullsSpent
+        progress.pullsSpent = min(progress.pullsSpent, Int.max - pullsSpent) + pullsSpent
         plans[planIndex].progress = progress
         plans[planIndex].updatedAt = now
         return progress

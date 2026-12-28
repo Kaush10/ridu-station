@@ -27,7 +27,7 @@ public struct PullDistribution: Hashable, Sendable {
         var cumulative = 0.0
         for (pulls, probability) in probabilities.enumerated() {
             cumulative += probability
-            if cumulative >= confidence - Self.tolerance { return pulls }
+            if cumulative >= Self.threshold(for: confidence) { return pulls }
         }
         return maxPulls
     }
@@ -84,6 +84,10 @@ public struct PullDistribution: Hashable, Sendable {
     }
 
     static let tolerance = 1e-12
+
+    static func threshold(for confidence: Double) -> Double {
+        confidence - confidence * tolerance
+    }
 }
 
 private extension Array where Element == Double {

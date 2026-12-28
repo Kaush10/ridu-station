@@ -4,6 +4,17 @@ import Testing
 struct EndgameTeamAllocatorTests {
     private let engine = TeamScoringEngine()
 
+    @Test func unlimitedResultsDoNotRequireSpaceForUnrealizableTeams() throws {
+        let roster: Set<AgentID> = [AgentID(1191), AgentID(1141), AgentID(1131)]
+        let room = EndgameTeamAllocator.Encounter(id: "one", profile: .init())
+        let allocator = EndgameTeamAllocator(scorer: engine)
+        for mode in [EndgameTeamAllocator.Mode.ranked, .creative()] {
+            let single = try allocator.allocate(roster: roster, encounters: [room], limit: 1, mode: mode)
+            #expect(single.source == .strict)
+            #expect(try allocator.allocate(roster: roster, encounters: [room], limit: .max, mode: mode) == single)
+        }
+    }
+
     @Test func cancelledAllocationDoesNotReturnTeams() async throws {
         let room = EndgameTeamAllocator.Encounter(id: "1", profile: BossMatchupProfile())
         let roster = Set([1091, 1191, 1251].map(AgentID.init(_:)))

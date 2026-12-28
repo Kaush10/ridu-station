@@ -86,6 +86,43 @@ struct CloudKitSyncTests {
         #expect(await second.store.archive.claims.claimedEventIDs(of: uid) == claims)
     }
 
+    @Test func manualBackupStopsWhenTheAccountChangesDuringDownload() async throws {
+        let cloud = MemoryCloudRecords()
+        let adapter = CloudKitBackupAdapter(records: cloud)
+        let file = try backupFile(adding: [])
+        await cloud.beforeNext(.record) { await cloud.signIn(as: .second) }
+
+        await #expect(throws: BackupSyncError.accountChanged(to: .second)) { try await adapter.deliver(file) }
+        #expect(await cloud.saves == 0)
+    }
+
+    @Test func manualRestoreDoesNotReturnAnotherAccountsArchive() async throws {
+        let cloud = MemoryCloudRecords()
+        let adapter = CloudKitBackupAdapter(records: cloud)
+        _ = try await adapter.deliver(try backupFile(adding: []))
+        await cloud.signIn(as: .second)
+        await cloud.beforeNext(.record) { await cloud.signIn(as: .first) }
+
+        await #expect(throws: BackupSyncError.accountChanged(to: .first)) { try await adapter.fetchLatestBackup() }
+    }
+
+    @Test func compressedBackupRoundTripsMultipleOutputBuffers() throws {
+        let file = try backupFile(adding: Array(1_700_010_000...1_700_010_999))
+        #expect(file.data.count > 2 * 64 * 1024)
+        let record = try CloudBackupRecord(file: file)
+        #expect(try record.backup() == PublicBackupCodec.decode(file.data))
+    }
+
+    @Test func compressedBackupRequiresOneCompleteStream() throws {
+        let record = try CloudBackupRecord(file: backupFile(adding: []))
+        for payload in [record.payload.dropLast(), record.payload + Data([0]), record.payload + record.payload] {
+            let damaged = CloudBackupRecord(header: record.header, payload: payload)
+            #expect(throws: BackupSyncError.unreadableBackup(.unreadable), "Extra bytes: \(payload.count - record.payload.count)") {
+                _ = try damaged.backup()
+            }
+        }
+    }
+
     @Test func aManualBackupThatLosesTheRaceRefetchesAndMerges() async throws {
         let cloud = MemoryCloudRecords()
         let adapter = CloudKitBackupAdapter(records: cloud)

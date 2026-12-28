@@ -83,6 +83,7 @@ extension PullWallet: Codable {
 
 public enum PullPlanError: Error, Hashable, Sendable {
     case pityOutOfRange(SignalChannel)
+    case residualSignalOutOfRange
     case targetNotQueued(PullTarget)
     case goalNotQueued(UUID)
     /// The channel's next S-rank is featured, so it can't be off-banner.

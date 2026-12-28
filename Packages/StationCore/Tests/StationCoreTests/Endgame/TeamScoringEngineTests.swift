@@ -44,6 +44,14 @@ struct TeamScoringEngineTests {
         }
     }
 
+    @Test func invalidLevelsCannotChangeTheRosterBenchmark() {
+        let scorer = TeamScoringEngine()
+        let team = [ellen, lycaon, soukaku]
+        let valid = scorer.score(team, against: .init(), levels: [ellen: 60])
+        let invalid = scorer.score(team, against: .init(), levels: [ellen: 60, lycaon: 0, soukaku: 99])
+        #expect(invalid == valid)
+    }
+
     @Test func unusedBuffCannotRaiseTheSupportQuality() {
         let team = [ellen, lycaon, yuzuha]
         let better = AgentCombatProfile(role: .support, fieldTime: .offField,

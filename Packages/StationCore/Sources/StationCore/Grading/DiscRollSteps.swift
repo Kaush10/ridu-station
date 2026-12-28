@@ -55,7 +55,8 @@ public enum DiscRollSteps {
         let subs = disc.subs
         var allExact = !subs.isEmpty
         let upgrades = disc.level / 3
-        let maxPerLine = upgrades + 1
+        // Even the better starting roll must unlock all four lines before upgrading one.
+        let maxPerLine = 1 + max(0, upgrades + startingLines(of: rarity) - 3)
         var exactTotal = 0
         var exactValid = allExact
         for sub in subs {
@@ -64,6 +65,14 @@ public enum DiscRollSteps {
                 return .ungraded(.offStep(sub.amount.stat))
             }
             if case .exact(let count) = sub.rolls {
+                // Lower ranks may display a rounded total instead of a sum of rounded steps.
+                let stat = sub.amount.stat
+                if let step = step(stat, rarity: rarity), let top = sRankStep(stat) {
+                    let rolls = Double(maxPerLine)
+                    let total = top * fraction(of: rarity) * rolls
+                    let ceiling = max(step * rolls, stat.isPercent ? total : total.rounded())
+                    if value > ceiling + step * tolerance { return .ungraded(.impossibleRollTotal) }
+                }
                 guard (1...maxPerLine).contains(count) else {
                     exactValid = false
                     continue

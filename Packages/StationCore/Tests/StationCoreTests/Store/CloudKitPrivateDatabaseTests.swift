@@ -41,6 +41,13 @@ struct CloudKitPrivateDatabaseTests {
         }
     }
 
+    @Test func aVersionForAnotherRecordTypeCannotAuthorizeAReplacement() {
+        let other = CKRecord(recordType: "Other", recordID: CloudKitPrivateDatabase.recordID)
+        #expect(throws: BackupSyncError.cloud(.serverConflict)) {
+            try CloudKitPrivateDatabase.record(at: CloudKitPrivateDatabase.version(of: other))
+        }
+    }
+
     @Test func theServerChangeTagTravelsAsAnOpaqueVersion() throws {
         let record = blank()
         let restored = try CloudKitPrivateDatabase.record(at: CloudKitPrivateDatabase.version(of: record))

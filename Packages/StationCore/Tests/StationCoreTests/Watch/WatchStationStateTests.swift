@@ -57,6 +57,18 @@ struct WatchStationStateTests {
         #expect(!State(snapshot: nil).offersClaim(at: now))
     }
 
+    @Test func aClockRollbackCannotOfferTomorrowsCheckIn() throws {
+        let snapshot = WatchSamples.snapshot(battery: nil)
+        let reset = try #require(snapshot.dailies?.resetsAt)
+        let start = reset.addingTimeInterval(-86_400)
+        let previousDay = start.addingTimeInterval(-1)
+        let state = State(snapshot: snapshot)
+
+        #expect(!state.offersClaim(at: previousDay))
+        #expect(state.offersClaim(at: start))
+        #expect(WatchTimeline.smartStack(snapshot, from: previousDay).dates.contains(start))
+    }
+
     @Test func onlyOneClaimIsInFlight() {
         var state = State(snapshot: WatchSamples.snapshot())
 
@@ -123,6 +135,21 @@ struct WatchStationStateTests {
 
         #expect(late == [])
         #expect(state.claim == .failed("Open on iPhone"))
+    }
+
+    @Test func aReplyForAnotherProfileCannotReplaceTheClaimingAccount() throws {
+        let before = WatchSamples.snapshot()
+        var state = State(snapshot: before)
+        let started = state.startClaim(for: WatchSamples.uid, at: now, requestID: requestID)
+        #expect(started)
+        let other = try #require(GameUID(rawValue: "1300002186"))
+        let signed = WatchStationSnapshot(syncedAt: now, proxyName: "Second", region: .asia, battery: nil,
+                                          dailies: WatchSamples.dailies(signed: true, canClaim: false),
+                                          weeklies: before.weeklies, timers: [], uid: other)
+        let effects = state.finishClaim(.claimed(signed), requestID: requestID)
+        #expect(effects == [.haptic(success: false)])
+        #expect(state.snapshot == before)
+        #expect(state.claim == .failed("Account changed. Sync with iPhone"))
     }
 
     @Test func switchingAccountsDiscardsThePreviousClaimReply() throws {

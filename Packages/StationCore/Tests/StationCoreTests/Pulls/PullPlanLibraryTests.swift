@@ -7,6 +7,21 @@ struct PullPlanLibraryTests {
     private let agent = PullGoal.generic(channel: .exclusive, label: "Next agent")
     private let engine = PullGoal.generic(channel: .wEngine, label: "Signature")
 
+    @Test func damagedProgressCannotOverflowWhenRecordingTheNextPull() throws {
+        var planner = PullPlanner()
+        planner.createPlan(name: "First", goals: [agent, engine], at: now)
+        try planner.markPulled(goalID: agent.id, pityAtPull: 1, at: now)
+        let encoded = String(decoding: try JSONEncoder().encode(planner), as: UTF8.self)
+        func restored(spent: Int) throws -> PullPlanner {
+            let damaged = encoded.replacingOccurrences(of: #""pullsSpent":1"#, with: #""pullsSpent":"# + String(spent))
+            return try JSONDecoder().decode(PullPlanner.self, from: Data(damaged.utf8))
+        }
+        #expect(throws: DecodingError.self) { try restored(spent: -1) }
+        var restoredPlanner = try restored(spent: .max)
+        try restoredPlanner.markPulled(goalID: engine.id, pityAtPull: 1, at: now)
+        #expect(restoredPlanner.archivedPlans.first?.archiveReceipt?.pullsSpent == .max)
+    }
+
     @Test func restoresOutstandingGoalsAndKeepsTheSharedWalletAndPity() throws {
         var planner = PullPlanner(wallet: PullWallet(polychromes: 480, encryptedMasterTapes: 10))
         let first = planner.createPlan(name: "First", goals: [agent, engine], at: now)

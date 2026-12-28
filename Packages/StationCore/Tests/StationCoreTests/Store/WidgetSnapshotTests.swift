@@ -101,6 +101,19 @@ struct WidgetSnapshotTests {
         #expect(PublicWidgetSnapshot.read(from: folder.url)?.schemaVersion == PublicWidgetSnapshot.schemaVersion)
     }
 
+    @Test func invalidProfileIdentitiesCannotRedirectAWidget() throws {
+        let widget = PublicWidgetSnapshot(archive: try StoreFixtures.fullArchive(), facts: .none)
+        let encoded = try widget.encoded()
+        let text = String(decoding: encoded, as: UTF8.self)
+        let duplicate = text.replacingOccurrences(of: StoreFixtures.otherUID.rawValue, with: StoreFixtures.uid.rawValue)
+        #expect(throws: DecodingError.self) { try PublicWidgetSnapshot.decode(Data(duplicate.utf8)) }
+
+        var json = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        json["selectedUID"] = "1999999999"
+        let missing = try JSONSerialization.data(withJSONObject: json)
+        #expect(throws: DecodingError.self) { try PublicWidgetSnapshot.decode(missing) }
+    }
+
     @Test func aVersionOneFileStillDecodesAsTheSelectedProfile() throws {
         let snapshot = try PublicWidgetSnapshot.decode(try Fixture.data("Store/widget-snapshot-v1.json"))
 
