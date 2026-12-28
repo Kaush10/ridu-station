@@ -217,6 +217,7 @@ ceremony_lab_files = {public_ui + path for path in (
     "Lab/CeremonyLabKeys.swift",
     "Lab/CeremonyLabAccount.swift",
     "Lab/CeremonyLabPreviews.swift",
+    "Lab/CeremonyLabTickets.swift",
     "Lab/VisorBootChoreography.swift",
     "Lab/VisorHatchLab.swift",
     "Lab/VisorHatchRenderer.swift",

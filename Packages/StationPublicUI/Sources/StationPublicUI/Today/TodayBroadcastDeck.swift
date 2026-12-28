@@ -50,6 +50,9 @@ struct TodayBroadcastDeck: View {
     @Environment(\.stationTypography) private var typography
     @Environment(\.publicLaunchCovered) private var launchCovered
     @Environment(\.stationShell) private var shell
+    #if DEBUG || TESTFLIGHT
+    @AppStorage(TodayPass.labTicketKey) private var labTicket = ""
+    #endif
 
     init(channels: [TodayBroadcastChannel], battery: TodayBroadcastBattery?, pass: TodayPass?, now: Date,
          choice: TodayDeckChoice, wellPage: TodayPassWell.Page = .stats, onOpenDrawer: @escaping () -> Void) {
@@ -94,9 +97,9 @@ struct TodayBroadcastDeck: View {
             .sensoryFeedback(PublicHaptics.glassKey, trigger: screenTaps)
             .sensoryFeedback(PublicHaptics.passOpen, trigger: openCount)
             .sensoryFeedback(PublicHaptics.claimLand, trigger: claim?.landings ?? 0)
-            .task(id: pass?.projection.today) {
+            .task(id: artTurn) {
                 guard let day = pass?.projection.today else { return }
-                let loaded = await station.interKnotTicketArt(on: day)
+                let loaded = await loadArt(on: day)
                 // A new day cancels this task; its late answer must not replace the newer art.
                 guard !Task.isCancelled else { return }
                 let next = TodayPassArt.settled(loaded, over: art, on: day)
@@ -173,6 +176,25 @@ struct TodayBroadcastDeck: View {
     private func report(_ part: WritableKeyPath<TodayClaimStage.Frames, CGRect>) -> some ViewModifier {
         TodayClaimFrame(claim: claim?.frameReporter(for: pass, on: stage), part: part)
     }
+
+    #if DEBUG || TESTFLIGHT
+    private struct ArtTurn: Hashable {
+        let day: GameDay?
+        let labTicket: String
+    }
+
+    private var artTurn: ArtTurn { ArtTurn(day: pass?.projection.today, labTicket: labTicket) }
+
+    private func loadArt(on day: GameDay) async -> TodayPassArt? {
+        await station.interKnotTicketArt(on: day, labTicket: labTicket)
+    }
+    #else
+    private var artTurn: GameDay? { pass?.projection.today }
+
+    private func loadArt(on day: GameDay) async -> TodayPassArt? {
+        await station.interKnotTicketArt(on: day)
+    }
+    #endif
 
     // MARK: Slab
 

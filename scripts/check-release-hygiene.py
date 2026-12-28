@@ -49,7 +49,8 @@ OTHER_DEBUG_NAMES = (
 )
 CEREMONY_LAB_NAMES = (
     r"(?i:ceremony ?lab)|LABFIRST|LABSECOND|"
-    r"TodayClaimCeremony(?:Replays|Once)|TodayEngagementReplayOnce|TodayShowcasePolychromes|replaySpent|showcaseExtra"
+    r"TodayClaimCeremony(?:Replays|Once)|TodayEngagementReplayOnce|TodayShowcasePolychromes|TodayPassTicketOverride|"
+    r"replaySpent|showcaseExtra|labTicket"
 )
 DEBUG_NAMES = f"{OTHER_DEBUG_NAMES}|{CEREMONY_LAB_NAMES}"
 OTHER_DEBUG_SYMBOL = re.compile(rf"\b(?:{OTHER_DEBUG_NAMES})\b")
