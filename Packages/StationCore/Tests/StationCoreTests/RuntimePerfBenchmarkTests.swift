@@ -260,9 +260,9 @@ struct RuntimePerfBenchmarkTests {
                 case .six: .atkPercent
                 }
                 let subs: [DiscSubstat] = [
-                    DiscSubstat(StatAmount(mainStat == .critRate ? .flatATK : .critRate, 7.2), rolls: .exact(3)),
+                    DiscSubstat(mainStat == .critRate ? StatAmount(.flatATK, 57) : StatAmount(.critRate, 7.2), rolls: .exact(3)),
                     DiscSubstat(StatAmount(.critDMG, 14.4), rolls: .exact(3)),
-                    DiscSubstat(StatAmount(mainStat == .atkPercent ? .flatHP : .atkPercent, 6.0), rolls: .exact(2)),
+                    DiscSubstat(mainStat == .atkPercent ? StatAmount(.flatHP, 224) : StatAmount(.atkPercent, 6), rolls: .exact(2)),
                     DiscSubstat(StatAmount(.anomalyProficiency, 9.0), rolls: .exact(1)),
                 ]
                 return try #require(DriveDisc(

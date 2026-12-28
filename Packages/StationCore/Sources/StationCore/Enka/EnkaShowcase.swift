@@ -15,6 +15,8 @@ public struct EnkaShowcase: Hashable, Codable, Sendable {
     public let builds: [AgentBuild]
     public let unresolvedAgents: [AgentID]
     public let refreshesAt: Date
+    // Older cached responses stored resolved and unresolved agents separately.
+    let showcaseOrder: [AgentID]?
 }
 
 public enum EnkaError: Error, Hashable, Sendable {

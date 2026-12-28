@@ -3,6 +3,15 @@ import Testing
 @testable import StationCore
 
 struct AgentBuildTests {
+    @Test func corruptedSkillLevelsCannotDisplaceUsableReadings() async throws {
+        let server = StubServer { _ in .json("""
+        {"retcode":0,"data":{"avatar_list":[{"id":1261,"level":60,
+         "skills":[{"skill_type":0,"level":-1},{"skill_type":0,"level":12},{"skill_type":5,"level":-1}]}]}}
+        """) }
+        let build = try await HoYoLABFixtures.client(server).agentBuild(AgentID(1261), for: HoYoLABFixtures.america)
+        #expect(build.skills == [.basic: 12])
+    }
+
     @Test func anInvalidDuplicateCannotHideTheRequestedBuild() async throws {
         let server = StubServer { _ in .json("""
         {"retcode":0,"message":"OK","data":{"avatar_list":[{"id":1261,"level":0},{"id":1261,"level":60}]}}

@@ -165,7 +165,10 @@ public actor EnkaZZZClient {
             StationLog.record(.network(.hostCircuitShortCircuited))
             throw active.failure
         }
-        var request = URLRequest(url: Self.endpoint.appending(path: uid.rawValue))
+        var request = URLRequest(url: Self.endpoint.appending(path: uid.rawValue),
+                                 cachePolicy: .reloadIgnoringLocalCacheData)
+        request.httpShouldHandleCookies = false
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let data: Data
@@ -190,7 +193,7 @@ public actor EnkaZZZClient {
             throw Task.isCancelled ? .network(.cancelled) : .network(.unknown)
         }
         if response.statusCode == 200 {
-            circuitBreaker.recordSuccess(for: Self.host)
+            circuitBreaker.recordSuccess(for: Self.host, at: now())
             return data
         }
         let mapped: EnkaError = switch response.statusCode {

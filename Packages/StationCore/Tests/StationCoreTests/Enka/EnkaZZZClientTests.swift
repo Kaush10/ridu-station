@@ -59,6 +59,32 @@ private final class EnkaAsyncSignal: Sendable {
 }
 
 struct EnkaZZZClientTests {
+    @Test func unresolvedAgentsKeepTheirShowcasePositions() throws {
+        let data = Data("""
+        {"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Nickname":"Proxy","Level":60}},
+         "ShowcaseDetail":{"AvatarList":[{"Id":9999},{"Id":1091,"Level":60,"PromotionLevel":6},{"Id":9999}]}}}
+        """.utf8)
+        let read = try EnkaShowcase(response: data, uid: EnkaFixtures.uid, calculator: .init(tables: .bundled),
+                                    fetchedAt: StoreFixtures.now)
+        var roster = AgentRoster()
+        roster.recordShowcase(read, readAt: StoreFixtures.now, now: StoreFixtures.now)
+        #expect(roster.showcase?.agents == [AgentID(9999), AgentID(1091)])
+    }
+
+    @Test func anInFlightSuccessCannotCancelAnotherRequestsRetryAfter() async throws {
+        let breaker = HostCircuitBreaker<EnkaError>()
+        let data = try Fixture.data("Enka/showcase-oracle.json")
+        let server = StubServer { _ in
+            breaker.trip(host: "enka.network", failure: .rateLimited, baseCooldown: 60, retryAfter: 300,
+                         at: EnkaTestClock.start)
+            return .json(200, data)
+        }
+        let client = EnkaZZZClient(session: server.session, tables: .bundled, now: { EnkaTestClock.start },
+                                   circuitBreaker: breaker)
+        _ = try await client.showcase(uid: EnkaFixtures.uid)
+        #expect(breaker.activeState(for: "enka.network", at: EnkaTestClock.start + 299)?.failure == .rateLimited)
+    }
+
     @Test func duplicateShowcaseFieldsKeepTheFirstValueEvenWhenNull() throws {
         let data = Data("""
         {"ttl":null,"ttl":60,"PlayerInfo":{
@@ -121,6 +147,7 @@ struct EnkaZZZClientTests {
         #expect(request.method == "GET")
         #expect(request.url.absoluteString == "https://enka.network/api/zzz/uid/1000000042")
         #expect(request.header("User-Agent") == "StationPublic/1.0")
+        #expect(request.header("Cache-Control") == "no-store")
         #expect(request.header("Cookie") == nil)
     }
 

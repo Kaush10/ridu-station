@@ -6,6 +6,13 @@ import Testing
 struct HTTPResilienceTests {
     private static let fixedNow = ISO8601DateFormatter().date(from: "2026-12-04T14:41:00Z")!
 
+    @Test func overlappingFailuresCannotShortenRetryAfter() {
+        let breaker = HostCircuitBreaker<EnkaError>()
+        breaker.trip(host: "enka.network", failure: .rateLimited, baseCooldown: 60, retryAfter: 300, at: Self.fixedNow)
+        breaker.trip(host: "enka.network", failure: .unavailable, baseCooldown: 60, at: Self.fixedNow + 1)
+        #expect(breaker.activeState(for: "enka.network", at: Self.fixedNow + 299)?.failure == .rateLimited)
+    }
+
     @Test func exponentialBackoffWithJitterIsBounded() {
         let policy = HTTPRetryPolicy(maxAttempts: 5, baseDelay: 0.5, maxDelay: 4.0, maxRetryAfter: 10.0, jitterFraction: 0.25)
 
