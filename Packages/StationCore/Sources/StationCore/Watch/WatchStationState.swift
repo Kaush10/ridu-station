@@ -62,10 +62,16 @@ public struct WatchStationState: Hashable, Sendable {
     public mutating func finishClaim(_ result: WatchCommandResult?, requestID: UUID) -> [Effect] {
         guard pendingClaimID == requestID else { return [] }
         pendingClaimID = nil
-        switch result {
+        let reply: WatchCommandResult?
+        if let signed = result?.snapshot, signed.uid != snapshot?.uid {
+            reply = .accountMismatch
+        } else {
+            reply = result
+        }
+        switch reply {
         case .claimed(let signed), .alreadyClaimed(let signed):
             let effects = receive(signed)
-            claim = snapshot?.uid == signed.uid && snapshot?.dailies?.checkInSignedToday == true ? .claimed : .ready
+            claim = snapshot?.dailies?.checkInSignedToday == true ? .claimed : .ready
             return effects + [.haptic(success: true)]
         case .accountMismatch: claim = .failed("Account changed. Sync with iPhone")
         case .requiresPhone(let reason): claim = .failed(reason)

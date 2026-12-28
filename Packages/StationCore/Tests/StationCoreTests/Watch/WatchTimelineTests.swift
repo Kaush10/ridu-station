@@ -17,6 +17,10 @@ struct WatchTimelineTests {
                                                lostVoidBounty: .init(meter: .init(current: 4, max: 4), resetsAt: bountyReset),
                                                notoriousHuntClears: 3, weeklyResetsAt: monday), timers: [])
 
+        let priorWeek = snapshot.weeklies(at: bountyReset.addingTimeInterval(-7 * 86_400 - 1))
+        #expect(priorWeek.riduWeekly == nil)
+        #expect(priorWeek.lostVoidBounty == nil)
+        #expect(priorWeek.notoriousHuntClears == nil)
         let early = snapshot.weeklies(at: now)
         #expect(early.lostVoidBounty?.meter.current == 4)
         #expect(early.notoriousHuntClears == 3)

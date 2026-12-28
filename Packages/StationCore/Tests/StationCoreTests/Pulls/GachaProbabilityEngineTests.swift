@@ -24,6 +24,14 @@ struct GachaProbabilityEngineTests {
         #expect(model.pullsToNextS(pity: 0)?.probabilities == [0, 1])
     }
 
+    @Test func positiveConfidenceRequiresAReachablePull() throws {
+        let first = try nextS(.exclusive, pity: 89)
+        #expect(first.pullsNeeded(confidence: 0) == 0)
+        #expect(first.pullsNeeded(confidence: 1e-13) == 1)
+        let pair = first.convolved(with: first)
+        #expect(pair.pullsNeeded(confidence: 1e-13) == 2)
+    }
+
     @Test func exclusiveRampAfterPity73() throws {
         let fromPity88 = try nextS(.exclusive, pity: 88)
         #expect(fromPity88.maxPulls == 2)

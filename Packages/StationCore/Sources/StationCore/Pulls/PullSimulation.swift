@@ -32,7 +32,7 @@ public struct PullMilestones: Hashable, Sendable {
     }
 
     static func pullsNeeded(in cdf: [Double], confidence: Double) -> Int {
-        for (pulls, value) in cdf.enumerated() where value >= confidence - PullDistribution.tolerance {
+        for (pulls, value) in cdf.enumerated() where value >= PullDistribution.threshold(for: confidence) {
             return pulls
         }
         return max(0, cdf.count - 1)
@@ -205,6 +205,9 @@ public struct PullSimulationEngine: Hashable, Sendable {
         throws(PullPlanError) -> PullSimulationReport {
         let clampedBudget = max(0, budget)
         let clampedSignal = max(0, startingResidualSignal)
+        // The dense refund distribution stores two Doubles per upfront tape. Limit
+        // zero padding from imported balances to 16 MiB, including on empty plans.
+        guard clampedSignal / ResidualSignalPayout.perTape <= 1_048_576 else { throw .residualSignalOutOfRange }
         let channels = goals.map(\.channel)
 
         let rawCumulativeDistributions = try probabilityEngine.cumulativePulls(forChannels: channels, from: pity)

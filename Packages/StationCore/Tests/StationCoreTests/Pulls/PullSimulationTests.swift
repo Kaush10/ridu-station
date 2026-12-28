@@ -349,6 +349,19 @@ struct PullSimulationTests {
         #expect(abs(report.refundDistribution.expectedRefundedPulls - 0.550625) < 1e-12)
     }
 
+    @Test func cashbackStopsAtCertaintyEvenWithDistantHardPity() throws {
+        let model = try #require(PityModel(baseRate: 0.5, softPityStart: 2, softPityStep: 0.5,
+                                           hardPity: .max, featuredRate: 0.5))
+        let simulator = PullSimulationEngine(probabilityEngine: GachaProbabilityEngine(exclusive: model))
+        let short = try #require(PityModel(baseRate: 0.5, softPityStart: 2, softPityStep: 0.5,
+                                           hardPity: 2, featuredRate: 0.5))
+        let reference = PullSimulationEngine(probabilityEngine: GachaProbabilityEngine(exclusive: short))
+        let goals: [PullGoal] = [.generic(channel: .exclusive), .generic(channel: .exclusive)]
+        let report = try simulator.solve(goals: goals, budget: 4)
+        #expect(report.summary.hardCapPulls == 8)
+        #expect(try report == reference.solve(goals: goals, budget: 4))
+    }
+
     @Test func usesTheLastPossiblePullAsTheHardCapForCustomModels() throws {
         let model = try #require(PityModel(baseRate: 1, softPityStart: 5, softPityStep: 0, hardPity: 5, featuredRate: 1))
         let simulator = PullSimulationEngine(probabilityEngine: GachaProbabilityEngine(exclusive: model))
@@ -356,6 +369,14 @@ struct PullSimulationTests {
         #expect(report.summary.hardCapPulls == 1)
         #expect(report.goalBreakdowns[0].hardCapPulls == 1)
         #expect(report.summary.verdict(includeCashback: false).headline == "Guaranteed — even at worst luck.")
+    }
+
+    @Test func oversizedSignalDoesNotAllocateOneBinPerTape() throws {
+        for goals in [[], [PullGoal.generic(channel: .exclusive)]] {
+            #expect(throws: PullPlanError.residualSignalOutOfRange) {
+                try engine.solve(goals: goals, budget: 0, startingResidualSignal: .max)
+            }
+        }
     }
 
     @Test func acceptsTheLargestBudgetWithAnUpfrontRefund() throws {

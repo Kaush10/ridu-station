@@ -144,7 +144,7 @@ struct CloudKitPrivateDatabase: CloudKitPrivateRecordStore {
             throw .cloud(.serverConflict)
         }
         defer { coder.finishDecoding() }
-        guard let record = CKRecord(coder: coder), record.recordID == recordID else {
+        guard let record = CKRecord(coder: coder), record.recordType == recordType, record.recordID == recordID else {
             throw .cloud(.serverConflict)
         }
         return record

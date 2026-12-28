@@ -251,6 +251,10 @@ extension PublicWidgetSnapshot {
         if schemaVersion == Self.schemaVersion || c.contains(.profiles) {
             profiles = try c.decode([Profile].self, forKey: .profiles)
             selectedUID = try c.decodeIfPresent(GameUID.self, forKey: .selectedUID)
+            let ids = Set(profiles.map(\.id))
+            guard ids.count == profiles.count, selectedUID.map(ids.contains) ?? true else {
+                throw DecodingError.dataCorruptedError(forKey: .profiles, in: c, debugDescription: "Invalid widget profiles")
+            }
             return
         }
         let v1 = try decoder.container(keyedBy: VersionOneKeys.self)

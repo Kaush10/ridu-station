@@ -1,3 +1,4 @@
+import Compression
 import CryptoKit
 import Foundation
 
@@ -44,9 +45,44 @@ public struct CloudBackupRecord: Hashable, Sendable {
                   payload: payload)
     }
 
+    // NSData accepts trailing bytes. A backup must consume exactly one complete LZFSE stream.
+    private func decompressedPayload() -> Data? {
+        payload.withUnsafeBytes { bytes in
+            guard let source = bytes.bindMemory(to: UInt8.self).baseAddress, !bytes.isEmpty else { return nil }
+            return withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 64 * 1024) { buffer in
+                guard let destination = buffer.baseAddress else { return nil }
+                var stream = compression_stream(dst_ptr: destination, dst_size: 0, src_ptr: source, src_size: 0, state: nil)
+                guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_LZFSE) == COMPRESSION_STATUS_OK
+                else { return nil }
+                defer { compression_stream_destroy(&stream) }
+                stream.src_ptr = source
+                // The decoder may buffer past the end marker. Hold back the last byte so an
+                // early end is distinguishable even when the decoder consumes its entire input.
+                stream.src_size = bytes.count - 1
+                var final = false
+                var data = Data()
+                while true {
+                    stream.dst_ptr = destination
+                    stream.dst_size = buffer.count
+                    let status = compression_stream_process(&stream, final ? Int32(COMPRESSION_STREAM_FINALIZE.rawValue) : 0)
+                    let written = buffer.count - stream.dst_size
+                    data.append(destination, count: written)
+                    if status == COMPRESSION_STATUS_END { return final && stream.src_size == 0 ? data : nil }
+                    guard status == COMPRESSION_STATUS_OK else { return nil }
+                    if !final && written < buffer.count {
+                        stream.src_size += 1
+                        final = true
+                    } else if written == 0 {
+                        return nil
+                    }
+                }
+            }
+        }
+    }
+
     /// Decompresses the payload and checks it against the digest before decoding it.
     public func backup() throws(BackupSyncError) -> PublicBackup {
-        guard let data = try? (payload as NSData).decompressed(using: .lzfse) as Data,
+        guard let data = decompressedPayload(),
               CloudBackupDigest(of: data) == header.digest else { throw .unreadableBackup(.unreadable) }
         do {
             return try PublicBackupCodec.decode(data)

@@ -151,7 +151,10 @@ public struct WatchStationSnapshot: Hashable, Codable, Sendable {
             self.resetsAt = resetsAt
         }
 
-        public func isCurrent(at date: Date) -> Bool { date < resetsAt }
+        // Server days use fixed UTC offsets, even when the device changes time zones.
+        var startsAt: Date { resetsAt.addingTimeInterval(-86_400) }
+
+        public func isCurrent(at date: Date) -> Bool { startsAt <= date && date < resetsAt }
 
         public enum Ritual: CaseIterable, Hashable, Sendable {
             case engagement, scratchCard, videoStore, checkIn

@@ -499,6 +499,10 @@ struct PersistenceHardeningTests {
         let file = try PublicBackupCodec.export(manual, exportedAt: now, timeZone: .gmt)
 
         await cloud.beforeNext(.record) { await cloud.signIn(as: .second) }
+        await #expect(throws: BackupSyncError.accountChanged(to: .second)) { try await adapter.deliver(file) }
+        #expect(await cloud.saves == 2)
+
+        // A fresh request for the second account can now merge its own file.
         _ = try await adapter.deliver(file)
 
         // Account .first is untouched, and account .second NEVER received .first's profile or pull!

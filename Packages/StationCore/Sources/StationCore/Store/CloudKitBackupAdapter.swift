@@ -73,14 +73,15 @@ public struct CloudKitBackupAdapter: BackupSyncAdapter {
             throw .unreadableBackup(error)
         }
         let records = try records()
+        let account = try await records.accountID()
         for _ in 1..<CloudKitAutoSyncCoordinator.conflictAttempts {
             do throws(BackupSyncError) {
-                return try await save(file, merging: archive, into: records)
+                return try await save(file, merging: archive, into: records, as: account)
             } catch .cloud(.serverConflict) {
                 continue
             }
         }
-        return try await save(file, merging: archive, into: records)
+        return try await save(file, merging: archive, into: records, as: account)
     }
 
     public func lastBackup() async throws(BackupSyncError) -> BackupRecord? {
@@ -89,7 +90,11 @@ public struct CloudKitBackupAdapter: BackupSyncAdapter {
 
     /// The newest backup in iCloud, checksum-verified. Apply it with `PublicBackupCodec.applying(_:to:mode:)`.
     public func fetchLatestBackup() async throws(BackupSyncError) -> PublicBackup? {
-        try await records().record()?.value.backup()
+        let records = try records()
+        let account = try await records.accountID()
+        let remote = try await records.record()
+        try await requireAccount(account, in: records)
+        return try remote?.value.backup()
     }
 
     func records() throws(BackupSyncError) -> any CloudKitPrivateRecordStore {
@@ -100,12 +105,12 @@ public struct CloudKitBackupAdapter: BackupSyncAdapter {
     }
 
     private func save(_ file: PublicBackupFile, merging archive: PublicArchive,
-                      into records: any CloudKitPrivateRecordStore) async throws(BackupSyncError) -> BackupDelivery {
-        let account = try await records.accountID()
+                      into records: any CloudKitPrivateRecordStore,
+                      as account: CloudAccountID) async throws(BackupSyncError) -> BackupDelivery {
         let remote = try await records.record()
+        try await requireAccount(account, in: records)
         var upload = file
         if let remote {
-            guard try await records.accountID() == account else { throw .cloud(.serverConflict) }
             let merged = archive.merging(try remote.value.backup().archive)
             do {
                 upload = try PublicBackupCodec.export(merged, exportedAt: file.exportedAt, fileName: file.fileName)
@@ -113,9 +118,17 @@ public struct CloudKitBackupAdapter: BackupSyncAdapter {
                 throw .unencodable
             }
         }
-        guard try await records.accountID() == account else { throw .cloud(.serverConflict) }
-        let saved = try await records.save(CloudBackupRecord(file: upload), replacing: remote?.version)
+        let record = try CloudBackupRecord(file: upload)
+        try await requireAccount(account, in: records)
+        let saved = try await records.save(record, replacing: remote?.version)
+        try await requireAccount(account, in: records)
         return .stored(Self.backupRecord(saved.value))
+    }
+
+    private func requireAccount(_ expected: CloudAccountID,
+                                in records: any CloudKitPrivateRecordStore) async throws(BackupSyncError) {
+        let current = try await records.accountID()
+        guard current == expected else { throw .accountChanged(to: current) }
     }
 
     private static func backupRecord(_ header: CloudBackupHeader) -> BackupRecord {
