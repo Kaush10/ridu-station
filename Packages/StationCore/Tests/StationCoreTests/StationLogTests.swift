@@ -3,6 +3,27 @@ import Testing
 @testable import StationCore
 
 struct StationLogTests {
+    @Test func unicodeMatchesCannotBypassHeaderOrSignatureRedaction() {
+        for text in ["CooKie: sample", "Dſ: sample", "Baſic\u{a0}abcdefgh",
+                     "١٢٣٤٥٦٧٨٩,abc123,abcdefabcdefabcdefabcdefabcdefab"] {
+            #expect(StationRedactor.redact(text) == StationRedactor.placeholder)
+        }
+    }
+
+    @Test func encodedURLFieldsCannotBypassRedaction() throws {
+        for raw in [
+            "HTTPS://user:pa%40ss@example.test/?%61uthkey=sample&lang=en#%74oken=sample",
+            "https://example.test/#%61uthkey%3Dsample",
+            "https://example.test/?next=%3Fauthkey%3Dsample&lang=en",
+            "https://example.test/%75id/123",
+            "https://example.test/uid/%31%32%33",
+        ] {
+            let safe = StationRedactor.redact(url: try #require(URL(string: raw)))
+            #expect(!safe.contains("sample") && !safe.contains("user:") && !safe.contains("123") && !safe.contains("%31"))
+            if raw.contains("lang=en") { #expect(safe.contains("lang=en")) }
+        }
+    }
+
     @Test func redactsRawAccountDescriptionsAndCredentialURLs() {
         let id = EnkaFixtures.uid.rawValue
         let text = "profile \(id) https://private-user:private-pass@example.test/?lang=en"
