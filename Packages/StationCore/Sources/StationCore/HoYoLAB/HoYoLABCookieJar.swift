@@ -125,9 +125,9 @@ public struct HoYoLABCookieJar: Equatable, Sendable {
 }
 
 extension HoYoLABCookieJar: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    public var description: String { "HoYoLABCookieJar(account \(accountID), \(cookies.count) cookies, redacted)" }
+    public var description: String { "HoYoLABCookieJar(\(cookies.count) cookies, redacted)" }
     public var debugDescription: String { description }
     public var customMirror: Mirror {
-        Mirror(self, children: ["accountID": accountID.rawValue, "cookieCount": cookies.count], displayStyle: .struct)
+        Mirror(self, children: ["cookieCount": cookies.count], displayStyle: .struct)
     }
 }
