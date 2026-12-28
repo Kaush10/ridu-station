@@ -111,21 +111,7 @@ extension BuildDiff {
     }
 
     private static func slotRolls(_ build: AgentBuild, profile: AgentBuildProfile?) -> (Double?, Double?, Double?, Double?, Double?, Double?) {
-        guard let report = DiscGradingEngine.grade(build, profile: profile).report else {
-            return (nil, nil, nil, nil, nil, nil)
-        }
-        var out: (Double?, Double?, Double?, Double?, Double?, Double?) = (nil, nil, nil, nil, nil, nil)
-        for slot in report.slots {
-            switch slot.slot {
-            case .one: out.0 = slot.effectiveRolls
-            case .two: out.1 = slot.effectiveRolls
-            case .three: out.2 = slot.effectiveRolls
-            case .four: out.3 = slot.effectiveRolls
-            case .five: out.4 = slot.effectiveRolls
-            case .six: out.5 = slot.effectiveRolls
-            }
-        }
-        return out
+        DiscGradingEngine.slotEffectiveRolls(build, profile: profile)
     }
 }
 

@@ -200,10 +200,17 @@ private enum BenchFixtures {
                 case .six: .atkPercent
                 }
                 let extraRoll = (sIdx == 3 && levelOffset > 0) ? 1 : 0
+                let sub0Rolls = 2 + extraRoll
+                let sub0: DiscSubstat = mainStat == .critRate
+                    ? DiscSubstat(StatAmount(.flatATK, Double(sub0Rolls) * 19.0), rolls: .exact(sub0Rolls))
+                    : DiscSubstat(StatAmount(.critRate, Double(sub0Rolls) * 2.4), rolls: .exact(sub0Rolls))
+                let sub2: DiscSubstat = mainStat == .atkPercent
+                    ? DiscSubstat(StatAmount(.flatHP, 224.0), rolls: .exact(2))
+                    : DiscSubstat(StatAmount(.atkPercent, 6.0), rolls: .exact(2))
                 let subs: [DiscSubstat] = [
-                    DiscSubstat(StatAmount(mainStat == .critRate ? .flatATK : .critRate, 7.2 + Double(extraRoll) * 2.4), rolls: .exact(3 + extraRoll)),
+                    sub0,
                     DiscSubstat(StatAmount(.critDMG, 14.4), rolls: .exact(3)),
-                    DiscSubstat(StatAmount(mainStat == .atkPercent ? .flatHP : .atkPercent, 6.0), rolls: .exact(2)),
+                    sub2,
                     DiscSubstat(StatAmount(.anomalyProficiency, 9.0), rolls: .exact(1)),
                 ]
                 return DriveDisc(
@@ -982,6 +989,140 @@ do {
             for _ in 0..<100 {
                 let snap = PublicWidgetSnapshot(archive: archive, facts: facts)
                 acc &+= snap.profiles.count &+ (snap.selected == nil ? 0 : 1)
+            }
+            return acc
+        })
+    }
+
+    // 9. PullSimulation, StationRedactor, WikiTemplateParser, TodaySnapshot
+    if shouldRun("PullSimulation_4Goals_x5") {
+        let simEngine = PullSimulationEngine()
+        let goals: [PullGoal] = [
+            .named(PullTarget(agent: AgentID(1091), copy: .mindscape(0))!),
+            .named(PullTarget(agent: AgentID(1091), copy: .wEngine(refinement: 1))!),
+            .named(PullTarget(agent: AgentID(1311), copy: .mindscape(0))!),
+            .named(PullTarget(agent: AgentID(1321), copy: .mindscape(0))!),
+        ]
+        let pity: [SignalChannel: GachaPity] = [
+            .exclusive: GachaPity(pulls: 27, guaranteed: false),
+            .wEngine: GachaPity(pulls: 14, guaranteed: false),
+        ]
+        record(try measure("PullSimulation_4Goals_x5", work: "4 goals, budget 380, cashback x 5 reps", opts: opts) {
+            var acc = 0
+            for i in 0..<5 {
+                let report = try simEngine.solve(
+                    goals: goals,
+                    pity: pity,
+                    budget: 380 + i,
+                    startingResidualSignal: 120,
+                    cashbackProfile: .mixed
+                )
+                acc &+= Int((report.summary.cashbackProbability * 100_000).rounded())
+                    &+ report.refundDistribution.medianRefundedPulls
+                    &+ report.summary.cashbackMilestones.p50
+            }
+            return acc
+        })
+    }
+
+    if shouldRun("StationRedactor_500Mixed") {
+        let samples: [String] = [
+            "catalogRequestFailed",
+            "HoYoLAB note failed (offline)",
+            "Ridu Station diagnostics (v1)\nMetrics: CPU seconds 1.42, scroll hitch ratio 0.003",
+            "https://enka.network/api/zzz/uid/1000000042?info=1",
+            #"{"retcode":0,"uid":"1000000042","ltoken_v2":"secret-token-value-12345","nickname":"ProxyOne","note":"ok"}"#,
+            "Cookie: ltoken_v2=abc123def456; ltuid_v2=200000042; cookie_token_v2=xyz789\nDS: 1700000000,ab12CD,0123456789abcdef0123456789abcdef",
+            "GET https://sg-public-api.hoyolab.com/event/game_record_zzz/api/zzz/note?role_id=1000000042&server=prod_gf_us&authkey=deadbeef12345",
+            "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload.sig",
+            "Agent Miyabi level 60 CRIT Rate 72.4% CRIT DMG 145.2% ATK 3000",
+            "Profile 1000000042 synced 240 battery charges at 12:30:00 UTC",
+        ]
+        let urls: [URL] = [
+            URL(string: "https://enka.network/api/zzz/uid/1000000042")!,
+            URL(string: "https://sg-public-api.hoyolab.com/event/game_record_zzz/api/zzz/note?role_id=1000000042&server=prod_gf_us")!,
+            URL(string: "https://raw.githubusercontent.com/Kaush10/ridu-station/catalog-data/catalog-v1.json")!,
+            URL(string: "https://user:pass@example.com/path?ltoken_v2=secret&tab=builds")!,
+        ]
+        record(measure("StationRedactor_500Mixed", work: "500 texts + 200 URLs", opts: opts) {
+            var hash = FNV64()
+            for _ in 0..<50 {
+                for s in samples {
+                    hash.mix(StationRedactor.redact(s))
+                }
+                for u in urls {
+                    hash.mix(StationRedactor.redact(url: u))
+                }
+            }
+            return hash.checksum
+        })
+    }
+
+    if shouldRun("WikiTemplateParser_100Docs") {
+        let skillMarkup = """
+        <!-- skill description -->
+        When the equipper triggers {{Color|Ice|Frostburn}} or [[Disorder]], their '''CRIT DMG''' increases by {{Color|Keyword|(var1)}}% for 15s, stacking up to 3 times.<br/>
+        Additionally, triggering {{Special Effect|Shimmering Frost}} restores '''20''' Energy &amp; deals {{Color|Ice|(var2)}}% of ATK as Ice DMG.<ref>Game tooltip</ref>
+        <span class="mw-collapsible-content zzw-extra-effect">Hidden extra effect explanation with <span>nested</span> tags.</span>
+        """
+        let articleMarkup = """
+        {{Agent Infobox
+        |name = Hoshimi Miyabi
+        |faction = Hollow Special Operations Section 6
+        |attribute = Frost
+        |specialty = Anomaly
+        |rarity = S
+        |image = Agent_Miyabi_Portrait.png
+        }}
+        {{Mindscape
+        |mindscapeTitle1 = Blade of Frost
+        |mindscapeEffect1 = While in '''Fallen Frost''' stance, {{Color|Ice|Ice DMG}} ignores 36% of enemy DEF.<br/>Triggers once every 12s.
+        |mindscapeDesc1 = {{Description|A quiet vow kept since the fall of Eridu.}}
+        |mindscapeTitle2 = Crescent Slash
+        |mindscapeEffect2 = Basic Attack DMG increases by 30% &mdash; CRIT Rate increases by 15%.
+        |mindscapeDesc2 = {{Description|Swift as winter wind.}}
+        }}
+        """
+        record(measure("WikiTemplateParser_100Docs", work: "100 structured + 50 template parses", opts: opts) {
+            var hash = FNV64()
+            for _ in 0..<100 {
+                let mech = WikiTemplateParser.structured(skillMarkup)
+                hash.mix(mech.text)
+                hash.mix(mech.spans.count)
+            }
+            for _ in 0..<50 {
+                let boxes = WikiTemplateParser.templates(in: articleMarkup, named: "Agent Infobox")
+                let mindscapes = WikiTemplateParser.templates(in: articleMarkup, named: "Mindscape")
+                hash.mix(boxes.first?["name"] ?? "")
+                hash.mix(mindscapes.first?["mindscapeTitle1"] ?? "")
+            }
+            return hash.checksum
+        })
+    }
+
+    if shouldRun("TodaySnapshot_Decode_200") {
+        let noteBody = Data("""
+        {"retcode":0,"message":"OK","data":{\
+        "energy":{"progress":{"max":240,"current":168},"restore":25920},\
+        "vitality":{"max":400,"current":300},\
+        "vhs_sale":{"sale_state":"SaleStateDoing"},\
+        "card_sign":"CardSignDone",\
+        "weekly_task":{"cur_point":900,"max_point":1300,"refresh_time":259200},\
+        "bounty_commission":{"num":4,"total":4,"refresh_time":259200},\
+        "member_card":{"is_open":true,"exp_time":"1555200","member_card_state":"MemberCardStateACK"}}}
+        """.utf8)
+        StubURLProtocol.handler = { @Sendable _ in (200, noteBody) }
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: cfg)
+        let jar = HoYoLABCookieJar(cookieHeader: "ltoken_v2=bench-ltoken-value; ltuid_v2=200000042; cookie_token_v2=bench-cookie-token; account_mid_v2=bench-mid")!
+        let client = HoYoLABPublicClient(session: session, jar: jar, now: { BenchFixtures.now })
+        let role = GameRole(uid: BenchFixtures.uid, region: .america, nickname: "Proxy", level: 60)
+        record(try await measureAsync("TodaySnapshot_Decode_200", work: "200 HoYoLAB today reads", opts: opts) {
+            var acc = 0
+            for _ in 0..<200 {
+                let snap = try await client.today(for: role)
+                acc &+= snap.battery.current &+ snap.engagement.current
             }
             return acc
         })

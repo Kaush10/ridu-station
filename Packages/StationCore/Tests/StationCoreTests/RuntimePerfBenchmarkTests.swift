@@ -622,4 +622,65 @@ struct RuntimePerfBenchmarkTests {
         #expect(first[targetID]?.preferredFourPiece == customSet)
         #expect(base.buildProfiles[targetID]?.preferredFourPiece != customSet)
     }
+
+    @Test func slotEffectiveRollsMatchesFullGradeIncludingOvercapsAndNonEnkaBuilds() throws {
+        let catalog = PublicCatalog.bundled
+        let profiles = catalog.buildProfiles
+        let discSetID = catalog.discSets[0].id
+        let engineID = catalog.wEngines[0].id
+        let miyabi = AgentID(1091)
+        let known = try #require(catalog.agent(miyabi))
+        let profile = try #require(profiles.profile(for: miyabi, specialty: known.specialty, attribute: known.attribute))
+
+        let discs: [DriveDisc] = try DiscSlot.allCases.map { slot in
+            let mainStat: StatKind = switch slot {
+            case .one: .flatHP
+            case .two: .flatATK
+            case .three: .flatDEF
+            case .four: .critRate
+            case .five: .iceDMG
+            case .six: .atkPercent
+            }
+            let subs: [DiscSubstat] = [
+                DiscSubstat(mainStat == .critRate ? StatAmount(.flatATK, 57) : StatAmount(.critRate, 7.2), rolls: .exact(3)),
+                DiscSubstat(StatAmount(.critDMG, 14.4), rolls: .exact(3)),
+                DiscSubstat(mainStat == .atkPercent ? StatAmount(.flatHP, 224) : StatAmount(.atkPercent, 6), rolls: .exact(2)),
+                DiscSubstat(StatAmount(.anomalyProficiency, 9.0), rolls: .exact(1)),
+            ]
+            return try #require(DriveDisc(slot: slot, setID: discSetID, rarity: .s, level: 15,
+                                          main: StatAmount(mainStat, 30), subs: subs))
+        }
+        let engine = EquippedEngine(id: engineID, rarity: .s, level: 60, modification: 5, refinement: 1)
+
+        // Overcapped crit rate + kit requirement build (Enka exact) and HoYoLAB source build.
+        for source in [BuildSource.enka, BuildSource.hoyolab] {
+            let build = try #require(AgentBuild(
+                agentID: miyabi, source: source, level: 60, mindscape: 0, engine: engine, discs: discs,
+                skills: [.core: 7], stats: [.critRate: 112.0, .critDMG: 160.0, .atk: 3100.0, .anomalyProficiency: 250.0]
+            ))
+            let fast = DiscGradingEngine.slotEffectiveRolls(build, profile: profile)
+            let fullReport = try #require(DiscGradingEngine.grade(build, profile: profile).report)
+            let fullBySlot = Dictionary(uniqueKeysWithValues: fullReport.slots.map { ($0.slot, $0.effectiveRolls) })
+            #expect(fast.0 == fullBySlot[.one])
+            #expect(fast.1 == fullBySlot[.two])
+            #expect(fast.2 == fullBySlot[.three])
+            #expect(fast.3 == fullBySlot[.four])
+            #expect(fast.4 == fullBySlot[.five])
+            #expect(fast.5 == fullBySlot[.six])
+        }
+    }
+
+    @Test func redactorFastFiltersMatchSensitiveEdgeCases() throws {
+        // Stripping userinfo before `uid/` must still redact the resulting `/uid/<digits>` path.
+        let joined = StationRedactor.redact("https://secret-user@uid/12345")
+        #expect(!joined.contains("secret-user"))
+        #expect(!joined.contains("12345"))
+        #expect(joined.contains("/uid/[REDACTED]"))
+
+        // Uppercase headers/tokens and plain URLs without query/userinfo.
+        #expect(!StationRedactor.redact("COOKIE: ltoken_v2=SECRET123").contains("SECRET123"))
+        #expect(!StationRedactor.redact("BASIC dXNlcjpwYXNzMTIzNA==").contains("dXNlcjpwYXNzMTIzNA=="))
+        let plainURL = try #require(URL(string: "https://enka.network/api/zzz/uid/1000000042"))
+        #expect(StationRedactor.redact(url: plainURL) == "https://enka.network/api/zzz/uid/[REDACTED]")
+    }
 }
