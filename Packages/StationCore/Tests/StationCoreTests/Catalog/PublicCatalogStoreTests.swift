@@ -34,6 +34,11 @@ struct PublicCatalogStoreTests {
         (.failure(.badServerResponse), .transport(.badServerResponse)),
         (.json("Service Unavailable", status: 503), .httpStatus(503)),
         (.json(#"{"schemaVersion": 1, "agents": "none"}"#), .malformed),
+        (.json(200, CatalogSample.json(agents: [])), .malformed),
+        (.json(200, CatalogSample.json(codes: [CatalogSample.code("  ", regions: ["prod_gf_us"])])), .malformed),
+        (.json(200, CatalogSample.json(codes: [
+            CatalogSample.code("GIFT", regions: ["prod_gf_us"], expires: "2026-12-")
+        ])), .malformed),
         (.json(200, CatalogSample.json(schemaVersion: 7)), .unsupportedSchema(7)),
         (.json(200, CatalogSample.json(agents: [CatalogSample.agent(1011, "Anby"), CatalogSample.agent(1011, "Anby")])),
          .invalid(.duplicateAgent(AgentID(1011)))),

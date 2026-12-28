@@ -5,6 +5,13 @@ import Testing
 struct PublicCatalogBundleTests {
     let catalog = PublicCatalog.bundled
 
+    @Test func rejectsEquivalentCodesAfterRedemptionNormalization() {
+        let codes = ["GIFT123", " gift123 "].map { CatalogSample.code($0, regions: ["prod_gf_us"]) }
+        #expect(throws: CatalogError.invalid(.duplicateCode("GIFT123"))) {
+            try PublicCatalog.decode(CatalogSample.json(codes: codes))
+        }
+    }
+
     @Test func codexListsKafkaOnlyInComing() {
         let kafka = AgentID(1651)
         let agents = catalog.codexAgents
