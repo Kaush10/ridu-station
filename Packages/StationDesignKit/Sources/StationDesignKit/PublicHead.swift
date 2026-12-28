@@ -162,11 +162,7 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
 
     private var hasExpanded: Bool { Expanded.self != EmptyView.self }
     private var activeLip: LipTone { readoutStatus?.lip ?? lip }
-
-    private var drumWidth: CGFloat {
-        let key = PublicMetric.tap + 12
-        return max(0, model.frame.viewport.width - PublicMetric.gutter * 2 - key * 2 * CGFloat(max(1, trailingItems)))
-    }
+    private var drumWidth: CGFloat? { model.frame.drumWidth(trailingItems: trailingItems) }
 
     public var body: some View {
         GeometryReader { safeViewport in
@@ -506,6 +502,14 @@ nonisolated struct PublicHeadFrame: Hashable, Sendable {
         guard let barBottom, barBottom > max(0, viewport.minY),
               barBottom >= lower, barBottom <= upper else { return safeTop }
         return barBottom
+    }
+
+    /// The bar's width between its keys. Nil until the viewport is measured, so the drum enters the bar at its own size:
+    /// a bar item laid out at zero width shows nothing at all.
+    func drumWidth(trailingItems: Int) -> CGFloat? {
+        let key = PublicMetric.tap + 12
+        let width = viewport.width - PublicMetric.gutter * 2 - key * 2 * CGFloat(max(1, trailingItems))
+        return width > 0 ? width : nil
     }
 
     var top: CGFloat { origin - viewport.minY }
@@ -863,7 +867,7 @@ struct PublicHeadScrim: View {
 
 struct PublicHeadDrum<Title: View>: View {
     let model: PublicHeadModel
-    let width: CGFloat
+    let width: CGFloat?
     let readout: String
     let pips: PublicReadoutPips?
     var readoutStatus: PublicHeadReadout?

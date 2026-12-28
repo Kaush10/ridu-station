@@ -767,6 +767,63 @@ struct VisorHatchControllerTests {
         }
     }
 
+    /// The main thread beats over the launch ground while Metal compiles: no frame can be drawn yet.
+    private func beat(_ controller: VisorHatchController, from: Double, seconds: Double) {
+        for time in stride(from: from, to: from + seconds, by: 1.0 / 120) {
+            controller.mainBeat(at: time, interval: 1.0 / 120)
+        }
+    }
+
+    // The first open after an install: Metal compiled for about a second, the app was ready long before the first
+    // frame, and that frame went straight into the pop. The hatch was over before anyone saw it awake. A first layout
+    // that stalls the main thread through the whole compile (no beats) changes nothing.
+    @Test(arguments: [(true, 1.2), (false, 1.2), (true, 0)])
+    func aColdShaderCompileStillWakesTheHatchBeforeItOpens(_ cached: Bool, beats: Double) throws {
+        let controller = makeController()
+        controller.boot(seed: 2, wake: .scan)
+        controller.ready(cached: cached)
+        beat(controller, from: 50, seconds: beats)
+        #expect(controller.hostPhase == .closed)
+        controller.engine.stage.withLock { $0.compileTime = 1.2 }
+        let frames = draw(controller, from: 50 + beats, seconds: 3, beats: true)
+        let opens = try #require(frames.firstIndex { $0.pose != .awake })
+        #expect(frames[..<opens].contains { $0.level > 0.9 && $0.face.blink < 0.1 }, "eyes open before the hatch moves")
+        guard case .boot(let boot?) = controller.playback else { throw CancellationError() }
+        #expect(boot.opening?.kind == (cached ? .snap : .unlock))
+        #expect(controller.hostPhase == .open)
+    }
+
+    // A stalled main thread left the launch ground up behind the hatch, and the pop faded onto blank ground.
+    @Test func theDoorWaitsForTheLaunchGroundToClear() {
+        let controller = makeController()
+        controller.engine.stage.withLock { $0.isGrounded = true }
+        controller.boot(seed: 2, wake: .scan)
+        controller.ready(cached: true)
+        let covered = draw(controller, from: 50, seconds: 2, beats: true)
+        #expect(covered.allSatisfy { $0.pose == .awake })
+        controller.engine.stage.withLock { $0.isGrounded = false }
+        _ = draw(controller, from: 52, seconds: 1, beats: true)
+        #expect(controller.hostPhase == .open)
+    }
+
+    @Test func anAppWithNoMetalOpensWithoutTheHatch() {
+        let ready = makeController()
+        ready.engine.stage.withLock { $0.isGrounded = true }
+        ready.boot(seed: 2, wake: .scan)
+        ready.ready(cached: true)
+        beat(ready, from: 50, seconds: 2.9)
+        #expect(ready.hostPhase == .closed)
+        beat(ready, from: 52.9, seconds: 0.2)
+        #expect(ready.hostPhase == .open)
+
+        let stalled = makeController()
+        stalled.boot(seed: 2, wake: .scan)
+        beat(stalled, from: 50, seconds: 7.9)
+        #expect(stalled.hostPhase == .closed)
+        beat(stalled, from: 57.9, seconds: 0.2)
+        #expect(stalled.hostPhase == .open)
+    }
+
     @Test func theClockFollowsTheDisplayButNeverJumpsMoreThanAThirtiethPerFrame() {
         var clock = VisorClock()
         let first = clock.advance(to: 10)

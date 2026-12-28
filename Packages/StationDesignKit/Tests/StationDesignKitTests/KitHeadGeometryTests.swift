@@ -65,6 +65,20 @@ struct KitHeadGeometryTests {
         #expect(frame.top == 122)
     }
 
+    // The readout went missing from Today's bar: a head draws once before its viewport is measured, and that pass put
+    // the drum in the bar at zero width.
+    @Test func theDrumNeverEntersTheBarAtZeroWidth() {
+        #expect(PublicHeadModel().frame.drumWidth(trailingItems: 1) == nil)
+        func width(_ viewport: CGFloat, trailingItems: Int) -> CGFloat? {
+            PublicHeadFrame(viewport: CGRect(x: 0, y: 0, width: viewport, height: 840), safeTop: 106, bottomInset: 34,
+                            barBottom: nil).drumWidth(trailingItems: trailingItems)
+        }
+        #expect(width(402, trailingItems: 1) == 258)
+        #expect(width(440, trailingItems: 1) == 296)
+        #expect(width(402, trailingItems: 0) == 258)
+        #expect(width(402, trailingItems: 2) == 146)
+    }
+
     @Test func theToolbarBottomCanSitAboveTheNavigationSafeArea() {
         let frame = PublicHeadFrame(viewport: CGRect(x: 0, y: 0, width: 402, height: 840), safeTop: 122,
                                     bottomInset: 34, barBottom: 106)

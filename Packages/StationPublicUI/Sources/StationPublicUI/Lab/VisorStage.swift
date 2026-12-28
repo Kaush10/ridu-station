@@ -10,6 +10,10 @@ import Synchronization
 /// Everything runs on `VisorClock` animation time, which only moves when a frame is drawn and never by more than
 /// a thirtieth of a second, so a hitch can't skip the clip, the door or the zoom.
 nonisolated struct VisorStage {
+    /// How long a ready app waits behind the launch ground for a first frame. A cold shader cache takes about a
+    /// second; past this Metal isn't coming, and the app opens without the hatch.
+    static let firstFrameLimit = 3.0
+
     enum Playback {
         /// Awake on the lab bench: the living loop under the picked expression.
         case resting(since: Double)
@@ -66,9 +70,17 @@ nonisolated struct VisorStage {
     /// The launch's real stages so far: how many are in, of how many.
     private var launchProgress = (done: 0, steps: 0)
     private var sweepsLogged = 0
+    /// How long Metal took to build the hatch's pipelines on this launch, in seconds.
+    var compileTime = 0.0
+    /// The launch ground is up behind the hatch: the view clears it from the main thread once the hatch covers the app.
+    var isGrounded = false
     /// The main thread's heartbeat has proved the app ready and calm.
+    private var settled = false
+    /// Settled, and the ground is down: an opening shows the app, never the ground.
     private var calm = false
     private var lastBeat: Double?
+    /// The boot's first main-thread beat, in wall time: when the launch ground went up.
+    private var firstBeat: Double?
     /// Lab boots: the data "arrives" this long after the first frame.
     private var simulatedReady: Double?
     private var hasCeiling = true
@@ -109,8 +121,10 @@ nonisolated struct VisorStage {
         launchProgress = (0, 0)
         sweepsLogged = 0
         doneWall = nil
+        settled = false
         calm = false
         lastBeat = nil
+        firstBeat = nil
         simulatedReady = readyAfter
         hasCeiling = ceiling
         trace = ["t_anim,gap_ms,phase,event,scale,zoom,swing,focus,opacity,wait_ms,encode_ms"]
@@ -129,7 +143,14 @@ nonisolated struct VisorStage {
     mutating func mainBeat(at time: Double, interval: Double) {
         defer { lastBeat = time }
         if readyRequested { gate.ready(at: time, cached: readyCached) }
-        if gate.frame(gap: lastBeat.map { time - $0 }, at: time, interval: interval) { calm = true }
+        if gate.frame(gap: lastBeat.map { time - $0 }, at: time, interval: interval) { settled = true }
+        if settled, !isGrounded { calm = true }
+        let since = firstBeat ?? time
+        firstBeat = since
+        // The safety cap runs on drawn frames, so with none drawn this beat is the only clock left.
+        if case .boot(nil) = playback, time - since >= (settled ? Self.firstFrameLimit : VisorBootChoreography.ceiling) {
+            hold(VisorFrame(pose: VisorPose(fade: 0)))
+        }
     }
 
     mutating func rest() { play(.resting(since: clock.time)) }
@@ -283,12 +304,12 @@ nonisolated struct VisorStage {
         -> VisorBootChoreography {
         var running = choreography ?? {
             var fresh = VisorBootChoreography(start: now, wake: pendingWake, reduceMotion: reduceMotion,
-                                              hasCeiling: hasCeiling)
+                                              hasCeiling: hasCeiling, isCold: compileTime > VisorBootChoreography.coldCompile)
             fresh.waitStyle = waitStyle
             fresh.readoutStyle = readoutStyle
             return fresh
         }()
-        var event = choreography == nil ? "first-frame wake=\(running.wake.rawValue)" : ""
+        var event = choreography == nil ? "first-frame wake=\(running.wake.rawValue) compile=\(String(format: "%.3f", compileTime))" : ""
         if choreography == nil { PublicLaunchTimeline.mark("hatch-first-frame") }
         if let after = simulatedReady, after > 1 {
             // A lab boot's stand-in for the station: cache at once, sync and check-in partway through the wait.
