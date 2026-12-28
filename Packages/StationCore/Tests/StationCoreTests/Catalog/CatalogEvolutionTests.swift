@@ -12,6 +12,13 @@ struct CatalogEvolutionTests {
         try PublicCatalog.decode(JSONSerialization.data(withJSONObject: object))
     }
 
+    @Test(arguments: ["agents", "wEngines"])
+    func standardPoolCannotReferenceMissingItems(_ kind: String) throws {
+        var wire = try document()
+        wire["standardPool"] = [kind: [999_999]]
+        #expect(throws: CatalogError.malformed) { try decode(wire) }
+    }
+
     @Test func newInventoryAndGradingMetadataReachConsumers() throws {
         var wire = try document()
         var agent = CatalogSample.agent(99001, "Future Agent")

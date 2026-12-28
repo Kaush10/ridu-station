@@ -131,6 +131,9 @@ public struct EndgameArchive: Hashable, Codable, Sendable {
         init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             entries = try c.decodeIfPresent([Int: Entry].self, forKey: .entries) ?? [:]
+            guard entries.allSatisfy({ $0.key == $0.value.cycle.id }) else {
+                throw DecodingError.dataCorruptedError(forKey: .entries, in: c, debugDescription: "Misfiled cycle")
+            }
             latestRead = try c.decodeIfPresent(LatestRead.self, forKey: .latestRead)
         }
 

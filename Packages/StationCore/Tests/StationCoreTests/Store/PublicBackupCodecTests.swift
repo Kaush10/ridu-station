@@ -5,6 +5,32 @@ import Testing
 struct PublicBackupCodecTests {
     let now = StoreFixtures.now
 
+    @Test func rejectsMisfiledTodayAndEndgameRecords() throws {
+        var archive = StoreFixtures.archiveWithProfile()
+        archive.profiles.upsert(StoreFixtures.otherRole, linkedAccount: nil)
+        try archive.recordToday(StoreFixtures.today(engagement: 320))
+        archive.endgame.recordShiyuRead([StoreFixtures.currentShiyu], for: StoreFixtures.uid, readAt: now)
+        let file = try PublicBackupCodec.export(archive, exportedAt: now, timeZone: .gmt)
+        let text = String(decoding: file.data, as: UTF8.self)
+        let today = try #require(text.range(of: #""today" :"#))
+        let misplaced = text.replacingOccurrences(of: #""uid" : "\#(StoreFixtures.uid)""#,
+                                                  with: #""uid" : "\#(StoreFixtures.otherUID)""#,
+                                                  range: today.lowerBound..<text.endIndex)
+        let wrongCycle = text.replacingOccurrences(of: #""62031" :"#, with: #""62030" :"#)
+        #expect(throws: PublicBackupError.unreadable) { try PublicBackupCodec.decode(Data(misplaced.utf8)) }
+        #expect(throws: PublicBackupError.unreadable) { try PublicBackupCodec.decode(Data(wrongCycle.utf8)) }
+    }
+
+    @Test func rejectsInvalidWeeklyResetInBackup() throws {
+        var archive = StoreFixtures.archiveWithProfile()
+        try archive.setNotoriousHuntClears(2, for: StoreFixtures.uid, at: now)
+        let file = try PublicBackupCodec.export(archive, exportedAt: now, timeZone: .gmt)
+        let text = String(decoding: file.data, as: UTF8.self)
+        let wrongDay = text.replacingOccurrences(of: "2026-11-30", with: "2026-12-01")
+        try #require(wrongDay != text)
+        #expect(throws: PublicBackupError.unreadable) { try PublicBackupCodec.decode(Data(wrongDay.utf8)) }
+    }
+
     @Test(arguments: [2, 30])
     func conflictingPullIDsCannotSilentlyDropHistory(count: Int) throws {
         var archive = PublicArchive()

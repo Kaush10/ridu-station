@@ -139,6 +139,16 @@ public struct GameWeek: Hashable, Comparable, Codable, Sendable {
         monday = day.adding(days: -day.weekdayFromMonday)
     }
 
+    private enum CodingKeys: String, CodingKey { case monday }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        monday = try c.decode(GameDay.self, forKey: .monday)
+        guard monday.weekdayFromMonday == 0 else {
+            throw DecodingError.dataCorruptedError(forKey: .monday, in: c, debugDescription: "Week must start on Monday")
+        }
+    }
+
     public var next: GameWeek { GameWeek(containing: monday.adding(days: 7)) }
 
     public var days: [GameDay] { (0..<7).map { monday.adding(days: $0) } }

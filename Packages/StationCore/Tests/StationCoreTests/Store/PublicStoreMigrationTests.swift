@@ -7,6 +7,23 @@ struct PublicStoreMigrationTests {
     private let shared = TemporaryFolder()
     private let now: @Sendable () -> Date = { StoreFixtures.now }
 
+    @Test func migrationPreservesConflictingPullsInBothArchives() async throws {
+        var source = StoreFixtures.archiveWithProfile()
+        source.pulls.merge([StoreFixtures.pull(1), StoreFixtures.pull(2)], for: StoreFixtures.uid)
+        try await seedLegacy(source)
+        let store = try StationPublicStore(folder: shared.url, now: now)
+        try await store.update { archive in
+            archive.pulls.merge([StoreFixtures.pull(1, 1091, .s)], for: StoreFixtures.uid)
+        }
+        let original = try #require(legacy.bytes("archive.json"))
+        let destination = try #require(shared.bytes("archive.json"))
+
+        #expect(throws: StationPublicStoreError.rejected(.pullFileConflict)) { try openShared() }
+        #expect(legacy.bytes("archive.json") == original)
+        #expect(shared.bytes("archive.json") == destination)
+        #expect(shared.bytes(".archive-migration-v1") == nil)
+    }
+
     @Test func freshInstallRecordsCompletionWithoutWritingAnEmptyArchive() async throws {
         let store = try openShared()
         #expect(store.opening == .fresh)

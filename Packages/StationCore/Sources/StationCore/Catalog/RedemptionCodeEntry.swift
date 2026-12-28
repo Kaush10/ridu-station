@@ -18,10 +18,13 @@ extension RedemptionCodeEntry {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        code = try c.decode(String.self, forKey: .code)
+        guard let parsed = CodeRedemption.Code(rawValue: try c.decode(String.self, forKey: .code)) else {
+            throw DecodingError.dataCorruptedError(forKey: .code, in: c, debugDescription: "Invalid redemption code")
+        }
+        code = parsed.rawValue
         rewards = try c.decodeIfPresent([String].self, forKey: .rewards) ?? []
         firstSeen = try c.decode(Date.self, forKey: .firstSeen)
-        expires = try? c.decodeIfPresent(Date.self, forKey: .expires)
+        expires = try c.decodeIfPresent(Date.self, forKey: .expires)
         regions = Set(try c.decode([String].self, forKey: .regions).compactMap(ServerRegion.init(rawValue:)))
         source = try c.decode(URL.self, forKey: .source)
     }

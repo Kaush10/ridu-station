@@ -16,6 +16,16 @@ public struct TodayCache: Hashable, Codable, Sendable {
         latest = [:]
     }
 
+    private enum CodingKeys: String, CodingKey { case latest }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        latest = try c.decode([GameUID: TodaySnapshot].self, forKey: .latest)
+        guard latest.allSatisfy({ $0.key == $0.value.uid }) else {
+            throw DecodingError.dataCorruptedError(forKey: .latest, in: c, debugDescription: "Misfiled Today snapshot")
+        }
+    }
+
     public subscript(uid: GameUID) -> TodaySnapshot? { latest[uid] }
 
     mutating func record(_ snapshot: TodaySnapshot, now: Date) {

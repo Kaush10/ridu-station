@@ -5,7 +5,9 @@ public enum StationRedactor {
     public static let placeholder = "[REDACTED]"
 
     private static let accountFields = HoYoLABCookieJar.allowlist + [
-        "uid", "role_id", "game_uid", "gameUid", "roleId", "accountId", "authkey",
+        "uid", "role_id", "game_uid", "gameUid", "roleId", "accountId", "linkedAccount", "selectedUID",
+        "nickname", "email", "authkey", "token", "access_token", "refresh_token", "id_token", "stoken",
+        "accessToken", "refreshToken", "idToken",
     ]
     private static let accountPattern = accountFields.joined(separator: "|")
     private static let sensitiveQueryNames = Set(accountFields.map { $0.lowercased() }).union([
@@ -17,7 +19,7 @@ public enum StationRedactor {
         (regex(#"(?i)"(?:\#(accountPattern)|set-cookie|cookie|ds|authorization|proxy-authorization)"\s*:\s*(?:"(?:\\.|[^"\\])*"|[^,\}\]\r\n]+)"#),
          #""[REDACTED]":"[REDACTED]""#),
         // 2. Full HTTP header lines (Cookie, Set-Cookie, Authorization, Proxy-Authorization).
-        (regex(#"(?im)(?<![A-Za-z0-9_-])(?:set-cookie|cookie|authorization|proxy-authorization)\s*:\s*(?:"(?:\\.|[^"\\])*"|[^\r\n]+)"#),
+        (regex(#"(?i)(?<![A-Za-z0-9_-])(?:set-cookie|cookie|authorization|proxy-authorization)[ \t]*:[^\r\n]+"#),
          placeholder),
         // 3. Query / assignment form of Cookie, Set-Cookie, or Authorization.
         (regex(#"(?i)(?<![A-Za-z0-9_-])(?:set-cookie|cookie|authorization|proxy-authorization)\s*(?:=|%3d)\s*(?:"(?:\\.|[^"\\])*"|[^&\r\n"'<>)\]}]+)"#),
@@ -26,13 +28,16 @@ public enum StationRedactor {
         (regex(#"(?i)(?<![A-Za-z0-9_-])ds\s*(?::|=|%3d|%3a)\s*(?:"(?:\\.|[^"\\])*"|\d+,[A-Za-z0-9]+,[0-9a-fA-F]{16,}|[^\s;&,\r\n"'<>)\]}]+)"#),
          placeholder),
         // 5. Cookie tokens and authkey parameters in query strings, cookie headers, or text.
-        (regex(#"(?i)(?<![A-Za-z0-9_-])(?:\#(accountPattern))\s*(?:=|:|%3d|%3a)\s*(?:"(?:\\.|[^"\\])*"|[^;&\r\n\s"'<>)\]},]+)"#),
+        (regex(#"(?i)(?<![A-Za-z0-9_-])(?:\#(accountPattern))\s*(?:=|:|%3d|%3a)\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;&\r\n\s"'<>)\]},]+)"#),
          placeholder),
+        (regex(#"(?i)(https?://)[^/\s?#@]+@"#), "$1"),
         // Enka carries the account in the path, outside the query string.
         (regex(#"(?i)(/uid/)[0-9]+"#), "$1" + placeholder),
         // 6. Detached Bearer/Basic tokens and detached HoYoLAB DS signature tokens.
         (regex(#"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}"#), placeholder),
         (regex(#"\b\d{9,11},[A-Za-z0-9]{6},[0-9a-fA-F]{32}\b"#), placeholder),
+        // GameUID descriptions can appear without a field name.
+        (regex(#"(?<!\.)\b[0-9]{8,11}\b(?!\.[0-9])"#), placeholder),
     ]
 
     public static func redact(_ text: String) -> String {
@@ -61,7 +66,8 @@ public enum StationRedactor {
     }
 
     public static func redact(error: any Error) -> String {
-        redact(String(describing: error))
+        // Associated values and underlying errors may contain unlabeled account data.
+        String(describing: type(of: error))
     }
 
     private static func regex(_ pattern: String) -> NSRegularExpression {
