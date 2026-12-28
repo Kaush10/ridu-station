@@ -12,6 +12,29 @@ struct GradingCredit {
         applyKitRequirements(build: build, profile: profile)
     }
 
+    /// Zero-dictionary credit evaluation when every disc in `build` has validated `.exact` Enka roll counts.
+    init(enkaExactBuild build: AgentBuild, profile: AgentBuildProfile) {
+        for overcap in profile.overcaps {
+            applyOvercapEnkaExact(overcap, total: build.stats[overcap.stat] ?? 0, discs: build.discs)
+        }
+        applyKitRequirements(build: build, profile: profile)
+    }
+
+    private mutating func applyOvercapEnkaExact(_ overcap: AgentBuildProfile.Overcap, total: Double, discs: [DriveDisc]) {
+        guard total.isFinite, overcap.limit.isFinite, total > overcap.limit,
+              let step = DiscRollSteps.sRankStep(overcap.stat), step.isFinite, step > 0 else { return }
+        var rolls = 0.0
+        for disc in discs {
+            guard let rarity = disc.rarity else { continue }
+            for sub in disc.subs where sub.amount.stat == overcap.stat {
+                if case .exact(let count) = sub.rolls {
+                    rolls += Double(count) * DiscRollSteps.sRankEquivalent(overcap.stat, rarity: rarity)
+                }
+            }
+        }
+        finishOvercap(overcap, total: total, step: step, rolls: rolls)
+    }
+
     init(build: AgentBuild, profile: AgentBuildProfile, sRankRolls: [[StatKind: Double]]) {
         for overcap in profile.overcaps {
             applyOvercap(overcap, total: build.stats[overcap.stat] ?? 0, sRankRolls: sRankRolls)

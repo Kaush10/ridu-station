@@ -167,7 +167,7 @@ struct PullCashbackSolver {
         let startSub: Int
     }
 
-    private static let sharedCycleCacheLimit = 32
+    private static let sharedCycleCacheLimit = 64
     private static let sharedCycleCache = Mutex<[SharedCycleKey: CycleTable]>([:])
 
     private struct CycleKey: Hashable {
@@ -563,22 +563,20 @@ struct PullCashbackSolver {
         func table(for channel: SignalChannel, startPity: Int) -> CycleTable {
             let key = CycleKey(channel: channel, startPity: startPity, startSub: startSub)
             if let cached = cycleCache[key] { return cached }
-            if startPity == 0 && startSub == 0 {
-                let sharedKey = SharedCycleKey(channel: channel, pityModel: probabilityEngine.model(for: channel),
-                                               cashbackProfile: cashbackProfile, startPity: 0, startSub: 0)
-                if let hit = Self.sharedCycleCache.withLock({ $0[sharedKey] }) {
-                    cycleCache[key] = hit
-                    return hit
-                }
-                let computed = computeCycleTable(channel: channel, startPity: 0, startSub: 0)
-                Self.sharedCycleCache.withLock { cache in
-                    if cache.count >= Self.sharedCycleCacheLimit { cache.removeAll(keepingCapacity: true) }
-                    cache[sharedKey] = computed
-                }
-                cycleCache[key] = computed
-                return computed
+            let sharedKey = SharedCycleKey(channel: channel, pityModel: probabilityEngine.model(for: channel),
+                                           cashbackProfile: cashbackProfile, startPity: startPity, startSub: startSub)
+            if let hit = Self.sharedCycleCache.withLock({ $0[sharedKey] }) {
+                cycleCache[key] = hit
+                return hit
             }
             let computed = computeCycleTable(channel: channel, startPity: startPity, startSub: startSub)
+            Self.sharedCycleCache.withLock { cache in
+                if cache.count >= Self.sharedCycleCacheLimit {
+                    cache = cache.filter { $0.key.startPity == 0 && $0.key.startSub == 0 }
+                    if cache.count >= Self.sharedCycleCacheLimit { cache.removeAll(keepingCapacity: true) }
+                }
+                cache[sharedKey] = computed
+            }
             cycleCache[key] = computed
             return computed
         }

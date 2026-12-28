@@ -81,56 +81,128 @@ public enum DiscGradingEngine {
             preferredFourPiece: profile.preferredFourPiece, offRoleMainPenalty: offRoleMainPenalty))
     }
 
+    /// Fast slot effective-roll lookup for `BuildDiff`, avoiding `[StatKind: Int]` reading dictionaries and
+    /// `BuildGrade.Report` assembly when every disc has validated Enka exact rolls.
+    static func slotEffectiveRolls(_ build: AgentBuild, profile: AgentBuildProfile?)
+        -> (Double?, Double?, Double?, Double?, Double?, Double?) {
+        let discs = build.discs
+        guard hasCompleteSlots(discs), build.level > 1, let profile else {
+            return (nil, nil, nil, nil, nil, nil)
+        }
+        if build.source == .enka {
+            var allValid = true
+            for disc in discs {
+                if !DiscRollSteps.isValidEnkaExact(disc) {
+                    allValid = false
+                    break
+                }
+            }
+            if allValid {
+                let credit = GradingCredit(enkaExactBuild: build, profile: profile)
+                var out: (Double?, Double?, Double?, Double?, Double?, Double?) = (nil, nil, nil, nil, nil, nil)
+                for disc in discs {
+                    let eff = exactWeightedRolls(for: disc, profile: profile, credit: credit).effective
+                    switch disc.slot {
+                    case .one: out.0 = eff
+                    case .two: out.1 = eff
+                    case .three: out.2 = eff
+                    case .four: out.3 = eff
+                    case .five: out.4 = eff
+                    case .six: out.5 = eff
+                    }
+                }
+                return out
+            }
+        }
+        guard let report = grade(build, profile: profile).report else {
+            return (nil, nil, nil, nil, nil, nil)
+        }
+        var out: (Double?, Double?, Double?, Double?, Double?, Double?) = (nil, nil, nil, nil, nil, nil)
+        for slot in report.slots {
+            switch slot.slot {
+            case .one: out.0 = slot.effectiveRolls
+            case .two: out.1 = slot.effectiveRolls
+            case .three: out.2 = slot.effectiveRolls
+            case .four: out.3 = slot.effectiveRolls
+            case .five: out.4 = slot.effectiveRolls
+            case .six: out.5 = slot.effectiveRolls
+            }
+        }
+        return out
+    }
+
+    private static func exactWeightedRolls(
+        for disc: DriveDisc, profile: AgentBuildProfile, credit: GradingCredit?
+    ) -> (effective: Double, discEffective: Double) {
+        guard let rarity = disc.rarity else { return (0, 0) }
+        let subs = disc.subs
+        let n = subs.count
+        if n == 0 { return (0, 0) }
+        if n <= 4 {
+            var k0 = subs[0].amount.stat
+            var v0: Int = if case .exact(let c) = subs[0].rolls { c } else { 0 }
+            var k1 = StatKind.hp, k2 = StatKind.hp, k3 = StatKind.hp
+            var v1 = 0, v2 = 0, v3 = 0
+            if n >= 2 {
+                k1 = subs[1].amount.stat
+                if case .exact(let c) = subs[1].rolls { v1 = c }
+                if k1.rawValueOrder < k0.rawValueOrder { swap(&k0, &k1); swap(&v0, &v1) }
+            }
+            if n >= 3 {
+                k2 = subs[2].amount.stat
+                if case .exact(let c) = subs[2].rolls { v2 = c }
+                if k2.rawValueOrder < k1.rawValueOrder { swap(&k1, &k2); swap(&v1, &v2) }
+                if k1.rawValueOrder < k0.rawValueOrder { swap(&k0, &k1); swap(&v0, &v1) }
+            }
+            if n == 4 {
+                k3 = subs[3].amount.stat
+                if case .exact(let c) = subs[3].rolls { v3 = c }
+                if k3.rawValueOrder < k2.rawValueOrder { swap(&k2, &k3); swap(&v2, &v3) }
+                if k2.rawValueOrder < k1.rawValueOrder { swap(&k1, &k2); swap(&v1, &v2) }
+                if k1.rawValueOrder < k0.rawValueOrder { swap(&k0, &k1); swap(&v0, &v1) }
+            }
+            var discEffective = 0.0
+            var effective = 0.0
+            let hasCredit = credit != nil
+            @inline(__always)
+            func accum(_ stat: StatKind, _ rollCount: Int) {
+                let sRolls = Double(rollCount) * DiscRollSteps.sRankEquivalent(stat, rarity: rarity)
+                let weighted = profile.weight(of: stat) * sRolls
+                discEffective += weighted
+                if hasCredit, let credit {
+                    effective += weighted * credit.multiplier(for: stat)
+                }
+            }
+            accum(k0, v0)
+            if n >= 2 { accum(k1, v1) }
+            if n >= 3 { accum(k2, v2) }
+            if n == 4 { accum(k3, v3) }
+            return (hasCredit ? effective : discEffective, discEffective)
+        }
+        var pairs: [(StatKind, Int)] = []
+        pairs.reserveCapacity(n)
+        for sub in subs {
+            if case .exact(let c) = sub.rolls { pairs.append((sub.amount.stat, c)) }
+        }
+        pairs.sort { $0.0.rawValueOrder < $1.0.rawValueOrder }
+        var discEffective = 0.0
+        var effective = 0.0
+        for (stat, rollCount) in pairs {
+            let sRolls = Double(rollCount) * DiscRollSteps.sRankEquivalent(stat, rarity: rarity)
+            let weighted = profile.weight(of: stat) * sRolls
+            discEffective += weighted
+            if let credit { effective += weighted * credit.multiplier(for: stat) }
+        }
+        return (credit == nil ? discEffective : effective, discEffective)
+    }
+
     private static func weightedRolls(
         for disc: DriveDisc, reading: DiscRollSteps.Reading, profile: AgentBuildProfile, credit: GradingCredit?
     ) -> (effective: Double, discEffective: Double) {
         guard let rarity = disc.rarity else { return (0, 0) }
         // Fast path: when exact rolls are stored on `disc.subs`, avoid iterating the `[StatKind: Int]` dictionary.
-        if case .exact = reading {
-            let subs = disc.subs
-            let n = subs.count
-            if n == 0 { return (0, 0) }
-            if n <= 4 {
-                var k0 = subs[0].amount.stat
-                var v0: Int = if case .exact(let c) = subs[0].rolls { c } else { 0 }
-                var k1 = StatKind.hp, k2 = StatKind.hp, k3 = StatKind.hp
-                var v1 = 0, v2 = 0, v3 = 0
-                if n >= 2 {
-                    k1 = subs[1].amount.stat
-                    if case .exact(let c) = subs[1].rolls { v1 = c }
-                    if k1.rawValueOrder < k0.rawValueOrder { swap(&k0, &k1); swap(&v0, &v1) }
-                }
-                if n >= 3 {
-                    k2 = subs[2].amount.stat
-                    if case .exact(let c) = subs[2].rolls { v2 = c }
-                    if k2.rawValueOrder < k1.rawValueOrder { swap(&k1, &k2); swap(&v1, &v2) }
-                    if k1.rawValueOrder < k0.rawValueOrder { swap(&k0, &k1); swap(&v0, &v1) }
-                }
-                if n == 4 {
-                    k3 = subs[3].amount.stat
-                    if case .exact(let c) = subs[3].rolls { v3 = c }
-                    if k3.rawValueOrder < k2.rawValueOrder { swap(&k2, &k3); swap(&v2, &v3) }
-                    if k2.rawValueOrder < k1.rawValueOrder { swap(&k1, &k2); swap(&v1, &v2) }
-                    if k1.rawValueOrder < k0.rawValueOrder { swap(&k0, &k1); swap(&v0, &v1) }
-                }
-                var discEffective = 0.0
-                var effective = 0.0
-                let hasCredit = credit != nil
-                @inline(__always)
-                func accum(_ stat: StatKind, _ rollCount: Int) {
-                    let sRolls = Double(rollCount) * DiscRollSteps.sRankEquivalent(stat, rarity: rarity)
-                    let weighted = profile.weight(of: stat) * sRolls
-                    discEffective += weighted
-                    if hasCredit, let credit {
-                        effective += weighted * credit.multiplier(for: stat)
-                    }
-                }
-                accum(k0, v0)
-                if n >= 2 { accum(k1, v1) }
-                if n >= 3 { accum(k2, v2) }
-                if n == 4 { accum(k3, v3) }
-                return (hasCredit ? effective : discEffective, discEffective)
-            }
+        if case .exact = reading, disc.subs.count <= 4 {
+            return exactWeightedRolls(for: disc, profile: profile, credit: credit)
         }
         let rolls = reading.rolls
         let count = rolls.count

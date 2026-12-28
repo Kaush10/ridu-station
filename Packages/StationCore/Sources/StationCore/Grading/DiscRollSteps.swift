@@ -49,6 +49,37 @@ public enum DiscRollSteps {
         }
     }
 
+    static func isValidEnkaExact(_ disc: DriveDisc) -> Bool {
+        guard let rarity = disc.rarity, rarity != .unknown else { return false }
+        guard disc.level <= maximumLevel(of: rarity) else { return false }
+        let subs = disc.subs
+        guard !subs.isEmpty else { return false }
+        let upgrades = disc.level / 3
+        let maxPerLine = 1 + max(0, upgrades + startingLines(of: rarity) - 3)
+        var exactTotal = 0
+        for sub in subs {
+            let value = sub.amount.value
+            guard value.isFinite, value > 0, case .exact(let count) = sub.rolls else { return false }
+            let stat = sub.amount.stat
+            if let step = step(stat, rarity: rarity), let top = sRankStep(stat) {
+                let rolls = Double(maxPerLine)
+                let total = top * fraction(of: rarity) * rolls
+                let ceiling = max(step * rolls, stat.isPercent ? total : total.rounded())
+                if value > ceiling + step * tolerance { return false }
+                if rarity == .s {
+                    let steps = value / step
+                    guard abs(steps - steps.rounded()) < tolerance else { return false }
+                    guard steps.rounded() == Double(count) else { return false }
+                }
+            }
+            guard (1...maxPerLine).contains(count) else { return false }
+            exactTotal &+= count
+        }
+        let base = startingLines(of: rarity)
+        let starting = exactTotal &- upgrades
+        return starting >= base && starting <= base + 1 && subs.count == min(4, exactTotal)
+    }
+
     public static func reading(for disc: DriveDisc, from source: BuildSource) -> Reading {
         guard let rarity = disc.rarity, rarity != .unknown else { return .ungraded(.unknownRarity) }
         guard disc.level <= maximumLevel(of: rarity) else { return .ungraded(.levelAboveRarityMaximum) }

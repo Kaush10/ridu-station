@@ -196,11 +196,19 @@ private struct WireText: Decodable {
     }
 }
 
-private struct WireAvatarInfo: Decodable {
+private struct WireAvatarInfo: HoYoLABDirectKeyDecodable {
+    private enum CodingKeys: String, CodingKey {
+        case avatarList = "avatar_list"
+    }
+
     struct Property: Decodable {
         let propertyId: Int
         let base: WireText
         let level: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case propertyId = "property_id", base, level
+        }
 
         var amount: StatAmount? {
             guard let stat = StatKind(propertyID: propertyId), let value = WireAvatarInfo.number(base.raw) else { return nil }
@@ -216,6 +224,10 @@ private struct WireAvatarInfo: Decodable {
         let propertyId: Int
         let final: WireText?
         let base: WireText?
+
+        private enum CodingKeys: String, CodingKey {
+            case propertyId = "property_id", final, base
+        }
 
         var preferredValue: String? {
             if let raw = final?.raw, Self.hasNonWhitespace(raw) { return raw }
@@ -254,6 +266,10 @@ private struct WireAvatarInfo: Decodable {
 
     struct Suit: Decodable {
         let suitId: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case suitId = "suit_id"
+        }
     }
 
     struct Disc: Decodable {
@@ -263,6 +279,13 @@ private struct WireAvatarInfo: Decodable {
         let mainProperties: LossyArray<Property>?
         let equipSuit: Suit?
         let equipmentType: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case level, rarity, properties
+            case mainProperties = "main_properties"
+            case equipSuit = "equip_suit"
+            case equipmentType = "equipment_type"
+        }
 
         var disc: DriveDisc? {
             guard let slot = DiscSlot(rawValue: equipmentType), let suitId = equipSuit?.suitId else { return nil }
@@ -314,6 +337,11 @@ private struct WireAvatarInfo: Decodable {
     struct Skill: Decodable {
         let level: Int
         let skillType: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case level
+            case skillType = "skill_type"
+        }
     }
 
     struct Agent: Decodable {

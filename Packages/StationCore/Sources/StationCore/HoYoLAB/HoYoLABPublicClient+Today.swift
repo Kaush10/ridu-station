@@ -35,7 +35,7 @@ extension HoYoLABPublicClient {
     }
 }
 
-private struct WireNote: Decodable {
+private struct WireNote: HoYoLABDirectKeyDecodable {
     static let videoStates: [String: TodaySnapshot.VideoStore] = [
         "SaleStateNo": .closed, "SaleStateDoing": .running, "SaleStateDone": .revenueReady,
     ]
@@ -57,24 +57,40 @@ private struct WireNote: Decodable {
 
     struct Sale: Decodable {
         let saleState: String
+
+        private enum CodingKeys: String, CodingKey {
+            case saleState = "sale_state"
+        }
     }
 
     struct WeeklyTask: Decodable {
         let curPoint: Int
         let maxPoint: Int
         let refreshTime: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case curPoint = "cur_point", maxPoint = "max_point", refreshTime = "refresh_time"
+        }
     }
 
     struct Bounty: Decodable {
         let num: Int
         let total: Int
         let refreshTime: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case num, total, refreshTime = "refresh_time"
+        }
     }
 
     struct MemberCard: Decodable {
         let isOpen: Bool
         let expTime: WireSeconds
         let memberCardState: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case isOpen = "is_open", expTime = "exp_time", memberCardState = "member_card_state"
+        }
 
         var claimedToday: Bool? {
             switch memberCardState {
@@ -92,6 +108,15 @@ private struct WireNote: Decodable {
     let weeklyTask: WeeklyTask?
     let bountyCommission: Bounty?
     let memberCard: MemberCard
+
+    private enum CodingKeys: String, CodingKey {
+        case energy, vitality
+        case vhsSale = "vhs_sale"
+        case cardSign = "card_sign"
+        case weeklyTask = "weekly_task"
+        case bountyCommission = "bounty_commission"
+        case memberCard = "member_card"
+    }
 }
 
 private struct WireSeconds: Decodable {

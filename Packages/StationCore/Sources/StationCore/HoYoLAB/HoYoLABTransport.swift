@@ -65,7 +65,10 @@ struct HoYoLABTransport: Sendable {
                                  cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpMethod = body == nil ? "GET" : "POST"
         request.httpBody = body
-        for (name, value) in Self.sharedHeaders.merging(headers, uniquingKeysWith: { _, new in new }) {
+        for (name, value) in Self.sharedHeaders {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        for (name, value) in headers {
             request.setValue(value, forHTTPHeaderField: name)
         }
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
@@ -133,10 +136,91 @@ struct HoYoLABTransport: Sendable {
             throw TransportFailure(error: HoYoLABError(httpStatus: response.statusCode, retryAfterEndsAt: endsAt),
                                    retryAfter: retryAfter)
         }
-        guard let status = try? JSONDecoder().decode(WireStatus.self, from: data) else {
+        let retcode: Int
+        if let fast = Self.parseFastRetcode(in: data) {
+            retcode = fast
+        } else if let status = try? JSONDecoder().decode(WireStatus.self, from: data) {
+            retcode = status.retcode
+        } else {
             throw TransportFailure(error: .decodeError)
         }
-        return HoYoLABEnvelope(retcode: status.retcode, body: data, operation: operation)
+        return HoYoLABEnvelope(retcode: retcode, body: data, operation: operation)
+    }
+
+    private static let retcodeKey: StaticString = "retcode"
+
+    /// Validates a clean RFC 8259 JSON envelope and extracts top-level `"retcode"` without allocating a Foundation
+    /// JSON object graph. Returns `nil` on any escape sequence, duplicate key, or non-standard token so `JSONDecoder`
+    /// handles every edge case identically.
+    private static func parseFastRetcode(in data: Data) -> Int? {
+        data.withUnsafeBytes { raw in
+            guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
+            let count = raw.count
+            var i = 0
+            PlainJSON.skipWS(ptr, count, &i)
+            guard i < count, ptr[i] == 0x7B else { return nil } // '{'
+            i &+= 1
+            PlainJSON.skipWS(ptr, count, &i)
+            guard i < count, ptr[i] != 0x7D else { return nil }
+            var foundRetcode: Int?
+            while true {
+                PlainJSON.skipWS(ptr, count, &i)
+                guard i < count else { return nil }
+                let kStart = i
+                guard PlainJSON.skipPlainString(ptr, count, &i) else { return nil }
+                let keyStart = kStart &+ 1
+                let keyLen = (i &- 1) &- keyStart
+                PlainJSON.skipWS(ptr, count, &i)
+                guard i < count, ptr[i] == 0x3A else { return nil }
+                i &+= 1
+                PlainJSON.skipWS(ptr, count, &i)
+                if keyLen == 7, memcmp(ptr + keyStart, Self.retcodeKey.utf8Start, 7) == 0 {
+                    guard foundRetcode == nil, let parsed = parseSignedInt(ptr, count, &i) else { return nil }
+                    foundRetcode = parsed
+                } else {
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
+                }
+                PlainJSON.skipWS(ptr, count, &i)
+                guard i < count else { return nil }
+                if ptr[i] == 0x2C { i &+= 1; continue }
+                if ptr[i] == 0x7D { i &+= 1; break }
+                return nil
+            }
+            PlainJSON.skipWS(ptr, count, &i)
+            guard i == count else { return nil }
+            return foundRetcode
+        }
+    }
+
+    @inline(__always)
+    private static func parseSignedInt(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Int? {
+        guard i < count else { return nil }
+        var negative = false
+        if ptr[i] == 0x2D {
+            negative = true
+            i &+= 1
+        }
+        let start = i
+        var value: UInt64 = 0
+        while i < count {
+            let d = ptr[i] &- 0x30
+            if d > 9 { break }
+            let (mul, o1) = value.multipliedReportingOverflow(by: 10)
+            let (add, o2) = mul.addingReportingOverflow(UInt64(d))
+            guard !o1, !o2 else { return nil }
+            value = add
+            i &+= 1
+        }
+        guard i > start else { return nil }
+        if i &- start > 1, ptr[start] == 0x30 { return nil }
+        if i < count, (ptr[i] == 0x2E || ptr[i] == 0x65 || ptr[i] == 0x45) { return nil }
+        if negative {
+            if value == UInt64(Int.max) + 1 { return Int.min }
+            guard value <= UInt64(Int.max) else { return nil }
+            return -Int(value)
+        }
+        guard value <= UInt64(Int.max) else { return nil }
+        return Int(value)
     }
 
     private func tripCircuit(forHost host: String?, error: HoYoLABError, retryAfter: TimeInterval?) {
@@ -206,10 +290,15 @@ struct HoYoLABEnvelope: Sendable {
 
     private func decodedData<Payload: Decodable>(_: Payload.Type) -> WireData<Payload?>? {
         let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        if !(Payload.self is any HoYoLABDirectKeyDecodable.Type) {
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+        }
         return try? decoder.decode(WireData<Payload?>.self, from: body)
     }
 }
+
+/// Marker for HoYoLAB wire payloads whose `CodingKeys` match snake_case directly, skipping `.convertFromSnakeCase`.
+protocol HoYoLABDirectKeyDecodable: Decodable {}
 
 private struct WireStatus: Decodable {
     let retcode: Int

@@ -91,11 +91,12 @@ public enum WikiTemplateParser {
     }
 
     public static func templates(in markup: String, named name: String) -> [Template] {
+        let targetKey = key(name)
         let document = Document(withoutComments(markup))
         return document.groups.keys.sorted().compactMap { index in
             guard let group = document.groups[index], group.kind == .template, let field = group.fields.first else { return nil }
             let title = document.text(field.range)
-            guard key(title) == key(name) else { return nil }
+            guard key(title) == targetKey else { return nil }
             var parameters: [String: String] = [:]
             var nextPosition = 1
             for field in group.fields.dropFirst() {
@@ -116,8 +117,17 @@ public enum WikiTemplateParser {
     }
 
     static func structured(_ markup: String, variables: [Int: String]?) -> StructuredMechanic {
-        let source = variables == nil ? markup : markup.replacing(/(\(var[1-9][0-9]*\))(\}\})%/) {
-            "\($0.1)%\($0.2)"
+        let source: String
+        if variables != nil, markup.contains("(var") {
+            let mutable = NSMutableString(string: markup)
+            let count = varPercentRegex.replaceMatches(
+                in: mutable, options: [],
+                range: NSRange(location: 0, length: mutable.length),
+                withTemplate: "$1%$2"
+            )
+            source = count > 0 ? (mutable as String) : markup
+        } else {
+            source = markup
         }
         let document = Document(cleaned(source))
         var builder = ParagraphBuilder(variables: variables)
@@ -126,47 +136,189 @@ public enum WikiTemplateParser {
         return StructuredMechanic(paragraphs: builder.paragraphs)
     }
 
+    private static let varPercentRegex = try! NSRegularExpression(pattern: #"(\(var[1-9][0-9]*\))(\}\})%"#)
+    private static let stripBlocksRegex = try! NSRegularExpression(pattern: #"(?is)<(ref|script|style|gallery)\b[^>]*?(?:/>|>.*?</\1\s*>)"#)
+    private static let stripHeadingsTablesRegex = try! NSRegularExpression(pattern: #"(?im)^\h*(?:={2,}\h*(.*?)\h*={2,}|\{\|[^\n]*|\|\}|\|[-+][^\n]*)\h*$"#)
+    private static let stripListPrefixRegex = try! NSRegularExpression(pattern: #"(?m)^(\h*)[*#;:]+\h+"#)
+    private static let boldTagRegex = try! NSRegularExpression(pattern: #"(?i)</?(?:b|strong)\s*>"#)
+    private static let blockBreakRegex = try! NSRegularExpression(pattern: #"(?i)<br\s*/?>|</(?:p|li|div)\s*>"#)
+    private static let stripHTMLTagRegex = try! NSRegularExpression(pattern: #"<[a-zA-Z/][^>]*>"#)
+    private static let externalLinkRegex = try! NSRegularExpression(pattern: #"\[https?://[^\s\]]+(?:\s+([^\]]+))?\]"#)
+    private static let spanTagRegex = try! NSRegularExpression(pattern: #"(?i)<(\/?)span\b([^>]*)>"#)
+    private static let classAttrRegex = try! NSRegularExpression(pattern: #"(?i)\sclass\s*=\s*["']([^"']*)["']"#)
+    fileprivate static let spanTokenRegex = try! NSRegularExpression(
+        pattern: #"\(var([1-9][0-9]*)\)(%)?|\b(\d+(?:[,.]\d+)*(?:\/\d+(?:[,.]\d+)*)*(?:%|s\b|\h+Performance Points\b)?)(?![\p{L}\d])"#
+    )
+
     private static func key(_ text: String) -> String {
-        text.replacingOccurrences(of: "_", with: " ")
+        if let outer = text.utf8.withContiguousStorageIfAvailable({ buf -> String? in
+            guard let ptr = buf.baseAddress else { return "" }
+            var start = 0
+            var end = buf.count
+            var needsTransform = false
+            while start < end {
+                let b = ptr[start]
+                if b >= 0x80 { return nil }
+                if b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0B || b == 0x0C || b == 0x5F {
+                    start &+= 1
+                } else {
+                    break
+                }
+            }
+            while end > start {
+                let b = ptr[end &- 1]
+                if b >= 0x80 { return nil }
+                if b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0B || b == 0x0C || b == 0x5F {
+                    end &-= 1
+                } else {
+                    break
+                }
+            }
+            guard start < end else { return "" }
+            var i = start
+            while i < end {
+                let b = ptr[i]
+                if b >= 0x80 { return nil }
+                if (b >= 0x41 && b <= 0x5A) || b == 0x5F { needsTransform = true }
+                i &+= 1
+            }
+            if !needsTransform && start == 0 && end == buf.count { return text }
+            let count = end &- start
+            return String(unsafeUninitializedCapacity: count) { out in
+                var k = 0
+                while k < count {
+                    let b = ptr[start &+ k]
+                    if b >= 0x41 && b <= 0x5A {
+                        out[k] = b &+ 32
+                    } else if b == 0x5F {
+                        out[k] = 0x20
+                    } else {
+                        out[k] = b
+                    }
+                    k &+= 1
+                }
+                return count
+            }
+        }), let fast = outer {
+            return fast
+        }
+        return text.replacingOccurrences(of: "_", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     private static func cleaned(_ markup: String) -> String {
-        withoutExtraEffectDefinitions(withoutComments(markup))
-            .replacingOccurrences(of: #"(?is)<(ref|script|style|gallery)\b[^>]*?(?:/>|>.*?</\1\s*>)"#,
-                                    with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"(?im)^\h*(?:={2,}\h*(.*?)\h*={2,}|\{\|[^\n]*|\|\}|\|[-+][^\n]*)\h*$"#,
-                                  with: "$1", options: .regularExpression)
-            .replacingOccurrences(of: #"(?m)^(\h*)[*#;:]+\h+"#, with: "$1", options: .regularExpression)
-            .replacingOccurrences(of: #"(?i)</?(?:b|strong)\s*>"#, with: "'''", options: .regularExpression)
-            .replacingOccurrences(of: #"(?i)<br\s*/?>|</(?:p|li|div)\s*>"#, with: "\n\n", options: .regularExpression)
-            .replacingOccurrences(of: #"<[a-zA-Z/][^>]*>"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"\[https?://[^\s\]]+(?:\s+([^\]]+))?\]"#, with: "$1", options: .regularExpression)
+        let base = withoutExtraEffectDefinitions(withoutComments(markup))
+        guard !base.isEmpty else { return base }
+        var hasLT = false
+        var hasHeadingOrTable = false
+        var hasListPrefix = false
+        var hasLBracket = false
+        var atLineStart = true
+        var prevByte: UInt8 = 0
+        for b in base.utf8 {
+            if b == 0x3C { hasLT = true } // '<'
+            else if b == 0x5B { hasLBracket = true } // '['
+            // Headings/tables start with ==, {|, |}, |-, or |+ at line start (after optional horizontal whitespace).
+            if (b == 0x3D && prevByte == 0x3D) // '=='
+                || (b == 0x7C && prevByte == 0x7B) // '{|'
+                || (prevByte == 0x7C && (b == 0x7D || b == 0x2D || b == 0x2B)) { // '|}', '|-', '|+'
+                hasHeadingOrTable = true
+            }
+            if atLineStart {
+                if b == 0x20 || b == 0x09 || b >= 0x80 {
+                    // Stay in line-start state across horizontal whitespace (or potential Unicode horizontal space).
+                } else if b == 0x2A || b == 0x23 || b == 0x3B || b == 0x3A { // '*', '#', ';', ':'
+                    hasListPrefix = true
+                    atLineStart = false
+                } else if b != 0x0A && b != 0x0D {
+                    atLineStart = false
+                }
+            }
+            if b == 0x0A || b == 0x0D {
+                atLineStart = true
+            }
+            prevByte = b
+        }
+        guard hasLT || hasHeadingOrTable || hasListPrefix || hasLBracket else { return base }
+        let mutable = NSMutableString(string: base)
+        var modified = false
+        @inline(__always)
+        func apply(_ regex: NSRegularExpression, _ template: String) {
+            let count = regex.replaceMatches(
+                in: mutable, options: [],
+                range: NSRange(location: 0, length: mutable.length),
+                withTemplate: template
+            )
+            if count > 0 { modified = true }
+        }
+        if hasLT { apply(stripBlocksRegex, "") }
+        if hasHeadingOrTable { apply(stripHeadingsTablesRegex, "$1") }
+        if hasListPrefix { apply(stripListPrefixRegex, "$1") }
+        if hasLT {
+            apply(boldTagRegex, "'''")
+            apply(blockBreakRegex, "\n\n")
+            apply(stripHTMLTagRegex, "")
+        }
+        if hasLBracket { apply(externalLinkRegex, "$1") }
+        return modified ? (mutable as String) : base
     }
 
     private static func withoutComments(_ markup: String) -> String {
-        markup.replacingOccurrences(of: #"(?s)<!--.*?(?:-->|$)"#, with: "", options: .regularExpression)
+        guard let first = markup.range(of: "<!--") else { return markup }
+        var result = ""
+        result.reserveCapacity(markup.utf8.count)
+        var cursor = markup.startIndex
+        var openRange: Range<String.Index>? = first
+        while let open = openRange {
+            result.append(contentsOf: markup[cursor..<open.lowerBound])
+            if let close = markup.range(of: "-->", range: open.upperBound..<markup.endIndex) {
+                cursor = close.upperBound
+                openRange = markup.range(of: "<!--", range: cursor..<markup.endIndex)
+            } else {
+                cursor = markup.endIndex
+                break
+            }
+        }
+        if cursor < markup.endIndex {
+            result.append(contentsOf: markup[cursor..<markup.endIndex])
+        }
+        return result
     }
 
     private static func withoutExtraEffectDefinitions(_ markup: String) -> String {
         guard markup.contains("zzw-extra-effect") else { return markup }
+        let ns = markup as NSString
+        let matches = spanTagRegex.matches(in: markup, options: [], range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return markup }
         var visible = ""
-        var start = markup.startIndex
+        visible.reserveCapacity(markup.utf8.count)
+        var startLocation = 0
         var depth = 0
-        for tag in markup.matches(of: /(?i)<(\/?)span\b([^>]*)>/) {
+        for tag in matches {
+            let slashRange = tag.range(at: 1)
+            let isOpen = slashRange.length == 0
             if depth > 0 {
-                depth += tag.1.isEmpty ? 1 : -1
-                if depth == 0 { start = tag.range.upperBound }
-            } else if tag.1.isEmpty,
-                      let attribute = tag.2.firstMatch(of: /(?i)\sclass\s*=\s*["']([^"']*)["']/) {
-                let classes = attribute.1.split(whereSeparator: \.isWhitespace)
+                depth += isOpen ? 1 : -1
+                if depth == 0 { startLocation = tag.range.location + tag.range.length }
+            } else if isOpen {
+                let attrRange = tag.range(at: 2)
+                guard attrRange.length > 0,
+                      let classMatch = classAttrRegex.firstMatch(in: markup, options: [], range: attrRange) else {
+                    continue
+                }
+                let classValue = ns.substring(with: classMatch.range(at: 1))
+                let classes = classValue.split(whereSeparator: \.isWhitespace)
                 guard classes.contains("mw-collapsible-content"), classes.contains("zzw-extra-effect") else { continue }
-                visible += markup[start..<tag.range.lowerBound]
-                start = tag.range.lowerBound
+                if tag.range.location > startLocation {
+                    visible += ns.substring(with: NSRange(location: startLocation, length: tag.range.location - startLocation))
+                }
+                startLocation = tag.range.location
                 depth = 1
             }
         }
-        visible += markup[start...]
+        if startLocation < ns.length {
+            visible += ns.substring(with: NSRange(location: startLocation, length: ns.length - startLocation))
+        }
         return visible
     }
 
@@ -423,47 +575,139 @@ public enum WikiTemplateParser {
         }
 
         private mutating func finishSpan() {
-            if !text.isEmpty {
-                let tokens = /\(var([1-9][0-9]*)\)(%)?|\b(\d+(?:[,.]\d+)*(?:\/\d+(?:[,.]\d+)*)*(?:%|s\b|\h+Performance Points\b)?)(?![\p{L}\d])/
-                var start = text.startIndex
-                for token in text.matches(of: tokens) {
-                    if token.1 != nil, variables == nil { continue }
-                    if start < token.range.lowerBound {
-                        spans.append(.init(text: String(text[start..<token.range.lowerBound]), style: style))
-                    }
-                    if let id = token.1.flatMap({ Int($0) }) {
-                        let value = variables?[id] ?? "?"
-                        let suffix = value.hasSuffix("%") ? "" : String(token.2 ?? "")
-                        spans.append(.init(text: value + suffix, style: .highlighted, kind: .variable, variableIndex: id))
-                    } else {
-                        spans.append(.init(text: String(token.0), style: style, kind: .fixed))
-                    }
-                    start = token.range.upperBound
+            guard !text.isEmpty else { return }
+            var mayMatchToken = false
+            for byte in text.utf8 {
+                if (byte >= 0x30 && byte <= 0x39) || byte >= 0x80 {
+                    mayMatchToken = true
+                    break
                 }
-                if start < text.endIndex {
-                    spans.append(.init(text: String(text[start...]), style: style))
-                }
-                text = ""
             }
+            if !mayMatchToken {
+                spans.append(.init(text: text, style: style))
+                text = ""
+                return
+            }
+            let ns = text as NSString
+            let matches = WikiTemplateParser.spanTokenRegex.matches(
+                in: text, options: [], range: NSRange(location: 0, length: ns.length)
+            )
+            if matches.isEmpty {
+                spans.append(.init(text: text, style: style))
+                text = ""
+                return
+            }
+            var cursor = 0
+            for match in matches {
+                let varRange = match.range(at: 1)
+                let isVar = varRange.location != NSNotFound
+                if isVar, variables == nil { continue }
+                if cursor < match.range.location {
+                    let prefix = ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+                    spans.append(.init(text: prefix, style: style))
+                }
+                if isVar, let id = Int(ns.substring(with: varRange)) {
+                    let value = variables?[id] ?? "?"
+                    let pctRange = match.range(at: 2)
+                    let pct = pctRange.location != NSNotFound ? ns.substring(with: pctRange) : ""
+                    let suffix = value.hasSuffix("%") ? "" : pct
+                    spans.append(.init(text: value + suffix, style: .highlighted, kind: .variable, variableIndex: id))
+                } else {
+                    spans.append(.init(text: ns.substring(with: match.range), style: style, kind: .fixed))
+                }
+                cursor = match.range.location + match.range.length
+            }
+            if cursor < ns.length {
+                spans.append(.init(text: ns.substring(from: cursor), style: style))
+            }
+            text = ""
         }
 
+        private static let namedEntities: [String: String] = [
+            "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ",
+            "ndash": "–", "mdash": "—", "times": "×", "minus": "−", "hellip": "…",
+            "ldquo": "“", "rdquo": "”", "lsquo": "‘", "rsquo": "’",
+        ]
+
         private static func decodeEntities(_ text: String) -> String {
-            let named: [Substring: String] = [
-                "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ",
-                "ndash": "–", "mdash": "—", "times": "×", "minus": "−", "hellip": "…",
-                "ldquo": "“", "rdquo": "”", "lsquo": "‘", "rsquo": "’",
-            ]
+            guard text.utf8.contains(0x26) else { return text } // '&'
             var decoded = ""
-            var end = text.startIndex
-            for match in text.matches(of: /&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/) {
-                decoded += text[end..<match.range.lowerBound]
-                let entity = match.1
-                let number = entity.hasPrefix("#x") ? UInt32(entity.dropFirst(2), radix: 16)
-                    : entity.hasPrefix("#") ? UInt32(entity.dropFirst()) : nil
-                decoded += named[entity] ?? number.flatMap(UnicodeScalar.init).map(String.init) ?? String(match.0)
-                end = match.range.upperBound
+            decoded.reserveCapacity(text.utf8.count)
+            let utf8 = text.utf8
+            var copyStart = utf8.startIndex
+            var i = utf8.startIndex
+            let end = utf8.endIndex
+            while i < end {
+                guard utf8[i] == 0x26 else {
+                    i = utf8.index(after: i)
+                    continue
+                }
+                let ampStart = i
+                var scan = utf8.index(after: i)
+                var valid = false
+                var isHex = false
+                var isDec = false
+                var digitStart = scan
+                if scan < end {
+                    let first = utf8[scan]
+                    if first == 0x23 { // '#'
+                        scan = utf8.index(after: scan)
+                        if scan < end, utf8[scan] == 0x78 { // 'x'
+                            isHex = true
+                            scan = utf8.index(after: scan)
+                            digitStart = scan
+                            while scan < end {
+                                let b = utf8[scan]
+                                if (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x46) || (b >= 0x61 && b <= 0x66) {
+                                    scan = utf8.index(after: scan)
+                                } else {
+                                    break
+                                }
+                            }
+                            valid = scan > digitStart && scan < end && utf8[scan] == 0x3B
+                        } else {
+                            isDec = true
+                            digitStart = scan
+                            while scan < end, utf8[scan] >= 0x30 && utf8[scan] <= 0x39 {
+                                scan = utf8.index(after: scan)
+                            }
+                            valid = scan > digitStart && scan < end && utf8[scan] == 0x3B
+                        }
+                    } else if (first >= 0x41 && first <= 0x5A) || (first >= 0x61 && first <= 0x7A) {
+                        digitStart = scan
+                        while scan < end {
+                            let b = utf8[scan]
+                            if (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) {
+                                scan = utf8.index(after: scan)
+                            } else {
+                                break
+                            }
+                        }
+                        valid = scan < end && utf8[scan] == 0x3B
+                    }
+                }
+                if valid {
+                    let afterSemi = utf8.index(after: scan)
+                    let replacement: String?
+                    if isHex {
+                        replacement = UInt32(text[digitStart..<scan], radix: 16).flatMap(UnicodeScalar.init).map(String.init)
+                    } else if isDec {
+                        replacement = UInt32(text[digitStart..<scan]).flatMap(UnicodeScalar.init).map(String.init)
+                    } else {
+                        replacement = namedEntities[String(text[digitStart..<scan])]
+                    }
+                    if let replacement {
+                        decoded.append(contentsOf: text[copyStart..<ampStart])
+                        decoded.append(replacement)
+                        copyStart = afterSemi
+                    }
+                    i = afterSemi
+                } else {
+                    i = utf8.index(after: ampStart)
+                }
             }
-            decoded += text[end...]
+            if copyStart == utf8.startIndex { return text }
+            if copyStart < end { decoded.append(contentsOf: text[copyStart..<end]) }
             return decoded
         }
     }
