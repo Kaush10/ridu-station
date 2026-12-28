@@ -93,6 +93,10 @@ struct MultiAccountStoreTests {
 
         try await StationPublicStore(folder: folder.url).removeUnlinkedSessions(from: vault)
         #expect(try vault.accounts() == [session.accountID])
+
+        let reopened = try StationPublicStore(folder: folder.url)
+        try await reopened.removeUnlinkedSessions(from: vault)
+        #expect(try vault.accounts() == [session.accountID])
     }
 
     @Test func rejectsAConflictingLinkWithoutReplacingTheOriginalSession() async throws {

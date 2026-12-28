@@ -177,6 +177,12 @@ public actor StationPublicStore {
         if case .setAsideCorruptFile = opening { return }
         try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
             let linked = Set(try loadForUpdate().profiles.all.compactMap(\.linkedAccount))
+            if archiveData == nil {
+                let files = try Self.fileStep { () throws(StoreFileError) in try StoreFiles.contents(of: folder) }
+                if files.contains(where: { $0.lastPathComponent.hasPrefix("archive.corrupt-") && $0.pathExtension == "json" }) {
+                    return
+                }
+            }
             do throws(HoYoLABVaultError) {
                 for account in try vault.accounts() where !linked.contains(account) { try vault.remove(account) }
             } catch {

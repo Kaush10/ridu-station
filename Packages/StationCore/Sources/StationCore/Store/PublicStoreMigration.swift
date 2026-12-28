@@ -34,6 +34,15 @@ enum PublicStoreMigration {
             let merged = sources.dropFirst().reduce(existing?.merging(first.1) ?? first.1) {
                 $0.merging($1.1)
             }
+            // A local-wins merge is idempotent even when it dropped a contradictory legacy pull.
+            for (_, legacy) in sources {
+                for (uid, history) in legacy.pulls.rawHistories {
+                    let saved = merged.pulls.history(of: uid)
+                    guard saved == history || !saved.merge(history).contradictsSaved else {
+                        throw StationPublicStoreError.rejected(.pullFileConflict)
+                    }
+                }
+            }
             if existing != merged {
                 try publish(StoreFiles.encoder().encode(merged), to: target)
             }
