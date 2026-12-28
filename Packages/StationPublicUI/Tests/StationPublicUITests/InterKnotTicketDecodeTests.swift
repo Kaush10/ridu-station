@@ -42,6 +42,43 @@ struct InterKnotTicketDecodeTests {
         #expect(TodayPassArt.settled(nil, over: shown, on: first.adding(days: 31))?.ticket == nil)
     }
 
+    #if DEBUG
+    /// Ceremony Lab's pick replaces the day's ticket until it is cleared, and never leaves the pass without one.
+    @Test func aLabPickShowsOnTodayUntilAutomaticIsBack() async throws {
+        let day = try #require(GameDay(year: 2026, month: 12, day: 2))
+        let april = try #require(CeremonyLabTickets.ticket("ticket-04-alt"))
+        let december = try #require(CeremonyLabTickets.ticket("ticket-12"))
+        var originals: [String: Data] = [:]
+        for ticket in [april, december] { originals[ticket.sourceImage.path()] = try Self.syntheticOriginal(for: ticket) }
+        let session = PublicFixtureProtocol.session { [originals] request in
+            request.url.flatMap { originals[$0.path()] }.map { FixtureReply.data($0) } ?? .status(404)
+        }
+        defer { session.invalidateAndCancel() }
+        let station = try makeStation(session)
+        let picked = await station.interKnotTicketArt(on: day, labTicket: "ticket-04-alt")
+        #expect(picked?.ticket == april)
+        #expect(picked.map { CGSize(width: $0.image.width, height: $0.image.height) } == april.imageSize)
+        #expect(await station.interKnotTicketArt(on: day, labTicket: "")?.ticket == december)
+        #expect(await station.interKnotTicketArt(on: day, labTicket: "ticket-99")?.ticket == december)
+        // The wiki answers 404 for July here.
+        #expect(await station.interKnotTicketArt(on: day, labTicket: "ticket-07")?.ticket == december)
+        // The real daily turn never reads the pick.
+        #expect(await station.interKnotTicketArt(on: day)?.ticket == december)
+    }
+
+    @Test func theLabListsEveryTicketUnderItsMonthAndEdition() {
+        let months = CeremonyLabTickets.months
+        #expect(months.map(\.name) == ["January", "February", "March", "April", "May", "June", "July", "August",
+                                       "September", "October", "November", "December"])
+        #expect(months.map { $0.tickets.map(CeremonyLabTickets.edition) } == [
+            ["2026", "2025"], ["2026", "2025", "Festival Edition"], ["2026", "2025"], ["2026", "2025"],
+            ["2026", "2025"], ["2026", "2025"], ["2026", "2025", "2024"], ["2026", "2025", "2024"],
+            ["2026", "2025", "2024"], ["2026", "2025", "2024"], ["2025", "2024"], ["2025", "2024"],
+        ])
+        #expect(months.flatMap(\.tickets).count == 29)
+    }
+    #endif
+
     @Test func comingBackToTodayDoesNotAskAgainForATicketTheWikiLacks() async throws {
         let requests = Mutex(0)
         let session = PublicFixtureProtocol.session { _ in

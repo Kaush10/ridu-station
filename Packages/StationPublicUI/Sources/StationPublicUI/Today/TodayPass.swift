@@ -15,6 +15,16 @@ nonisolated struct TodayPassArt: Sendable {
     }
 }
 
+nonisolated extension TodayPassArt {
+    init?(_ cutout: InterKnotPassCutout) {
+        let size = cutout.ticket.imageSize
+        guard let image = PublicImageCache.downsample(cutout.png, maxPixelSize: Int(max(size.width, size.height))) else {
+            return nil
+        }
+        self.init(image: image, ticket: cutout.ticket)
+    }
+}
+
 /// The active Inter-Knot Pass as the deck draws it. Nil without an active pass, which keeps the deck in battery mode.
 struct TodayPass: Equatable {
     /// How a strip bar or calendar tile looks. Missed and unobserved days share the slot.
@@ -48,6 +58,8 @@ struct TodayPass: Equatable {
     /// Ceremony Lab's on-screen-only Polychromes, added to TOTAL COLLECTED for screen recordings.
     static let showcaseKey = "TodayShowcasePolychromes"
     var showcaseExtra = 0
+    /// The stem of Ceremony Lab's picked ticket. Empty leaves Today on its own daily turn.
+    static let labTicketKey = "TodayPassTicketOverride"
     #endif
 
     private var shownTotal: Int {

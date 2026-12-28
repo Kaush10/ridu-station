@@ -73,6 +73,7 @@ struct CeremonyLab: View {
                     Text("Added to TOTAL COLLECTED on screen only")
                         .publicText(PublicType.detail)
                 }
+                CeremonyLabTicketPicker()
                 Button("Redeem Claim") { replay = .redeem }
                     .buttonStyle(.publicKey(.lit, fillsWidth: true))
                 Button("Endgame Afterglow") { replay = .endgame }

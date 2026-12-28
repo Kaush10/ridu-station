@@ -360,24 +360,23 @@ extension PublicStation {
         return created
     }
 
+    var interKnotMedia: InterKnotMediaClient { companionClients.interKnotMedia }
+
     /// The day's Inter-Knot ticket, streamed from the wiki and cached on disk. Nil offline or without remote art.
     func interKnotTicketArt(on day: GameDay) async -> TodayPassArt? {
         guard inputs.remoteArt else { return nil }
-        return await Self.loadTicketArt(companionClients.interKnotMedia, on: day)
+        return await Self.loadTicketArt(interKnotMedia, on: day)
     }
 
     /// Saves the next day's ticket once `day`'s is up, so the reset swaps straight to it.
     func prepareInterKnotTicketArt(after day: GameDay) async {
         guard inputs.remoteArt else { return }
-        await companionClients.interKnotMedia.prepare(after: day)
+        await interKnotMedia.prepare(after: day)
     }
 
     @concurrent nonisolated private static func loadTicketArt(_ client: InterKnotMediaClient,
                                                               on day: GameDay) async -> TodayPassArt? {
-        guard let cutout = await client.cutout(on: day) else { return nil }
-        let size = cutout.ticket.imageSize
-        return PublicImageCache.downsample(cutout.png, maxPixelSize: Int(max(size.width, size.height)))
-            .map { TodayPassArt(image: $0, ticket: cutout.ticket) }
+        await client.cutout(on: day).flatMap(TodayPassArt.init)
     }
 
     public func loadAssaultBriefs() async {

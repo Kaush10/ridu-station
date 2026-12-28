@@ -87,8 +87,12 @@ public struct InterKnotMediaClient: Sendable {
     /// The day's turn among the catalog's tickets and the uploads `prepare(after:)` has found, or nil when no usable
     /// art is available.
     public func cutout(on day: GameDay) async -> InterKnotPassCutout? {
-        let ticket = InterKnotTicketCatalog.ticket(for: day, discovered: await discovered(in: day.month))
-        return await png(for: ticket).map { InterKnotPassCutout(ticket: ticket, png: $0) }
+        await cutout(for: InterKnotTicketCatalog.ticket(for: day, discovered: await discovered(in: day.month)))
+    }
+
+    /// One ticket's cutout whatever the day, or nil when no usable art is available.
+    public func cutout(for ticket: InterKnotTicketCatalog.Ticket) async -> InterKnotPassCutout? {
+        await png(for: ticket).map { InterKnotPassCutout(ticket: ticket, png: $0) }
     }
 
     /// Readies the next day's pass. Call it once the day's own is up: it asks the wiki, once a day, for uploads newer

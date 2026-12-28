@@ -168,6 +168,28 @@ struct InterKnotTicketTests {
         #expect(await reopened.cutout(at: StoreFixtures.time("2027-01-04T12:00:00Z"), clock: clock) == nil)
     }
 
+    @Test(arguments: ["ticket-04-alt", "ticket-02-festival"])
+    func anyTicketLoadsByNameAndSharesTheDaysSavedCutout(stem: String) async throws {
+        let folder = TemporaryFolder()
+        let ticket = try #require(InterKnotTicketCatalog.tickets.first { $0.stem == stem })
+        let png = try Self.originalPNG(for: ticket.geometry)
+        let server = StubServer { request in
+            request.url.path() == ticket.sourceImage.path() ? .json(200, png) : .failure(.resourceUnavailable)
+        }
+        let client = InterKnotMediaClient(cacheDirectory: folder.url, session: server.session)
+        let cutout = try #require(await client.cutout(for: ticket))
+        #expect(cutout.ticket == ticket)
+        #expect(cutout.png == InterKnotTicketCutoutProcessor.process(png, for: ticket))
+        #expect(server.requests.count == 1)
+
+        let offline = StubServer { _ in .failure(.notConnectedToInternet) }
+        let reopened = InterKnotMediaClient(cacheDirectory: folder.url, session: offline.session)
+        let turn = try #require(InterKnotTicketCatalog.tickets(forMonth: ticket.month).firstIndex(of: ticket))
+        let day = try #require(GameDay(year: 2027, month: ticket.month, day: turn + 1))
+        #expect(await reopened.cutout(on: day) == cutout)
+        #expect(offline.requests.isEmpty)
+    }
+
     @Test func diskKeepsOnlyTheCutoutsThatFit() async throws {
         let folder = TemporaryFolder()
         let days = try (1...3).map { try #require(GameDay(year: 2026, month: 7, day: $0)) }
