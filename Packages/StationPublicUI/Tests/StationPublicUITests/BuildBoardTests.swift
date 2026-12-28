@@ -143,6 +143,22 @@ struct BuildBoardTests {
         #expect(track.destination(at: -10, velocity: -4_000) == 0)
     }
 
+    @Test func refinementKeyKeepsItsGripAndComesToAFingerPutDownElsewhere() {
+        // Five 66-point keys, 2 points apart: a step is 68 and R2 is centred on 101.
+        let track = DrawerTabTrack(width: 338, count: 5)
+        let held = RefinementSlide(from: 121, to: 121, key: 1, on: track)
+        #expect(held.page(on: track) == 1)
+        #expect(held.moved(to: 189).page(on: track) == 2)
+        #expect(held.moved(to: 150).step(on: track) == 1)
+        #expect(held.moved(to: 160).step(on: track) == 2)
+
+        let reached = RefinementSlide(from: 315, to: 305, key: 0, on: track)
+        #expect(reached.page(on: track) == 4)
+        #expect(reached.moved(to: 101).anchor == 4)
+        #expect(reached.moved(to: 900).step(on: track) == 4)
+        #expect(reached.moved(to: -40).step(on: track) == 0)
+    }
+
     @Test func discSocketsClearTheEngineAndEachOther() {
         for width: CGFloat in [256, 311, 338, 366] {
             let wheel = DiscWheel(width: width)
