@@ -64,19 +64,20 @@ public enum DiscRollSteps {
                 return .ungraded(.offStep(sub.amount.stat))
             }
             if case .exact(let count) = sub.rolls {
-                if count < 1 || count > maxPerLine { exactValid = false }
-                exactTotal &+= count
+                guard (1...maxPerLine).contains(count) else {
+                    exactValid = false
+                    continue
+                }
+                exactTotal += count
             } else {
                 allExact = false
                 exactValid = false
             }
         }
-        if allExact {
+        if exactValid {
             let base = startingLines(of: rarity)
             let starting = exactTotal - upgrades
-            if exactValid {
-                exactValid = starting >= base && starting <= base + 1 && subs.count == min(4, exactTotal)
-            }
+            exactValid = starting >= base && starting <= base + 1 && subs.count == min(4, exactTotal)
         }
         if source == .enka, allExact {
             guard exactValid else { return .ungraded(.impossibleRollTotal) }

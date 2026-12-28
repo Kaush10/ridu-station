@@ -58,7 +58,8 @@ public struct PityModel: Hashable, Sendable {
 
     private func computePullsToNextS(pity: Int) -> PullDistribution {
         var probabilities: [Double] = []
-        probabilities.reserveCapacity(hardPity - pity + 1)
+        // Custom models can reach certainty long before their hard pity.
+        probabilities.reserveCapacity(min(hardPity - pity, Self.exclusive.hardPity) + 1)
         probabilities.append(0.0)
         var survival = 1.0
         for pull in (pity + 1)...hardPity {

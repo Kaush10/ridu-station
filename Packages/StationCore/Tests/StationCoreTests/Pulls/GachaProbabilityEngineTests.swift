@@ -18,6 +18,12 @@ struct GachaProbabilityEngineTests {
         #expect(abs(try nextS(.exclusive, pity: pity).probabilities[1] - chance) < 1e-12)
     }
 
+    @Test func certainFirstPullDoesNotAllocateThroughDistantHardPity() throws {
+        let model = try #require(PityModel(baseRate: 1, softPityStart: 1, softPityStep: 0,
+                                           hardPity: .max, featuredRate: 1))
+        #expect(model.pullsToNextS(pity: 0)?.probabilities == [0, 1])
+    }
+
     @Test func exclusiveRampAfterPity73() throws {
         let fromPity88 = try nextS(.exclusive, pity: 88)
         #expect(fromPity88.maxPulls == 2)

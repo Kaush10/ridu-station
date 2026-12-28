@@ -85,7 +85,7 @@ struct RollPrecisionTests {
             (.pen, 9, .exact(1)), (.flatATK, 19, .exact(1)),
         ]))
         let negative = try #require(GradingFixtures.disc(.one, main: .flatHP, [
-            (.anomalyProficiency, 9, .exact(-1)), (.atkPercent, 3, .exact(1)),
+            (.anomalyProficiency, 9, .exact(Int.min)), (.atkPercent, 3, .exact(1)),
             (.pen, 9, .exact(1)), (.flatATK, 19, .exact(1)),
         ]))
         #expect(DiscRollSteps.reading(for: inflated, from: .enka) == .ungraded(.impossibleRollTotal))
