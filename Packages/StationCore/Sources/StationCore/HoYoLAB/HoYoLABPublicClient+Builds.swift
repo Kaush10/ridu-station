@@ -330,7 +330,7 @@ private struct WireAvatarInfo: Decodable {
             if let skills {
                 skillLevels.reserveCapacity(skills.elements.count)
                 for skill in skills.elements {
-                    guard let kind = WireAvatarInfo.skillKind(skill.skillType),
+                    guard skill.level >= 0, let kind = WireAvatarInfo.skillKind(skill.skillType),
                           skillLevels[kind] == nil else { continue }
                     skillLevels[kind] = skill.level
                 }

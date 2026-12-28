@@ -215,7 +215,10 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
     }
 
     public func boss(named name: String) -> Boss? {
-        bossesByKey[Boss.key(name)]
+        let key = Boss.key(name)
+        guard let entry = bossesByKey[key] else { return nil }
+        guard Self.containsTripleQuestionMark(key) else { return entry }
+        return Boss(name: name, weaknesses: entry.weaknesses)
     }
 
     func boss(forKey key: String) -> Boss? {

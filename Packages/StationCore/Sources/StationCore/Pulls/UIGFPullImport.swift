@@ -76,8 +76,11 @@ public enum UIGFPullImport {
     fileprivate static func finalizeImport(
         uid: GameUID, sortedRecords: [PullRecord], skipped: Int, archive: PullHistory, now: Date
     ) throws(ImportError) -> SignalSearchImporter.Summary {
-        let merged = archive.merge(PullHistory(validatedSortedUnique: sortedRecords))
-        guard !merged.contradictsSaved else { throw .conflictsWithSavedPulls }
+        let imported = PullHistory(validatedSortedUnique: sortedRecords)
+        guard !imported.reversesTime(around: sortedRecords) else { throw .contradictoryPulls }
+        let merged = archive.merge(imported)
+        guard !merged.contradictsSaved, archive.isEmpty || !merged.history.reversesTime(around: merged.added)
+        else { throw .conflictsWithSavedPulls }
 
         var added = SignalChannel.allCases.reduce(into: [SignalChannel: Int]()) { $0[$1] = 0 }
         for record in merged.added {
@@ -131,14 +134,6 @@ public enum UIGFPullImport {
             }
         }
         let sortedRecords = records.values.sorted { $0.id < $1.id }
-        // Pity counts pulls in ID order, so IDs that run against the clock aren't HoYo's.
-        var lastTimeByChannel: [SignalChannel: Date] = [:]
-        for record in sortedRecords {
-            if let previous = lastTimeByChannel[record.channel], record.time < previous {
-                throw .contradictoryPulls
-            }
-            lastTimeByChannel[record.channel] = record.time
-        }
         return (sortedRecords, skipped)
     }
 }
@@ -344,7 +339,7 @@ private enum FastUIGFParser {
             guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
             let count = raw.count
             var i = 0
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count, ptr[i] == 0x7B else { return nil } // '{'
             i &+= 1
 
@@ -353,20 +348,20 @@ private enum FastUIGFParser {
             var sawInfo = false
             var sawNap = false
 
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] != 0x7D {
                 while true {
-                    skipWS(ptr, count, &i)
+                    PlainJSON.skipWS(ptr, count, &i)
                     guard i < count else { return nil }
                     let kStart = i
-                    guard skipPlainString(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipPlainString(ptr, count, &i) else { return nil }
                     let keyStart = kStart &+ 1
                     let keyEnd = i &- 1
-                    skipWS(ptr, count, &i)
+                    PlainJSON.skipWS(ptr, count, &i)
                     guard i < count, ptr[i] == 0x3A else { return nil }
                     i &+= 1
-                    skipWS(ptr, count, &i)
+                    PlainJSON.skipWS(ptr, count, &i)
 
                     if equalsLiteral(ptr, keyStart, keyEnd, "info") {
                         guard !sawInfo else { return nil }
@@ -379,9 +374,9 @@ private enum FastUIGFParser {
                         guard let parsedAccounts = scanNapAccounts(ptr, count, &i) else { return nil }
                         rawAccounts = parsedAccounts
                     } else {
-                        guard skipJSONValue(ptr, count, &i) else { return nil }
+                        guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                     }
-                    skipWS(ptr, count, &i)
+                    PlainJSON.skipWS(ptr, count, &i)
                     guard i < count else { return nil }
                     if ptr[i] == 0x2C { i &+= 1; continue }
                     if ptr[i] == 0x7D { i &+= 1; break }
@@ -390,7 +385,7 @@ private enum FastUIGFParser {
             } else {
                 i &+= 1
             }
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i == count else { return nil }
 
             guard UIGFPullImport.isSupportedVersion(version) else { return nil }
@@ -422,12 +417,12 @@ private enum FastUIGFParser {
                 let end = account.listRange.upperBound
                 guard pos < end, ptr[pos] == 0x5B else { return nil } // '['
                 pos &+= 1
-                skipWS(ptr, end, &pos)
+                PlainJSON.skipWS(ptr, end, &pos)
                 if pos < end, ptr[pos] == 0x5D { continue }
                 while true {
                     totalRows &+= 1
                     guard totalRows <= UIGFPullImport.maximumPullsPerAccount else { return .failure(.tooLarge) }
-                    skipWS(ptr, end, &pos)
+                    PlainJSON.skipWS(ptr, end, &pos)
                     guard let parsed = parsePullObject(ptr, end, &pos, accountUID: account.uid,
                                                        utcOffset: utcOffset, maxRef: maxRef,
                                                        minSupportedRef: minSupportedRef,
@@ -445,7 +440,7 @@ private enum FastUIGFParser {
                         }
                         records.append(rec)
                     }
-                    skipWS(ptr, end, &pos)
+                    PlainJSON.skipWS(ptr, end, &pos)
                     guard pos < end else { return nil }
                     if ptr[pos] == 0x2C { pos &+= 1; continue }
                     if ptr[pos] == 0x5D { pos &+= 1; break }
@@ -469,28 +464,6 @@ private enum FastUIGFParser {
                     byID[rec.id] = rec
                 }
                 sortedRecords = byID.values.sorted { $0.id < $1.id }
-            }
-
-            var lastEx = -Double.infinity
-            var lastWE = -Double.infinity
-            var lastSt = -Double.infinity
-            var lastBb = -Double.infinity
-            for rec in sortedRecords {
-                let t = rec.timeReferenceInterval
-                switch rec.channel {
-                case .exclusive:
-                    if t < lastEx { return .failure(.contradictoryPulls) }
-                    lastEx = t
-                case .wEngine:
-                    if t < lastWE { return .failure(.contradictoryPulls) }
-                    lastWE = t
-                case .stable:
-                    if t < lastSt { return .failure(.contradictoryPulls) }
-                    lastSt = t
-                case .bangboo:
-                    if t < lastBb { return .failure(.contradictoryPulls) }
-                    lastBb = t
-                }
             }
 
             do throws(UIGFPullImport.ImportError) {
@@ -631,19 +604,19 @@ private enum FastUIGFParser {
         var hasTime = false
         var wallSeconds = 0
 
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count, ptr[i] != 0x7D else { return nil }
         while true {
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             let kStart = i
-            guard skipPlainString(ptr, count, &i) else { return nil }
+            guard PlainJSON.skipPlainString(ptr, count, &i) else { return nil }
             let keyStart = kStart &+ 1
             let keyLen = (i &- 1) &- keyStart
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count, ptr[i] == 0x3A else { return nil }
             i &+= 1
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
 
             switch keyLen {
             case 2: // "id"
@@ -652,19 +625,19 @@ private enum FastUIGFParser {
                     pullIDRaw = parsed
                     hasID = true
                 } else {
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
             case 3: // "uid"
                 if equalsLiteral(ptr, keyStart, keyStart &+ 3, "uid") {
                     guard let uidText = parseStringOrIntText(ptr, count, &i), uidText == accountUID else { return nil }
                 } else {
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
             case 4: // "name" | "time"
                 if equalsLiteral(ptr, keyStart, keyStart &+ 4, "name") {
                     guard !hasName else { return nil }
                     let sStart = i
-                    guard skipPlainString(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipPlainString(ptr, count, &i) else { return nil }
                     let nStart = sStart &+ 1
                     let nLen = (i &- 1) &- nStart
                     guard nLen > 0, ptr[nStart] > 0x20, ptr[nStart] < 0x7F,
@@ -675,7 +648,7 @@ private enum FastUIGFParser {
                 } else if equalsLiteral(ptr, keyStart, keyStart &+ 4, "time") {
                     guard !hasTime else { return nil }
                     let sStart = i
-                    guard skipPlainString(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipPlainString(ptr, count, &i) else { return nil }
                     let tStart = sStart &+ 1
                     let tLen = (i &- 1) &- tStart
                     guard let sec = dayCache.secondsSinceEpoch(ptr, tStart, tLen),
@@ -683,13 +656,13 @@ private enum FastUIGFParser {
                     wallSeconds = sec
                     hasTime = true
                 } else {
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
             case 5: // "count"
                 if equalsLiteral(ptr, keyStart, keyStart &+ 5, "count") {
                     guard parseCountOneOrEmpty(ptr, count, &i) else { return nil }
                 } else {
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
             case 7: // "item_id"
                 if equalsLiteral(ptr, keyStart, keyStart &+ 7, "item_id") {
@@ -697,7 +670,7 @@ private enum FastUIGFParser {
                     itemIDRaw = parsed
                     hasItemID = true
                 } else {
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
             case 9: // "rank_type"
                 if equalsLiteral(ptr, keyStart, keyStart &+ 9, "rank_type") {
@@ -705,7 +678,7 @@ private enum FastUIGFParser {
                     rarity = parsed
                     hasRank = true
                 } else {
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
             case 10: // "gacha_type"
                 if equalsLiteral(ptr, keyStart, keyStart &+ 10, "gacha_type") {
@@ -713,13 +686,13 @@ private enum FastUIGFParser {
                     gachaRaw = parsed
                     hasGacha = true
                 } else {
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
             default:
-                guard skipJSONValue(ptr, count, &i) else { return nil }
+                guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
             }
 
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] == 0x2C { i &+= 1; continue }
             if ptr[i] == 0x7D { i &+= 1; break }
@@ -748,29 +721,29 @@ private enum FastUIGFParser {
         guard i < count, ptr[i] == 0x7B else { return nil }
         i &+= 1
         var version: String?
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] == 0x7D { i &+= 1; return nil }
         while true {
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             let kStart = i
-            guard skipPlainString(ptr, count, &i) else { return nil }
+            guard PlainJSON.skipPlainString(ptr, count, &i) else { return nil }
             let keyStart = kStart &+ 1
             let keyEnd = i &- 1
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count, ptr[i] == 0x3A else { return nil }
             i &+= 1
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             if equalsLiteral(ptr, keyStart, keyEnd, "version") {
                 let sStart = i
-                guard version == nil, skipPlainString(ptr, count, &i),
+                guard version == nil, PlainJSON.skipPlainString(ptr, count, &i),
                       let parsed = decodeASCIIOrUTF8(ptr, sStart &+ 1, i &- 1) else { return nil }
                 version = parsed
             } else {
-                guard skipJSONValue(ptr, count, &i) else { return nil }
+                guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
             }
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] == 0x2C { i &+= 1; continue }
             if ptr[i] == 0x7D { i &+= 1; return version }
@@ -781,32 +754,32 @@ private enum FastUIGFParser {
     private static func scanNapAccounts(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> [RawAccount]? {
         guard i < count, ptr[i] == 0x5B else { return nil } // '['
         i &+= 1
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] == 0x5D { i &+= 1; return [] }
         var accounts: [RawAccount] = []
         while true {
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count, ptr[i] == 0x7B else { return nil }
             i &+= 1
             var uid: String?
             var timezone: Int?
             var listRange: Range<Int>?
             var listEmpty = true
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] != 0x7D {
                 while true {
-                    skipWS(ptr, count, &i)
+                    PlainJSON.skipWS(ptr, count, &i)
                     guard i < count else { return nil }
                     let kStart = i
-                    guard skipPlainString(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipPlainString(ptr, count, &i) else { return nil }
                     let keyStart = kStart &+ 1
                     let keyEnd = i &- 1
-                    skipWS(ptr, count, &i)
+                    PlainJSON.skipWS(ptr, count, &i)
                     guard i < count, ptr[i] == 0x3A else { return nil }
                     i &+= 1
-                    skipWS(ptr, count, &i)
+                    PlainJSON.skipWS(ptr, count, &i)
                     if equalsLiteral(ptr, keyStart, keyEnd, "uid") {
                         guard uid == nil, let parsed = parseStringOrIntText(ptr, count, &i) else { return nil }
                         uid = parsed
@@ -817,14 +790,14 @@ private enum FastUIGFParser {
                         let start = i
                         guard listRange == nil, i < count, ptr[i] == 0x5B else { return nil }
                         var probe = i &+ 1
-                        skipWS(ptr, count, &probe)
+                        PlainJSON.skipWS(ptr, count, &probe)
                         listEmpty = probe < count && ptr[probe] == 0x5D
-                        guard skipJSONValue(ptr, count, &i) else { return nil }
+                        guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                         listRange = start..<i
                     } else {
-                        guard skipJSONValue(ptr, count, &i) else { return nil }
+                        guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                     }
-                    skipWS(ptr, count, &i)
+                    PlainJSON.skipWS(ptr, count, &i)
                     guard i < count else { return nil }
                     if ptr[i] == 0x2C { i &+= 1; continue }
                     if ptr[i] == 0x7D { i &+= 1; break }
@@ -835,33 +808,12 @@ private enum FastUIGFParser {
             }
             guard let uid, let listRange else { return nil }
             accounts.append(RawAccount(uid: uid, timezone: timezone, listRange: listRange, listEmpty: listEmpty))
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] == 0x2C { i &+= 1; continue }
             if ptr[i] == 0x5D { i &+= 1; return accounts }
             return nil
         }
-    }
-
-    @inline(__always)
-    private static func skipWS(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) {
-        while i < count {
-            let b = ptr[i]
-            if b == 0x20 || b == 0x0A || b == 0x0D || b == 0x09 { i &+= 1 } else { return }
-        }
-    }
-
-    @inline(__always)
-    private static func skipPlainString(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool {
-        guard i < count, ptr[i] == 0x22 else { return false }
-        i &+= 1
-        while i < count {
-            let b = ptr[i]
-            if b == 0x22 { i &+= 1; return true }
-            if b == 0x5C || b < 0x20 { return false }
-            i &+= 1
-        }
-        return false
     }
 
     @inline(__always)
@@ -958,7 +910,7 @@ private enum FastUIGFParser {
         guard i < count else { return nil }
         if ptr[i] == 0x22 {
             let sStart = i
-            guard skipPlainString(ptr, count, &i) else { return nil }
+            guard PlainJSON.skipPlainString(ptr, count, &i) else { return nil }
             return decodeASCIIOrUTF8(ptr, sStart &+ 1, i &- 1)
         }
         let start = i
@@ -989,52 +941,6 @@ private enum FastUIGFParser {
         let len = end &- start
         guard len == literal.utf8CodeUnitCount else { return false }
         return memcmp(ptr + start, literal.utf8Start, len) == 0
-    }
-
-    private static func skipJSONValue(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool {
-        skipWS(ptr, count, &i)
-        guard i < count else { return false }
-        switch ptr[i] {
-        case 0x22:
-            i &+= 1
-            while i < count {
-                let c = ptr[i]
-                if c == 0x22 { i &+= 1; return true }
-                if c == 0x5C { i &+= 2; continue }
-                i &+= 1
-            }
-            return false
-        case 0x7B, 0x5B:
-            var depth = 0
-            while i < count {
-                let c = ptr[i]
-                if c == 0x22 {
-                    i &+= 1
-                    while i < count {
-                        let sc = ptr[i]
-                        if sc == 0x22 { i &+= 1; break }
-                        if sc == 0x5C { i &+= 2; continue }
-                        i &+= 1
-                    }
-                    continue
-                }
-                if c == 0x7B || c == 0x5B { depth &+= 1 }
-                else if c == 0x7D || c == 0x5D {
-                    depth &-= 1
-                    if depth == 0 { i &+= 1; return true }
-                }
-                i &+= 1
-            }
-            return false
-        default:
-            let start = i
-            while i < count {
-                let c = ptr[i]
-                if c == 0x2C || c == 0x7D || c == 0x5D || c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09 { break }
-                i &+= 1
-            }
-            return i > start
-        }
     }
 }
 

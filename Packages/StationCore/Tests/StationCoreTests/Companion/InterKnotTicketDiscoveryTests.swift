@@ -6,6 +6,21 @@ import Testing
 struct InterKnotTicketDiscoveryTests {
     private let catalogFiles = [Upload("Ticket_December.png", sha1: "b"), Upload("Ticket_December_2025.png", sha1: "c")]
 
+    @Test(arguments: [true, false])
+    func aPartialListingKeepsValidTicketsAndRejectsUnrelatedFiles(incomplete: Bool) async throws {
+        let prefix = InterKnotTicketCatalog.filePrefix
+        let impostor = String(repeating: "x", count: prefix.count)
+        let server = StubServer { _ in .json("""
+        {"query":{"allimages":[\(incomplete ? "{}," : "")
+          {"name":"\(impostor)Ticket_December_fake.png","mime":"image/png","width":680,"height":472,
+           "sha1":"\(String(repeating: "b", count: 40))","url":"https://example.test/fake.png"},
+          {"name":"\(prefix)Ticket_December_2026.png","mime":"image/png","width":680,"height":472,
+           "sha1":"\(String(repeating: "a", count: 40))","url":"https://example.test/ticket.png"}]}}
+        """) }
+        let wiki = MediaWikiClient(session: server.session, apiURL: MediaWikiClient.apiURL)
+        #expect(try await wiki.ticketUploads(in: "December").map(\.file) == ["Ticket_December_2026.png"])
+    }
+
     @Test func aNewUploadTakesTurnsWithTheCatalogInItsOwnFrame() async throws {
         let folder = TemporaryFolder()
         let geometry = InterKnotTicketTests.geometry(top: 90, right: 30)

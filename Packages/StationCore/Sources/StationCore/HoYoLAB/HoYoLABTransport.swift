@@ -92,7 +92,7 @@ struct HoYoLABTransport: Sendable {
                 tripCircuit(forHost: host, error: error, retryAfter: nil)
                 StationLog.recordHoYoLABFailure(error, during: operation)
             } else if envelope.retcode == 0, let host {
-                circuitBreaker.recordSuccess(for: host, scope: jar.sessionFingerprint)
+                circuitBreaker.recordSuccess(for: host, scope: jar.sessionFingerprint, at: now())
             }
             return envelope
         } catch {

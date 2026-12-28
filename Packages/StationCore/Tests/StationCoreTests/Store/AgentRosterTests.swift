@@ -9,6 +9,14 @@ struct AgentRosterTests {
     let wednesday = StoreFixtures.time("2026-12-02T10:00:00-05:00")
     let friday = StoreFixtures.now
 
+    @Test(arguments: [("1371", "enka"), ("1261", "hoyolab")])
+    func archivedBuildMustBelongToItsAgentAndSource(key: String, source: String) throws {
+        let record = AgentRoster.Read(try GradingFixtures.build(1261), readAt: monday)
+        let encoded = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+        let json = #"{"builds":{"\#(key)":{"\#(source)":\#(encoded)}}}"#
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(AgentRoster.self, from: Data(json.utf8)) }
+    }
+
     @Test func keepsTheNewestReadOfEachList() {
         var roster = RosterArchive()
         let ratThiren = HoYoLABAgentSummary(id: AgentID(1261), name: "\u{4a}ane", level: 60, mindscape: 1, rarity: .s,

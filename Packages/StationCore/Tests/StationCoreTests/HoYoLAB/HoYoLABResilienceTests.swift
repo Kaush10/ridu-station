@@ -6,6 +6,19 @@ import Testing
 struct HoYoLABResilienceTests {
     private static let start = HoYoLABFixtures.fixtureNow
 
+    @Test func aLateReadCannotReopenARateLimitedHost() async throws {
+        let breaker = HostCircuitBreaker<HoYoLABError>()
+        let server = StubServer { request in
+            breaker.trip(host: request.url.host()!, failure: .rateLimited, baseCooldown: 60, at: Self.start)
+            return HoYoLABFixtures.json("note")
+        }
+        let client = HoYoLABPublicClient(session: server.session, jar: HoYoLABFixtures.jar, now: { Self.start },
+                                         circuitBreaker: breaker)
+        _ = try await client.today(for: HoYoLABFixtures.america)
+        await #expect(throws: HoYoLABError.rateLimited) { try await client.today(for: HoYoLABFixtures.america) }
+        #expect(server.requests.count == 1)
+    }
+
     @Test func safeReadsRetryTransient503AndTimeoutAndHonorRetryAfter() async throws {
         let attempts = Mutex(0)
         let sleeps = Mutex<[Duration]>([])

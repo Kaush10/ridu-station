@@ -34,6 +34,7 @@ extension MediaWikiClient {
         let size = InterKnotTicketCutoutProcessor.originalSize
         var seen: Set<String> = []
         return listing.query.allimages.compactMap { image in
+            guard image.name.hasPrefix(InterKnotTicketCatalog.filePrefix) else { return nil }
             let file = String(image.name.dropFirst(InterKnotTicketCatalog.filePrefix.count))
             let edition = file.dropFirst(prefix.count)
             guard file.hasPrefix(prefix), edition == ".png" || edition.hasPrefix("_"),
@@ -46,7 +47,17 @@ extension MediaWikiClient {
     }
 
     private struct TicketListing: Decodable {
-        struct Query: Decodable { let allimages: [Image] }
+        struct Query: Decodable {
+            let allimages: [Image]
+
+            private enum CodingKeys: CodingKey { case allimages }
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                var images = try container.nestedUnkeyedContainer(forKey: .allimages)
+                allimages = images.decodeLossyElements(of: Image.self)
+            }
+        }
         struct Image: Decodable {
             let name: String
             let url: String

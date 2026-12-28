@@ -3,6 +3,15 @@ import Testing
 @testable import StationCore
 
 struct RosterTests {
+    @Test func conflictingDuplicateAgentsCannotOverwriteTheRoster() async throws {
+        let fixture = try Fixture.text("HoYoLAB/avatar-basic.json")
+        let payload = fixture.replacingOccurrences(of: #""id":1011"#, with: #""id":1261"#)
+        let server = StubServer { _ in .json(payload) }
+        await #expect(throws: HoYoLABError.decodeError) {
+            try await HoYoLABFixtures.client(server).agents(for: HoYoLABFixtures.america)
+        }
+    }
+
     @Test func anInvalidRosterLevelCannotPenalizeEverySquadMember() async throws {
         let fixture = try Fixture.text("HoYoLAB/avatar-basic.json")
         let payload = fixture.replacingOccurrences(of: #""level":1,"#, with: #""level":999,"#)

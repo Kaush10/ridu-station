@@ -171,8 +171,8 @@ public struct AgentRoster: Hashable, Codable, Sendable {
 
     mutating func recordShowcase(_ read: EnkaShowcase, readAt: Date, now: Date) {
         guard readAt.replacesRead(at: showcase?.readAt, now: now) else { return }
-        let next = Showcase(player: read.player, agents: read.builds.map(\.agentID) + read.unresolvedAgents,
-                            readAt: readAt, refreshesAt: read.refreshesAt)
+        let order = read.showcaseOrder ?? (read.builds.map(\.agentID) + read.unresolvedAgents)
+        let next = Showcase(player: read.player, agents: order, readAt: readAt, refreshesAt: read.refreshesAt)
         mutate { $0.showcase = next }
     }
 
@@ -227,6 +227,14 @@ extension AgentRoster {
         }
         state.supportSkills = try c.decodeIfPresent([AgentID: Set<SkillKind>].self, forKey: .supportSkills) ?? [:]
         state.builds = try c.decodeIfPresent([AgentID: Builds].self, forKey: .builds) ?? [:]
+        for (agent, builds) in state.builds {
+            if let enka = builds.enka?.value, enka.agentID != agent || enka.source != .enka {
+                throw DecodingError.dataCorruptedError(forKey: .builds, in: c, debugDescription: "Misfiled Enka build")
+            }
+            if let hoyo = builds.hoyolab?.value, hoyo.agentID != agent || hoyo.source != .hoyolab {
+                throw DecodingError.dataCorruptedError(forKey: .builds, in: c, debugDescription: "Misfiled HoYoLAB build")
+            }
+        }
         storage = Storage(state)
     }
 

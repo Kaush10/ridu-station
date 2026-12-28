@@ -94,7 +94,12 @@ public struct PublicEventsFeedClient: Sendable {
               let versionWindow = EventWindow(start: .instant(versionStart.instant(atUTCOffset: globalUTCOffset)),
                                               end: .instant(versionEnd.instant(atUTCOffset: globalUTCOffset)))
         else { throw .malformed }
-        let events = feed.activities.compactMap { event(from: $0, versionStart: versionStart) }
+        var seen = Set<String>()
+        let events = feed.activities.compactMap { activity -> GameEvent? in
+            guard let event = event(from: activity, versionStart: versionStart),
+                  seen.insert(event.id).inserted else { return nil }
+            return event
+        }
         guard !events.isEmpty else { throw .malformed }
         let snapshot = Snapshot(version: feed.version, versionName: feed.versionName, versionWindow: versionWindow,
                                 versionCover: feed.cover.flatMap(CompanionURL.https),

@@ -14,6 +14,19 @@ struct EndgameTests {
     static let bangboo = EndgameBangboo(id: 53001, level: 60, rarity: .s,
                                         icon: URL(string: "https://art.fixture.invalid/buddy-53001.png"))
 
+    @Test(arguments: ["hadal-info-v1", "hadal-info-v2", "hadal-mem-detail-v2"])
+    func reversedCycleWindowsCannotEnterHistory(fixture: String) async throws {
+        let response = try Fixture.text("HoYoLAB/\(fixture).json")
+            .replacingOccurrences(of: #""month": 12"#, with: #""month": 10"#)
+        let server = StubServer { _ in .json(response) }
+        let client = HoYoLABFixtures.client(server)
+        if fixture == "hadal-mem-detail-v2" {
+            #expect(try await client.assaultCycle(for: HoYoLABFixtures.america) == nil)
+        } else {
+            #expect(try await client.shiyuCycle(for: HoYoLABFixtures.america) == nil)
+        }
+    }
+
     @Test func readsTheShiyuV2CycleWithItsCriticalSides() async throws {
         let server = StubServer { _ in HoYoLABFixtures.json("hadal-info-v2") }
         let cycle = try #require(try await HoYoLABFixtures.client(server).shiyuCycle(for: HoYoLABFixtures.america))
@@ -122,6 +135,21 @@ struct EndgameTests {
         #expect(request.query("server") == nil)
     }
 
+    @Test func maskedRunCannotExposeBossIdentityThroughRecordedArtwork() async throws {
+        let server = StubServer { _ in .json("""
+        {"retcode":0,"data":{"zone_id":1024,
+          "start_time":{"year":2026,"month":12,"day":2,"hour":4,"minute":0,"second":0},
+          "end_time":{"year":2026,"month":12,"day":18,"hour":4,"minute":0,"second":0},
+          "list":[{"score":1,"star":0,"boss":[{"name":"Story - ???","icon":"https://example.test/reveal.png",
+             "bg_icon":"https://example.test/reveal.png","race_icon":"https://example.test/reveal.png"}]}]}}
+        """) }
+        let cycle = try await HoYoLABFixtures.client(server).assaultCycle(for: HoYoLABFixtures.america)
+        let run = try #require(cycle?.runs.first)
+        #expect(run.boss == "Story - ???")
+        #expect(run.portraitURL == nil)
+        #expect(!String(decoding: try JSONEncoder().encode(run), as: UTF8.self).contains("reveal"))
+    }
+
     @Test func trialBossesResolveCatalogPortraitsWhenLiveArtIsMissing() async throws {
         let response = """
         {"retcode":0,"message":"OK","data":{"zone_id":1024,
@@ -138,11 +166,11 @@ struct EndgameTests {
         ])
         let portraits = cycle.runs.map { PublicCatalog.bundled.bossPortrait(named: $0.boss, recordedArt: $0.portraitURL) }
         #expect(portraits.map { $0?.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent } == [
-            "Enemy_Newborn_Chain_-_Nameless_Kelim.png", "Enemy_Phaethon_of_the_Scorched_Horizon.png",
+            nil, "Enemy_Phaethon_of_the_Scorched_Horizon.png",
             "Enemy_Etheric_Other_-_Truvia.png",
         ])
         let bosses = cycle.runs.map { PublicCatalog.bundled.endgame.boss(named: $0.boss)?.name }
-        #expect(bosses == ["Newborn Chain - Nameless Kelim", "Phaethon of the Scorched Horizon", "Etheric Other - Truvia"])
+        #expect(bosses == ["Newborn Chain - ???", "Phaethon of the Scorched Horizon", "Etheric Other - Truvia"])
     }
 
     @Test func anUnrankedAssaultHasNoRank() async throws {

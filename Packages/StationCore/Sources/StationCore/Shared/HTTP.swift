@@ -187,20 +187,25 @@ public final class HostCircuitBreaker<Failure: Hashable & Sendable>: Sendable {
             let escalated = sanitizedBase * pow(2.0, Double(trips - 1))
             let desired = max(escalated, sanitizedRetryAfter)
             let bounded = desired.isFinite ? min(desired, cap) : cap
+            let until = now.addingTimeInterval(bounded)
+            // Another in-flight request may already have received a longer Retry-After.
+            if let previous, previous.openedAt <= now, previous.until > until { return previous }
             let state = State(host: normalized, failure: failure, openedAt: now,
-                              until: now.addingTimeInterval(bounded), consecutiveTrips: trips)
+                              until: until, consecutiveTrips: trips)
             table[key] = state
             return state
         }
     }
 
-    public func recordSuccess(for host: String, scope: String? = nil) {
+    public func recordSuccess(for host: String, scope: String? = nil, at now: Date = .distantFuture) {
         let normalized = host.lowercased()
         states.withLock { table in
-            table.removeValue(forKey: Key(host: normalized, scope: nil))
-            if let scope {
-                table.removeValue(forKey: Key(host: normalized, scope: scope))
+            // A request admitted before another request tripped the breaker can finish during its cooldown.
+            func clearExpired(_ key: Key) {
+                if let state = table[key], state.until <= now { table.removeValue(forKey: key) }
             }
+            clearExpired(Key(host: normalized, scope: nil))
+            if let scope { clearExpired(Key(host: normalized, scope: scope)) }
         }
     }
 

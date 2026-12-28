@@ -4,15 +4,17 @@ import OSLog
 public enum StationRedactor {
     public static let placeholder = "[REDACTED]"
 
-    private static let sensitiveQueryNames: Set<String> = [
-        "ltoken_v2", "ltmid_v2", "cookie_token_v2", "account_mid_v2",
-        "ltoken", "cookie_token", "e_nap_token",
-        "cookie", "set-cookie", "ds", "authorization", "proxy-authorization", "authkey",
+    private static let accountFields = HoYoLABCookieJar.allowlist + [
+        "uid", "role_id", "game_uid", "gameUid", "roleId", "accountId", "authkey",
     ]
+    private static let accountPattern = accountFields.joined(separator: "|")
+    private static let sensitiveQueryNames = Set(accountFields.map { $0.lowercased() }).union([
+        "cookie", "set-cookie", "ds", "authorization", "proxy-authorization",
+    ])
 
     private static let rules: [(NSRegularExpression, String)] = [
         // 1. JSON / quoted key-value pairs for all sensitive headers, cookies, and query tokens.
-        (regex(#"(?i)"(?:ltoken_v2|ltmid_v2|cookie_token_v2|account_mid_v2|ltoken|cookie_token|e_nap_token|set-cookie|cookie|ds|authorization|proxy-authorization|authkey)"\s*:\s*(?:"(?:\\.|[^"\\])*"|[^,\}\]\r\n]+)"#),
+        (regex(#"(?i)"(?:\#(accountPattern)|set-cookie|cookie|ds|authorization|proxy-authorization)"\s*:\s*(?:"(?:\\.|[^"\\])*"|[^,\}\]\r\n]+)"#),
          #""[REDACTED]":"[REDACTED]""#),
         // 2. Full HTTP header lines (Cookie, Set-Cookie, Authorization, Proxy-Authorization).
         (regex(#"(?im)(?<![A-Za-z0-9_-])(?:set-cookie|cookie|authorization|proxy-authorization)\s*:\s*(?:"(?:\\.|[^"\\])*"|[^\r\n]+)"#),
@@ -24,8 +26,10 @@ public enum StationRedactor {
         (regex(#"(?i)(?<![A-Za-z0-9_-])ds\s*(?::|=|%3d|%3a)\s*(?:"(?:\\.|[^"\\])*"|\d+,[A-Za-z0-9]+,[0-9a-fA-F]{16,}|[^\s;&,\r\n"'<>)\]}]+)"#),
          placeholder),
         // 5. Cookie tokens and authkey parameters in query strings, cookie headers, or text.
-        (regex(#"(?i)(?<![A-Za-z0-9_-])(?:ltoken_v2|ltmid_v2|cookie_token_v2|account_mid_v2|ltoken|cookie_token|e_nap_token|authkey)\s*(?:=|:|%3d|%3a)\s*(?:"(?:\\.|[^"\\])*"|[^;&\r\n\s"'<>)\]},]+)"#),
+        (regex(#"(?i)(?<![A-Za-z0-9_-])(?:\#(accountPattern))\s*(?:=|:|%3d|%3a)\s*(?:"(?:\\.|[^"\\])*"|[^;&\r\n\s"'<>)\]},]+)"#),
          placeholder),
+        // Enka carries the account in the path, outside the query string.
+        (regex(#"(?i)(/uid/)[0-9]+"#), "$1" + placeholder),
         // 6. Detached Bearer/Basic tokens and detached HoYoLAB DS signature tokens.
         (regex(#"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}"#), placeholder),
         (regex(#"\b\d{9,11},[A-Za-z0-9]{6},[0-9a-fA-F]{32}\b"#), placeholder),

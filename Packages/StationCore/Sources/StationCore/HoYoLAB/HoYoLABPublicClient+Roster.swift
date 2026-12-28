@@ -2,7 +2,10 @@ import Foundation
 
 extension HoYoLABPublicClient {
     public func agents(for role: GameRole) async throws(HoYoLABError) -> [HoYoLABAgentSummary] {
-        try await transport.read(.agents, role: role).payload(WireAgents.self).avatarList.map { agent in
+        let agents = try await transport.read(.agents, role: role).payload(WireAgents.self).avatarList
+        var seen = Set<Int>()
+        guard agents.allSatisfy({ seen.insert($0.id).inserted }) else { throw .decodeError }
+        return agents.map { agent in
             HoYoLABAgentSummary(id: AgentID(agent.id), name: agent.name, level: agent.level, mindscape: agent.rank,
                                 rarity: Rarity.known(agent.rarity),
                                 attribute: HoYoLABGameCodes.attributes[agent.elementType],

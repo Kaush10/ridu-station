@@ -72,6 +72,11 @@ public enum DiscRollSteps {
                     let total = top * fraction(of: rarity) * rolls
                     let ceiling = max(step * rolls, stat.isPercent ? total : total.rounded())
                     if value > ceiling + step * tolerance { return .ungraded(.impossibleRollTotal) }
+                    if rarity == .s, source == .enka {
+                        let steps = value / step
+                        guard abs(steps - steps.rounded()) < tolerance else { return .ungraded(.offStep(stat)) }
+                        guard steps.rounded() == Double(count) else { return .ungraded(.impossibleRollTotal) }
+                    }
                 }
                 guard (1...maxPerLine).contains(count) else {
                     exactValid = false
@@ -100,7 +105,7 @@ public enum DiscRollSteps {
             return .exact(counts)
         }
         let reading = inferred(disc, rarity: rarity)
-        if case .ungraded = reading, source == .hoyolab, allExact, exactValid {
+        if case .ungraded = reading, source == .hoyolab, rarity != .s, allExact, exactValid {
             var counts: [StatKind: Int] = [:]
             counts.reserveCapacity(subs.count)
             for sub in subs {

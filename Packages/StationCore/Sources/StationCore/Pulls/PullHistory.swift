@@ -51,6 +51,22 @@ public struct PullHistory: Hashable, Sendable {
         hasher.combine(storage.records)
     }
 
+    // Pity follows ID order. Only compare pairs touching an inserted row, so a pre-existing clock
+    // discrepancy elsewhere in the archive cannot block a valid backfill. Both inputs are in ID order.
+    func reversesTime(around additions: [PullRecord]) -> Bool {
+        guard !additions.isEmpty else { return false }
+        var previous: [SignalChannel: (time: TimeInterval, added: Bool)] = [:]
+        var next = additions.startIndex
+        for record in records {
+            let added = next < additions.endIndex && additions[next].id == record.id
+            if added { next += 1 }
+            let time = record.timeReferenceInterval
+            if let last = previous[record.channel], added || last.added, time < last.time { return true }
+            previous[record.channel] = (time, added)
+        }
+        return false
+    }
+
     public var isEmpty: Bool { storage.records.isEmpty }
 
     subscript(id: PullID) -> PullRecord? {

@@ -92,7 +92,7 @@ public struct TeamScoringEngine: Sendable {
     }
 
     public func boss(for stage: DeadlyAssaultStageBrief) -> BossMatchupProfile {
-        let known = boss(named: stage.bossName) ?? .init()
+        let known = boss(named: stage.bossName) ?? stage.maskedMatchup ?? .init()
         return known.forRotation(weaknesses: Set(stage.weaknesses), resistances: Set(stage.resistances),
                                  suggestedSpecialty: stage.suggestedSpecialty)
     }

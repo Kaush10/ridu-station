@@ -3,6 +3,26 @@ import Testing
 @testable import StationCore
 
 struct StationLogTests {
+    @Test func accountMismatchDiagnosticsOmitTheLinkedAccount() {
+        let failure = SignalSearchImporter.ImportError.differentAccount(EnkaFixtures.uid)
+        #expect(!StationRedactor.redact(error: failure).contains(EnkaFixtures.uid.rawValue))
+        #expect(!String(reflecting: failure).contains(EnkaFixtures.uid.rawValue))
+    }
+
+    @Test func accountIdentifiersStayOutOfRequestDiagnostics() throws {
+        let id = EnkaFixtures.uid.rawValue
+        let url = try #require(URL(string: "https://enka.network/api/zzz/uid/\(id)?role_id=\(id)&lang=en"))
+        let safe = StationRedactor.redact(url: url)
+        #expect(!safe.contains(id))
+        #expect(safe.contains("lang=en"))
+        let text = """
+        GET \(url.absoluteString)&uid=\(id)
+        {"game_uid":"\(id)","role_id":\(id)}
+        ltuid_v2=\(id); account_id_v2=\(id)
+        """
+        #expect(!StationLog.redact(text).contains(id))
+    }
+
     @Test func accountFailureDropsTheAssociatedValue() throws {
         let failure = try #require(StationLog.HoYoLABFailure(.sessionExpired(retcode: 1_000_000_042)))
         #expect(failure.requiresAccountAction)

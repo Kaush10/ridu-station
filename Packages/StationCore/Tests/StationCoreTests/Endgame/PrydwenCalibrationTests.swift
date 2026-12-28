@@ -63,11 +63,13 @@ struct PrydwenCalibrationTests {
         let resolved = account == .resisted
             ? cycle.matchingStages(stages.map { ("???", $0.weaknesses) }, mode: .trial, catalog: PublicCatalog.bundled.endgame)
             : stages.map(Optional.some)
-        #expect(resolved.compactMap { $0?.bossName } == account.bosses)
+        let expectedNames = account == .resisted ? ["???", "???", "???"] : account.bosses
+        #expect(resolved.compactMap { $0?.bossName } == expectedNames)
+        #expect(resolved.compactMap { $0?.weaknesses } == stages.map(\.weaknesses))
 
-        let rooms = try resolved.map { stage in
+        let rooms = try resolved.enumerated().map { index, stage in
             let stage = try #require(stage)
-            return EndgameTeamAllocator.Encounter(id: stage.bossName, profile: scorer.boss(for: stage))
+            return EndgameTeamAllocator.Encounter(id: String(index + 1), profile: scorer.boss(for: stage))
         }
         let result = try EndgameTeamAllocator().allocate(roster: account.owned, encounters: rooms, limit: 3)
         let best = try #require(result.options.first)

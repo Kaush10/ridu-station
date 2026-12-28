@@ -13,6 +13,20 @@ struct PublicEventsFeedClientTests {
         try #require(try snapshot().events.first { $0.name == name })
     }
 
+    @Test func repeatedFeedRowsShareOneClaimButLaterRunsStaySeparate() throws {
+        let data = Data("""
+        {"version":"3.4","versionName":"Test","startTime":"2026-10-20T06:00:00","endTime":"2026-12-01T06:00:00",
+         "activities":[
+          {"name":"Patrol","startTime":"2026-11-01T04:00:00","endTime":"2026-11-02T03:59:59"},
+          {"name":"Patrol","startTime":"2026-11-01 04:00:00","endTime":"2026-11-02T03:59:59"},
+          {"name":"Patrol","startTime":"2026-11-08T04:00:00","endTime":"2026-11-09T03:59:59"}]}
+        """.utf8)
+        let events = try PublicEventsFeedClient.parse(data).events
+        #expect(events.map { $0.start.instant(on: .america) } == [
+            iso.date(from: "2026-11-01T09:00:00Z"), iso.date(from: "2026-11-08T09:00:00Z"),
+        ])
+    }
+
     @Test func parsesTheRealFeedWithItsVersion() throws {
         let snapshot = try snapshot()
         #expect(snapshot.version == "3.4")

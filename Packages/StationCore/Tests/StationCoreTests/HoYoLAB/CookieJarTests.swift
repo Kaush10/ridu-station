@@ -66,9 +66,10 @@ struct CookieJarTests {
         let jar = try #require(HoYoLABCookieJar(cookieHeader: Self.pasted))
         let printed = [String(describing: jar), String(reflecting: jar), "\(jar)", dumped(jar)]
         for text in printed {
-            #expect(!text.contains("fixture-"), "\(text)")
+            #expect(!text.contains("fixture-"))
+            #expect(!text.contains(jar.accountID.rawValue))
         }
-        #expect(String(describing: jar) == "HoYoLABCookieJar(account 200000042, 6 cookies, redacted)")
+        #expect(String(describing: jar) == "HoYoLABCookieJar(6 cookies, redacted)")
     }
 
     @Test func cannotBeEncodedIntoABackup() throws {

@@ -3,6 +3,21 @@ import Testing
 @testable import StationCore
 
 struct RollPrecisionTests {
+    @Test(arguments: [BuildSource.enka, .hoyolab])
+    func impossibleSRankAmountsCannotEarnExactCredit(source: BuildSource) throws {
+        let disc = try #require(GradingFixtures.disc(.one, rarity: .s, level: 15, main: .flatHP, [
+            (.critRate, 1.2, .exact(5)), (.critDMG, 4.8, .exact(1)), (.atkPercent, 3, .exact(1)), (.pen, 9, .exact(1)),
+        ]))
+        #expect(DiscRollSteps.reading(for: disc, from: source) == .ungraded(.offStep(.critRate)))
+    }
+
+    @Test func oneFixedStepCannotEarnFiveEnkaRolls() throws {
+        let disc = try #require(GradingFixtures.disc(.one, rarity: .s, level: 15, main: .flatHP, [
+            (.critRate, 2.4, .exact(5)), (.critDMG, 4.8, .exact(1)), (.atkPercent, 3, .exact(1)), (.pen, 9, .exact(1)),
+        ]))
+        #expect(DiscRollSteps.reading(for: disc, from: .enka) == .ungraded(.impossibleRollTotal))
+    }
+
     @Test func enkaDiscsReadExactRollCounts() throws {
         let ratThiren = try GradingFixtures.build(1261)
         let readings = ratThiren.discs.map { DiscRollSteps.reading(for: $0, from: .enka) }

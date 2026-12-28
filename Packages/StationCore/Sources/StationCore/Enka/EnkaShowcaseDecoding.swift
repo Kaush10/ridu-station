@@ -22,26 +22,28 @@ extension EnkaShowcase {
                         mainCharacterID: profile.avatarID.nonZero)
         let avatars = wire.playerInfo.showcaseDetail?.avatarList ?? []
         var builds: [AgentBuild] = []
-        var unresolved: [AgentID] = []
+        var order: [AgentID] = []
+        var listed = Set<AgentID>()
         var seen = Set<AgentID>()
         for entry in avatars {
             switch entry {
             case .avatar(let avatar):
-                guard !seen.contains(AgentID(avatar.id)) else { continue }
+                let id = AgentID(avatar.id)
+                if listed.insert(id).inserted { order.append(id) }
+                guard !seen.contains(id) else { continue }
                 if let build = avatar.build(calculator: calculator) {
                     seen.insert(build.agentID)
                     builds.append(build)
-                } else {
-                    unresolved.append(AgentID(avatar.id))
                 }
             case .unresolvedID(let id):
-                unresolved.append(AgentID(id))
+                if listed.insert(AgentID(id)).inserted { order.append(AgentID(id)) }
             case .unreadable:
                 continue
             }
         }
         self.builds = builds
-        unresolvedAgents = unresolved.filter { seen.insert($0).inserted }
+        showcaseOrder = order
+        unresolvedAgents = order.filter { !seen.contains($0) }
         refreshesAt = fetchedAt.addingTimeInterval(TimeInterval(min(max(0, wire.ttl ?? 0), Self.longestWait)))
     }
 }
@@ -404,12 +406,12 @@ private enum FastEnkaShowcaseParser {
             guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
             let count = raw.count
             var i = 0
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count, ptr[i] == 0x7B else { return nil }
             i &+= 1
             var ttl: Int?
             var playerInfo: WirePlayerInfo?
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] != 0x7D {
                 var seen = SeenFields()
@@ -417,7 +419,7 @@ private enum FastEnkaShowcaseParser {
                     guard let (keyStart, keyLen) = parseKey(ptr, count, &i) else { return nil }
                     if keyLen == 3 && equalsLiteral(ptr, keyStart, 3, "ttl") {
                         guard seen.insert(.ttl) else { return nil }
-                        if consumeNull(ptr, count, &i) {
+                        if PlainJSON.consumeNull(ptr, count, &i) {
                             ttl = nil
                         } else if let v = parseSignedInt(ptr, count, &i) {
                             ttl = v
@@ -429,9 +431,9 @@ private enum FastEnkaShowcaseParser {
                         guard let info = parsePlayerInfo(ptr, count, &i) else { return nil }
                         playerInfo = info
                     } else {
-                        guard skipJSONValue(ptr, count, &i) else { return nil }
+                        guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                     }
-                    skipWS(ptr, count, &i)
+                    PlainJSON.skipWS(ptr, count, &i)
                     guard i < count else { return nil }
                     if ptr[i] == 0x2C { i &+= 1; continue }
                     if ptr[i] == 0x7D { i &+= 1; break }
@@ -440,7 +442,7 @@ private enum FastEnkaShowcaseParser {
             } else {
                 i &+= 1
             }
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i == count, let playerInfo else { return nil }
             return WireResponse(ttl: ttl, playerInfo: playerInfo)
         }
@@ -451,7 +453,7 @@ private enum FastEnkaShowcaseParser {
         i &+= 1
         var social: WireSocialDetail?
         var showcase: WireShowcaseDetail?
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
             var seen = SeenFields()
@@ -463,7 +465,7 @@ private enum FastEnkaShowcaseParser {
                     social = s
                 } else if keyLen == 14 && equalsLiteral(ptr, keyStart, 14, "ShowcaseDetail") {
                     guard seen.insert(.showcaseDetail) else { return nil }
-                    if consumeNull(ptr, count, &i) {
+                    if PlainJSON.consumeNull(ptr, count, &i) {
                         showcase = nil
                     } else if let s = parseShowcaseDetail(ptr, count, &i) {
                         showcase = s
@@ -471,9 +473,9 @@ private enum FastEnkaShowcaseParser {
                         return nil
                     }
                 } else {
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
-                skipWS(ptr, count, &i)
+                PlainJSON.skipWS(ptr, count, &i)
                 guard i < count else { return nil }
                 if ptr[i] == 0x2C { i &+= 1; continue }
                 if ptr[i] == 0x7D { i &+= 1; break }
@@ -491,7 +493,7 @@ private enum FastEnkaShowcaseParser {
         i &+= 1
         var profile: WireProfileDetail?
         var desc: String?
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
             var seen = SeenFields()
@@ -503,7 +505,7 @@ private enum FastEnkaShowcaseParser {
                     profile = p
                 } else if keyLen == 4 && equalsLiteral(ptr, keyStart, 4, "Desc") {
                     guard seen.insert(.desc) else { return nil }
-                    if consumeNull(ptr, count, &i) {
+                    if PlainJSON.consumeNull(ptr, count, &i) {
                         desc = nil
                     } else if let s = parsePlainString(ptr, count, &i) {
                         desc = s
@@ -511,9 +513,9 @@ private enum FastEnkaShowcaseParser {
                         return nil
                     }
                 } else {
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
-                skipWS(ptr, count, &i)
+                PlainJSON.skipWS(ptr, count, &i)
                 guard i < count else { return nil }
                 if ptr[i] == 0x2C { i &+= 1; continue }
                 if ptr[i] == 0x7D { i &+= 1; break }
@@ -534,7 +536,7 @@ private enum FastEnkaShowcaseParser {
         var profileID: Int?
         var callingCardID: Int?
         var avatarID: Int?
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
             var seen = SeenFields()
@@ -551,23 +553,23 @@ private enum FastEnkaShowcaseParser {
                     nickname = s
                 case 8 where equalsLiteral(ptr, keyStart, 8, "AvatarId"):
                     guard seen.insert(.avatarID) else { return nil }
-                    if consumeNull(ptr, count, &i) { avatarID = nil }
+                    if PlainJSON.consumeNull(ptr, count, &i) { avatarID = nil }
                     else if let v = parseSignedInt(ptr, count, &i) { avatarID = v }
                     else { return nil }
                 case 9 where equalsLiteral(ptr, keyStart, 9, "ProfileId"):
                     guard seen.insert(.profileID) else { return nil }
-                    if consumeNull(ptr, count, &i) { profileID = nil }
+                    if PlainJSON.consumeNull(ptr, count, &i) { profileID = nil }
                     else if let v = parseSignedInt(ptr, count, &i) { profileID = v }
                     else { return nil }
                 case 13 where equalsLiteral(ptr, keyStart, 13, "CallingCardId"):
                     guard seen.insert(.callingCardID) else { return nil }
-                    if consumeNull(ptr, count, &i) { callingCardID = nil }
+                    if PlainJSON.consumeNull(ptr, count, &i) { callingCardID = nil }
                     else if let v = parseSignedInt(ptr, count, &i) { callingCardID = v }
                     else { return nil }
                 default:
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
-                skipWS(ptr, count, &i)
+                PlainJSON.skipWS(ptr, count, &i)
                 guard i < count else { return nil }
                 if ptr[i] == 0x2C { i &+= 1; continue }
                 if ptr[i] == 0x7D { i &+= 1; break }
@@ -585,7 +587,7 @@ private enum FastEnkaShowcaseParser {
         guard i < count, ptr[i] == 0x7B else { return nil }
         i &+= 1
         var avatars: [WireAvatarEntry]?
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
             var seen = SeenFields()
@@ -593,7 +595,7 @@ private enum FastEnkaShowcaseParser {
                 guard let (keyStart, keyLen) = parseKey(ptr, count, &i) else { return nil }
                 if keyLen == 10 && equalsLiteral(ptr, keyStart, 10, "AvatarList") {
                     guard seen.insert(.avatarList) else { return nil }
-                    if consumeNull(ptr, count, &i) {
+                    if PlainJSON.consumeNull(ptr, count, &i) {
                         avatars = nil
                     } else if let list = parseAvatarList(ptr, count, &i) {
                         avatars = list
@@ -601,9 +603,9 @@ private enum FastEnkaShowcaseParser {
                         return nil
                     }
                 } else {
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
-                skipWS(ptr, count, &i)
+                PlainJSON.skipWS(ptr, count, &i)
                 guard i < count else { return nil }
                 if ptr[i] == 0x2C { i &+= 1; continue }
                 if ptr[i] == 0x7D { i &+= 1; break }
@@ -618,16 +620,16 @@ private enum FastEnkaShowcaseParser {
     private static func parseAvatarList(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> [WireAvatarEntry]? {
         guard i < count, ptr[i] == 0x5B else { return nil }
         i &+= 1
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count else { return nil }
         var result: [WireAvatarEntry] = []
         if ptr[i] == 0x5D { i &+= 1; return result }
         result.reserveCapacity(6)
         while true {
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard let avatar = parseAvatar(ptr, count, &i) else { return nil }
             result.append(.avatar(avatar))
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] == 0x2C { i &+= 1; continue }
             if ptr[i] == 0x5D { i &+= 1; return result }
@@ -646,7 +648,7 @@ private enum FastEnkaShowcaseParser {
         var skills: [WireSkill]?
         var weapon: WireWeapon?
         var equipped: [WireEquipped]?
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
             var seen = SeenFields()
@@ -663,41 +665,41 @@ private enum FastEnkaShowcaseParser {
                     level = v
                 case 6 where equalsLiteral(ptr, keyStart, 6, "Weapon"):
                     guard seen.insert(.weapon) else { return nil }
-                    if consumeNull(ptr, count, &i) { weapon = nil }
+                    if PlainJSON.consumeNull(ptr, count, &i) { weapon = nil }
                     else if let w = parseWeapon(ptr, count, &i) { weapon = w }
                     else { return nil }
                 case 11 where equalsLiteral(ptr, keyStart, 11, "TalentLevel"):
                     guard seen.insert(.talentLevel) else { return nil }
-                    if !consumeNull(ptr, count, &i) {
+                    if !PlainJSON.consumeNull(ptr, count, &i) {
                         guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                         talentLevel = v
                     }
                 case 12 where equalsLiteral(ptr, keyStart, 12, "EquippedList"):
                     guard seen.insert(.equippedList) else { return nil }
-                    if consumeNull(ptr, count, &i) { equipped = nil }
+                    if PlainJSON.consumeNull(ptr, count, &i) { equipped = nil }
                     else if let list = parseEquippedList(ptr, count, &i) { equipped = list }
                     else { return nil }
                 case 14 where equalsLiteral(ptr, keyStart, 14, "PromotionLevel"):
                     guard seen.insert(.promotionLevel) else { return nil }
-                    if !consumeNull(ptr, count, &i) {
+                    if !PlainJSON.consumeNull(ptr, count, &i) {
                         guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                         promotionLevel = v
                     }
                 case 14 where equalsLiteral(ptr, keyStart, 14, "SkillLevelList"):
                     guard seen.insert(.skillLevelList) else { return nil }
-                    if consumeNull(ptr, count, &i) { skills = nil }
+                    if PlainJSON.consumeNull(ptr, count, &i) { skills = nil }
                     else if let list = parseSkillList(ptr, count, &i) { skills = list }
                     else { return nil }
                 case 20 where equalsLiteral(ptr, keyStart, 20, "CoreSkillEnhancement"):
                     guard seen.insert(.coreSkillEnhancement) else { return nil }
-                    if !consumeNull(ptr, count, &i) {
+                    if !PlainJSON.consumeNull(ptr, count, &i) {
                         guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                         coreSkillEnhancement = v
                     }
                 default:
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
-                skipWS(ptr, count, &i)
+                PlainJSON.skipWS(ptr, count, &i)
                 guard i < count else { return nil }
                 if ptr[i] == 0x2C { i &+= 1; continue }
                 if ptr[i] == 0x7D { i &+= 1; break }
@@ -717,18 +719,18 @@ private enum FastEnkaShowcaseParser {
     private static func parseSkillList(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> [WireSkill]? {
         guard i < count, ptr[i] == 0x5B else { return nil }
         i &+= 1
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count else { return nil }
         var result: [WireSkill] = []
         if ptr[i] == 0x5D { i &+= 1; return result }
         result.reserveCapacity(6)
         while true {
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count, ptr[i] == 0x7B else { return nil }
             i &+= 1
             var index: Int?
             var level: Int?
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] != 0x7D {
                 var seen = SeenFields()
@@ -743,9 +745,9 @@ private enum FastEnkaShowcaseParser {
                         guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                         level = v
                     } else {
-                        guard skipJSONValue(ptr, count, &i) else { return nil }
+                        guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                     }
-                    skipWS(ptr, count, &i)
+                    PlainJSON.skipWS(ptr, count, &i)
                     guard i < count else { return nil }
                     if ptr[i] == 0x2C { i &+= 1; continue }
                     if ptr[i] == 0x7D { i &+= 1; break }
@@ -756,7 +758,7 @@ private enum FastEnkaShowcaseParser {
             }
             guard let index, let level else { return nil }
             result.append(WireSkill(index: index, level: level))
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] == 0x2C { i &+= 1; continue }
             if ptr[i] == 0x5D { i &+= 1; return result }
@@ -771,7 +773,7 @@ private enum FastEnkaShowcaseParser {
         var level: Int?
         var breakLevel: Int?
         var upgradeLevel: Int?
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
             var seen = SeenFields()
@@ -795,9 +797,9 @@ private enum FastEnkaShowcaseParser {
                     guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                     upgradeLevel = v
                 default:
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
-                skipWS(ptr, count, &i)
+                PlainJSON.skipWS(ptr, count, &i)
                 guard i < count else { return nil }
                 if ptr[i] == 0x2C { i &+= 1; continue }
                 if ptr[i] == 0x7D { i &+= 1; break }
@@ -813,18 +815,18 @@ private enum FastEnkaShowcaseParser {
     private static func parseEquippedList(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> [WireEquipped]? {
         guard i < count, ptr[i] == 0x5B else { return nil }
         i &+= 1
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count else { return nil }
         var result: [WireEquipped] = []
         if ptr[i] == 0x5D { i &+= 1; return result }
         result.reserveCapacity(6)
         while true {
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count, ptr[i] == 0x7B else { return nil }
             i &+= 1
             var slot: Int?
             var equipment: WireEquipment?
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] != 0x7D {
                 var seen = SeenFields()
@@ -839,9 +841,9 @@ private enum FastEnkaShowcaseParser {
                         guard let eq = parseEquipment(ptr, count, &i) else { return nil }
                         equipment = eq
                     } else {
-                        guard skipJSONValue(ptr, count, &i) else { return nil }
+                        guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                     }
-                    skipWS(ptr, count, &i)
+                    PlainJSON.skipWS(ptr, count, &i)
                     guard i < count else { return nil }
                     if ptr[i] == 0x2C { i &+= 1; continue }
                     if ptr[i] == 0x7D { i &+= 1; break }
@@ -852,7 +854,7 @@ private enum FastEnkaShowcaseParser {
             }
             guard let slot, let equipment else { return nil }
             result.append(WireEquipped(slot: slot, equipment: equipment))
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] == 0x2C { i &+= 1; continue }
             if ptr[i] == 0x5D { i &+= 1; return result }
@@ -868,7 +870,7 @@ private enum FastEnkaShowcaseParser {
         var mainProps: [WireProperty]?
         var docMainProps: [WireProperty]?
         var randomProps: [WireProperty]?
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
             var seen = SeenFields()
@@ -885,23 +887,23 @@ private enum FastEnkaShowcaseParser {
                     level = v
                 case 12 where equalsLiteral(ptr, keyStart, 12, "MainStatList"):
                     guard seen.insert(.mainStatList) else { return nil }
-                    if consumeNull(ptr, count, &i) { docMainProps = nil }
+                    if PlainJSON.consumeNull(ptr, count, &i) { docMainProps = nil }
                     else if let list = parsePropertyList(ptr, count, &i) { docMainProps = list }
                     else { return nil }
                 case 16 where equalsLiteral(ptr, keyStart, 16, "MainPropertyList"):
                     guard seen.insert(.mainPropertyList) else { return nil }
-                    if consumeNull(ptr, count, &i) { mainProps = nil }
+                    if PlainJSON.consumeNull(ptr, count, &i) { mainProps = nil }
                     else if let list = parsePropertyList(ptr, count, &i) { mainProps = list }
                     else { return nil }
                 case 18 where equalsLiteral(ptr, keyStart, 18, "RandomPropertyList"):
                     guard seen.insert(.randomPropertyList) else { return nil }
-                    if consumeNull(ptr, count, &i) { randomProps = nil }
+                    if PlainJSON.consumeNull(ptr, count, &i) { randomProps = nil }
                     else if let list = parsePropertyList(ptr, count, &i) { randomProps = list }
                     else { return nil }
                 default:
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
-                skipWS(ptr, count, &i)
+                PlainJSON.skipWS(ptr, count, &i)
                 guard i < count else { return nil }
                 if ptr[i] == 0x2C { i &+= 1; continue }
                 if ptr[i] == 0x7D { i &+= 1; break }
@@ -918,19 +920,19 @@ private enum FastEnkaShowcaseParser {
     private static func parsePropertyList(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> [WireProperty]? {
         guard i < count, ptr[i] == 0x5B else { return nil }
         i &+= 1
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count else { return nil }
         var result: [WireProperty] = []
         if ptr[i] == 0x5D { i &+= 1; return result }
         result.reserveCapacity(4)
         while true {
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count, ptr[i] == 0x7B else { return nil }
             i &+= 1
             var propID: Int?
             var propVal: Int?
             var propLevel: Int?
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] != 0x7D {
                 var seen = SeenFields()
@@ -946,13 +948,13 @@ private enum FastEnkaShowcaseParser {
                         propVal = v
                     } else if keyLen == 13 && equalsLiteral(ptr, keyStart, 13, "PropertyLevel") {
                         guard seen.insert(.propertyLevel) else { return nil }
-                        if consumeNull(ptr, count, &i) { propLevel = nil }
+                        if PlainJSON.consumeNull(ptr, count, &i) { propLevel = nil }
                         else if let v = parseSignedInt(ptr, count, &i) { propLevel = v }
                         else { return nil }
                     } else {
-                        guard skipJSONValue(ptr, count, &i) else { return nil }
+                        guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                     }
-                    skipWS(ptr, count, &i)
+                    PlainJSON.skipWS(ptr, count, &i)
                     guard i < count else { return nil }
                     if ptr[i] == 0x2C { i &+= 1; continue }
                     if ptr[i] == 0x7D { i &+= 1; break }
@@ -963,7 +965,7 @@ private enum FastEnkaShowcaseParser {
             }
             guard let propID, let propVal else { return nil }
             result.append(WireProperty(propertyID: propID, propertyValue: propVal, propertyLevel: propLevel))
-            skipWS(ptr, count, &i)
+            PlainJSON.skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] == 0x2C { i &+= 1; continue }
             if ptr[i] == 0x5D { i &+= 1; return result }
@@ -971,54 +973,24 @@ private enum FastEnkaShowcaseParser {
         }
     }
 
-    @inline(__always)
-    private static func skipWS(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) {
-        while i < count {
-            let b = ptr[i]
-            if b == 0x20 || b == 0x0A || b == 0x0D || b == 0x09 { i &+= 1 } else { return }
-        }
-    }
-
-    @inline(__always)
-    private static func consumeNull(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool {
-        guard i &+ 4 <= count,
-              ptr[i] == 0x6E, ptr[i &+ 1] == 0x75, ptr[i &+ 2] == 0x6C, ptr[i &+ 3] == 0x6C else { return false }
-        i &+= 4
-        return true
-    }
-
     // Wire keys are ASCII. Let JSONDecoder validate other keys in their enclosing object.
     @inline(__always)
     private static func parseKey(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> (Int, Int)? {
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         let start = i + 1
-        guard skipPlainString(ptr, count, &i, asciiOnly: true) else { return nil }
+        guard PlainJSON.skipPlainString(ptr, count, &i, asciiOnly: true) else { return nil }
         let length = i - 1 - start
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         guard i < count, ptr[i] == 0x3A else { return nil }
         i += 1
-        skipWS(ptr, count, &i)
+        PlainJSON.skipWS(ptr, count, &i)
         return (start, length)
-    }
-
-    @inline(__always)
-    private static func skipPlainString(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int,
-                                        asciiOnly: Bool = false) -> Bool {
-        guard i < count, ptr[i] == 0x22 else { return false }
-        i &+= 1
-        while i < count {
-            let b = ptr[i]
-            if b == 0x22 { i &+= 1; return true }
-            if b == 0x5C || b < 0x20 || (asciiOnly && b >= 0x80) { return false }
-            i &+= 1
-        }
-        return false
     }
 
     @inline(__always)
     private static func parsePlainString(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> String? {
         let start = i
-        guard skipPlainString(ptr, count, &i) else { return nil }
+        guard PlainJSON.skipPlainString(ptr, count, &i) else { return nil }
         let bytes = UnsafeBufferPointer(start: ptr + start + 1, count: i - start - 2)
         return String(validating: bytes, as: UTF8.self)
     }
@@ -1057,99 +1029,5 @@ private enum FastEnkaShowcaseParser {
     @inline(__always)
     private static func equalsLiteral(_ ptr: UnsafePointer<UInt8>, _ start: Int, _ len: Int, _ literal: StaticString) -> Bool {
         memcmp(ptr + start, literal.utf8Start, len) == 0
-    }
-
-    private static let maxSkipDepth = 64
-
-    /// Strictly validates and skips RFC 8259 JSON values in ignored fields.
-    /// Returns `false` on any escape sequence, raw control byte, mismatched delimiter,
-    /// malformed literal/number, or deep nesting so `JSONDecoder` owns every edge case.
-    private static func skipJSONValue(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int,
-                                      depth: Int = 0) -> Bool {
-        guard depth < maxSkipDepth else { return false }
-        skipWS(ptr, count, &i)
-        guard i < count else { return false }
-        let b = ptr[i]
-        switch b {
-        case 0x22: // '"'
-            return skipPlainString(ptr, count, &i)
-        case 0x7B: // '{'
-            i &+= 1
-            skipWS(ptr, count, &i)
-            guard i < count else { return false }
-            if ptr[i] == 0x7D { i &+= 1; return true }
-            while true {
-                skipWS(ptr, count, &i)
-                guard skipPlainString(ptr, count, &i) else { return false }
-                skipWS(ptr, count, &i)
-                guard i < count, ptr[i] == 0x3A else { return false }
-                i &+= 1
-                guard skipJSONValue(ptr, count, &i, depth: depth &+ 1) else { return false }
-                skipWS(ptr, count, &i)
-                guard i < count else { return false }
-                if ptr[i] == 0x2C { i &+= 1; continue }
-                if ptr[i] == 0x7D { i &+= 1; return true }
-                return false
-            }
-        case 0x5B: // '['
-            i &+= 1
-            skipWS(ptr, count, &i)
-            guard i < count else { return false }
-            if ptr[i] == 0x5D { i &+= 1; return true }
-            while true {
-                guard skipJSONValue(ptr, count, &i, depth: depth &+ 1) else { return false }
-                skipWS(ptr, count, &i)
-                guard i < count else { return false }
-                if ptr[i] == 0x2C { i &+= 1; continue }
-                if ptr[i] == 0x5D { i &+= 1; return true }
-                return false
-            }
-        case 0x74: // 'true'
-            guard i &+ 4 <= count,
-                  ptr[i &+ 1] == 0x72, ptr[i &+ 2] == 0x75, ptr[i &+ 3] == 0x65 else { return false }
-            i &+= 4
-            return true
-        case 0x66: // 'false'
-            guard i &+ 5 <= count,
-                  ptr[i &+ 1] == 0x61, ptr[i &+ 2] == 0x6C, ptr[i &+ 3] == 0x73, ptr[i &+ 4] == 0x65 else { return false }
-            i &+= 5
-            return true
-        case 0x6E: // 'null'
-            return consumeNull(ptr, count, &i)
-        case 0x2D, 0x30...0x39: // JSON number
-            return skipJSONNumber(ptr, count, &i)
-        default:
-            return false
-        }
-    }
-
-    private static func skipJSONNumber(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool {
-        if ptr[i] == 0x2D {
-            i &+= 1
-            guard i < count else { return false }
-        }
-        if ptr[i] == 0x30 {
-            i &+= 1
-            if i < count, ptr[i] &- 0x30 <= 9 { return false } // leading zero forbidden
-        } else {
-            let first = ptr[i] &- 0x31
-            guard first <= 8 else { return false } // must start with '1'...'9'
-            i &+= 1
-            while i < count, ptr[i] &- 0x30 <= 9 { i &+= 1 }
-        }
-        if i < count, ptr[i] == 0x2E { // '.'
-            i &+= 1
-            let fracStart = i
-            while i < count, ptr[i] &- 0x30 <= 9 { i &+= 1 }
-            guard i > fracStart else { return false }
-        }
-        if i < count, (ptr[i] == 0x65 || ptr[i] == 0x45) { // 'e' / 'E'
-            i &+= 1
-            if i < count, (ptr[i] == 0x2B || ptr[i] == 0x2D) { i &+= 1 }
-            let expStart = i
-            while i < count, ptr[i] &- 0x30 <= 9 { i &+= 1 }
-            guard i > expStart else { return false }
-        }
-        return true
     }
 }

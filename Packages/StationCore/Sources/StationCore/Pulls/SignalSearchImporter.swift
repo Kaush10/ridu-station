@@ -9,7 +9,7 @@ public struct SignalSearchImporter: Sendable {
         case failed(ImportError)
     }
 
-    public enum ImportError: LocalizedError, Hashable, Sendable {
+    public enum ImportError: LocalizedError, Hashable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
         case invalidURL
         case differentAccount(GameUID)
         case unsupportedServer
@@ -19,7 +19,10 @@ public struct SignalSearchImporter: Sendable {
         case network
         case unexpectedResponse(retcode: Int?)
 
-        public var errorDescription: String? {
+        public var errorDescription: String? { description }
+        public var debugDescription: String { description }
+
+        public var description: String {
             switch self {
             case .invalidURL:
                 "This link isn't a valid Signal Search history URL."
@@ -246,6 +249,21 @@ private struct WireResponse: Decodable {
 
 private struct WireLogData: Decodable {
     let list: [WireLogRow]
+
+    private enum CodingKeys: CodingKey { case list }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        var rows = try container.nestedUnkeyedContainer(forKey: .list)
+        var page: [WireLogRow] = []
+        while !rows.isAtEnd {
+            guard page.count < SignalSearchImporter.pageSize else {
+                throw DecodingError.dataCorruptedError(in: rows, debugDescription: "Oversized Signal Search page")
+            }
+            page.append(try rows.decode(WireLogRow.self))
+        }
+        list = page
+    }
 }
 
 private struct WireLogRow: Decodable {

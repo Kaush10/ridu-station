@@ -22,12 +22,10 @@ struct SignalImportRun: Sendable {
 
     let archive: PullHistory
     private let archiveSyncedAt: Date?
-    private let archivedByID: [PullID: PullRecord]
     private(set) var state: SignalSearchImporter.State = .idle
     private(set) var link: SignalSearchLink?
     private(set) var cursor: PullID?
-    private var fetched: [PullRecord] = []
-    private var seen: Set<PullID> = []
+    private var seen: [PullID: PullRecord] = [:]
     private var requestedCursors: Set<PullID> = []
     private var added: [SignalChannel: Int] = [:]
     private var uid: GameUID?
@@ -40,7 +38,6 @@ struct SignalImportRun: Sendable {
     init(archive: PullHistory, archiveSyncedAt: Date? = nil) {
         self.archive = archive
         self.archiveSyncedAt = archiveSyncedAt
-        archivedByID = Dictionary(archive.records.map { ($0.id, $0) }, uniquingKeysWith: { saved, _ in saved })
     }
 
     func applying(_ event: Event) -> SignalImportRun {
@@ -72,16 +69,33 @@ struct SignalImportRun: Sendable {
             return
         }
         progress.count(arrived.records)
-        let unseen = arrived.records.filter { seen.insert($0.id).inserted }
-        let fresh = unseen.filter { !archive.contains($0.id) }
-        fetched += fresh
-        added[channel, default: 0] += fresh.count
+        var hasUnseen = false
+        var fresh = 0
+        for record in arrived.records {
+            if let previous = seen[record.id] {
+                // A cursor can be repeated on another channel. It cannot establish that channel's pity.
+                if previous.channel != channel {
+                    canVerifyPity = false
+                    pityEvidence[channel] = nil
+                    continue
+                }
+                guard previous.isSamePull(as: record) else {
+                    state = .failed(.unexpectedResponse(retcode: 0))
+                    return
+                }
+                continue
+            }
+            seen[record.id] = record
+            hasUnseen = true
+            if !archive.contains(record.id) { fresh += 1 }
+        }
+        added[channel, default: 0] += fresh
         uid = uid ?? arrived.uid
-        let count = importedCount + fresh.count
+        let count = importedCount + fresh
         let reachedSyncedPulls = arrived.records.contains(where: wasSynced)
         let needsEvidence = collectPityEvidence(from: arrived.records, on: channel)
         let hasFullPage = arrived.records.count >= SignalSearchImporter.pageSize
-        let wantsMorePages = hasFullPage && (needsEvidence || (!reachedSyncedPulls && !unseen.isEmpty))
+        let wantsMorePages = hasFullPage && (needsEvidence || (!reachedSyncedPulls && hasUnseen))
         if wantsMorePages {
             if page < Self.pagesPerChannel, let last = arrived.records.last, requestedCursors.insert(last.id).inserted {
                 cursor = last.id
@@ -89,7 +103,7 @@ struct SignalImportRun: Sendable {
                 return
             }
             truncatedChannels.insert(channel)
-        } else if hasFullPage, !reachedSyncedPulls, unseen.isEmpty {
+        } else if hasFullPage, !reachedSyncedPulls, !hasUnseen {
             truncatedChannels.insert(channel)
         }
         cursor = nil
@@ -102,9 +116,10 @@ struct SignalImportRun: Sendable {
         } else if count == 0, archive.isEmpty {
             state = .failed(.emptyHistory)
         } else {
+            let fetched = seen.values.filter { !archive.contains($0.id) }.sorted { $0.id < $1.id }
             state = .completed(SignalSearchImporter.Summary(uid: uid, importedAt: arrived.receivedAt,
                                                             history: archive.merging(fetched), added: added,
-                                                            newRecords: fetched.sorted { $0.id < $1.id },
+                                                            newRecords: fetched,
                                                             progress: progress, pityEvidence: pityEvidence,
                                                             truncatedChannels: truncatedChannels))
         }
@@ -119,7 +134,7 @@ struct SignalImportRun: Sendable {
     /// The archive keeps its own row when HoYo sends the same pull with other details, so pity counted from HoYo's rows
     /// wouldn't describe the saved ones. A different time alone can't change pity or the guarantee.
     private func conflictsWithArchive(_ record: PullRecord) -> Bool {
-        guard let saved = archivedByID[record.id] else { return false }
+        guard let saved = archive[record.id] else { return false }
         return saved.channel != record.channel || saved.itemID != record.itemID || saved.rarity != record.rarity
     }
 
