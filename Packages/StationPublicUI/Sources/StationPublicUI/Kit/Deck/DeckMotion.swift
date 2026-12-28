@@ -89,7 +89,7 @@ extension View {
     func deckSwipe(changed: @escaping (CGFloat) -> Void = { _ in },
                     end: @escaping (Int?) -> Void) -> some View {
         #if os(iOS)
-        gesture(DeckPan(changed: changed) { delta, projected in
+        gesture(DeckPan(changed: { delta, _ in changed(delta) }) { delta, projected in
             end(projected.flatMap { DeckSwipe.step(delta, predicted: $0) })
         })
         #else
@@ -101,11 +101,23 @@ extension View {
 
     func drawerPan(enabled: Bool, changed: @escaping (CGFloat) -> Void, released: @escaping (CGFloat?) -> Void) -> some View {
         #if os(iOS)
-        gesture(DeckPan(enabled: enabled, changed: changed) { _, projected in released(projected?.width) })
+        gesture(DeckPan(enabled: enabled, changed: { delta, _ in changed(delta) }) { _, projected in released(projected?.width) })
         #else
         simultaneousGesture(DragGesture()
             .onChanged { if DeckSwipe.horizontal($0.translation) { changed($0.translation.width) } }
             .onEnded { released(DeckSwipe.horizontal($0.translation) ? $0.predictedEndTranslation.width : nil) }, isEnabled: enabled)
+        #endif
+    }
+
+    /// A sideways slide by where the finger went down and where it is now, both across this view. `released` also
+    /// runs when the slide is cancelled.
+    func slidePan(changed: @escaping (_ start: CGFloat, _ x: CGFloat) -> Void, released: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        gesture(DeckPan(changed: { delta, x in changed(x - delta, x) }) { _, _ in released() })
+        #else
+        simultaneousGesture(DragGesture()
+            .onChanged { if DeckSwipe.horizontal($0.translation) { changed($0.startLocation.x, $0.location.x) } }
+            .onEnded { _ in released() })
         #endif
     }
 }
@@ -113,7 +125,8 @@ extension View {
 #if os(iOS)
 private struct DeckPan: UIGestureRecognizerRepresentable {
     var enabled = true
-    let changed: (CGFloat) -> Void
+    /// The travel since touch-down, and the finger's place across the view.
+    let changed: (CGFloat, CGFloat) -> Void
     let end: (CGSize, CGSize?) -> Void
 
     func makeUIGestureRecognizer(context: Context) -> Pan {
@@ -132,7 +145,7 @@ private struct DeckPan: UIGestureRecognizerRepresentable {
         let translation = pan.translation(in: nil)
         let delta = CGSize(width: translation.x + pan.lead.x, height: translation.y + pan.lead.y)
         switch pan.state {
-        case .began, .changed: changed(delta.width)
+        case .began, .changed: changed(delta.width, context.converter.localLocation.x)
         case .ended:
             let velocity = pan.velocity(in: nil)
             let projected = CGSize(width: delta.width + velocity.x * 0.15, height: delta.height + velocity.y * 0.15)

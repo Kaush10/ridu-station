@@ -97,7 +97,11 @@ struct CodexProse: View {
                     .lineSpacing(style.size >= 15 ? 4 : 2)
                     .fixedSize(horizontal: false, vertical: true)
                 if rollValues {
-                    text.publicRoll(paragraph.spans.filter { $0.kind == .variable }.map(\.text))
+                    text
+                        .contentTransition(.identity)
+                        .overlayPreferenceValue(Text.LayoutKey.self) { rollingValues(paragraph, over: $0.first) }
+                        // The words change at once. Only the numbers, inside, bring their own animation back.
+                        .transaction { $0.animation = nil }
                 } else {
                     text
                 }
@@ -106,15 +110,64 @@ struct CodexProse: View {
     }
 
     private func rendered(_ paragraph: StructuredMechanic.Paragraph) -> Text {
-        paragraph.spans.reduce(Text("")) { line, span in
-            let segment = Text(span.text)
+        paragraph.spans.enumerated().reduce(Text("")) { line, item in
+            let (index, span) = item
             let styled: Text = switch span.kind {
-            case .keyword: segment.fontWeight(.semibold)
-            case .variable where litVariables: segment.fontWeight(.semibold).foregroundStyle(CodexSheetStyle.litGreen)
-            default: segment
+            case .keyword: Text(span.text).fontWeight(.semibold)
+            case .variable where rollValues:
+                // Holds the number's place, and reads it to VoiceOver, under the one that rolls.
+                value(span).foregroundStyle(.clear).customAttribute(CodexValueSlot(span: index))
+            case .variable: value(span)
+            default: Text(span.text)
             }
             return Text("\(line)\(styled)")
         }
+    }
+
+    private func value(_ span: StructuredMechanic.Span) -> Text {
+        // Digits of one width, so the words after a rolling number hold still while its length is the same.
+        let text = rollValues ? Text(span.text).monospacedDigit() : Text(span.text)
+        return litVariables ? text.fontWeight(.semibold).foregroundStyle(CodexSheetStyle.litGreen) : text
+    }
+
+    /// Each number as its own rolling text, set on the baseline of the slot the paragraph keeps for it.
+    private func rollingValues(_ paragraph: StructuredMechanic.Paragraph, over anchored: Text.LayoutKey.AnchoredLayout?) -> some View {
+        GeometryReader { area in
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                if let anchored {
+                    let origin = area[anchored.origin]
+                    let slots = CodexValueSlot.origins(in: anchored.layout)
+                    ForEach(Array(paragraph.spans.enumerated()), id: \.offset) { index, span in
+                        if let slot = slots[index] {
+                            value(span)
+                                .publicText(style)
+                                .publicRoll(span.text)
+                                .fixedSize()
+                                .alignmentGuide(.leading) { $0[.leading] - origin.x - slot.x }
+                                .alignmentGuide(.top) { $0[.firstTextBaseline] - origin.y - slot.y }
+                        }
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Marks the span of a paragraph that a rolling number is drawn over.
+nonisolated private struct CodexValueSlot: TextAttribute {
+    let span: Int
+
+    /// The left end of each marked span's baseline, by span.
+    static func origins(in layout: Text.Layout) -> [Int: CGPoint] {
+        var origins: [Int: CGPoint] = [:]
+        for run in layout.lazy.flatMap({ $0 }) {
+            guard let slot = run[CodexValueSlot.self], origins[slot.span] == nil else { continue }
+            origins[slot.span] = run.typographicBounds.origin
+        }
+        return origins
     }
 }
 

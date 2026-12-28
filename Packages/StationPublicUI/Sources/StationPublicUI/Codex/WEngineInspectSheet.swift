@@ -10,7 +10,6 @@ struct WEngineInspectSheet: View {
     var onWearer: ((AgentID) -> Void)?
 
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Namespace private var refinementKey
     @State private var selection: WEngineRefinement?
     @State private var read = CodexRead()
     @Environment(PublicStation.self) private var station
@@ -201,8 +200,19 @@ struct WEngineInspectSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("W-ENGINE PASSIVE").publicText(CodexSheetStyle.kicker)
             Text(board.passiveName ?? "W-Engine effect").publicText(CodexSheetStyle.cardTitle)
-            CodexProse(paragraphs: passive.mechanic.paragraphs, litVariables: true, rollValues: true)
-            refinementKeys(refinement, owned: owned)
+            // As tall as the longest refinement, so the keys never move under a sliding finger.
+            ZStack(alignment: .topLeading) {
+                ForEach(WEngineRefinement.allCases, id: \.self) { rank in
+                    if let other = board.passive(for: rank) {
+                        CodexProse(paragraphs: other.mechanic.paragraphs, litVariables: true, rollValues: true).hidden()
+                    }
+                }
+                CodexProse(paragraphs: passive.mechanic.paragraphs, litVariables: true, rollValues: true)
+            }
+            WEngineRefinementKeys(refinement: refinement, owned: owned) { rank in
+                withAnimation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion)) { selection = rank }
+            }
+            .sensoryFeedback(PublicHaptics.selection, trigger: selection)
             if let flavor = board.flavor {
                 VStack(alignment: .leading, spacing: 6) {
                     EndgameHairline()
@@ -215,30 +225,5 @@ struct WEngineInspectSheet: View {
             }
         }
         .codexCard()
-    }
-
-    private func refinementKeys(_ refinement: WEngineRefinement, owned: WEngineRefinement?) -> some View {
-        HStack(spacing: 2) {
-            ForEach(WEngineRefinement.allCases, id: \.self) { rank in
-                Button {
-                    guard rank != refinement else { return }
-                    withAnimation(PublicMotion.reducedToFade(PublicMotion.passLatch, reduceMotion)) { selection = rank }
-                } label: {
-                    Text("R\(rank.rawValue)")
-                        .publicText(PublicTextStyle(12, refinement == rank ? .bold : .semibold,
-                                                   color: refinement == rank ? PublicColor.text : PublicColor.muted))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background { CodexSelection(selected: refinement == rank, namespace: refinementKey) }
-                        .contentShape(.rect)
-                }
-                .buttonStyle(AgentsPressStyle())
-                .accessibilityAddTraits(refinement == rank ? .isSelected : [])
-                .accessibilityValue(rank == owned ? "Yours" : "")
-                .accessibilityIdentifier("wEngine.refinement.r\(rank.rawValue)")
-            }
-        }
-        .padding(2)
-        .publicSurface(.well(radius: PublicRadius.lcd))
-        .sensoryFeedback(PublicHaptics.selection, trigger: selection)
     }
 }
