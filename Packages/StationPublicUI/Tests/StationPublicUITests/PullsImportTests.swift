@@ -81,10 +81,10 @@ struct PullsImportSheetTests {
         defer { try? FileManager.default.removeItem(at: file) }
         let json = """
         {"info":{"version":"v4.2"},"nap":[{"uid":"1000000042","timezone":0,"list":[
-        {"id":"1795141725000205100","gacha_type":"3","item_id":"12001",
-        "name":"[Lunar] Pleniluna","rank_type":"2","time":"2026-11-19 21:28:45"},
-        {"id":"1795141725000205101","gacha_type":"102","item_id":"1091",
-        "name":"Miyabi","rank_type":"4","time":"2026-11-19 21:28:46"}]}]}
+        {"id":"1796351325000205100","gacha_type":"3","item_id":"12001",
+        "name":"[Lunar] Pleniluna","rank_type":"2","time":"2026-12-03 21:28:45"},
+        {"id":"1796351326000205101","gacha_type":"102","item_id":"1091",
+        "name":"Miyabi","rank_type":"4","time":"2026-12-03 21:28:46"}]}]}
         """
         try Data(json.utf8).write(to: file)
         station.importPullFile(file)
@@ -98,7 +98,7 @@ struct PullsImportSheetTests {
         await station.addImportedPulls()
         let saved = station.inputs.archive
         #expect(PullsImportBoard(station.pullImport, inputs: station.inputs).message == preview.message)
-        #expect(saved.pulls.history(of: uid).contains(PullID(rawValue: 1795141725000205100)))
+        #expect(saved.pulls.history(of: uid).contains(PullID(rawValue: 1796351325000205100)))
         #expect(saved.pulls.lastSyncedAt(for: uid) == before.pulls.lastSyncedAt(for: uid))
         #expect(saved.plans == before.plans)
         station.importPullFile(file)

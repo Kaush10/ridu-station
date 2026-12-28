@@ -9,23 +9,30 @@ struct CodexBoardTests {
         var inputs = PublicInputs(now: .now)
         let row = try #require(CodexBoard(inputs).bosses.first { $0.name == "Newborn Chain - Nameless Kelim" })
         let portrait = try #require(row.art)
-        let name = "Newborn Chain - ???"
-        #expect(BossDossierBoard(inputs, bossName: name).art == portrait)
-        #expect(BossDossierBoard(inputs, bossName: name).bossName == "Newborn Chain - ???")
-        #expect(EndgameLineups(inputs).boss(name, archive: nil).art == portrait)
+        #expect(BossDossierBoard(inputs, bossName: row.name).art == portrait)
+        #expect(EndgameLineups(inputs).boss(row.name, archive: nil).art == portrait)
+
+        let masked = "Newborn Chain - ???"
+        let dossier = BossDossierBoard(inputs, bossName: masked)
+        #expect(dossier.bossName == masked)
+        #expect(dossier.art == nil)
+        #expect(EndgameLineups(inputs).boss(masked, archive: nil).art == nil)
+        let background = URL(string: "https://example.test/background.png")
         let cycle = AssaultCycle(id: 1, opens: inputs.now, closes: inputs.now.addingTimeInterval(86_400),
-                                stars: 0, score: 0, runs: [.init(boss: name, stars: 0, score: 0,
-                                    bossArt: URL(string: "https://example.test/background.png"))])
+                                stars: 0, score: 0, runs: [
+                                    .init(boss: row.name, stars: 0, score: 0, bossArt: background),
+                                    .init(boss: masked, stars: 0, score: 0, bossArt: background),
+                                ])
         let uid = try #require(GameUID(rawValue: "1000000042"))
         inputs.account = .uidOnly(GameRole(uid: uid, region: .america, nickname: "Proxy", level: 60))
         inputs.archive.endgame.recordAssaultRead([cycle], for: uid, readAt: inputs.now)
         let cards = EndgameLineups(inputs).bosses(of: cycle, archive: EndgameArchiveRows(inputs))
-        #expect(cards.map(\.name) == [name])
-        #expect(cards.first?.art == portrait)
+        #expect(cards.map(\.name) == [row.name, masked])
+        #expect(cards.map(\.art) == [portrait, nil])
         #expect(CodexBoard(inputs).bosses.filter { $0.art == portrait }.map(\.recordedRunsCount) == [1])
         inputs.remoteArt = false
-        #expect(BossDossierBoard(inputs, bossName: name).art == nil)
-        #expect(EndgameLineups(inputs).boss(name, archive: nil).art == nil)
+        #expect(BossDossierBoard(inputs, bossName: row.name).art == nil)
+        #expect(EndgameLineups(inputs).boss(row.name, archive: nil).art == nil)
     }
 
     private func search(_ inputs: PublicInputs, _ category: CodexCategory, text: String = "",

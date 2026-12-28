@@ -23,7 +23,9 @@ struct PublicFixtureTests {
         let url = try #require(base.catalogURL)
         let wire = Data(#"""
         {"schemaVersion":1,"generatedAt":"2030-01-01T00:00:00Z","patchVersion":"9.0",
-         "agents":[],"wEngines":[],"bangboos":[],"discSets":[],"coming":[],"codes":[]}
+         "agents":[{"id":1011,"name":"Anby","fullName":"Anby Demara","rarity":"A","specialty":"Stun",
+                    "attribute":"Electric","portrait":"https://example.test/anby.png","circleIcon":"https://example.test/icon.png"}],
+         "wEngines":[],"bangboos":[],"discSets":[],"coming":[],"codes":[]}
         """#.utf8)
         let earlier = base.now().addingTimeInterval(-3600)
         let store = PublicCatalogStore(cacheURL: file, now: { earlier })
