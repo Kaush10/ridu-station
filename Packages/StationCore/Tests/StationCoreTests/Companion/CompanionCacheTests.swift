@@ -4,6 +4,18 @@ import Testing
 @testable import StationCore
 
 struct CompanionCacheTests {
+    @Test func oversizedRefreshPreservesOtherOfflineEntries() async throws {
+        let directory = tempDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = CompanionCache<String>(directory: directory, namespace: "kits", freshFor: 3600,
+                                           maxDiskBytes: 512, now: { StoreFixtures.now })
+        _ = try await cache.value(for: "first") { "saved" }
+        let large = String(repeating: "x", count: 1024)
+        #expect(try await cache.value(for: "second") { large } == large)
+        await cache.purgeMemoryCache()
+        #expect(try await cache.value(for: "first") { throw URLError(.notConnectedToInternet) } == "saved")
+    }
+
     @Test func revisionUpgradeNeverServesMismatchedRevisionOnOfflineOrNegativeCacheUntilRefreshSucceeds() async throws {
         let directory = tempDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

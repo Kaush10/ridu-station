@@ -406,11 +406,10 @@ actor CompanionCache<Value: Codable & Sendable> {
         negativeEntries.removeValue(forKey: key)
         let entry = Entry(value: value, fetchedAt: now(), revision: revision)
         recordInMemory(key, entry: entry)
-        if maxDiskBytes > 0, let data = try? JSONEncoder().encode(entry) {
-            if CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: entry.fetchedAt) {
-                lastAccessByFileName[url.lastPathComponent] = entry.fetchedAt
-                pruneDiskIfNeeded(keeping: url)
-            }
+        if maxDiskBytes > 0, let data = try? JSONEncoder().encode(entry), data.count <= maxDiskBytes,
+           CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: entry.fetchedAt) {
+            lastAccessByFileName[url.lastPathComponent] = entry.fetchedAt
+            pruneDiskIfNeeded(keeping: url)
         }
         return entry
     }
@@ -489,12 +488,6 @@ actor CompanionCache<Value: Codable & Sendable> {
                 lastAccessByFileName.removeValue(forKey: item.url.lastPathComponent)
                 totalBytes -= item.size
             }
-        }
-        if totalBytes > maxDiskBytes,
-           let protected = items.first(where: { $0.url.standardizedFileURL.path(percentEncoded: false) == protectedPath }),
-           protected.size > maxDiskBytes {
-            _ = try? FileManager.default.removeItem(at: protected.url)
-            lastAccessByFileName.removeValue(forKey: protected.url.lastPathComponent)
         }
     }
 
