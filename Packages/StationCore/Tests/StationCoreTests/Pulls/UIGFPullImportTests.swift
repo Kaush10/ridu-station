@@ -43,6 +43,39 @@ struct UIGFPullImportTests {
         }
     }
 
+    @Test func malformedMetadataCannotSlipThroughLargeExports() throws {
+        let file = try Self.file([Self.account([Self.row()])])
+        let body = String(decoding: file.dropLast(), as: UTF8.self)
+        let broken = Data((body + #","extra":[true,broken]}"#).utf8)
+        #expect(Self.failure(broken) == .unreadable)
+        #expect(Self.failure(broken + Data(repeating: 0x20, count: 1024)) == .unreadable)
+    }
+
+    @Test func anOlderClockDiscrepancyDoesNotBlockAnUnrelatedChannel() throws {
+        let older = try Self.read(Self.file([Self.account([Self.row()])]))
+        let next = Self.row(["id": "1795218491000097743", "time": "2026-11-20 18:48:10"])
+        let newer = try Self.read(Self.file([Self.account([next])]))
+        let saved = older.history.merging(newer.newRecords)
+        let stable = Self.row(["id": "1795218491000097744", "gacha_type": "1"])
+        let result = try Self.read(Self.file([Self.account([stable])]), archive: saved)
+        #expect(result.newRecords.map(\.channel) == [.stable])
+    }
+
+    @Test func aSaveDuringPreviewCanIntroduceAChronologyConflict() throws {
+        let preview = try Self.read(Self.file([Self.account([Self.row()])]))
+        let laterID = Self.row(["id": "1795218491000097743", "time": "2026-11-20 18:48:10"])
+        var store = PullHistoryStore()
+        store.merge(try Self.read(Self.file([Self.account([laterID])])).newRecords, for: Self.america)
+        #expect(store.conflicts(with: preview.newRecords, for: Self.america))
+    }
+
+    @Test func aBackfillCannotReverseTheSavedChannelClock() throws {
+        let saved = try Self.read(Self.file([Self.account([Self.row()])])).history
+        let next = Self.row(["id": "1795218491000097743", "time": "2026-11-20 18:48:10"])
+        let data = try Self.file([Self.account([next])])
+        #expect(Self.failure(data, archive: saved) == .conflictsWithSavedPulls)
+    }
+
     @Test(arguments: [("rank_type", "04", UIGFPullImport.ImportError.damagedPulls),
                       ("gacha_type", "0102", .unsupportedChannel)])
     func largeExportsKeepTheSameWireCodesAsSmallExports(key: String, code: String,
@@ -120,7 +153,9 @@ struct UIGFPullImportTests {
         let store = try Self.servedStore()
         let older = Self.row(["id": "1795218491000096742", "item_id": "12001", "rank_type": "2",
                               "time": "2026-11-20 18:48:10"])
-        let extra = Self.row(["id": id, "item_id": itemID, "rank_type": rank, "time": "2026-11-20 18:48:16"])
+        // Keep the extra row between its neighbors in time so only the verified streak rules it out.
+        let offset = (try #require(UInt64(id)) - UInt64(Self.pullID)!) / 1000
+        let extra = Self.row(["id": id, "item_id": itemID, "rank_type": rank, "time": "2026-11-20 18:48:\(11 + offset)"])
         let summary = try Self.read(Self.file([Self.account([older, extra])]), archive: store.history(of: Self.america))
         #expect(store.conflicts(with: summary.newRecords, for: Self.america))
         #expect(!store.conflicts(with: summary.newRecords, for: Self.europe))

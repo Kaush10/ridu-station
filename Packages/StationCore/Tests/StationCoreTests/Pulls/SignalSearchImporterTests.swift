@@ -368,6 +368,17 @@ struct SignalSearchImporterTests {
         #expect(probe.server.requests.count == 1)
     }
 
+    @Test func oversizedServerPagesAreRejectedBeforePaging() async throws {
+        let row = """
+        {"uid":"\(StoreFixtures.uid.rawValue)","id":"1732150931000089742","item_id":"12001",
+         "name":"Lunar","rank_type":"2","time":"2026-11-20 18:48:11"}
+        """
+        let rows = Array(repeating: row, count: SignalSearchImporter.pageSize + 1).joined(separator: ",")
+        let probe = ImportProbe { _ in .json(#"{"retcode":0,"data":{"list":[\#(rows)]}}"#) }
+        #expect(await probe.run() == .failed(.unexpectedResponse(retcode: nil)))
+        #expect(probe.server.requests.count == 1)
+    }
+
     @Test func aMultiPullRowCannotBeCountedAsOneTowardsPity() async {
         let probe = ImportProbe { request in
             guard request.query("real_gacha_type") == "2" else { return SignalFixtures.empty }
@@ -586,6 +597,15 @@ struct SignalImportRunTests {
             return
         }
         #expect(syncedSummary.truncatedChannels.isEmpty)
+    }
+
+    @Test func contradictoryRowsCannotVerifyAnSRank() {
+        let page = Self.page(1, startingAt: 900)
+        let reset = PullRecord(id: PullID(rawValue: 900), channel: .exclusive, itemID: 1141, name: "Lycaon",
+                               kind: .agent, rarity: .s, time: page.receivedAt)
+        let conflict = SignalLogPage(uid: page.uid, records: [reset] + page.records, receivedAt: page.receivedAt)
+        let run = fetching(.exclusive).applying(.pageArrived(conflict))
+        #expect(run.state == .failed(.unexpectedResponse(retcode: 0)))
     }
 
     @Test func shortPageEndsTheChannel() {
