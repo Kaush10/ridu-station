@@ -59,6 +59,39 @@ private final class EnkaAsyncSignal: Sendable {
 }
 
 struct EnkaZZZClientTests {
+    @Test func duplicateShowcaseFieldsKeepTheFirstValueEvenWhenNull() throws {
+        let data = Data("""
+        {"ttl":null,"ttl":60,"PlayerInfo":{
+          "SocialDetail":{"ProfileDetail":{"Nickname":"First","Nickname":"Second","Level":60}},
+          "ShowcaseDetail":{"AvatarList":[{"Id":1091,"Id":1011,"Level":60,"PromotionLevel":6}]}
+        }}
+        """.utf8)
+        let showcase = try EnkaShowcase(response: data, uid: EnkaFixtures.uid, calculator: .init(tables: .bundled),
+                                        fetchedAt: StoreFixtures.now)
+        #expect(showcase.refreshesAt == StoreFixtures.now)
+        #expect(showcase.player.nickname == "First")
+        #expect(showcase.builds.map(\.agentID) == [AgentID(1091)])
+    }
+
+    @Test func leadingByteOrderMarkInsideNicknameIsPartOfTheName() throws {
+        let nickname = "\u{FEFF}Proxy"
+        let data = Data("""
+        {"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Nickname":"\(nickname)","Level":60}}}}
+        """.utf8)
+        let showcase = try EnkaShowcase(response: data, uid: EnkaFixtures.uid, calculator: .init(tables: .bundled),
+                                        fetchedAt: StoreFixtures.now)
+        #expect(showcase.player.nickname == nickname)
+    }
+
+    @Test func malformedShowcaseKeyCannotBeSkippedAsAnUnknownField() {
+        let data = Data(#"{"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Nickname":"Proxy","Level":60}}},""#.utf8)
+            + Data([0xFF]) + Data(#"":1}"#.utf8)
+        #expect(throws: EnkaError.malformedResponse) {
+            _ = try EnkaShowcase(response: data, uid: EnkaFixtures.uid, calculator: .init(tables: .bundled),
+                                 fetchedAt: StoreFixtures.now)
+        }
+    }
+
     @Test func aResolvedAvatarSupersedesStubsAndIgnoresUnusableGear() throws {
         let data = Data("""
         {"PlayerInfo":{"SocialDetail":{"ProfileDetail":{"Nickname":"Proxy","Level":60}},

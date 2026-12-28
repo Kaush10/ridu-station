@@ -378,6 +378,27 @@ private struct WireProperty: Decodable {
 /// Returns `nil` on any escape sequence, unexpected value type, or lossy edge case so `JSONDecoder`
 /// preserves every lossy and error contract identically.
 private enum FastEnkaShowcaseParser {
+    // A repeated field must go through JSONDecoder, even if its first value was null.
+    private struct SeenFields {
+        enum Field: Int {
+            case ttl, playerInfo, socialDetail, showcaseDetail, profileDetail, desc
+            case level, nickname, avatarID, profileID, callingCardID, avatarList
+            case id, weapon, talentLevel, equippedList, promotionLevel, skillLevelList, coreSkillEnhancement
+            case index, breakLevel, upgradeLevel, slot, equipment, mainStatList, mainPropertyList, randomPropertyList
+            case propertyID, propertyValue, propertyLevel
+        }
+
+        private var bits: UInt64 = 0
+
+        @inline(__always)
+        mutating func insert(_ field: Field) -> Bool {
+            let bit = UInt64(1) << field.rawValue
+            guard bits & bit == 0 else { return false }
+            bits |= bit
+            return true
+        }
+    }
+
     static func decode(_ data: Data) -> WireResponse? {
         data.withUnsafeBytes { raw in
             guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
@@ -391,17 +412,11 @@ private enum FastEnkaShowcaseParser {
             skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] != 0x7D {
+                var seen = SeenFields()
                 while true {
-                    skipWS(ptr, count, &i)
-                    let kStart = i
-                    guard skipPlainString(ptr, count, &i) else { return nil }
-                    let keyStart = kStart &+ 1
-                    let keyLen = (i &- 1) &- keyStart
-                    skipWS(ptr, count, &i)
-                    guard i < count, ptr[i] == 0x3A else { return nil }
-                    i &+= 1
-                    skipWS(ptr, count, &i)
+                    guard let (keyStart, keyLen) = parseKey(ptr, count, &i) else { return nil }
                     if keyLen == 3 && equalsLiteral(ptr, keyStart, 3, "ttl") {
+                        guard seen.insert(.ttl) else { return nil }
                         if consumeNull(ptr, count, &i) {
                             ttl = nil
                         } else if let v = parseSignedInt(ptr, count, &i) {
@@ -410,6 +425,7 @@ private enum FastEnkaShowcaseParser {
                             return nil
                         }
                     } else if keyLen == 10 && equalsLiteral(ptr, keyStart, 10, "PlayerInfo") {
+                        guard seen.insert(.playerInfo) else { return nil }
                         guard let info = parsePlayerInfo(ptr, count, &i) else { return nil }
                         playerInfo = info
                     } else {
@@ -438,20 +454,15 @@ private enum FastEnkaShowcaseParser {
         skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
+            var seen = SeenFields()
             while true {
-                skipWS(ptr, count, &i)
-                let kStart = i
-                guard skipPlainString(ptr, count, &i) else { return nil }
-                let keyStart = kStart &+ 1
-                let keyLen = (i &- 1) &- keyStart
-                skipWS(ptr, count, &i)
-                guard i < count, ptr[i] == 0x3A else { return nil }
-                i &+= 1
-                skipWS(ptr, count, &i)
+                guard let (keyStart, keyLen) = parseKey(ptr, count, &i) else { return nil }
                 if keyLen == 12 && equalsLiteral(ptr, keyStart, 12, "SocialDetail") {
+                    guard seen.insert(.socialDetail) else { return nil }
                     guard let s = parseSocialDetail(ptr, count, &i) else { return nil }
                     social = s
                 } else if keyLen == 14 && equalsLiteral(ptr, keyStart, 14, "ShowcaseDetail") {
+                    guard seen.insert(.showcaseDetail) else { return nil }
                     if consumeNull(ptr, count, &i) {
                         showcase = nil
                     } else if let s = parseShowcaseDetail(ptr, count, &i) {
@@ -483,20 +494,15 @@ private enum FastEnkaShowcaseParser {
         skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
+            var seen = SeenFields()
             while true {
-                skipWS(ptr, count, &i)
-                let kStart = i
-                guard skipPlainString(ptr, count, &i) else { return nil }
-                let keyStart = kStart &+ 1
-                let keyLen = (i &- 1) &- keyStart
-                skipWS(ptr, count, &i)
-                guard i < count, ptr[i] == 0x3A else { return nil }
-                i &+= 1
-                skipWS(ptr, count, &i)
+                guard let (keyStart, keyLen) = parseKey(ptr, count, &i) else { return nil }
                 if keyLen == 13 && equalsLiteral(ptr, keyStart, 13, "ProfileDetail") {
+                    guard seen.insert(.profileDetail) else { return nil }
                     guard let p = parseProfileDetail(ptr, count, &i) else { return nil }
                     profile = p
                 } else if keyLen == 4 && equalsLiteral(ptr, keyStart, 4, "Desc") {
+                    guard seen.insert(.desc) else { return nil }
                     if consumeNull(ptr, count, &i) {
                         desc = nil
                     } else if let s = parsePlainString(ptr, count, &i) {
@@ -531,32 +537,30 @@ private enum FastEnkaShowcaseParser {
         skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
+            var seen = SeenFields()
             while true {
-                skipWS(ptr, count, &i)
-                let kStart = i
-                guard skipPlainString(ptr, count, &i) else { return nil }
-                let keyStart = kStart &+ 1
-                let keyLen = (i &- 1) &- keyStart
-                skipWS(ptr, count, &i)
-                guard i < count, ptr[i] == 0x3A else { return nil }
-                i &+= 1
-                skipWS(ptr, count, &i)
+                guard let (keyStart, keyLen) = parseKey(ptr, count, &i) else { return nil }
                 switch keyLen {
                 case 5 where equalsLiteral(ptr, keyStart, 5, "Level"):
+                    guard seen.insert(.level) else { return nil }
                     guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                     level = v
                 case 8 where equalsLiteral(ptr, keyStart, 8, "Nickname"):
+                    guard seen.insert(.nickname) else { return nil }
                     guard let s = parsePlainString(ptr, count, &i) else { return nil }
                     nickname = s
                 case 8 where equalsLiteral(ptr, keyStart, 8, "AvatarId"):
+                    guard seen.insert(.avatarID) else { return nil }
                     if consumeNull(ptr, count, &i) { avatarID = nil }
                     else if let v = parseSignedInt(ptr, count, &i) { avatarID = v }
                     else { return nil }
                 case 9 where equalsLiteral(ptr, keyStart, 9, "ProfileId"):
+                    guard seen.insert(.profileID) else { return nil }
                     if consumeNull(ptr, count, &i) { profileID = nil }
                     else if let v = parseSignedInt(ptr, count, &i) { profileID = v }
                     else { return nil }
                 case 13 where equalsLiteral(ptr, keyStart, 13, "CallingCardId"):
+                    guard seen.insert(.callingCardID) else { return nil }
                     if consumeNull(ptr, count, &i) { callingCardID = nil }
                     else if let v = parseSignedInt(ptr, count, &i) { callingCardID = v }
                     else { return nil }
@@ -584,17 +588,11 @@ private enum FastEnkaShowcaseParser {
         skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
+            var seen = SeenFields()
             while true {
-                skipWS(ptr, count, &i)
-                let kStart = i
-                guard skipPlainString(ptr, count, &i) else { return nil }
-                let keyStart = kStart &+ 1
-                let keyLen = (i &- 1) &- keyStart
-                skipWS(ptr, count, &i)
-                guard i < count, ptr[i] == 0x3A else { return nil }
-                i &+= 1
-                skipWS(ptr, count, &i)
+                guard let (keyStart, keyLen) = parseKey(ptr, count, &i) else { return nil }
                 if keyLen == 10 && equalsLiteral(ptr, keyStart, 10, "AvatarList") {
+                    guard seen.insert(.avatarList) else { return nil }
                     if consumeNull(ptr, count, &i) {
                         avatars = nil
                     } else if let list = parseAvatarList(ptr, count, &i) {
@@ -651,46 +649,47 @@ private enum FastEnkaShowcaseParser {
         skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
+            var seen = SeenFields()
             while true {
-                skipWS(ptr, count, &i)
-                let kStart = i
-                guard skipPlainString(ptr, count, &i) else { return nil }
-                let keyStart = kStart &+ 1
-                let keyLen = (i &- 1) &- keyStart
-                skipWS(ptr, count, &i)
-                guard i < count, ptr[i] == 0x3A else { return nil }
-                i &+= 1
-                skipWS(ptr, count, &i)
+                guard let (keyStart, keyLen) = parseKey(ptr, count, &i) else { return nil }
                 switch keyLen {
                 case 2 where equalsLiteral(ptr, keyStart, 2, "Id"):
+                    guard seen.insert(.id) else { return nil }
                     guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                     id = v
                 case 5 where equalsLiteral(ptr, keyStart, 5, "Level"):
+                    guard seen.insert(.level) else { return nil }
                     guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                     level = v
                 case 6 where equalsLiteral(ptr, keyStart, 6, "Weapon"):
+                    guard seen.insert(.weapon) else { return nil }
                     if consumeNull(ptr, count, &i) { weapon = nil }
                     else if let w = parseWeapon(ptr, count, &i) { weapon = w }
                     else { return nil }
                 case 11 where equalsLiteral(ptr, keyStart, 11, "TalentLevel"):
+                    guard seen.insert(.talentLevel) else { return nil }
                     if !consumeNull(ptr, count, &i) {
                         guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                         talentLevel = v
                     }
                 case 12 where equalsLiteral(ptr, keyStart, 12, "EquippedList"):
+                    guard seen.insert(.equippedList) else { return nil }
                     if consumeNull(ptr, count, &i) { equipped = nil }
                     else if let list = parseEquippedList(ptr, count, &i) { equipped = list }
                     else { return nil }
                 case 14 where equalsLiteral(ptr, keyStart, 14, "PromotionLevel"):
+                    guard seen.insert(.promotionLevel) else { return nil }
                     if !consumeNull(ptr, count, &i) {
                         guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                         promotionLevel = v
                     }
                 case 14 where equalsLiteral(ptr, keyStart, 14, "SkillLevelList"):
+                    guard seen.insert(.skillLevelList) else { return nil }
                     if consumeNull(ptr, count, &i) { skills = nil }
                     else if let list = parseSkillList(ptr, count, &i) { skills = list }
                     else { return nil }
                 case 20 where equalsLiteral(ptr, keyStart, 20, "CoreSkillEnhancement"):
+                    guard seen.insert(.coreSkillEnhancement) else { return nil }
                     if !consumeNull(ptr, count, &i) {
                         guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                         coreSkillEnhancement = v
@@ -732,20 +731,15 @@ private enum FastEnkaShowcaseParser {
             skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] != 0x7D {
+                var seen = SeenFields()
                 while true {
-                    skipWS(ptr, count, &i)
-                    let kStart = i
-                    guard skipPlainString(ptr, count, &i) else { return nil }
-                    let keyStart = kStart &+ 1
-                    let keyLen = (i &- 1) &- keyStart
-                    skipWS(ptr, count, &i)
-                    guard i < count, ptr[i] == 0x3A else { return nil }
-                    i &+= 1
-                    skipWS(ptr, count, &i)
+                    guard let (keyStart, keyLen) = parseKey(ptr, count, &i) else { return nil }
                     if keyLen == 5 && equalsLiteral(ptr, keyStart, 5, "Index") {
+                        guard seen.insert(.index) else { return nil }
                         guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                         index = v
                     } else if keyLen == 5 && equalsLiteral(ptr, keyStart, 5, "Level") {
+                        guard seen.insert(.level) else { return nil }
                         guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                         level = v
                     } else {
@@ -780,27 +774,24 @@ private enum FastEnkaShowcaseParser {
         skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
+            var seen = SeenFields()
             while true {
-                skipWS(ptr, count, &i)
-                let kStart = i
-                guard skipPlainString(ptr, count, &i) else { return nil }
-                let keyStart = kStart &+ 1
-                let keyLen = (i &- 1) &- keyStart
-                skipWS(ptr, count, &i)
-                guard i < count, ptr[i] == 0x3A else { return nil }
-                i &+= 1
-                skipWS(ptr, count, &i)
+                guard let (keyStart, keyLen) = parseKey(ptr, count, &i) else { return nil }
                 switch keyLen {
                 case 2 where equalsLiteral(ptr, keyStart, 2, "Id"):
+                    guard seen.insert(.id) else { return nil }
                     guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                     id = v
                 case 5 where equalsLiteral(ptr, keyStart, 5, "Level"):
+                    guard seen.insert(.level) else { return nil }
                     guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                     level = v
                 case 10 where equalsLiteral(ptr, keyStart, 10, "BreakLevel"):
+                    guard seen.insert(.breakLevel) else { return nil }
                     guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                     breakLevel = v
                 case 12 where equalsLiteral(ptr, keyStart, 12, "UpgradeLevel"):
+                    guard seen.insert(.upgradeLevel) else { return nil }
                     guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                     upgradeLevel = v
                 default:
@@ -836,20 +827,15 @@ private enum FastEnkaShowcaseParser {
             skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] != 0x7D {
+                var seen = SeenFields()
                 while true {
-                    skipWS(ptr, count, &i)
-                    let kStart = i
-                    guard skipPlainString(ptr, count, &i) else { return nil }
-                    let keyStart = kStart &+ 1
-                    let keyLen = (i &- 1) &- keyStart
-                    skipWS(ptr, count, &i)
-                    guard i < count, ptr[i] == 0x3A else { return nil }
-                    i &+= 1
-                    skipWS(ptr, count, &i)
+                    guard let (keyStart, keyLen) = parseKey(ptr, count, &i) else { return nil }
                     if keyLen == 4 && equalsLiteral(ptr, keyStart, 4, "Slot") {
+                        guard seen.insert(.slot) else { return nil }
                         guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                         slot = v
                     } else if keyLen == 9 && equalsLiteral(ptr, keyStart, 9, "Equipment") {
+                        guard seen.insert(.equipment) else { return nil }
                         guard let eq = parseEquipment(ptr, count, &i) else { return nil }
                         equipment = eq
                     } else {
@@ -885,32 +871,30 @@ private enum FastEnkaShowcaseParser {
         skipWS(ptr, count, &i)
         guard i < count else { return nil }
         if ptr[i] != 0x7D {
+            var seen = SeenFields()
             while true {
-                skipWS(ptr, count, &i)
-                let kStart = i
-                guard skipPlainString(ptr, count, &i) else { return nil }
-                let keyStart = kStart &+ 1
-                let keyLen = (i &- 1) &- keyStart
-                skipWS(ptr, count, &i)
-                guard i < count, ptr[i] == 0x3A else { return nil }
-                i &+= 1
-                skipWS(ptr, count, &i)
+                guard let (keyStart, keyLen) = parseKey(ptr, count, &i) else { return nil }
                 switch keyLen {
                 case 2 where equalsLiteral(ptr, keyStart, 2, "Id"):
+                    guard seen.insert(.id) else { return nil }
                     guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                     id = v
                 case 5 where equalsLiteral(ptr, keyStart, 5, "Level"):
+                    guard seen.insert(.level) else { return nil }
                     guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                     level = v
                 case 12 where equalsLiteral(ptr, keyStart, 12, "MainStatList"):
+                    guard seen.insert(.mainStatList) else { return nil }
                     if consumeNull(ptr, count, &i) { docMainProps = nil }
                     else if let list = parsePropertyList(ptr, count, &i) { docMainProps = list }
                     else { return nil }
                 case 16 where equalsLiteral(ptr, keyStart, 16, "MainPropertyList"):
+                    guard seen.insert(.mainPropertyList) else { return nil }
                     if consumeNull(ptr, count, &i) { mainProps = nil }
                     else if let list = parsePropertyList(ptr, count, &i) { mainProps = list }
                     else { return nil }
                 case 18 where equalsLiteral(ptr, keyStart, 18, "RandomPropertyList"):
+                    guard seen.insert(.randomPropertyList) else { return nil }
                     if consumeNull(ptr, count, &i) { randomProps = nil }
                     else if let list = parsePropertyList(ptr, count, &i) { randomProps = list }
                     else { return nil }
@@ -949,23 +933,19 @@ private enum FastEnkaShowcaseParser {
             skipWS(ptr, count, &i)
             guard i < count else { return nil }
             if ptr[i] != 0x7D {
+                var seen = SeenFields()
                 while true {
-                    skipWS(ptr, count, &i)
-                    let kStart = i
-                    guard skipPlainString(ptr, count, &i) else { return nil }
-                    let keyStart = kStart &+ 1
-                    let keyLen = (i &- 1) &- keyStart
-                    skipWS(ptr, count, &i)
-                    guard i < count, ptr[i] == 0x3A else { return nil }
-                    i &+= 1
-                    skipWS(ptr, count, &i)
+                    guard let (keyStart, keyLen) = parseKey(ptr, count, &i) else { return nil }
                     if keyLen == 10 && equalsLiteral(ptr, keyStart, 10, "PropertyId") {
+                        guard seen.insert(.propertyID) else { return nil }
                         guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                         propID = v
                     } else if keyLen == 13 && equalsLiteral(ptr, keyStart, 13, "PropertyValue") {
+                        guard seen.insert(.propertyValue) else { return nil }
                         guard let v = parseSignedInt(ptr, count, &i) else { return nil }
                         propVal = v
                     } else if keyLen == 13 && equalsLiteral(ptr, keyStart, 13, "PropertyLevel") {
+                        guard seen.insert(.propertyLevel) else { return nil }
                         if consumeNull(ptr, count, &i) { propLevel = nil }
                         else if let v = parseSignedInt(ptr, count, &i) { propLevel = v }
                         else { return nil }
@@ -1007,14 +987,29 @@ private enum FastEnkaShowcaseParser {
         return true
     }
 
+    // Wire keys are ASCII. Let JSONDecoder validate other keys in their enclosing object.
     @inline(__always)
-    private static func skipPlainString(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool {
+    private static func parseKey(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> (Int, Int)? {
+        skipWS(ptr, count, &i)
+        let start = i + 1
+        guard skipPlainString(ptr, count, &i, asciiOnly: true) else { return nil }
+        let length = i - 1 - start
+        skipWS(ptr, count, &i)
+        guard i < count, ptr[i] == 0x3A else { return nil }
+        i += 1
+        skipWS(ptr, count, &i)
+        return (start, length)
+    }
+
+    @inline(__always)
+    private static func skipPlainString(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int,
+                                        asciiOnly: Bool = false) -> Bool {
         guard i < count, ptr[i] == 0x22 else { return false }
         i &+= 1
         while i < count {
             let b = ptr[i]
             if b == 0x22 { i &+= 1; return true }
-            if b == 0x5C || b < 0x20 { return false }
+            if b == 0x5C || b < 0x20 || (asciiOnly && b >= 0x80) { return false }
             i &+= 1
         }
         return false
@@ -1024,20 +1019,8 @@ private enum FastEnkaShowcaseParser {
     private static func parsePlainString(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> String? {
         let start = i
         guard skipPlainString(ptr, count, &i) else { return nil }
-        let sStart = start &+ 1
-        let len = (i &- 1) &- sStart
-        if len == 0 { return "" }
-        var isASCII = true
-        var k = sStart
-        let end = sStart &+ len
-        while k < end {
-            if ptr[k] >= 0x80 { isASCII = false; break }
-            k &+= 1
-        }
-        if isASCII {
-            return String(decoding: UnsafeBufferPointer(start: ptr + sStart, count: len), as: UTF8.self)
-        }
-        return String(bytes: UnsafeBufferPointer(start: ptr + sStart, count: len), encoding: .utf8)
+        let bytes = UnsafeBufferPointer(start: ptr + start + 1, count: i - start - 2)
+        return String(validating: bytes, as: UTF8.self)
     }
 
     @inline(__always)
