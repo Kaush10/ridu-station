@@ -3,6 +3,14 @@ import Testing
 @testable import StationCore
 
 struct ClientErrorTests {
+    @Test func invalidEnvelopeKeyCannotExpireTheSession() async {
+        let body = Data(#"{"retcode":-100,""#.utf8) + Data([0xFF]) + Data(#"":0}"#.utf8)
+        let server = StubServer { _ in .json(200, body) }
+        await #expect(throws: HoYoLABError.decodeError) {
+            try await HoYoLABFixtures.client(server).today(for: HoYoLABFixtures.america)
+        }
+    }
+
     @Test(arguments: [
         (-100, HoYoLABError.sessionExpired(retcode: -100)),
         (-101, .sessionExpired(retcode: -101)),

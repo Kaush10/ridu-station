@@ -5,6 +5,18 @@ import Testing
 struct TodaySnapshotTests {
     let now = HoYoLABFixtures.fixtureNow
 
+    @Test func optionalWeeklyAndPassFieldsAcceptConvertedKeys() async throws {
+        let fixture = try Fixture.data("HoYoLAB/note.json")
+        let mixed = String(decoding: fixture, as: UTF8.self)
+            .replacingOccurrences(of: "weekly_task", with: "weeklyTask")
+            .replacingOccurrences(of: "cur_point", with: "cur__point")
+            .replacingOccurrences(of: "member_card_state", with: "memberCardState")
+        let server = StubServer { _ in .json(mixed) }
+        let today = try await HoYoLABFixtures.client(server).today(for: HoYoLABFixtures.america)
+        #expect(today.riduWeekly?.meter.current == 700)
+        #expect(today.memberCard.claimedToday == true)
+    }
+
     @Test func lastDayRemainsActiveThroughTheInstantBeforeExpiry() {
         let pass = TodaySnapshot.InterKnotPass.active(expiresAt: now)
         #expect(pass.isActive(at: now.addingTimeInterval(-1)))

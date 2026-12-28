@@ -150,7 +150,7 @@ struct HoYoLABTransport: Sendable {
     private static let retcodeKey: StaticString = "retcode"
 
     /// Validates a clean RFC 8259 JSON envelope and extracts top-level `"retcode"` without allocating a Foundation
-    /// JSON object graph. Returns `nil` on any escape sequence, duplicate key, or non-standard token so `JSONDecoder`
+    /// JSON object graph. Returns `nil` on escapes, non-ASCII keys or a duplicate retcode so `JSONDecoder`
     /// handles every edge case identically.
     private static func parseFastRetcode(in data: Data) -> Int? {
         data.withUnsafeBytes { raw in
@@ -167,7 +167,8 @@ struct HoYoLABTransport: Sendable {
                 PlainJSON.skipWS(ptr, count, &i)
                 guard i < count else { return nil }
                 let kStart = i
-                guard PlainJSON.skipPlainString(ptr, count, &i) else { return nil }
+                // JSONDecoder validates every top-level key even when the value is ignored.
+                guard PlainJSON.skipPlainString(ptr, count, &i, asciiOnly: true) else { return nil }
                 let keyStart = kStart &+ 1
                 let keyLen = (i &- 1) &- keyStart
                 PlainJSON.skipWS(ptr, count, &i)
@@ -290,10 +291,44 @@ struct HoYoLABEnvelope: Sendable {
 
     private func decodedData<Payload: Decodable>(_: Payload.Type) -> WireData<Payload?>? {
         let decoder = JSONDecoder()
-        if !(Payload.self is any HoYoLABDirectKeyDecodable.Type) {
+        if Payload.self is any HoYoLABDirectKeyDecodable.Type {
+            if Self.hasNoncanonicalKeys(body) {
+                decoder.keyDecodingStrategy = .custom { path in
+                    let key = path.last!
+                    let name = key.stringValue
+                    guard !name.hasPrefix("_"), !name.hasSuffix("_") else { return key }
+                    if name.contains("_") {
+                        return name.split(separator: "_").joined(separator: "_").lowercased().codingKey
+                    }
+                    return name.replacing(/[A-Z]/) { "_" + $0.output.lowercased() }.codingKey
+                }
+            }
+        } else {
             decoder.keyDecodingStrategy = .convertFromSnakeCase
         }
         return try? decoder.decode(WireData<Payload?>.self, from: body)
+    }
+
+    // A lossy array or optional property can silently discard a mixed-case key, so a
+    // failed decode alone cannot tell us when to handle alternate spellings.
+    private static func hasNoncanonicalKeys(_ body: Data) -> Bool {
+        body.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            if bytes.prefix(4).contains(0) { return true } // UTF-16 or UTF-32
+            for colon in bytes.indices where bytes[colon] == 0x3A {
+                var end = colon
+                while end > 0, bytes[end - 1] <= 0x20 { end -= 1 }
+                guard end > 0, bytes[end - 1] == 0x22 else { continue }
+                var i = end - 1
+                while i > 0 {
+                    i -= 1
+                    let byte = bytes[i]
+                    if byte == 0x22 { break }
+                    if byte == 0x5C || byte >= 0x80 || (65...90).contains(byte)
+                        || (byte == 0x5F && bytes[i + 1] == 0x5F) { return true }
+                }
+            }
+            return false
+        }
     }
 }
 

@@ -3,6 +3,19 @@ import Testing
 @testable import StationCore
 
 struct AgentBuildTests {
+    @Test func mixedKeySpellingsDoNotSilentlyDropNestedBuildData() async throws {
+        let server = StubServer { _ in .json("""
+        {"retcode":0,"data":{"avatar_list":[{"id":1261,"level":60,
+         "skills":[{"skillType":0,"level":12}],"properties":[{"propertyId":1,"final":"10324"}],
+         "equip":[{"equipmentType":1,"level":15,"equipSuit":{"suitId":32600},
+                   "mainProperties":[{"propertyId":11103,"base":"2200"}]}]}]}}
+        """) }
+        let build = try await HoYoLABFixtures.client(server).agentBuild(AgentID(1261), for: HoYoLABFixtures.america)
+        #expect(build.skills == [.basic: 12])
+        #expect(build.stats[.hp] == 10324)
+        #expect(build.disc(in: .one)?.setID == 32600)
+    }
+
     @Test func corruptedSkillLevelsCannotDisplaceUsableReadings() async throws {
         let server = StubServer { _ in .json("""
         {"retcode":0,"data":{"avatar_list":[{"id":1261,"level":60,

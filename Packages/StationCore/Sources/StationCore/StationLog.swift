@@ -30,6 +30,7 @@ public enum StationRedactor {
         static let digit9     = RuleMask(rawValue: 1 << 11)
         static let len14      = RuleMask(rawValue: 1 << 12)
         static let len49      = RuleMask(rawValue: 1 << 13)
+        static let nonASCII   = RuleMask(rawValue: 1 << 14)
     }
 
     private struct Rule {
@@ -100,7 +101,7 @@ public enum StationRedactor {
         Rule(
             regex: regex(#"\b\d{9,11},[A-Za-z0-9]{6},[0-9a-fA-F]{32}\b"#),
             replacement: placeholder,
-            requiredAll: [.comma, .digit9, .len49], requiredAny: [], literalCheck: .none
+            requiredAll: [.comma, .len49], requiredAny: [.digit9, .nonASCII], literalCheck: .none
         ),
         // GameUID descriptions can appear without a field name.
         Rule(
@@ -184,8 +185,8 @@ public enum StationRedactor {
             case 0x20, 0x09, 0x0A, 0x0D, 0x0B, 0x0C: mask.insert(.whitespace)
             default:
                 if byte >= 0x80 {
-                    // Non-ASCII bytes could include Unicode whitespace matched by `\s`.
-                    mask.insert(.whitespace)
+                    // ICU recognizes Unicode whitespace, digits and case folds.
+                    mask.formUnion([.whitespace, .nonASCII])
                 }
             }
         }
@@ -203,7 +204,7 @@ public enum StationRedactor {
         for rule in rules {
             guard triggers.isSuperset(of: rule.requiredAll),
                   rule.requiredAny.isEmpty || !triggers.isDisjoint(with: rule.requiredAny),
-                  matchesLiteral(rule.literalCheck, in: text, triggers: triggers) else {
+                  triggers.contains(.nonASCII) || matchesLiteral(rule.literalCheck, in: text, triggers: triggers) else {
                 continue
             }
             let target: NSMutableString
@@ -239,22 +240,35 @@ public enum StationRedactor {
 
     public static func redact(url: URL) -> String {
         let raw = url.absoluteString
-        var hasQueryOrUserInfo = false
-        for byte in raw.utf8 {
-            if byte == 0x3F || byte == 0x40 { // '?' or '@'
-                hasQueryOrUserInfo = true
-                break
-            }
-        }
-        guard hasQueryOrUserInfo,
+        let hasEscapes = raw.utf8.contains(0x25)
+        guard hasEscapes || raw.utf8.contains(0x3F) || raw.utf8.contains(0x40),
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return redact(raw)
         }
         var changed = false
         if components.user != nil { components.user = nil; changed = true }
         if components.password != nil { components.password = nil; changed = true }
+        if hasEscapes {
+            // Inspect decoded components separately so encoded delimiters cannot expose part of a value.
+            let path = components.path
+            if components.percentEncodedPath.contains("%"), redact(path) != path {
+                components.path = "/" + placeholder
+                changed = true
+            }
+            if let fragment = components.fragment, redact(fragment) != fragment {
+                components.fragment = nil
+                changed = true
+            }
+        }
         if let items = components.queryItems {
-            let filtered = items.filter { !isSensitiveQueryName($0.name) }
+            let filtered = items.filter { item in
+                guard !isSensitiveQueryName(item.name) else { return false }
+                if hasEscapes {
+                    let field = item.name + "=" + (item.value ?? "")
+                    return redact(field) == field
+                }
+                return true
+            }
             if filtered.count != items.count {
                 components.queryItems = filtered.isEmpty ? nil : filtered
                 changed = true

@@ -3,6 +3,22 @@ import Testing
 import StationCore
 
 struct WikiTemplateParserTests {
+    @Test func cleanupRecognizesMarkersExposedByEarlierPasses() {
+        let markup = "== * Title ==\r\n<ref>note</ref># First\u{2028}\u{2003}* Second\n{<ref/>| table\n|<ref/>}"
+        #expect(WikiTemplateParser.structured(markup).text == "Title First Second")
+        #expect(WikiTemplateParser.structured("e<!--note-->\u{301}nd").text == "énd")
+    }
+
+    @Test func localizedMechanicsKeepWordAndGraphemeBoundaries() {
+        let mechanic = WikiTemplateParser.structured("获得20%伤害 1️⃣ ١٢%")
+        #expect(mechanic.spans.filter { $0.kind == .fixed }.map(\.text) == ["20", "1️⃣", "١٢%"])
+    }
+
+    @Test func decodesBothHexPrefixesAndLeavesInvalidScalarsAlone() {
+        let markup = "冰&#X1F9CA; &#xD800; &#X; &#99999999999; &amp; &amp;\u{301}"
+        #expect(WikiTemplateParser.structured(markup).text == "冰🧊 &#xD800; &#X; &#99999999999; & &amp;\u{301}")
+    }
+
     @Test func mechanicSummarySplitsASingleConditionAndPreservesAmbiguousBodies() {
         let conditional = WikiTemplateParser.structured(
             "When a Boss accumulates 10 points of Dissonance, the Boss enters the '''Dissonant''' state."

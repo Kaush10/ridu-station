@@ -146,9 +146,19 @@ public enum WikiTemplateParser {
     private static let externalLinkRegex = try! NSRegularExpression(pattern: #"\[https?://[^\s\]]+(?:\s+([^\]]+))?\]"#)
     private static let spanTagRegex = try! NSRegularExpression(pattern: #"(?i)<(\/?)span\b([^>]*)>"#)
     private static let classAttrRegex = try! NSRegularExpression(pattern: #"(?i)\sclass\s*=\s*["']([^"']*)["']"#)
-    fileprivate static let spanTokenRegex = try! NSRegularExpression(
-        pattern: #"\(var([1-9][0-9]*)\)(%)?|\b(\d+(?:[,.]\d+)*(?:\/\d+(?:[,.]\d+)*)*(?:%|s\b|\h+Performance Points\b)?)(?![\p{L}\d])"#
-    )
+
+    private static let asciiTokens = tokenRegex(unicode: false)
+    private static let unicodeTokens = tokenRegex(unicode: true)
+
+    private static func tokenRegex(unicode: Bool) -> NSRegularExpression {
+        // A digit can carry combining marks (for example a keycap) in the same grapheme.
+        let digits = unicode ? #"(?:(?=\d)\X)+"# : #"\d+"#
+        let number = #"\#(digits)(?:[,.]\#(digits))*"#
+        return try! NSRegularExpression(
+            pattern: #"\(var([1-9][0-9]*)\)(%(?!\p{M}))?|\b(\#(number)(?:/\#(number))*(?:%(?!\p{M})|s\b|\h+Performance Points\b)?)(?![\p{L}\d])"#,
+            options: unicode ? .useUnicodeWordBoundaries : []
+        )
+    }
 
     private static func key(_ text: String) -> String {
         if let outer = text.utf8.withContiguousStorageIfAvailable({ buf -> String? in
@@ -213,31 +223,21 @@ public enum WikiTemplateParser {
         var hasHeadingOrTable = false
         var hasListPrefix = false
         var hasLBracket = false
-        var atLineStart = true
-        var prevByte: UInt8 = 0
-        for b in base.utf8 {
-            if b == 0x3C { hasLT = true } // '<'
-            else if b == 0x5B { hasLBracket = true } // '['
-            // Headings/tables start with ==, {|, |}, |-, or |+ at line start (after optional horizontal whitespace).
-            if (b == 0x3D && prevByte == 0x3D) // '=='
-                || (b == 0x7C && prevByte == 0x7B) // '{|'
-                || (prevByte == 0x7C && (b == 0x7D || b == 0x2D || b == 0x2B)) { // '|}', '|-', '|+'
-                hasHeadingOrTable = true
+        var previous: UInt8 = 0
+        // Removing a block or heading can join delimiters or expose a list marker.
+        // Leave line boundaries, including Unicode newlines, to the regexes.
+        for byte in base.utf8 {
+            switch byte {
+            case 0x3C: hasLT = true // <
+            case 0x5B: hasLBracket = true // [
+            case 0x3D where previous == 0x3D: hasHeadingOrTable = true // ==
+            case 0x7C where previous == 0x7B: hasHeadingOrTable = true // {|
+            case 0x7D, 0x2D, 0x2B:
+                if previous == 0x7C { hasHeadingOrTable = true } // |} |- |+
+            case 0x2A, 0x23, 0x3B, 0x3A: hasListPrefix = true // * # ; :
+            default: break
             }
-            if atLineStart {
-                if b == 0x20 || b == 0x09 || b >= 0x80 {
-                    // Stay in line-start state across horizontal whitespace (or potential Unicode horizontal space).
-                } else if b == 0x2A || b == 0x23 || b == 0x3B || b == 0x3A { // '*', '#', ';', ':'
-                    hasListPrefix = true
-                    atLineStart = false
-                } else if b != 0x0A && b != 0x0D {
-                    atLineStart = false
-                }
-            }
-            if b == 0x0A || b == 0x0D {
-                atLineStart = true
-            }
-            prevByte = b
+            previous = byte
         }
         guard hasLT || hasHeadingOrTable || hasListPrefix || hasLBracket else { return base }
         let mutable = NSMutableString(string: base)
@@ -252,7 +252,7 @@ public enum WikiTemplateParser {
             if count > 0 { modified = true }
         }
         if hasLT { apply(stripBlocksRegex, "") }
-        if hasHeadingOrTable { apply(stripHeadingsTablesRegex, "$1") }
+        if hasHeadingOrTable || modified { apply(stripHeadingsTablesRegex, "$1") }
         if hasListPrefix { apply(stripListPrefixRegex, "$1") }
         if hasLT {
             apply(boldTagRegex, "'''")
@@ -264,16 +264,16 @@ public enum WikiTemplateParser {
     }
 
     private static func withoutComments(_ markup: String) -> String {
-        guard let first = markup.range(of: "<!--") else { return markup }
+        guard let first = markup.range(of: "<!--", options: .literal) else { return markup }
         var result = ""
         result.reserveCapacity(markup.utf8.count)
         var cursor = markup.startIndex
         var openRange: Range<String.Index>? = first
         while let open = openRange {
             result.append(contentsOf: markup[cursor..<open.lowerBound])
-            if let close = markup.range(of: "-->", range: open.upperBound..<markup.endIndex) {
+            if let close = markup.range(of: "-->", options: .literal, range: open.upperBound..<markup.endIndex) {
                 cursor = close.upperBound
-                openRange = markup.range(of: "<!--", range: cursor..<markup.endIndex)
+                openRange = markup.range(of: "<!--", options: .literal, range: cursor..<markup.endIndex)
             } else {
                 cursor = markup.endIndex
                 break
@@ -577,8 +577,11 @@ public enum WikiTemplateParser {
         private mutating func finishSpan() {
             guard !text.isEmpty else { return }
             var mayMatchToken = false
+            var unicode = false
             for byte in text.utf8 {
-                if (byte >= 0x30 && byte <= 0x39) || byte >= 0x80 {
+                if (0x30...0x39).contains(byte) { mayMatchToken = true }
+                if byte >= 0x80 || byte == 0x27 { // Unicode word breaks also differ at apostrophes.
+                    unicode = true
                     mayMatchToken = true
                     break
                 }
@@ -589,7 +592,8 @@ public enum WikiTemplateParser {
                 return
             }
             let ns = text as NSString
-            let matches = WikiTemplateParser.spanTokenRegex.matches(
+            let tokens = unicode ? WikiTemplateParser.unicodeTokens : WikiTemplateParser.asciiTokens
+            let matches = tokens.matches(
                 in: text, options: [], range: NSRange(location: 0, length: ns.length)
             )
             if matches.isEmpty {
@@ -652,7 +656,7 @@ public enum WikiTemplateParser {
                     let first = utf8[scan]
                     if first == 0x23 { // '#'
                         scan = utf8.index(after: scan)
-                        if scan < end, utf8[scan] == 0x78 { // 'x'
+                        if scan < end, (utf8[scan] == 0x78 || utf8[scan] == 0x58) { // x or X
                             isHex = true
                             scan = utf8.index(after: scan)
                             digitStart = scan
@@ -688,6 +692,11 @@ public enum WikiTemplateParser {
                 }
                 if valid {
                     let afterSemi = utf8.index(after: scan)
+                    // A combining mark on the semicolon makes it part of a different grapheme.
+                    if afterSemi < end, utf8[afterSemi] >= 0x80, String.Index(afterSemi, within: text) == nil {
+                        i = afterSemi
+                        continue
+                    }
                     let replacement: String?
                     if isHex {
                         replacement = UInt32(text[digitStart..<scan], radix: 16).flatMap(UnicodeScalar.init).map(String.init)
