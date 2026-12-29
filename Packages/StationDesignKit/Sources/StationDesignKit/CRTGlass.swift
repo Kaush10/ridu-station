@@ -12,6 +12,8 @@ nonisolated public enum CRTDepth: Hashable, Sendable {
     case strip, tile, card, hero
     case deck
 
+    fileprivate static let heroBlur: CGFloat = 40
+
     var sheen: UInt32 { self == .hero || self == .deck ? 0xFFFFFF1F : 0xFFFFFF24 }
     var sheenEnd: CGFloat { self == .hero ? 0.30 : 0.32 }
 
@@ -20,7 +22,7 @@ nonisolated public enum CRTDepth: Hashable, Sendable {
         case .strip: [.inset(0, 0, 10, 0, 0x00000080), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
         case .tile: [.inset(0, 0, 18, 0, 0x00000080), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
         case .card: [.inset(0, 0, 24, 0, 0x00000080), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
-        case .hero: [.inset(0, 0, 40, 0, 0x000000A6), .inset(0, 2, 6, 0, 0x000000CC), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
+        case .hero: [.inset(0, 0, Self.heroBlur, 0, 0x000000A6), .inset(0, 2, 6, 0, 0x000000CC), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
         case .deck: [.inset(0, 0, 36, 0, 0x000000B3), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
         }
     }
@@ -37,11 +39,13 @@ public struct CRTGlass: View, Equatable {
         self.cached = cached
     }
 
+    fileprivate static let scanlines = PublicPaint.stripes(angle: 180, color: Color(rgba: 0x0000002E), from: 0, to: 1, period: 3)
+
     var surface: PublicSurface {
         PublicSurface(
             shape: .rounded(radius),
             paints: [
-                .stripes(angle: 180, color: Color(rgba: 0x0000002E), from: 0, to: 1, period: 3),
+                Self.scanlines,
                 .linear(angle: 160, stops: [.init(color: Color(rgba: depth.sheen), location: 0),
                                             .init(color: .clear, location: depth.sheenEnd)])
             ],
@@ -80,10 +84,10 @@ private struct MorphCRTGlass: View {
             bytes[row * 4 + 3] = 0x2E
         }
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let ctx = CGContext(data: &bytes, width: 1, height: periodPx, bitsPerComponent: 8,
-                                  bytesPerRow: 4, space: space,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let image = ctx.makeImage()
+              let provider = CGDataProvider(data: Data(bytes) as CFData),
+              let image = CGImage(width: 1, height: periodPx, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 4,
+                                  space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
         else { return nil }
         scanlineTileCache.withLock { $0[pxScale] = image }
         return image
@@ -105,23 +109,28 @@ private struct MorphCRTGlass: View {
                                        y: size.height > 0 ? line.start.y / size.height : 0.5)
             let endPoint = UnitPoint(x: size.width > 0 ? line.end.x / size.width : 0.5,
                                      y: size.height > 0 ? line.end.y / size.height : 0.5)
-            // Circular corners fit inside `radius + reach` per cap; only cache the shared nine-slice when both axes
-            // exceed it so transient narrow heights during a 120Hz morph never thrash the global raster cache.
+            // Always use the same square raster. A short hero can compress its almost transparent
+            // centre while leaving each corner and at least 2.5 standard deviations of blur untouched.
             let reach = shadowSurface.shadows.map {
                 max(abs($0.x), abs($0.y)) + max(0, $0.spread) + 1.5 * $0.blur
             }.max() ?? 0
             let cap = ceil(max(0, radius) + reach)
             let sampleEdge = 2 * cap + 1
-            let canNineSlice = size.width > sampleEdge && size.height > sampleEdge
+            let vertical = min(cap, floor((size.height - 1) / 2))
+            let shortHero = depth == .hero && vertical >= max(radius, 1.25 * CRTDepth.heroBlur)
+            let canNineSlice = size.width > sampleEdge && (size.height > sampleEdge || shortHero)
             let sliceSize = CGSize(width: sampleEdge, height: sampleEdge)
-            let sliceCaps = EdgeInsets(top: cap, leading: cap, bottom: cap, trailing: cap)
+            let sliceCaps = EdgeInsets(top: vertical, leading: cap, bottom: vertical, trailing: cap)
             ZStack {
-                if let tile = Self.scanlineTile(scale: scale) {
+                if scale == scale.rounded(), let tile = Self.scanlineTile(scale: scale) {
                     Image(decorative: tile, scale: scale)
                         .resizable(resizingMode: .tile)
                         .clipShape(shape)
+                } else {
+                    PublicSurface(shape: .rounded(radius), paints: [CRTGlass.scanlines], shadows: []).canvas
                 }
                 shape.fill(LinearGradient(stops: sheenStops, startPoint: startPoint, endPoint: endPoint))
+                    .environment(\.layoutDirection, .leftToRight)
                 if canNineSlice,
                    let shadowImage = PublicSurfaceRasterCache.shared.image(
                        for: shadowSurface, size: sliceSize, scale: scale,

@@ -290,7 +290,7 @@ struct Wave3PublicUI120HzPerfTests {
             let expectedIDs = results.matches.map { surface.row($0, focus: focus) }
                 .filter { !strays.contains($0.id) || $0.name.localizedStandardContains(text) }
                 .map(\.id)
-            #expect(fast.matches.rows.map(\.id) == expectedIDs, "Match rows mismatch for \(query)")
+            #expect(fast.matches.rows.map(\.row.id) == expectedIDs, "Match rows mismatch for \(query)")
 
             let expectedTitleTokens: [CodexSearchToken]
             if query.tokens.isEmpty, let top = offered.first, !expectedIDs.isEmpty {

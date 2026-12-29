@@ -16,7 +16,13 @@ struct SearchSuggestions<Token: SearchToken>: Hashable {
         let row: SearchRowFacts
         let matched: Range<String.Index>?
 
-        var id: String { row.id }
+        struct ID: Hashable {
+            let key: String
+            let occurrence: Int
+        }
+
+        var occurrence = 0
+        var id: ID { ID(key: row.id, occurrence: occurrence) }
     }
 
     struct Matches: Hashable {
@@ -58,7 +64,8 @@ struct SearchRecoveryCardModel<Token: SearchToken>: Hashable {
         let row: SearchRowFacts
         let fix: SearchSuggestions<Token>.Fix
 
-        var id: String { row.id }
+        // The two repairs change a token or clear the text, even when both refer to the same masked boss.
+        var id: SearchRecoveryAction<Token> { fix.action }
     }
 
     let plural: String
@@ -86,29 +93,30 @@ extension StationSearchSurface {
         }
         let focus = query.tokens.first ?? offered.first
         let hidden = results.filterSuggestions.filter { !offered.contains($0) }
+        // Masked trials can share a navigation key even when contextual ranking hides the catalog row.
+        var occurrences: [String: Int] = [:]
+        let candidates = results.matches.map { item in
+            var candidate = match(item, focus: focus, text: text)
+            if candidate.row.sharesID {
+                occurrences[candidate.row.id, default: 0] += 1
+                candidate.occurrence = occurrences[candidate.row.id, default: 0]
+            }
+            return candidate
+        }
         let rows: [Model.Match]
         if hidden.isEmpty {
-            rows = results.matches.map { match($0, focus: focus, text: text) }
-        } else if results.matchFilterTokens.count == results.matches.count {
+            rows = candidates
+        } else if occurrences.isEmpty, results.matchFilterTokens.count == candidates.count {
             let hiddenSet = Set(hidden)
             let offeredSet = Set(offered)
-            var kept: [Model.Match] = []
-            kept.reserveCapacity(results.matches.count)
-            for (idx, item) in results.matches.enumerated() {
-                let itemTokens = results.matchFilterTokens[idx]
-                let inHidden = itemTokens.contains { hiddenSet.contains($0) }
-                let inOffered = inHidden && itemTokens.contains { offeredSet.contains($0) }
-                let isStray = inHidden && !inOffered
-                let m = match(item, focus: focus, text: text)
-                if !isStray || m.row.name.localizedStandardContains(text) {
-                    kept.append(m)
-                }
+            rows = zip(candidates, results.matchFilterTokens).compactMap { candidate, tokens in
+                if tokens.contains(where: hiddenSet.contains), !tokens.contains(where: offeredSet.contains),
+                   !candidate.row.name.localizedStandardContains(text) { return nil }
+                return candidate
             }
-            rows = kept
         } else {
             let strays = strays(of: hidden, besides: offered, in: query)
-            rows = results.matches.map { match($0, focus: focus, text: text) }
-                .filter { !strays.contains($0.id) || $0.row.name.localizedStandardContains(text) }
+            rows = candidates.filter { !strays.contains($0.row.id) || $0.row.name.localizedStandardContains(text) }
         }
         let titled = matchesTitled(query, top: offered.first, topCount: results.topFilterTextMatchCount,
                                    rows: rows.count, text: text)

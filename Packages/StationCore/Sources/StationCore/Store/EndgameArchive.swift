@@ -56,27 +56,14 @@ public struct EndgameAfterglowRecord: Hashable, Codable, Sendable {
                                   locale: posixLocale)
         var out = ""
         out.reserveCapacity(folded.utf8.count)
-        var inSpace = true
         for scalar in folded.unicodeScalars {
-            let mapped: UnicodeScalar
             switch scalar.value {
-            case 0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2212:
-                mapped = "-"
-            case 0x5F: // "_"
-                if !inSpace { out.append(" "); inSpace = true }
-                continue
-            default:
-                if Character(scalar).isWhitespace {
-                    if !inSpace { out.append(" "); inSpace = true }
-                    continue
-                }
-                mapped = scalar
+            case 0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2212: out.append("-")
+            case 0x5F: out.append(" ")
+            default: out.unicodeScalars.append(scalar)
             }
-            out.unicodeScalars.append(mapped)
-            inSpace = false
         }
-        if out.last == " " { out.removeLast() }
-        return out
+        return out.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     private static func fastBossKey(_ name: String) -> String? {

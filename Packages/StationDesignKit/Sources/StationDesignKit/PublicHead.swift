@@ -433,6 +433,7 @@ private struct PublicHeadWindows<Medium: View, Expanded: View, Drag: Gesture>: V
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.expandedHeight = $0 }
                 }
                 .scrollIndicators(.hidden)
+                .pausesOLEDChromaWhileScrolling()
                 // A root's `.scrollPosition` on the head reaches every scroll view under it. The instrument keeps its
                 // own, so the page's restored band never scrolls it to its end or pins it against a drag.
                 .scrollPosition($expandedScroll)

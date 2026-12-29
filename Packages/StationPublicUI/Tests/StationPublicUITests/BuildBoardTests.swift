@@ -5,6 +5,28 @@ import Testing
 @testable import StationPublicUI
 
 struct BuildBoardTests {
+    @Test func discArtworkChangesInvalidateTheDisplayedSlot() async throws {
+        let station = try await openScene(.agents)
+        await station.readAgents()
+        let memo = BuildBoard.Memo()
+        let roster = station.agentsBoard
+        let agent = AgentID(1311)
+        var inputs = station.inputs
+        let before = try #require(memo.value(for: inputs, roster: roster, agent: agent, order: []))
+        let set = try #require(before.slots.first?.setCatalog)
+        let catalog = inputs.catalog
+        let data = try JSONEncoder().encode(set)
+        var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        fields["iconURL"] = "https://example.test/new-disc.png"
+        let changed = try JSONDecoder().decode(DiscSet.self, from: JSONSerialization.data(withJSONObject: fields))
+        inputs.catalog = try PublicCatalog(generatedAt: catalog.generatedAt, agents: catalog.agents, wEngines: catalog.wEngines,
+                                           bangboos: catalog.bangboos, discSets: catalog.discSets.map { $0.id == set.id ? changed : $0 },
+                                           coming: catalog.coming, codes: catalog.codes)
+        let after = try #require(memo.value(for: inputs, roster: roster, agent: agent, order: []))
+        #expect(after.slots.first?.setCatalog?.iconURL == changed.iconURL)
+        #expect(before.slots.first != after.slots.first)
+    }
+
     @Test func supportTracksSelectedSkillsAndApplicableKitGoalsWithoutDiscScores() throws {
         let lucy = AgentID(1151)
         func progress(core: Int, special: Int, attack: Double?, mindscape: Int = 0) throws -> SupportProgress {

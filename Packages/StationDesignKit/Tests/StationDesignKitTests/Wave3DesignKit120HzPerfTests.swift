@@ -120,6 +120,119 @@ struct Wave3DesignKit120HzPerfTests {
         print(sliceStats.line("PublicHead_FootShadow_9Slice_x10", work: "440x140 @3x 9-slice cache hit x 10"))
     }
 
+    @Test func morphScanlinesStayAlignedWithTheFixedGlass() throws {
+        for scale: CGFloat in [1, 2, 3, 2.004] {
+            let glass = CRTGlass(radius: 12, depth: .hero, cached: false)
+            func render(_ view: some View) throws -> [UInt8] {
+                let renderer = ImageRenderer(content: view.frame(width: 280, height: 230).environment(\.displayScale, scale))
+                renderer.scale = scale
+                let image = try #require(renderer.cgImage)
+                let bytes = try Self.rgbaBytes(image)
+                return (image.height / 2 ..< image.height * 3 / 4).map { row in
+                    bytes[(row * image.width + image.width / 2) * 4 + 3]
+                }
+            }
+            let reference = try render(glass.surface.canvas)
+            let moving = try render(glass)
+            let delta = zip(reference, moving).map { abs(Int($0) - Int($1)) }.max() ?? 0
+            #expect(delta <= 3, "Scanline alpha differed by \(delta) at \(scale)x")
+        }
+    }
+
+    @Test func shortHeroSheenKeepsTheFixedGlassDirection() throws {
+        let glass = CRTGlass(radius: 12, depth: .hero, cached: false)
+        func render(_ view: some View, direction: LayoutDirection) throws -> [UInt8] {
+            let renderer = ImageRenderer(content: view.frame(width: 353, height: 104)
+                .environment(\.displayScale, 3).environment(\.layoutDirection, direction))
+            renderer.scale = 3
+            return try Self.rgbaBytes(#require(renderer.cgImage))
+        }
+        for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+            let fixed = try render(glass.surface.canvas, direction: direction)
+            let moving = try render(glass, direction: direction)
+            let samples = [30, 175, 323].map { (12 * 3 * 353 * 3 + $0 * 3) * 4 }
+            let delta = samples.map { abs(Int(fixed[$0]) - Int(moving[$0])) }.max() ?? 0
+            #expect(delta <= 3, "\(direction) sheen differed by \(delta)")
+        }
+    }
+
+    @Test func shortHeroFramesKeepTheCanvasShadow() throws {
+        let glass = CRTGlass(radius: 12, depth: .hero, cached: false)
+        let samples: [(CGFloat, CGFloat)] = [(104, 1), (104, 2), (104, 3), (117, 3), (140, 3), (145, 3), (148, 3)]
+        for (height, scale) in samples {
+            func pixels(_ view: some View) throws -> [UInt8] {
+                let renderer = ImageRenderer(content: view.frame(width: 353, height: height)
+                    .environment(\.displayScale, scale))
+                renderer.scale = scale
+                return try Self.rgbaBytes(#require(renderer.cgImage))
+            }
+            let fixed = try pixels(glass.surface.canvas)
+            let moving = try pixels(glass)
+            #expect(fixed.count == moving.count)
+            let delta = Self.maxDelta(fixed, moving)
+            #expect(delta <= 5, "At height \(height) and \(scale)x, shadow channel delta was \(delta)")
+        }
+    }
+
+    @Test func shortHeroMorphFrames() throws {
+        let cache = PublicSurfaceRasterCache.shared
+        let initialMisses = cache.counts.misses
+        let initialHits = cache.counts.hits
+        let (stats, check) = try measure(warmup: 1, runs: 7) {
+            var pixels = 0
+            for step in 0..<54 {
+                let height = 104 + CGFloat(2 * step) / 3
+                let view = CRTGlass(radius: 12, depth: .hero, cached: false)
+                    .frame(width: 353, height: height).environment(\.displayScale, 3)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 3
+                pixels += try Self.rgbaBytes(#require(renderer.cgImage)).count
+            }
+            return pixels
+        }
+        #expect(check > 0)
+        #expect(cache.counts.misses - initialMisses <= 1)
+        #expect(cache.counts.hits - initialHits >= 53)
+        print(stats.line("CRT_ShortHero_54Frames", work: "353pt wide at 3x, Kit to Discs"))
+    }
+
+    @Test func tallBossCardSlabRendering() throws {
+        let size = CGSize(width: 361, height: 340)
+        let slab = PublicSurface.slab()
+        func render(sliced: Bool) throws -> [UInt8] {
+            let view = Group {
+                if sliced {
+                    SizedPublicSurface(surface: slab, contentSize: size, sheetSurface: .solid)
+                } else {
+                    slab.canvas.padding(-slab.outset)
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .padding(slab.outset)
+            .environment(\.displayScale, 3)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 3
+            return try Self.rgbaBytes(#require(renderer.cgImage))
+        }
+        let reference = try render(sliced: false)
+        let cache = PublicSurfaceRasterCache.shared
+        let fallbacks = cache.counts.oversizedFallbacks
+        let sliced = try render(sliced: true)
+        #expect(cache.counts.oversizedFallbacks == fallbacks + 1)
+        #expect(reference.count == sliced.count)
+        let delta = Self.maxDelta(reference, sliced)
+        #expect(delta <= 5, "Tall slab channel delta was \(delta)")
+        for useSlices in [false, true] {
+            let (stats, check) = try measure(warmup: 1, runs: 5) {
+                var pixels = 0
+                for _ in 0..<5 { pixels += try render(sliced: useSlices).count }
+                return pixels
+            }
+            #expect(check > 0)
+            print(stats.line(useSlices ? "BossSlab_Sliced" : "BossSlab_Live", work: "five 361x340 slabs at 3x"))
+        }
+    }
+
     @Test func publicSlabDoubleDropRasterOverflowCheck() throws {
         let slab = PublicSurface.slab()
         let outset = slab.outset
@@ -223,8 +336,7 @@ struct Wave3DesignKit120HzPerfTests {
         let a = try Self.rgbaBytes(directCG)
         let b = try Self.rgbaBytes(slicedCG)
         #expect(a.count == b.count)
-        var maxDiff = 0
-        for (x, y) in zip(a, b) { maxDiff = max(maxDiff, abs(Int(x) - Int(y))) }
+        let maxDiff = Self.maxDelta(a, b)
         // Hard border pixels match exactly; the radius-20 Gaussian drop shadow uses a coarse blur grid whose phase
         // shifts by up to 4/255 across canvas widths (comparable to the direct render's own 3/255 L/R asymmetry).
         let midAlphaIdx = ((directCG.height / 2) * directCG.width + (directCG.width / 2)) * 4 + 3
@@ -264,13 +376,21 @@ struct Wave3DesignKit120HzPerfTests {
         #expect(changed.withLock { $0 })
     }
 
+    private static func maxDelta(_ a: [UInt8], _ b: [UInt8]) -> Int {
+        var delta = 0
+        for i in 0..<min(a.count, b.count) { delta = max(delta, abs(Int(a[i]) - Int(b[i]))) }
+        return delta
+    }
+
     private static func rgbaBytes(_ image: CGImage) throws -> [UInt8] {
-        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
         let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
-        let ctx = try #require(CGContext(data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8,
+        let ctx = try #require(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
                                          bytesPerRow: image.width * 4, space: space,
                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        return bytes
+        let data = try #require(ctx.data)
+        return withExtendedLifetime(ctx) {
+            Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: ctx.bytesPerRow * image.height))
+        }
     }
 }

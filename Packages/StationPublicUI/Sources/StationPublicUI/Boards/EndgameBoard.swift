@@ -239,16 +239,20 @@ public struct EndgameBoard: Hashable, Sendable {
                 bound(listed.cycle.opens); bound(listed.cycle.closes)
             }
         }
-        let shiyuWindow = catalog.shiyuWindow(at: now, on: inputs.region)
-        bound(shiyuWindow.opens); bound(shiyuWindow.closes)
+        if !isLinked {
+            for window in catalog.shiyuWindows {
+                bound(window.opens); bound(window.closes)
+            }
+            // The scheduled close is the last second of this cycle, not the next cycle's first instant.
+            let scheduled = CatalogEndgame.scheduledShiyuWindow(at: now, on: inputs.region)
+            bound(scheduled.opens)
+            bound(scheduled.closes.addingTimeInterval(1))
+            for lineup in PublicCatalog.bundled.endgame.assaultLineups {
+                bound(lineup.opens); bound(lineup.closes)
+            }
+        }
         for lineup in catalog.assaultLineups {
             bound(lineup.opens); bound(lineup.closes)
-        }
-        if let activeLineup = inputs.activeAssaultLineup {
-            bound(activeLineup.opens); bound(activeLineup.closes)
-        }
-        if let nextLineup = catalog.nextAssaultLineup(after: now) {
-            bound(nextLineup.opens); bound(nextLineup.closes)
         }
         if let brief = inputs.companion.currentAssaultBrief {
             bound(brief.startsAt); bound(brief.endsAt)
@@ -270,6 +274,7 @@ public struct EndgameBoard: Hashable, Sendable {
             shiyu = .live(ShiyuLive(cycle: cycle, frontier: cycle.outcome.frontier, best: archive.shiyu.first(where: \.isBest),
                                     toBeat: cycle.outcome == .notAttempted ? archive.previous(sameModeAs: row) : nil, sides: sides))
         } else if !isLinked {
+            let shiyuWindow = catalog.shiyuWindow(at: now, on: inputs.region)
             shiyu = .resets(opens: shiyuWindow.opens, closes: shiyuWindow.closes)
         } else {
             shiyu = .unknown

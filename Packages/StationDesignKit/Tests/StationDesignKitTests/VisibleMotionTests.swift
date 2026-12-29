@@ -3,6 +3,39 @@ import Testing
 @testable import StationDesignKit
 
 struct VisibleMotionTests {
+    #if os(macOS)
+    @MainActor
+    @Test func expandedDrawerAndPageExposeIndependentScrollActivity() throws {
+        struct Probe: View {
+            @Environment(\.oledScrollStates) var states
+            let capture: ([OLEDScrollState]) -> Void
+
+            var body: some View {
+                let _ = capture(states)
+                Color.clear.frame(height: 1200)
+            }
+        }
+        _ = NSApplication.shared
+        var drawer: [OLEDScrollState] = []
+        var page: [OLEDScrollState] = []
+        let head = PublicHead(detent: .constant(.expanded), lip: .unlit, readout: "", title: "") {
+            EmptyView()
+        } medium: {
+            Color.clear.frame(height: 100)
+        } expanded: {
+            Probe { drawer = $0 }
+        } content: {
+            Probe { page = $0 }
+        }
+        let host = NSHostingView(rootView: head.frame(width: 390, height: 844))
+        host.frame.size = CGSize(width: 390, height: 844)
+        host.layoutSubtreeIfNeeded()
+        let pageState = try #require(page.last)
+        let drawerState = try #require(drawer.last)
+        #expect(pageState !== drawerState)
+    }
+    #endif
+
     @Test func aPartiallyVisibleTileRunsUntilItsLastPointScrollsAway() {
         typealias Activity = VisibleActivity<EmptyView>
         let tile = CGSize(width: 60, height: 84)

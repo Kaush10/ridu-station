@@ -45,7 +45,7 @@ struct AgentsScreen: View {
         let wordmark = BrushWordmark.Name.agents
         let reading = list == .bangboos ? inputs.readingBangboos : inputs.readingRoster
         let shownCount = list == .agents && (!query.text.isEmpty || query.isFiltered)
-            ? deck.sections.reduce(0) { $0 + $1.cards.count } : nil
+            ? deck.shownCount : nil
         let readout = list == .agents && !reading && inputs.showcaseFailure != nil
             ? "SHOWCASE UNAVAILABLE"
             : AgentsFormat.readout(board, query: query, list: list, selected: nil, linked: inputs.account.isLinked,

@@ -246,6 +246,7 @@ struct Wave3Core120HzPerfTests {
             "", "   ", "___", "Dead End Butcher", "Notorious — Pompey", "Sacrifice – Bringer",
             "Unknown_Corruption_Complex", "A‐B‑C‒D–E—F−G", "  Multiple\t\nSpaces_Here  ",
             "Éther\u{00A0}Boss", "ＡＢＣ_１２３", "Miasma - Priest",
+            "E\u{301}ther_⚡️", "Twin 👩🏽\u{200D}🚀 — 𝔸", "Boss \u{200D}Name",
         ]
         for sample in samples {
             let reference = sample.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
@@ -262,6 +263,7 @@ struct Wave3Core120HzPerfTests {
         let samples: [Double] = [
             0, -0.0, 0.04, -0.04, 0.05, -0.05, 0.1499999999, 0.15, 1.25, -1.25,
             3.8, 7.95, 14.3, 28.65, -28.65, 99.95, 100.0, 12345.67, -9876.54,
+            9_007_199_254_740_991, -10_000_000_000_000_002,
         ]
         for value in samples {
             let scaled = abs(value) * 10 + 1e-9

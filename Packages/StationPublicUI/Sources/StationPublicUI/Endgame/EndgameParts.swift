@@ -257,45 +257,15 @@ struct EndgameBossStage: View {
             let artSize = CGSize(width: size.width * (252.0 / 370.0), height: size.height)
             ZStack {
                 monogram.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing).padding(.trailing, 32)
-                if let image {
-                    image.resizable().scaledToFill()
-                        .frame(width: artSize.width, height: artSize.height)
-                        .mask {
-                            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.38)],
-                                           startPoint: .leading, endPoint: .trailing)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                } else {
-                    PublicFramedImage(url, framing: "endgame.boss.card", fade: .endgameCard, knownSize: artSize,
-                                      place: Self.fillPlacement(focus: UnitPoint(x: 0.5, y: 0.28))) { EmptyView() }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                }
+                fadedArt(size: artSize, framing: "endgame.boss.card", fade: .endgameCard)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
             }
         case .ceremony:
             let artSize = CGSize(width: max(0, size.width - 20), height: max(0, size.height - 30))
             ZStack {
                 monogram
-                if let image {
-                    image.resizable().scaledToFill()
-                        .frame(width: artSize.width, height: artSize.height)
-                        .mask {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .clear, location: 0),
-                                    .init(color: .black, location: 0.22),
-                                    .init(color: .black, location: 0.78),
-                                    .init(color: .clear, location: 1),
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                } else {
-                    PublicFramedImage(url, framing: "endgame.boss.ceremony", fade: .endgameCeremony, knownSize: artSize,
-                                      place: Self.fillPlacement(focus: UnitPoint(x: 0.5, y: 0.20))) { EmptyView() }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                }
+                fadedArt(size: artSize, framing: "endgame.boss.ceremony", fade: .endgameCeremony)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
         case .triptych:
             let artSize = CGSize(width: size.width + 120, height: max(0, size.height - 56))
@@ -329,15 +299,21 @@ struct EndgameBossStage: View {
         }
     }
 
-    nonisolated private static func fillPlacement(focus: UnitPoint) -> PublicFramedImage<EmptyView>.Place {
-        { image, frame in
-            guard image.width > 0, image.height > 0, frame.width > 0, frame.height > 0 else { return nil }
-            let scale = max(frame.width / image.width, frame.height / image.height)
-            let width = image.width * scale
-            let height = image.height * scale
-            return CGRect(x: (frame.width - width) * focus.x, y: (frame.height - height) * focus.y,
-                          width: width, height: height)
+    @ViewBuilder private func fadedArt(size: CGSize, framing: String, fade: PublicEdgeFade) -> some View {
+        if let image {
+            image.resizable().scaledToFill()
+                .frame(width: size.width, height: size.height)
+                .endgameArtFade(fade)
+        } else {
+            PublicFramedImage(url, framing: framing, fade: fade, knownSize: size, place: Self.topCenteredFill) { EmptyView() }
         }
+    }
+
+    nonisolated static let topCenteredFill: PublicFramedImage<EmptyView>.Place = { image, frame in
+        guard image.width > 0, image.height > 0, frame.width > 0, frame.height > 0 else { return nil }
+        let scale = max(frame.width / image.width, frame.height / image.height)
+        let width = image.width * scale
+        return CGRect(x: (frame.width - width) / 2, y: 0, width: width, height: image.height * scale)
     }
 
     @ViewBuilder private func stageLighting(palette: EndgameStagePalette, size: CGSize) -> some View {
