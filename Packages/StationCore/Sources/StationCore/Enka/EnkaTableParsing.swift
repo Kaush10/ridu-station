@@ -99,20 +99,39 @@ extension EnkaTables {
     }
 
     private static func jsonObject(_ file: EnkaTableFile, _ files: [EnkaTableFile: Data]) throws(EnkaTablesUnreadable) -> [String: Any] {
-        guard let data = files[file],
-              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        else {
+        guard let data = files[file] else { throw EnkaTablesUnreadable(file: file) }
+        if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            return root
+        }
+        // JSONSerialization rejects the entire file for one unrepresentable number or string.
+        guard let fields = try? JSONDecoder().decode([String: TableField].self, from: data) else {
             throw EnkaTablesUnreadable(file: file)
         }
-        return root
+        return fields.mapValues(\.value)
+    }
+
+    private struct TableField: Decodable {
+        let value: Any
+
+        init(from decoder: Decoder) throws {
+            let field = try decoder.singleValueContainer()
+            if let object = try? field.decode([String: Self].self) {
+                value = object.mapValues(\.value)
+            } else if let array = try? field.decode([Self].self) {
+                value = array.map(\.value)
+            } else if let text = try? field.decode(String.self) {
+                value = text
+            } else if field.decodeNil() {
+                value = NSNull()
+            } else {
+                value = (try? field.decode(Int.self)) as Any
+            }
+        }
     }
 
     @inline(__always)
     private static func strictInt(_ raw: Any?) -> Int? {
-        guard let number = raw as? NSNumber,
-              CFGetTypeID(number) != CFBooleanGetTypeID(),
-              !CFNumberIsFloatType(number)
-        else { return nil }
+        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
         return Int(exactly: number)
     }
 
