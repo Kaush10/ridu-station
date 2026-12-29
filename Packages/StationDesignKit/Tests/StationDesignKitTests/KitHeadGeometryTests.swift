@@ -191,8 +191,8 @@ struct KitHeadGeometryTests {
 
     @Test func frostComesInAsTheInstrumentLeavesItsRestUnderTheBar() {
         #expect(head.frost(at: 428) == PublicHeadFrostBand(depth: 0, strength: 0))
-        #expect(head.frost(at: 414) == PublicHeadFrostBand(depth: 72, strength: 0.5))
-        #expect(head.frost(at: 400) == PublicHeadFrostBand(depth: 72, strength: 1))
+        #expect(head.frost(at: 388) == PublicHeadFrostBand(depth: 72, strength: 0.5))
+        #expect(head.frost(at: 348) == PublicHeadFrostBand(depth: 72, strength: 1))
         #expect(head.frost(at: 36) == PublicHeadFrostBand(depth: 8, strength: 1))
     }
 
@@ -287,10 +287,11 @@ struct KitHeadGeometryTests {
         #expect(head.frost(at: 120).depth == 72)
     }
 
-    @Test func instrumentRidesTheFootOutThenHoldsWhileTheFootRevealsTheRest() {
+    @Test func instrumentSlidesPartOfTheWayWithTheFootThenHoldsWhileTheFootRevealsTheRest() {
         #expect(head.window(28) == 0)
+        #expect(head.slide(28) == -140)
         #expect(head.window(228) == 200)
-        #expect(head.slide(228) == -200)
+        #expect(head.slide(228) == -70)
         #expect(head.slide(428) == 0)
         #expect(head.window(528) == 500)
         #expect(head.slide(528) == 0)
@@ -315,6 +316,17 @@ struct KitHeadGeometryTests {
         #expect(!model.showsTitle)
     }
 
+    @Test func theDrumNeverShowsTheReadoutAndTheWordmarkTogether() {
+        #expect(PublicHeadDrumFace.opacity(of: .readout, turn: 0) == 1)
+        #expect(PublicHeadDrumFace.opacity(of: .title, turn: 1) == 1)
+        // The spring runs past both ends.
+        for turn in stride(from: -0.1, through: 1.1, by: 0.05) {
+            let readout = PublicHeadDrumFace.opacity(of: .readout, turn: turn)
+            let title = PublicHeadDrumFace.opacity(of: .title, turn: turn)
+            #expect(min(readout, title) < 0.0001, "Both faces show at \(turn)")
+        }
+    }
+
     @Test func aDrumFaceAtRestDrawsAtItsOwnSizeAndRisesAsItTurnsAway() {
         let size = CGSize(width: 258, height: 30)
         #expect(PublicHeadDrumProjection(radians: 0, depth: 22).effectValue(size: size).isIdentity)
@@ -335,6 +347,7 @@ struct KitHeadGeometryTests {
         #expect(abs(head.scrimOpacity(528) - 0.35) < 0.0001)
 
         #expect(head.veilBlur(28) == 0)
+        #expect(head.veilBlur(128) == 2.1875)
         #expect(abs(head.veilBlur(428) - 5) < 0.0001)
         #expect(abs(head.veilBlur(628) - 8) < 0.0001)
         #expect(abs(head.veilBlur(528) - 6.5) < 0.0001)
