@@ -553,6 +553,42 @@ struct SidebarTests {
         #expect(open.cardContrast > 0.65 * closed.cardContrast, "Page too dark or tinted: cards sink into the ground")
     }
 
+    @Test func pageBlurStaysOnThePageWhileTheSidebarCloses() async throws {
+        let probe = HitProbeBox()
+        var isOpen = true
+        var actions: StationShellActions?
+        let shell = StationShell(isOpen: Binding(get: { isOpen }, set: { isOpen = $0 })) { shell in
+            let _ = (actions = shell)
+            HitProbeRepresentable(box: probe)
+        } header: { _ in
+            Color.clear.frame(height: 48)
+        } rows: { _ in
+            Color.clear.frame(height: 44)
+        }
+        .environment(\.scenePhase, .active)
+
+        let window = makeHostedWindow(rootView: shell, size: CGSize(width: 402, height: 874))
+        defer { window.isHidden = true }
+        try await settleHosting(window)
+
+        func blur(in view: UIView) -> UIVisualEffectView? {
+            (view as? UIVisualEffectView) ?? view.subviews.lazy.compactMap { blur(in: $0) }.first
+        }
+        let page = try #require(probe.view), sidebar = try #require(actions)
+        sidebar.close()
+        var travel: [(page: CGFloat, blur: CGFloat?)] = []
+        for _ in 0..<200 where sidebar.isPresentingSidebar {
+            travel.append((page.convert(CGPoint.zero, to: window).x, blur(in: window)?.convert(CGPoint.zero, to: window).x))
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let sliding = travel.filter { $0.page > 1 && $0.page < 297 }
+        #expect(sliding.count > 5)
+        for frame in sliding {
+            let blur = try #require(frame.blur, "The page lost its blur at \(frame.page)")
+            #expect(abs(blur - frame.page) < 1)
+        }
+    }
+
     @Test func openStationShellShadowDoesNotInterceptRightHalfSidebarTouches() async throws {
         let headerProbe = HitProbeBox()
         let rowProbe = HitProbeBox()
