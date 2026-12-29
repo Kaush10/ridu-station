@@ -20,6 +20,20 @@ struct PublicFramedImageTests {
         #expect(drawn == [230, 40, 30, 255])
     }
 
+    @Test func knownSizeUsesTheSameCropOriginAsMeasuredArt() async throws {
+        let url = try writePNG()
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try #require(await PublicImageCache.shared.image(for: url, maxPixelSize: 1536))
+        for size in [nil, CGSize(width: 40, height: 40)] {
+            let drawn = try render(PublicFramedImage(url, framing: "crop", live: true, knownSize: size) { _, _ in
+                CGRect(x: -64, y: 0, width: 96, height: 96)
+            } placeholder: {
+                Color.clear
+            })
+            #expect(drawn == [230, 40, 30, 255])
+        }
+    }
+
     @Test func aRestingFrameDrawsItsCropAlreadyInMemoryOnItsFirstPass() async throws {
         let url = try writePNG()
         defer { try? FileManager.default.removeItem(at: url) }

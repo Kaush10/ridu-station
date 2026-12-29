@@ -146,6 +146,23 @@ struct EventsWordsTests {
         #expect(board.coming.banners.map(\.name) == ["Burning Night Into Day", "Radiant Timbre"])
     }
 
+    @Test func timelineRefreshesPortraitsWhenTheCatalogTimestampIsReused() async throws {
+        var inputs = try await openScene(.events).inputs
+        let memo = EventsTimeline.Memo()
+        func portraits(_ inputs: PublicInputs) throws -> [String] {
+            let timeline = try #require(memo.value(for: EventsBoard(inputs), inputs: inputs, format: format))
+            return timeline.lanes.flatMap(\.rows).joined().compactMap { item in
+                guard case .banner(let name, .some, _, _) = item.kind else { return nil }
+                return name
+            }
+        }
+        #expect(try portraits(inputs).contains("Lighter"))
+        let remaining = inputs.catalog.agents.filter { $0.name != "Lighter" }
+        inputs.catalog = try PublicCatalog(generatedAt: inputs.catalog.generatedAt, agents: remaining, wEngines: [],
+                                           bangboos: [], discSets: [], coming: [], codes: [])
+        #expect(try !portraits(inputs).contains("Lighter"))
+    }
+
     @Test func theTimelineSpansTheVersionsDays() async throws {
         let station = try await openScene(.events)
         let board = EventsBoard(station.inputs)

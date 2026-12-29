@@ -46,6 +46,24 @@ struct PublicImageCacheTests {
         #expect(capped.height == 240)
     }
 
+    @Test func cancelledPreheatDoesNotDisplaceVisibleArt() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 32, height: 32)
+        let session = StubImageProtocol.session { _ in png }
+        defer { session.invalidateAndCancel() }
+        let cache = PublicImageCache(directory: dir, session: session, maxMemoryEntries: 1)
+        let visible = URL(string: "https://images.example.invalid/visible.png")!
+        let next = URL(string: "https://images.example.invalid/next.png")!
+        let image = try #require(await cache.image(for: visible, maxPixelSize: 32))
+
+        await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await cache.preheat(urls: [next], maxPixelSize: 32)
+        }.value
+        #expect(cache.cachedImage(for: visible, maxPixelSize: 32) === image)
+    }
+
     @Test func evictsLeastRecentlyUsedMemoryImagesBeyondEntryCap() async throws {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -144,6 +162,27 @@ struct PublicImageCacheTests {
         #expect(await cache.image(for: url, maxPixelSize: 128) == nil)
         #expect(attempts.withLock { $0 } == 1)
         #expect(!FileManager.default.fileExists(atPath: file.path()))
+    }
+
+    @Test func failedCropCannotDeleteAReplacementWrittenDuringDecode() async throws {
+        let dir = tempDir()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = URL(string: "https://images.example.invalid/replaced.png")!
+        let name = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
+        let file = dir.appending(path: name + ".img")
+        try makePNG(width: 40, height: 40).write(to: file)
+        let replacement = try makePNG(width: 80, height: 40)
+        let session = StubImageProtocol.session { _ in nil }
+        defer { session.invalidateAndCancel() }
+        let cache = PublicImageCache(directory: dir, session: session)
+        let canvas = try #require(PublicPixelSize(CGSize(width: 40, height: 40), scale: 1))
+        _ = await cache.framedImage(for: url, canvas: canvas, framing: "crop") { _ in
+            try? replacement.write(to: file, options: .atomic)
+            return nil
+        }
+        let image = await cache.image(for: url, maxPixelSize: 80)
+        #expect(image?.width == 80)
     }
 
     @Test func startupPrunesExcessDiskBytesWithoutANewWrite() async throws {
