@@ -40,7 +40,7 @@ extension PublicStation {
 
     func publishWidgetFactsWhenTheyChange() {
         let changes = Observations { @MainActor [weak self] in
-            self.map { WidgetInputs(archive: $0.inputs.archive, facts: $0.widgetFacts) }
+            self.map { WidgetInputs(profiles: $0.inputs.archive.profiles, facts: $0.widgetFacts) }
         }
         Task { [weak self] in
             var published: WidgetInputs?
@@ -55,6 +55,6 @@ extension PublicStation {
 }
 
 private struct WidgetInputs: Equatable, Sendable {
-    let archive: PublicArchive
+    let profiles: PublicProfiles
     let facts: PublicWidgetFacts
 }

@@ -3,9 +3,35 @@ import ImageIO
 import StationCore
 import StationDesignKit
 import SwiftUI
+import Synchronization
 import WidgetKit
 
 nonisolated public struct WidgetLibrary: Sendable {
+    private struct PortraitStamp: Equatable, Sendable {
+        let dev: dev_t
+        let ino: ino_t
+        let mtimeSec: Int
+        let mtimeNsec: Int
+        let size: off_t
+
+        static func of(_ url: URL) -> Self? {
+            var info = stat()
+            guard stat(url.path, &info) == 0 else { return nil }
+            return Self(dev: info.st_dev, ino: info.st_ino,
+                        mtimeSec: info.st_mtimespec.tv_sec, mtimeNsec: info.st_mtimespec.tv_nsec,
+                        size: info.st_size)
+        }
+    }
+
+    private struct CachedPortrait: @unchecked Sendable {
+        let path: String
+        let stamp: PortraitStamp
+        let name: String
+        let image: CGImage
+    }
+
+    private static let livePortraitCache = Mutex<CachedPortrait?>(nil)
+
     public static let storageMaxPixelSize = 960
     public static let livePortraitMaxPixelSize = 420
     public static let watchArtMaxPixelSize = 92
@@ -107,6 +133,10 @@ nonisolated public struct WidgetLibrary: Sendable {
         image(for: preset, maxPixelSize: maxPixelSize)
     }
 
+    @concurrent func loadPresets() async -> [StationPreset] {
+        presets
+    }
+
     public func image(for preset: StationPreset?, size: PublicWidgetSize) -> CGImage? {
         let maxPixels = size.backdropMaxPixelSize
         guard let preset, preset.frame != .stock, maxPixels > 0 else { return nil }
@@ -126,10 +156,23 @@ nonisolated public struct WidgetLibrary: Sendable {
     private var portrait: URL { folder.appending(path: "live-assault.json") }
 
     public func livePortrait(for trial: PublicWidgetSnapshot.Trial?) -> CGImage? {
-        guard let name = trial?.name, let data = try? Data(contentsOf: portrait),
+        guard let name = trial?.name else { return nil }
+        let url = portrait
+        guard let stamp = PortraitStamp.of(url) else { return nil }
+        let path = url.path
+        if let hit = Self.livePortraitCache.withLock({ entry -> CGImage? in
+            guard let entry, entry.path == path, entry.stamp == stamp, entry.name == name else { return nil }
+            return entry.image
+        }) {
+            return hit
+        }
+        guard let data = try? Data(contentsOf: url),
               let cached = try? JSONDecoder().decode(LivePortrait.self, from: data),
-              cached.name == name else { return nil }
-        return PublicImageCache.downsample(cached.bytes, maxPixelSize: Self.livePortraitMaxPixelSize)
+              cached.name == name,
+              let image = PublicImageCache.downsample(cached.bytes, maxPixelSize: Self.livePortraitMaxPixelSize)
+        else { return nil }
+        Self.livePortraitCache.withLock { $0 = CachedPortrait(path: path, stamp: stamp, name: name, image: image) }
+        return image
     }
 
     public func preparePortrait(for trial: PublicWidgetSnapshot.Trial?, in catalog: PublicCatalog) async {

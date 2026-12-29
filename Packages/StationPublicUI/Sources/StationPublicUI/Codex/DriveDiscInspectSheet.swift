@@ -194,11 +194,12 @@ struct DriveDiscInspectSheet: View {
         .codexCard(CodexSheetStyle.readout)
     }
 
+    private static let critStackPattern = /(?i)CRIT Rate[^.0-9]*(\d+(?:\.\d+)?)%[^.]*?stack(?:ing)?\s+up\s+to\s+(\d+)/
+    private static let sheerStackPattern = /(?i)Sheer DMG[^.0-9]*(\d+(?:\.\d+)?)%/
+
     private func stackValues(in text: String) -> (count: Int, crit: Double, sheer: Double)? {
-        let critPattern = /(?i)CRIT Rate[^.0-9]*(\d+(?:\.\d+)?)%[^.]*?stack(?:ing)?\s+up\s+to\s+(\d+)/
-        let sheerPattern = /(?i)Sheer DMG[^.0-9]*(\d+(?:\.\d+)?)%/
-        guard let critMatch = text.firstMatch(of: critPattern), let perStack = Double(critMatch.1),
-              let count = Int(critMatch.2), let sheerMatch = text.firstMatch(of: sheerPattern),
+        guard let critMatch = text.firstMatch(of: Self.critStackPattern), let perStack = Double(critMatch.1),
+              let count = Int(critMatch.2), let sheerMatch = text.firstMatch(of: Self.sheerStackPattern),
               let sheer = Double(sheerMatch.1) else { return nil }
         return (count, Double(count) * perStack, sheer)
     }

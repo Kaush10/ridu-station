@@ -29,11 +29,11 @@ public struct EndgameBoard: Hashable, Sendable {
         let isLinked: Bool
         let endgame: EndgameArchive
         let catalog: PublicCatalog
-        let agents: [HoYoLABAgentSummary]?
+        let roster: AgentRoster?
         let assaultRevision: UInt64
         let bossesRevision: UInt64
         let remoteArt: Bool
-        let scans: [EndgameScanRecord]
+        let scans: EndgameScanHistory?
 
         init(_ inputs: PublicInputs) {
             now = inputs.now
@@ -42,11 +42,11 @@ public struct EndgameBoard: Hashable, Sendable {
             isLinked = inputs.account.isLinked
             endgame = inputs.archive.endgame
             catalog = inputs.catalog
-            agents = inputs.roster?.agents?.value
+            roster = inputs.roster
             assaultRevision = inputs.companion.assaultRevision
             bossesRevision = inputs.companion.bossesRevision
             remoteArt = inputs.remoteArt
-            scans = inputs.savedScans
+            scans = inputs.archive.scanHistory
         }
     }
 
@@ -56,11 +56,11 @@ public struct EndgameBoard: Hashable, Sendable {
         let isLinked: Bool
         let endgame: EndgameArchive
         let catalog: PublicCatalog
-        let agents: [HoYoLABAgentSummary]?
+        let roster: AgentRoster?
         let assaultRevision: UInt64
         let bossesRevision: UInt64
         let remoteArt: Bool
-        let scans: [EndgameScanRecord]
+        let scans: EndgameScanHistory?
 
         init(_ inputs: PublicInputs) {
             uid = inputs.uid
@@ -68,11 +68,11 @@ public struct EndgameBoard: Hashable, Sendable {
             isLinked = inputs.account.isLinked
             endgame = inputs.archive.endgame
             catalog = inputs.catalog
-            agents = inputs.roster?.agents?.value
+            roster = inputs.roster
             assaultRevision = inputs.companion.assaultRevision
             bossesRevision = inputs.companion.bossesRevision
             remoteArt = inputs.remoteArt
-            scans = inputs.savedScans
+            scans = inputs.archive.scanHistory
         }
     }
 

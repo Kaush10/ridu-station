@@ -3,15 +3,20 @@ import StationCore
 
 struct PullsFormat: Hashable, Sendable {
     let timeZone: TimeZone
+    let utcOffsetSeconds: Int
 
     init(region: ServerRegion) {
         timeZone = region.timeZone
+        utcOffsetSeconds = region.utcOffsetSeconds
     }
 
     static let locale = Locale(identifier: "en_US")
+    private static let shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    private static let shortMonthsUpper = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+    private static let shortWeekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
     static func number(_ value: Int) -> String {
-        value.formatted(.number.locale(locale))
+        TodayFormat.number(value)
     }
 
     static func signed(_ value: Int) -> String {
@@ -28,7 +33,17 @@ struct PullsFormat: Hashable, Sendable {
         return "\(decimal(percent))%"
     }
 
-    static func decimal(_ value: Double) -> String { String(format: "%.1f", locale: locale, value) }
+    static func decimal(_ value: Double) -> String {
+        guard value.isFinite, abs(value) < 1e14 else {
+            return String(format: "%.1f", locale: locale, value)
+        }
+        let roundedTenths = (value * 10).rounded(.toNearestOrEven)
+        let negative = value.sign == .minus
+        let mag = UInt64(abs(roundedTenths))
+        let whole = mag / 10
+        let frac = mag % 10
+        return negative ? "-\(whole).\(frac)" : "\(whole).\(frac)"
+    }
 
     static func age(since date: Date, now: Date) -> String {
         let seconds = now.timeIntervalSince(date)
@@ -36,7 +51,13 @@ struct PullsFormat: Hashable, Sendable {
         return span(seconds) + " ago"
     }
 
-    func timestamp(_ date: Date) -> String { string(date, "MMM d, yyyy · h:mm a") }
+    func timestamp(_ date: Date) -> String {
+        let p = EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds)
+        let h12 = p.hour % 12 == 0 ? 12 : p.hour % 12
+        let ampm = p.hour < 12 ? "AM" : "PM"
+        let mm = p.minute < 10 ? "0\(p.minute)" : "\(p.minute)"
+        return "\(Self.shortMonths[p.month - 1]) \(p.day), \(p.year) · \(h12):\(mm) \(ampm)"
+    }
 
     static func ordinal(_ value: Int) -> (number: String, suffix: String) {
         let tens = value % 100, ones = value % 10
@@ -54,20 +75,27 @@ struct PullsFormat: Hashable, Sendable {
         return "\(max(1, Int((seconds / 60).rounded(.up)))) m"
     }
 
-    func day(_ date: Date) -> String { string(date, "MMM d") }
-
-    func day(_ day: GameDay) -> String {
-        string(Date(timeIntervalSince1970: Double(day.index * 86_400 + 12 * 3600)), "MMM d", zone: .gmt)
+    func day(_ date: Date) -> String {
+        let p = EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds)
+        return "\(Self.shortMonths[p.month - 1]) \(p.day)"
     }
 
-    func dayCaps(_ day: GameDay) -> String { self.day(day).uppercased() }
+    func day(_ day: GameDay) -> String {
+        "\(Self.shortMonths[day.month - 1]) \(day.day)"
+    }
 
-    func monthYear(_ date: Date) -> String { string(date, "MMM yyyy") }
+    func dayCaps(_ day: GameDay) -> String {
+        "\(Self.shortMonthsUpper[day.month - 1]) \(day.day)"
+    }
 
-    func weekdayDay(_ date: Date) -> String { string(date, "EEE MMM d") }
+    func monthYear(_ date: Date) -> String {
+        let p = EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds)
+        return "\(Self.shortMonths[p.month - 1]) \(p.year)"
+    }
 
-    private func string(_ date: Date, _ format: String, zone: TimeZone? = nil) -> String {
-        CachedFormatters.shared.date(date, format: format, locale: Self.locale, timeZone: zone ?? timeZone)
+    func weekdayDay(_ date: Date) -> String {
+        let p = EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds)
+        return "\(Self.shortWeekdays[p.weekday]) \(Self.shortMonths[p.month - 1]) \(p.day)"
     }
 }
 

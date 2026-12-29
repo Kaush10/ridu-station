@@ -96,10 +96,11 @@ private struct CodexCycleFigures: View {
     let linked: Bool
     let region: ServerRegion
     @Environment(PublicStation.self) private var station
+    @Environment(\.publicHeadDrawerOpen) private var drawerOpen
 
     var body: some View {
         HStack(alignment: .bottom) {
-            VisibleClock(.everyMinute) {
+            VisibleClock(.everyMinute, enabled: drawerOpen) {
                 let countdown = cycle.brief.countdown(at: station.now(), region: region)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     // The C6 countdown reads "ENDS SAT 04:00 · 18H 19M"; the drawer sets its time left large.

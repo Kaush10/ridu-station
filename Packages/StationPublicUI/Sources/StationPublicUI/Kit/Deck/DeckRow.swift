@@ -190,7 +190,7 @@ struct DeckHeader: View {
 
     var body: some View {
         DeckHeaderFaces(progress: showsLanes ? 1 : 0, toLedger: showsLanes, section: section, lanes: lanes,
-                        chrome: chrome, strength: pinned ? fade() : 0, onTrailing: onTrailing)
+                        chrome: chrome, pinned: pinned, fade: fade, onTrailing: onTrailing)
             // The height is a plain frame, not part of the faces' progress, so a scroll in the morph's transaction
             // sees the header's new height.
             .frame(height: section.headerHeight(ledger: showsLanes))
@@ -216,7 +216,8 @@ private struct DeckHeaderFaces: View, Animatable {
     let section: DeckSection
     let lanes: [DeckLane]
     let chrome: DeckChrome
-    let strength: CGFloat
+    let pinned: Bool
+    let fade: () -> CGFloat
     let onTrailing: () -> Void
 
     nonisolated var animatableData: Double {
@@ -234,9 +235,19 @@ private struct DeckHeaderFaces: View, Animatable {
         .padding(.top, 4)
         .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .background {
-            DeckHeaderBackdrop(progress: progress, strength: strength)
+            DeckHeaderBackdropHost(progress: progress, pinned: pinned, fade: fade)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+        }
+    }
+
+    private struct DeckHeaderBackdropHost: View {
+        let progress: Double
+        let pinned: Bool
+        let fade: () -> CGFloat
+
+        var body: some View {
+            DeckHeaderBackdrop(progress: progress, strength: pinned ? fade() : 0)
         }
     }
 

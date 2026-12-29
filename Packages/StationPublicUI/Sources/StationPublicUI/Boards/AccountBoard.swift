@@ -229,16 +229,12 @@ extension PublicInputs {
 struct AccountFormat {
     let now: Date
     private let format = TodayFormat()
-    private let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = NSTimeZone.default
-        return calendar
-    }()
 
     func time(_ date: Date) -> String { format.time(date) }
 
     func readTime(_ date: Date) -> String {
-        calendar.isDate(date, inSameDayAs: now) ? format.time(date) : format.monthDay(date)
+        EndgameFormat.calendar(for: NSTimeZone.default).isDate(date, inSameDayAs: now)
+            ? format.time(date) : format.monthDay(date)
     }
 
     func ago(_ date: Date) -> String {

@@ -94,6 +94,20 @@ struct PullsGoalDraft {
         return copies
     }
 
+    var goalKinds: [PullGoal.Kind] {
+        levels.map { copy in
+            if let agent, let target = PullTarget(agent: agent, copy: copy) {
+                return .named(target)
+            }
+            switch copy {
+            case .mindscape(let level):
+                return .generic(channel: .exclusive, label: label, isDuplicate: level > 0)
+            case .wEngine:
+                return .generic(channel: .wEngine, label: label.map { "\($0)'s W-Engine" }, isDuplicate: false)
+            }
+        }
+    }
+
     func makeGoals() -> [PullGoal] {
         var originals = source
         return levels.map { copy in
