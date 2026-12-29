@@ -1,7 +1,7 @@
-import CoreGraphics
 import Foundation
 import StationCore
 import StationDesignKit
+import Synchronization
 
 struct CompanionDetailLoadKey: Hashable {
     let loading: WritableKeyPath<PublicCompanionState, Set<String>>
@@ -104,13 +104,36 @@ nonisolated public struct PublicCompanionState: Equatable, Sendable {
     public static let maxGearEntries = 64
     public static let maxEventArtworkEntries = 64
 
-    public var currentAssaultBrief: DeadlyAssaultCycleBrief?
-    public var recentAssaultBriefs: [DeadlyAssaultCycleBrief] = []
-    public var bossesByKey: [String: BossIntel] = [:]
-    public var wEnginesByID: [Int: WEngineCodexEntry] = [:]
-    public var wEnginesByKey: [String: WEngineCodexEntry] = [:]
-    public var driveDiscsByID: [Int: DriveDiscCodexEntry] = [:]
-    public var driveDiscsByKey: [String: DriveDiscCodexEntry] = [:]
+    private static let revisionCounter = Mutex<UInt64>(0)
+
+    private static func nextRevision() -> UInt64 {
+        revisionCounter.withLock { counter in
+            counter &+= 1
+            return counter
+        }
+    }
+
+    public var currentAssaultBrief: DeadlyAssaultCycleBrief? {
+        didSet { assaultRevision = Self.nextRevision() }
+    }
+    public var recentAssaultBriefs: [DeadlyAssaultCycleBrief] = [] {
+        didSet { assaultRevision = Self.nextRevision() }
+    }
+    public var bossesByKey: [String: BossIntel] = [:] {
+        didSet { bossesRevision = Self.nextRevision() }
+    }
+    public var wEnginesByID: [Int: WEngineCodexEntry] = [:] {
+        didSet { wEnginesRevision = Self.nextRevision() }
+    }
+    public var wEnginesByKey: [String: WEngineCodexEntry] = [:] {
+        didSet { wEnginesRevision = Self.nextRevision() }
+    }
+    public var driveDiscsByID: [Int: DriveDiscCodexEntry] = [:] {
+        didSet { driveDiscsRevision = Self.nextRevision() }
+    }
+    public var driveDiscsByKey: [String: DriveDiscCodexEntry] = [:] {
+        didSet { driveDiscsRevision = Self.nextRevision() }
+    }
     public var riduStroll: RiduStrollCatalog?
     public var eventArtworkByID: [String: [URL]] = [:]
     public var isLoadingCycle = false
@@ -121,13 +144,47 @@ nonisolated public struct PublicCompanionState: Equatable, Sendable {
     public var loadingEventArtworkIDs: Set<String> = []
     public var isOffline = false
 
+    private(set) var assaultRevision: UInt64
+    private(set) var bossesRevision: UInt64
+    private(set) var wEnginesRevision: UInt64
+    private(set) var driveDiscsRevision: UInt64
+
     private var bossOrder: [String] = []
     private var bossAliases: [String: Set<String>] = [:]
     private var wEngineOrder: [Int] = []
     private var driveDiscOrder: [Int] = []
     private var eventArtworkOrder: [String] = []
 
-    public init() {}
+    public init() {
+        assaultRevision = Self.nextRevision()
+        bossesRevision = Self.nextRevision()
+        wEnginesRevision = Self.nextRevision()
+        driveDiscsRevision = Self.nextRevision()
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.currentAssaultBrief == rhs.currentAssaultBrief
+            && lhs.recentAssaultBriefs == rhs.recentAssaultBriefs
+            && lhs.bossesByKey == rhs.bossesByKey
+            && lhs.wEnginesByID == rhs.wEnginesByID
+            && lhs.wEnginesByKey == rhs.wEnginesByKey
+            && lhs.driveDiscsByID == rhs.driveDiscsByID
+            && lhs.driveDiscsByKey == rhs.driveDiscsByKey
+            && lhs.riduStroll == rhs.riduStroll
+            && lhs.eventArtworkByID == rhs.eventArtworkByID
+            && lhs.isLoadingCycle == rhs.isLoadingCycle
+            && lhs.isLoadingRiduStroll == rhs.isLoadingRiduStroll
+            && lhs.loadingBossKeys == rhs.loadingBossKeys
+            && lhs.loadingWEngineKeys == rhs.loadingWEngineKeys
+            && lhs.loadingDriveDiscKeys == rhs.loadingDriveDiscKeys
+            && lhs.loadingEventArtworkIDs == rhs.loadingEventArtworkIDs
+            && lhs.isOffline == rhs.isOffline
+            && lhs.bossOrder == rhs.bossOrder
+            && lhs.bossAliases == rhs.bossAliases
+            && lhs.wEngineOrder == rhs.wEngineOrder
+            && lhs.driveDiscOrder == rhs.driveDiscOrder
+            && lhs.eventArtworkOrder == rhs.eventArtworkOrder
+    }
 
     public mutating func store(boss intel: BossIntel, lookupKey: String? = nil, maxEntries: Int = Self.maxBossEntries) {
         let cap = max(1, maxEntries)
@@ -308,8 +365,8 @@ private final class StationCompanionClients {
     let eventArtwork: EventArtworkClient
     let interKnotMedia: InterKnotMediaClient
     private let services: PublicServices
-    private var gearCodexEntry: (generatedAt: Date, client: GearCodexClient)?
-    private var agentKitEntry: (generatedAt: Date, client: AgentKitClient)?
+    private var gearCodexEntry: (catalog: PublicCatalog, client: GearCodexClient)?
+    private var agentKitEntry: (catalog: PublicCatalog, client: AgentKitClient)?
 
     init(services: PublicServices) {
         self.services = services
@@ -328,22 +385,22 @@ private final class StationCompanionClients {
     }
 
     func gearCodex(for catalog: PublicCatalog, tables: EnkaTables) -> GearCodexClient {
-        if let existing = gearCodexEntry, existing.generatedAt == catalog.generatedAt {
+        if let existing = gearCodexEntry, existing.catalog == catalog {
             return existing.client
         }
         let client = GearCodexClient(cacheDirectory: services.companionCacheDirectory, session: services.session,
                                      apiURL: services.wikiAPIURL, catalog: catalog, tables: tables, now: services.now)
-        gearCodexEntry = (catalog.generatedAt, client)
+        gearCodexEntry = (catalog, client)
         return client
     }
 
     func agentKit(for catalog: PublicCatalog) -> AgentKitClient {
-        if let existing = agentKitEntry, existing.generatedAt == catalog.generatedAt {
+        if let existing = agentKitEntry, existing.catalog == catalog {
             return existing.client
         }
         let client = AgentKitClient(session: services.session, apiURL: services.wikiAPIURL,
                                     cacheDirectory: services.companionCacheDirectory, catalog: catalog, now: services.now)
-        agentKitEntry = (catalog.generatedAt, client)
+        agentKitEntry = (catalog, client)
         return client
     }
 }
@@ -610,18 +667,35 @@ extension PublicStation {
 
     public func loadEventArtwork(for events: [GameEvent], fallback: URL? = nil) async {
         let client = companionClients.eventArtwork
+        var staticBatch: [(id: String, urls: [URL])] = []
+        var dynamicEvents: [GameEvent] = []
         for event in events {
-            guard !Task.isCancelled else { return }
             if let cover = event.cover, EventArtwork.isStatic(cover) {
-                inputs.companion.store(eventArtwork: event.artworkCandidates(fallback: fallback), for: event.id)
-                continue
+                staticBatch.append((event.id, event.artworkCandidates(fallback: fallback)))
+            } else {
+                dynamicEvents.append(event)
             }
+        }
+        if !staticBatch.isEmpty {
+            var companion = inputs.companion
+            for entry in staticBatch {
+                companion.store(eventArtwork: entry.urls, for: entry.id)
+            }
+            inputs.companion = companion
+        }
+        for event in dynamicEvents {
+            guard !Task.isCancelled else { return }
             guard !inputs.companion.loadingEventArtworkIDs.contains(event.id) else { continue }
             inputs.companion.loadingEventArtworkIDs.insert(event.id)
             let urls = await client.candidates(for: event, fallback: fallback)
-            inputs.companion.loadingEventArtworkIDs.remove(event.id)
-            guard !Task.isCancelled else { return }
-            inputs.companion.store(eventArtwork: urls, for: event.id)
+            guard !Task.isCancelled else {
+                inputs.companion.loadingEventArtworkIDs.remove(event.id)
+                return
+            }
+            var companion = inputs.companion
+            companion.loadingEventArtworkIDs.remove(event.id)
+            companion.store(eventArtwork: urls, for: event.id)
+            inputs.companion = companion
         }
     }
 

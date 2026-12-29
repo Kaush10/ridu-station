@@ -49,7 +49,7 @@ struct BuildKit: View {
     }
 
     private var descriptions: some View {
-        let name = station.inputs.catalog.agent(board.agent.id)?.fullName ?? board.agent.name
+        let name = board.agentFullName
         return ScrollView {
             CompanionDetailView(subject: "agent kit", load: { await station.loadBuildKit(named: name) }) { entry in
                 VStack(alignment: .leading, spacing: 12) {
@@ -95,7 +95,7 @@ struct BuildKit: View {
             withAnimation(PublicMotion.reducedToFade(PublicMotion.tabSnap, reduceMotion)) { selected = kind }
         } label: {
             VStack(spacing: 5) {
-                KitSkillIcon(kind: kind, size: 30)
+                KitSkillIcon(kind: kind, size: 30, remoteArt: board.remoteArt)
                     .publicSurface(AgentSheetStyle.lcd(15))
                 Text(BuildFormat.skill(kind))
                     .publicText(PublicTextStyle(12, .medium, maxScale: 1.3), color: active ? PublicColor.chromeSatinInk : PublicColor.figureDim)
@@ -119,13 +119,14 @@ struct BuildKit: View {
     }
 }
 
-struct KitSkillIcon: View {
+struct KitSkillIcon: View, Equatable {
     let kind: SkillKind
     let size: CGFloat
-    @Environment(PublicStation.self) private var station
+    let remoteArt: Bool
 
     var body: some View {
-        PublicRemoteImage(station.inputs.remoteArt ? CodexDrawerArt.skill(kind) : nil, fit: true) {
+        PublicRemoteImage(remoteArt ? CodexDrawerArt.skill(kind) : nil, fit: true,
+                          knownSize: CGSize(width: size, height: size)) {
             Image(systemName: symbol)
                 .fixedPublicFont(.symbol(size == 30 ? 19 : 14, .semibold))
                 .foregroundStyle(PublicColor.figureDim)
@@ -151,7 +152,7 @@ struct BuildMindscapeSheet: View {
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        let name = station.inputs.catalog.agent(board.agent.id)?.fullName ?? board.agent.name
+        let name = board.agentFullName
         StationDrawer(.heroPeek) {
             VStack(alignment: .leading, spacing: 12) {
                 Text(board.agent.name).publicText(PublicType.kicker)

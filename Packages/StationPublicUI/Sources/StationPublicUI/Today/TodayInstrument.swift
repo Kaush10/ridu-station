@@ -358,10 +358,26 @@ private struct TodayStats: View, @MainActor Equatable {
 }
 
 private struct TodayActivityWell: View, @MainActor Equatable {
+    private struct MonthsKey: Equatable {
+        let activity: PublicActivity
+        let history: Bool
+    }
+
+    @MainActor private final class MonthsMemo {
+        private var live = StationLiveMemo<MonthsKey, [ActivityMonth]>()
+
+        func value(activity: PublicActivity, history: Bool, style: ActivityGrid.Style) -> [ActivityMonth] {
+            live.value(for: MonthsKey(activity: activity, history: history)) {
+                TodayFormat.months(activity.weeks(history ? 27 : 18), style: style)
+            }
+        }
+    }
+
     let activity: PublicActivity
     let history: Bool
     let openDay: String?
     @Environment(PublicNavigation.self) private var navigation
+    @State private var monthsMemo = MonthsMemo()
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.history == rhs.history && lhs.openDay == rhs.openDay && lhs.activity == rhs.activity
@@ -369,7 +385,7 @@ private struct TodayActivityWell: View, @MainActor Equatable {
 
     var body: some View {
         let style: ActivityGrid.Style = history ? .calendar : .strip
-        let months = TodayFormat.months(activity.weeks(history ? 27 : 18), style: style)
+        let months = monthsMemo.value(activity: activity, history: history, style: style)
         VStack(alignment: .leading, spacing: 14) {
             ActivityGrid(months: months, style: style, selection: openDay) { day in
                 navigation.present(.day(GameDay(day.id)), on: .today)

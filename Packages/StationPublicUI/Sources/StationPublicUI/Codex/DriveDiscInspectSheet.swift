@@ -19,14 +19,16 @@ struct DriveDiscInspectSheet: View {
 
     @State private var browsing: (set: DiscSet, deck: DriveDiscDeck)?
     @State private var read = CodexRead()
+    @State private var boardMemo = DriveDiscInspectBoard.Memo()
+    @State private var deckMemo = DriveDiscDeck.Memo()
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let inputs = station.inputs
-        let board = DriveDiscInspectBoard(inputs, id: browsing?.set.id ?? discID, name: browsing?.set.name ?? discName)
-        let deck = browsing?.deck ?? DriveDiscDeck(inputs, startingAt: board.id)
+        let board = boardMemo.value(for: inputs, id: browsing?.set.id ?? discID, name: browsing?.set.name ?? discName)
+        let deck = browsing?.deck ?? deckMemo.value(for: inputs, startingAt: board.id)
         let hasTwo = board.twoPieceStat != nil || !board.twoPiece.text.isEmpty
         let hasFour = !board.fourPiece.text.isEmpty
         let readingWiki = !board.hasWikiText && (board.isLoading || read.loading)

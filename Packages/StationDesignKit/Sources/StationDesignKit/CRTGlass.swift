@@ -50,12 +50,92 @@ public struct CRTGlass: View, Equatable {
     }
 
     public var body: some View {
-        // Fixed screens share a cached raster. Morphing screens opt out (`cached: false`) to draw at their current extent.
+        // Fixed screens share one cached raster. Morphing screens (`cached: false`) tile a 3pt scanline strip over
+        // a native sheen and nine-slice cached inset shadows so 120Hz height changes avoid live blur:40 Canvas redraws.
         if cached {
             surface
         } else {
-            surface.canvas.allowsHitTesting(false).accessibilityHidden(true)
+            MorphCRTGlass(radius: radius, depth: depth)
         }
+    }
+}
+
+private struct MorphCRTGlass: View {
+    let radius: CGFloat
+    let depth: CRTDepth
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    private static let scanlineTileCache = Mutex<[Int: CGImage]>([:])
+
+    private static func scanlineTile(scale: CGFloat) -> CGImage? {
+        let pxScale = max(1, Int(scale.rounded()))
+        if let cached = scanlineTileCache.withLock({ $0[pxScale] }) { return cached }
+        let periodPx = 3 * pxScale
+        let stripePx = pxScale
+        // Color(rgba: 0x0000002E) -> premultiplied RGBA (0, 0, 0, 0x2E).
+        var bytes = [UInt8](repeating: 0, count: periodPx * 4)
+        for row in 0..<stripePx {
+            bytes[row * 4 + 3] = 0x2E
+        }
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: &bytes, width: 1, height: periodPx, bitsPerComponent: 8,
+                                  bytesPerRow: 4, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let image = ctx.makeImage()
+        else { return nil }
+        scanlineTileCache.withLock { $0[pxScale] = image }
+        return image
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .circular)
+        let shadowSurface = PublicSurface(shape: .rounded(radius), paints: [], shadows: depth.shadows)
+        let sheenStops: [Gradient.Stop] = [
+            .init(color: Color(rgba: depth.sheen), location: 0),
+            .init(color: .clear, location: depth.sheenEnd),
+        ]
+        GeometryReader { box in
+            let scale = displayScale
+            let size = box.size
+            let rect = CGRect(origin: .zero, size: size)
+            let line = PublicDraw.gradientLine(angle: 160, in: rect)
+            let startPoint = UnitPoint(x: size.width > 0 ? line.start.x / size.width : 0.5,
+                                       y: size.height > 0 ? line.start.y / size.height : 0.5)
+            let endPoint = UnitPoint(x: size.width > 0 ? line.end.x / size.width : 0.5,
+                                     y: size.height > 0 ? line.end.y / size.height : 0.5)
+            // Circular corners fit inside `radius + reach` per cap; only cache the shared nine-slice when both axes
+            // exceed it so transient narrow heights during a 120Hz morph never thrash the global raster cache.
+            let reach = shadowSurface.shadows.map {
+                max(abs($0.x), abs($0.y)) + max(0, $0.spread) + 1.5 * $0.blur
+            }.max() ?? 0
+            let cap = ceil(max(0, radius) + reach)
+            let sampleEdge = 2 * cap + 1
+            let canNineSlice = size.width > sampleEdge && size.height > sampleEdge
+            let sliceSize = CGSize(width: sampleEdge, height: sampleEdge)
+            let sliceCaps = EdgeInsets(top: cap, leading: cap, bottom: cap, trailing: cap)
+            ZStack {
+                if let tile = Self.scanlineTile(scale: scale) {
+                    Image(decorative: tile, scale: scale)
+                        .resizable(resizingMode: .tile)
+                        .clipShape(shape)
+                }
+                shape.fill(LinearGradient(stops: sheenStops, startPoint: startPoint, endPoint: endPoint))
+                if canNineSlice,
+                   let shadowImage = PublicSurfaceRasterCache.shared.image(
+                       for: shadowSurface, size: sliceSize, scale: scale,
+                       colorScheme: colorScheme, contrast: colorSchemeContrast
+                   ) {
+                    Image(decorative: shadowImage, scale: scale)
+                        .resizable(capInsets: sliceCaps)
+                } else {
+                    shadowSurface.canvas
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

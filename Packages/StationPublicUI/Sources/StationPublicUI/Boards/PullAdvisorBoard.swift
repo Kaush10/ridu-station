@@ -127,12 +127,23 @@ nonisolated public struct PullAdvisorCoverage: Hashable, Sendable {
 nonisolated public struct PullAdvisorAdvice: Hashable, Sendable {
     public let coverage: PullAdvisorCoverage
     public let candidates: [PullAdvisorCandidate]
+    private let sectionsByScope: [PullAdvisorScope: [PullAdvisorSection]]
+
+    public init(coverage: PullAdvisorCoverage, candidates: [PullAdvisorCandidate]) {
+        self.coverage = coverage
+        self.candidates = candidates
+        let grouped = Dictionary(grouping: candidates, by: \.lift)
+        var byScope: [PullAdvisorScope: [PullAdvisorSection]] = [:]
+        for scope in PullAdvisorScope.allCases {
+            byScope[scope] = scope.lifts.compactMap { lift in
+                grouped[lift].map { PullAdvisorSection(lift: lift, candidates: $0) }
+            }
+        }
+        sectionsByScope = byScope
+    }
 
     public func sections(_ scope: PullAdvisorScope) -> [PullAdvisorSection] {
-        let grouped = Dictionary(grouping: candidates, by: \.lift)
-        return scope.lifts.compactMap { lift in
-            grouped[lift].map { PullAdvisorSection(lift: lift, candidates: $0) }
-        }
+        sectionsByScope[scope] ?? []
     }
 }
 
@@ -191,14 +202,22 @@ nonisolated public enum PullAdvisorBoard: Hashable, Sendable {
     /// The guest and empty-roster boards need no advisor run, so the drawer can size for them before `load` returns.
     public static func prompt(for context: PullAdvisorContext) -> PullAdvisorBoard? {
         guard let roster = context.roster else { return .guest }
-        return ownedCount(roster, in: context.catalog) == 0 ? .noAgents : nil
+        guard let agents = roster.agents,
+              agents.value.contains(where: { context.catalog.agent($0.id) != nil })
+        else { return .noAgents }
+        return nil
     }
 
     /// A showcase is only a subset, even after linking, until the first roster read succeeds.
     private static func ownedCount(_ roster: AgentRoster, in catalog: PublicCatalog) -> Int {
         guard let agents = roster.agents else { return 0 }
-        let owned = Set(agents.value.map(\.id))
-        return Set(catalog.agents.map(\.id)).intersection(owned).count
+        var seen: Set<AgentID> = []
+        seen.reserveCapacity(agents.value.count)
+        var count = 0
+        for agent in agents.value where catalog.agent(agent.id) != nil {
+            if seen.insert(agent.id).inserted { count &+= 1 }
+        }
+        return count
     }
 }
 

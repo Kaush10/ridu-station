@@ -2,16 +2,26 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
+private enum GradePalette {
+    static let b: [Color] = [Color(hex: 0xBFC4CB), Color(hex: 0x9399A2)]
+    static let a: [Color] = [PublicColor.white, Color(hex: 0xE0E4EC)]
+    static let s: [Color] = [Color(hex: 0xF0BC94), Color(hex: 0xC78357)]
+    static let ss: [Color] = [Color(hex: 0xE8F1FF), Color(hex: 0xAFBFD7)]
+    static let sss: [Color] = [Color(hex: 0xFFE27C), Color(hex: 0xFFBE07), Color(hex: 0xFFAB00)]
+    static let god: [Color] = [Color(hex: 0x87D6FF), Color(hex: 0xD2F6FF), PublicColor.white, Color(hex: 0x8CD7FF), Color(hex: 0xC5EFFF)]
+    static let zero: [Color] = [0x9AF7FF, 0x99B6FF, 0xD5A2FF, 0xFFBCD9, 0xFFF0BE, 0x8CF4E2, 0xAEBAFF].map { Color(hex: $0) }
+}
+
 extension BuildGrade.Tier {
     var gradeColors: [Color] {
         switch self {
-        case .b: [Color(hex: 0xBFC4CB), Color(hex: 0x9399A2)]
-        case .a: [PublicColor.white, Color(hex: 0xE0E4EC)]
-        case .s: [Color(hex: 0xF0BC94), Color(hex: 0xC78357)]
-        case .ss: [Color(hex: 0xE8F1FF), Color(hex: 0xAFBFD7)]
-        case .sss: [Color(hex: 0xFFE27C), Color(hex: 0xFFBE07), Color(hex: 0xFFAB00)]
-        case .god: [Color(hex: 0x87D6FF), Color(hex: 0xD2F6FF), PublicColor.white, Color(hex: 0x8CD7FF), Color(hex: 0xC5EFFF)]
-        case .zero: [0x9AF7FF, 0x99B6FF, 0xD5A2FF, 0xFFBCD9, 0xFFF0BE, 0x8CF4E2, 0xAEBAFF].map { Color(hex: $0) }
+        case .b: GradePalette.b
+        case .a: GradePalette.a
+        case .s: GradePalette.s
+        case .ss: GradePalette.ss
+        case .sss: GradePalette.sss
+        case .god: GradePalette.god
+        case .zero: GradePalette.zero
         }
     }
 

@@ -13,7 +13,7 @@ enum AgentsFormat {
 
     /// Effective rolls to the next tier, to one decimal; a gap too small to show at that precision reads "<0.1".
     static func rolls(_ value: Double) -> String {
-        value < 0.1 ? "<0.1" : value.formatted(.number.precision(.fractionLength(1)).locale(EndgameFormat.locale))
+        value < 0.1 ? "<0.1" : GradingFormat.oneDecimal(value)
     }
 
     static func headStatus(_ board: AgentsBoard, query: AgentsQuery, list: AgentsList, selected: Int?, linked: Bool,
@@ -40,14 +40,14 @@ enum AgentsFormat {
     }
 
     static func readout(_ board: AgentsBoard, query: AgentsQuery, list: AgentsList, selected: Int?, linked: Bool,
-                        reading: Bool) -> String {
+                        reading: Bool, shownCount: Int? = nil) -> String {
         if let selected { return "\(selected) SELECTED · UP TO \(compareLimit)" }
         if list == .bangboos {
             guard !board.bangboos.isEmpty else { return reading ? "READING BANGBOOS" : "NO BANGBOOS READ" }
             return "\(board.bangboos.count) BANGBOOS · \(board.bangboosAtSixty) AT 60"
         }
         if !query.text.isEmpty || query.isFiltered {
-            let shown = board.sections(query).reduce(0) { $0 + $1.agents.count }
+            let shown = shownCount ?? board.sections(query).reduce(0) { $0 + $1.agents.count }
             return (["\(shown) OF \(board.searchable)"] + AgentsDeck.filterWords(query).map { $0.uppercased() })
                 .joined(separator: " · ")
         }

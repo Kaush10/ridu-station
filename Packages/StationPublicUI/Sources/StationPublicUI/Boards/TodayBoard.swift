@@ -179,6 +179,10 @@ public struct TodayBoard: Hashable, Sendable {
     public let activity: PublicActivity?
 
     public init(_ inputs: PublicInputs) {
+        self.init(inputs, activityMemo: nil)
+    }
+
+    init(_ inputs: PublicInputs, activityMemo: PublicActivity.Memo?) {
         let snapshot = inputs.account.isLinked ? inputs.today : nil
         connection = Self.connection(inputs, snapshot: snapshot)
         let now = inputs.now
@@ -188,7 +192,9 @@ public struct TodayBoard: Hashable, Sendable {
         engagement = snapshot.map { Self.engagement($0, inputs: inputs) }
         thisWeek = snapshot.flatMap { Self.thisWeek(inputs, snapshot: $0) }
         activeNow = Self.activeNow(inputs)
-        activity = inputs.uid.map { PublicActivity(inputs, uid: $0) }
+        activity = inputs.uid.map { uid in
+            activityMemo?.value(for: inputs, uid: uid) ?? PublicActivity(inputs, uid: uid)
+        }
 
         let deadlines = inputs.endgameClosingSoon
         let closingSoon = !deadlines.isEmpty || activeNow.rail.contains(where: \.isUrgent)

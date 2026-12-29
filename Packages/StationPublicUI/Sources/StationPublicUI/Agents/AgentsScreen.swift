@@ -25,6 +25,7 @@ struct AgentsScreen: View {
     @State private var browse: AgentsBrowse?
     @State private var paged = DeckPageMark<AgentsDeckTarget>()
     @State private var deckMemo = AgentsDeck.Memo()
+    @State private var facesMemo = AgentsDeckFaces.Memo()
     @AppStorage(CodexListScope.agents.layoutKey) private var agentsLayout = CodexListLayout.gallery
     @AppStorage(CodexListScope.agents.sortKey) private var agentsSort = "level"
     @AppStorage(CodexListScope.bangboos.layoutKey) private var bangboosLayout = CodexListLayout.gallery
@@ -40,12 +41,15 @@ struct AgentsScreen: View {
         let searched = isSearched
         let choices = highlights.deckChoices(for: inputs.uid)
         let onDeck = collapsed || (searched && !revealedDuringSearch) ? nil
-            : AgentsDeckFaces(board, inputs: inputs, choices: choices)
+            : facesMemo.value(for: board, inputs: inputs, choices: choices)
         let wordmark = BrushWordmark.Name.agents
         let reading = list == .bangboos ? inputs.readingBangboos : inputs.readingRoster
+        let shownCount = list == .agents && (!query.text.isEmpty || query.isFiltered)
+            ? deck.sections.reduce(0) { $0 + $1.cards.count } : nil
         let readout = list == .agents && !reading && inputs.showcaseFailure != nil
             ? "SHOWCASE UNAVAILABLE"
-            : AgentsFormat.readout(board, query: query, list: list, selected: nil, linked: inputs.account.isLinked, reading: reading)
+            : AgentsFormat.readout(board, query: query, list: list, selected: nil, linked: inputs.account.isLinked,
+                                   reading: reading, shownCount: shownCount)
         ScrollViewReader { proxy in
             PublicHead(detent: navigation.detentBinding(for: .agents), lip: .unlit,
                        readout: readout, title: wordmark.title, pageContentOwnsLayout: true) {
@@ -395,11 +399,15 @@ struct AgentsScreen: View {
         let failure = inputs.showcaseFailure.map(AccountBoard.enkaProblem) ?? board.buildsFailure(inputs).map {
             AgentsFormat.buildsError($0).title
         }
+        let doubleDropDetail: String? = expanded
+            ? DomainsBoard.doubleDropEnds(inputs).map { "Double drops · \(EndgameFormat.spanText($0.timeIntervalSince(inputs.now))) left" }
+            : nil
         return AgentsInstrument(board: board, expanded: expanded, reading: inputs.readingRoster || inputs.readingEquipment,
                                 failure: failure,
                                 format: EndgameFormat(region: inputs.region),
-                                doubleDropEnds: expanded ? DomainsBoard.doubleDropEnds(inputs) : nil, now: inputs.now,
-                                go: go)
+                                doubleDropDetail: doubleDropDetail,
+                                reduceMotion: reduceMotion,
+                                go: go).equatable()
     }
 
     private func go(_ place: AgentsDrawerPlace) {

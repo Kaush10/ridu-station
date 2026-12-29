@@ -30,9 +30,8 @@ public struct EndgameBoard: Hashable, Sendable {
         let endgame: EndgameArchive
         let catalog: PublicCatalog
         let agents: [HoYoLABAgentSummary]?
-        let currentAssault: DeadlyAssaultCycleBrief?
-        let recentAssault: [DeadlyAssaultCycleBrief]
-        let bosses: [String: BossIntel]
+        let assaultRevision: UInt64
+        let bossesRevision: UInt64
         let remoteArt: Bool
         let scans: [EndgameScanRecord]
 
@@ -44,11 +43,64 @@ public struct EndgameBoard: Hashable, Sendable {
             endgame = inputs.archive.endgame
             catalog = inputs.catalog
             agents = inputs.roster?.agents?.value
-            currentAssault = inputs.companion.currentAssaultBrief
-            recentAssault = inputs.companion.recentAssaultBriefs
-            bosses = inputs.companion.bossesByKey
+            assaultRevision = inputs.companion.assaultRevision
+            bossesRevision = inputs.companion.bossesRevision
             remoteArt = inputs.remoteArt
             scans = inputs.savedScans
+        }
+    }
+
+    struct CoreInput: Equatable {
+        let uid: GameUID?
+        let region: ServerRegion
+        let isLinked: Bool
+        let endgame: EndgameArchive
+        let catalog: PublicCatalog
+        let agents: [HoYoLABAgentSummary]?
+        let assaultRevision: UInt64
+        let bossesRevision: UInt64
+        let remoteArt: Bool
+        let scans: [EndgameScanRecord]
+
+        init(_ inputs: PublicInputs) {
+            uid = inputs.uid
+            region = inputs.region
+            isLinked = inputs.account.isLinked
+            endgame = inputs.archive.endgame
+            catalog = inputs.catalog
+            agents = inputs.roster?.agents?.value
+            assaultRevision = inputs.companion.assaultRevision
+            bossesRevision = inputs.companion.bossesRevision
+            remoteArt = inputs.remoteArt
+            scans = inputs.savedScans
+        }
+    }
+
+    struct Core {
+        let isLinked: Bool
+        let shiyu: ShiyuPanel
+        let assault: AssaultPanel
+        let season: EndgameSeason
+        let shareable: EndgameCycleRef?
+        let savedSquads: [EndgameBossCard.ID: EndgameSavedSquad]
+        let nextAssaultOpens: Date?
+        let validFrom: Date
+        let validUntil: Date
+    }
+
+    @MainActor final class CoreMemo {
+        private var cached: (input: CoreInput, core: Core)?
+
+        func value(for inputs: PublicInputs, build: () -> Core) -> Core {
+            let input = CoreInput(inputs)
+            let now = inputs.now
+            if let cached, cached.input == input,
+               now >= cached.core.validFrom, now < cached.core.validUntil {
+                return cached.core
+            }
+            let core = build()
+            cached = (input, core)
+            return core
         }
     }
 
@@ -126,13 +178,89 @@ public struct EndgameBoard: Hashable, Sendable {
     public private(set) var savedSquads: [EndgameBossCard.ID: EndgameSavedSquad] = [:]
 
     public init(_ inputs: PublicInputs) {
+        self.init(inputs, coreMemo: nil)
+    }
+
+    init(_ inputs: PublicInputs, coreMemo: CoreMemo?) {
+        let now = inputs.now
+        let core: Core = if let coreMemo {
+            coreMemo.value(for: inputs) { Self.buildCore(inputs) }
+        } else {
+            Self.buildCore(inputs)
+        }
+        self.now = now
+        isLinked = core.isLinked
+        shiyu = core.shiyu
+        assault = core.assault
+        season = core.season
+        shareable = core.shareable
+        savedSquads = core.savedSquads
+        lip = Self.lip(shiyu: shiyu, assault: assault, now: now)
+        readout = Self.readout(shiyu: shiyu, assault: assault, now: now)
+        track = EndgameResetTrack(now: now, timeZone: inputs.region.timeZone, shiyu: shiyu, assault: assault,
+                                  nextAssault: core.nextAssaultOpens)
+    }
+
+    private init(now: Date, isLinked: Bool, shiyu: ShiyuPanel, assault: AssaultPanel, season: EndgameSeason,
+                 shareable: EndgameCycleRef?, nextAssaultOpens: Date?, timeZone: TimeZone) {
+        self.now = now
+        self.isLinked = isLinked
+        self.shiyu = shiyu
+        self.assault = assault
+        self.season = season
+        self.shareable = shareable
+        self.lip = Self.lip(shiyu: shiyu, assault: assault, now: now)
+        self.readout = Self.readout(shiyu: shiyu, assault: assault, now: now)
+        self.track = EndgameResetTrack(now: now, timeZone: timeZone, shiyu: shiyu, assault: assault,
+                                       nextAssault: nextAssaultOpens)
+    }
+
+    private static func buildCore(_ inputs: PublicInputs) -> Core {
         let now = inputs.now
         let archive = EndgameArchiveRows(inputs)
         let catalog = inputs.catalog.endgame
         let lineups = EndgameLineups(inputs)
-        self.now = now
-        isLinked = inputs.account.isLinked
+        let isLinked = inputs.account.isLinked
 
+        var validFrom = Date.distantPast
+        var validUntil = Date.distantFuture
+        func bound(_ date: Date) {
+            if date <= now {
+                if date > validFrom { validFrom = date }
+            } else if date < validUntil {
+                validUntil = date
+            }
+        }
+        if let uid = inputs.uid {
+            for listed in inputs.archive.endgame.shiyuCycles(of: uid) {
+                bound(listed.cycle.opens); bound(listed.cycle.closes)
+            }
+            for listed in inputs.archive.endgame.assaultCycles(of: uid) {
+                bound(listed.cycle.opens); bound(listed.cycle.closes)
+            }
+        }
+        let shiyuWindow = catalog.shiyuWindow(at: now, on: inputs.region)
+        bound(shiyuWindow.opens); bound(shiyuWindow.closes)
+        for lineup in catalog.assaultLineups {
+            bound(lineup.opens); bound(lineup.closes)
+        }
+        if let activeLineup = inputs.activeAssaultLineup {
+            bound(activeLineup.opens); bound(activeLineup.closes)
+        }
+        if let nextLineup = catalog.nextAssaultLineup(after: now) {
+            bound(nextLineup.opens); bound(nextLineup.closes)
+        }
+        if let brief = inputs.companion.currentAssaultBrief {
+            bound(brief.startsAt); bound(brief.endsAt)
+        }
+        for brief in inputs.companion.recentAssaultBriefs {
+            bound(brief.startsAt); bound(brief.endsAt)
+        }
+        for scan in inputs.savedScans {
+            bound(scan.scannedAt)
+        }
+
+        let shiyu: ShiyuPanel
         let shiyuNow = archive.shiyu.first { $0.isOpen }
         if let row = shiyuNow, let cycle = archive.shiyuCycle(row.ref.id) {
             let sides = (cycle.critical?.nodes ?? []).enumerated().map { index, node in
@@ -142,12 +270,12 @@ public struct EndgameBoard: Hashable, Sendable {
             shiyu = .live(ShiyuLive(cycle: cycle, frontier: cycle.outcome.frontier, best: archive.shiyu.first(where: \.isBest),
                                     toBeat: cycle.outcome == .notAttempted ? archive.previous(sameModeAs: row) : nil, sides: sides))
         } else if !isLinked {
-            let window = catalog.shiyuWindow(at: now, on: inputs.region)
-            shiyu = .resets(opens: window.opens, closes: window.closes)
+            shiyu = .resets(opens: shiyuWindow.opens, closes: shiyuWindow.closes)
         } else {
             shiyu = .unknown
         }
 
+        let assault: AssaultPanel
         let assaultNow = archive.assault.first { $0.isOpen }
         let assaultLast = archive.assault.first { $0.closes <= now }
         if let live = archive.live {
@@ -170,13 +298,15 @@ public struct EndgameBoard: Hashable, Sendable {
             assault = .unknown
         }
 
-        lip = Self.lip(shiyu: shiyu, assault: assault, now: now)
-        readout = Self.readout(shiyu: shiyu, assault: assault, now: now)
-        track = EndgameResetTrack(now: now, timeZone: inputs.region.timeZone, shiyu: shiyu, assault: assault,
-                                  nextAssault: catalog.nextAssaultLineup(after: now)?.opens ?? inputs.nextAssaultBrief?.startsAt)
-        season = EndgameSeason(archive)
-        shareable = assaultNow?.ref ?? shiyuNow?.ref
-        savedSquads = EndgameSquadScanPlanner.savedSquads(inputs: inputs, board: self)
+        let nextAssaultOpens = catalog.nextAssaultLineup(after: now)?.opens ?? inputs.nextAssaultBrief?.startsAt
+        let season = EndgameSeason(archive)
+        let shareable = assaultNow?.ref ?? shiyuNow?.ref
+        let draft = EndgameBoard(now: now, isLinked: isLinked, shiyu: shiyu, assault: assault, season: season,
+                                 shareable: shareable, nextAssaultOpens: nextAssaultOpens, timeZone: inputs.region.timeZone)
+        let savedSquads = EndgameSquadScanPlanner.savedSquads(inputs: inputs, board: draft)
+        return Core(isLinked: isLinked, shiyu: shiyu, assault: assault, season: season, shareable: shareable,
+                    savedSquads: savedSquads, nextAssaultOpens: nextAssaultOpens,
+                    validFrom: validFrom, validUntil: validUntil)
     }
 
     /// The soonest closing on the head, which names the server's daily reset time.

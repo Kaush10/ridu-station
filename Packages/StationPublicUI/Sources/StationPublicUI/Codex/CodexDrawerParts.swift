@@ -42,13 +42,13 @@ struct CodexSelection: View {
     }
 }
 
-struct CodexAssetIcon: View {
+struct CodexAssetIcon: View, Equatable {
     let url: URL?
     let fallback: String
     let size: CGFloat
 
     var body: some View {
-        PublicRemoteImage(url, fit: true) {
+        PublicRemoteImage(url, fit: true, knownSize: CGSize(width: size, height: size)) {
             Text(fallback).publicText(PublicTextStyle(size * 0.55, .semibold, color: PublicColor.figureDim))
                 .lineLimit(1)
         }
@@ -87,6 +87,7 @@ struct CodexProse: View {
     let paragraphs: [StructuredMechanic.Paragraph]
     var litVariables = false
     var rollValues = false
+    var monospacedVariables = false
     var style = CodexSheetStyle.prose
 
     var body: some View {
@@ -126,7 +127,7 @@ struct CodexProse: View {
 
     private func value(_ span: StructuredMechanic.Span) -> Text {
         // Digits of one width, so the words after a rolling number hold still while its length is the same.
-        let text = rollValues ? Text(span.text).monospacedDigit() : Text(span.text)
+        let text = (rollValues || monospacedVariables) ? Text(span.text).monospacedDigit() : Text(span.text)
         return litVariables ? text.fontWeight(.semibold).foregroundStyle(CodexSheetStyle.litGreen) : text
     }
 

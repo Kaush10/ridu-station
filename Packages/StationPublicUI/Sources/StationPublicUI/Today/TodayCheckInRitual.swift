@@ -35,13 +35,16 @@ struct TodayCheckInWindow: Equatable {
         days.first { $0.id == id } ?? today
     }
 
+    private static let englishMonths = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    ]
+
     init(_ checkIn: CheckIn, in inputs: PublicInputs) {
         remoteArt = inputs.remoteArt
         let date = inputs.clock.day(containing: inputs.now)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = inputs.region.timeZone
-        calendar.locale = Locale(identifier: "en_US")
-        month = calendar.monthSymbols[date.month - 1]
+        let calendar = EventsBoard.calendar(for: inputs.region)
+        month = Self.englishMonths[date.month - 1]
         total = max(0, checkIn.totalDays)
         let current = total - (checkIn.signedToday ? 1 : 0)
         let last = calendar.range(of: .day, in: .month, for: inputs.clock.start(of: date))?.count ?? 31
@@ -145,7 +148,13 @@ struct TodayCheckInRitual: View {
         .padding(.horizontal, 12)
         .padding(.top, 15)
         .padding(.bottom, 12)
-        .background { PublicSlabBacking(cornerRadius: 28) }
+        .background {
+            if sheetSurface == .glass {
+                PublicSurface.slab(shape: .continuous(28)).resolved(for: sheetSurface).equatable()
+            } else {
+                PublicSlabBacking(cornerRadius: 28).equatable()
+            }
+        }
         .task(id: window.days.map { $0.reward?.icon }, priority: .utility) {
             guard window.remoteArt else { return }
             let size = CGSize(width: CheckInReward.edge, height: CheckInReward.edge)
@@ -262,7 +271,8 @@ private struct CheckInReward: View {
     var body: some View {
         HStack(spacing: 6) {
             if let reward {
-                PublicRemoteImage(remoteArt ? reward.icon : nil, fit: true) {
+                PublicRemoteImage(remoteArt ? reward.icon : nil, fit: true,
+                                  knownSize: CGSize(width: Self.edge, height: Self.edge)) {
                     Image(systemName: "gift.fill")
                         .fixedPublicFont(.symbol(22, .semibold))
                         .foregroundStyle(PublicColor.detail)
@@ -307,7 +317,7 @@ private struct CheckInSpine: View, Equatable {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
         .frame(height: 74)
-        .background { (selected ? Self.selectedKey : Self.key).direct }
+        .publicSurface(selected ? Self.selectedKey : Self.key)
         .padding(.horizontal, 2)
         .contentShape(.rect)
     }

@@ -12,6 +12,7 @@ extension PublicLiveActivity: ActivityAttributes {}
     public static var systemAllows: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
     private let defaults: UserDefaults
+    private var cachedMemory: (data: Data?, value: PublicLiveActivitySync.Memory)?
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -28,9 +29,15 @@ extension PublicLiveActivity: ActivityAttributes {}
 
     public func sync(_ snapshot: PublicWidgetSnapshot, at now: Date, isOn: Bool, battery: Bool, endgame: Bool, bonus: Bool,
                      allowStart: Bool = true) async {
+        let enabled = isOn && Self.systemAllows
+        let running = Self.running()
+        let previousMemory = memory
+        if !enabled, running.isEmpty, previousMemory == .init() {
+            return
+        }
         let decision = PublicLiveActivitySync.decide(
-            due: PublicLiveActivityPlan.due(snapshot, at: now, batteryOn: battery, endgameOn: endgame, bonusOn: bonus), running: Self.running(), memory: memory,
-            isOn: isOn && Self.systemAllows)
+            due: PublicLiveActivityPlan.due(snapshot, at: now, batteryOn: battery, endgameOn: endgame, bonusOn: bonus),
+            running: running, memory: previousMemory, isOn: enabled)
         var remembered = decision.memory
         for step in decision.steps {
             switch step {
@@ -49,7 +56,9 @@ extension PublicLiveActivity: ActivityAttributes {}
                 }
             }
         }
-        memory = remembered
+        if remembered != previousMemory {
+            memory = remembered
+        }
     }
 
     /// `Activity` isn't Sendable, so each step looks its activity up again off the main actor.
@@ -71,11 +80,17 @@ extension PublicLiveActivity: ActivityAttributes {}
 
     private var memory: PublicLiveActivitySync.Memory {
         get {
-            defaults.data(forKey: Self.memoryKey)
+            let raw = defaults.data(forKey: Self.memoryKey)
+            if let cachedMemory, cachedMemory.data == raw { return cachedMemory.value }
+            let loaded = raw
                 .flatMap { try? JSONDecoder().decode(PublicLiveActivitySync.Memory.self, from: $0) } ?? .init()
+            cachedMemory = (raw, loaded)
+            return loaded
         }
         set {
-            defaults.set(try? JSONEncoder().encode(newValue), forKey: Self.memoryKey)
+            let encoded = try? JSONEncoder().encode(newValue)
+            defaults.set(encoded, forKey: Self.memoryKey)
+            cachedMemory = (encoded, newValue)
         }
     }
 }

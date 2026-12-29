@@ -6,29 +6,44 @@ import Synchronization
 /// and smoothstep out from `bottomFrom` to the foot.
 nonisolated public struct PublicEdgeFade: Hashable, Sendable {
     public static let overhang = PublicEdgeFade(top: 0.20, sides: 0.16, bottomFrom: 0.5)
+    /// Linear leading fade (0 -> 0.38) matching Endgame boss cards without a live GPU `.mask`.
+    public static let endgameCard = PublicEdgeFade(top: 0, sides: 0, leading: 0.38, bottomFrom: 1, linear: true)
+    /// Linear horizontal fade (0 -> 0.22 and 0.78 -> 1) matching Endgame ceremony stages without a live GPU `.mask`.
+    public static let endgameCeremony = PublicEdgeFade(top: 0, sides: 0.22, leading: 0, bottomFrom: 1, linear: true)
 
     public let top: CGFloat
     public let sides: CGFloat
+    public let leading: CGFloat
     public let bottomFrom: CGFloat
+    public let linear: Bool
 
-    public init(top: CGFloat, sides: CGFloat, bottomFrom: CGFloat) {
+    public init(top: CGFloat, sides: CGFloat, leading: CGFloat = 0, bottomFrom: CGFloat, linear: Bool = false) {
         self.top = top
         self.sides = sides
+        self.leading = leading
         self.bottomFrom = bottomFrom
+        self.linear = linear
     }
 
     public func alpha(x: CGFloat, y: CGFloat) -> CGFloat {
         horizontal(x) * vertical(y)
     }
 
-    var cacheName: String { "fade:\(top),\(sides),\(bottomFrom)" }
+    var cacheName: String {
+        if leading == 0 && !linear {
+            return "fade:\(top),\(sides),\(bottomFrom)"
+        }
+        return "fade:\(top),\(sides),\(leading),\(bottomFrom),\(linear ? 1 : 0)"
+    }
 
     static let maxMaskPixels = 16 * 1_024 * 1_024
 
     private struct MaskKey: Hashable, Sendable {
         let top: UInt
         let sides: UInt
+        let leading: UInt
         let bottomFrom: UInt
+        let linear: Bool
         let width: Int
         let height: Int
         let minX: CGFloat
@@ -66,7 +81,8 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
               area.width > 0, area.height > 0
         else { return nil }
 
-        let key = MaskKey(top: top.bitPattern, sides: sides.bitPattern, bottomFrom: bottomFrom.bitPattern,
+        let key = MaskKey(top: top.bitPattern, sides: sides.bitPattern, leading: leading.bitPattern,
+                          bottomFrom: bottomFrom.bitPattern, linear: linear,
                           width: width, height: height,
                           minX: area.minX, minY: area.minY, areaWidth: area.width, areaHeight: area.height)
         if let cached = Self.maskCache.withLock({ state -> CGImage? in
@@ -187,22 +203,28 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
 
     private func horizontal(_ x: CGFloat) -> CGFloat {
         guard x.isFinite else { return 0 }
-        guard sides.isFinite, sides > 0 else { return 1 }
-        return Self.smoothstep(x / sides) * Self.smoothstep((1 - x) / sides)
+        var a: CGFloat = 1
+        if sides.isFinite, sides > 0 {
+            a *= ramp(x / sides) * ramp((1 - x) / sides)
+        }
+        if leading.isFinite, leading > 0 {
+            a *= ramp(x / leading)
+        }
+        return a
     }
 
     private func vertical(_ y: CGFloat) -> CGFloat {
         guard y.isFinite else { return 0 }
-        let topAlpha = top.isFinite && top > 0 ? Self.smoothstep(y / top) : 1
+        let topAlpha = top.isFinite && top > 0 ? ramp(y / top) : 1
         let bottomSpan = 1 - bottomFrom
         let bottomAlpha = bottomFrom.isFinite && bottomSpan.isFinite && bottomSpan > 0
-            ? (1 - Self.smoothstep((y - bottomFrom) / bottomSpan))
+            ? (1 - ramp((y - bottomFrom) / bottomSpan))
             : 1
         return topAlpha * bottomAlpha
     }
 
-    private static func smoothstep(_ value: CGFloat) -> CGFloat {
+    private func ramp(_ value: CGFloat) -> CGFloat {
         let t = value.isFinite ? min(1, max(0, value)) : (value > 0 ? 1 : 0)
-        return t * t * (3 - 2 * t)
+        return linear ? t : t * t * (3 - 2 * t)
     }
 }

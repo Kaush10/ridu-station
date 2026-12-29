@@ -95,7 +95,7 @@ struct TodayBatteryBay: View {
             switch battery.instrument.battery.state {
             case .charging(let next, let full):
                 TodayLCDText("NEXT", size: 10, tracking: 0.14, ink: tone.ink.opacity(PublicInkLevel.label))
-                VisibleClock(.periodic(from: .now, by: 1), enabled: charged) {
+                VisibleClock(.periodic(from: .now, by: 1), enabled: charged, pausesWhileScrolling: true) {
                     let text = TodayFormat.chargeTicker(next: next, full: full, now: station.now())
                     TodayLCDText(text, size: 10, tracking: 0.1, ink: tone.ink.opacity(PublicInkLevel.lit))
                         .contentTransition(.numericText(countsDown: true))

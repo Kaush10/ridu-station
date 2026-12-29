@@ -82,6 +82,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onAppear { if drawnLayout == nil { drawnLayout = layout } }
         .onDisappear { preheat.cancel() }
+        .onChange(of: sections) { _, next in fades.prune(keeping: next) }
         .onChange(of: layout) { _, next in
             order = DeckMorph.order(sections, visible: visible.cards)
             let anchor = visible.anchor(in: sections)
@@ -312,9 +313,21 @@ struct DeckBandCards: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Only observe the two short ramps at a section's edges. In the middle both bands can be offscreen.
-@Observable final class DeckHeaderFades {
-    private var limits: [String: CGFloat] = [:]
+/// Only observe the two short ramps at a section's edges. Partitioned per band so offscreen section disappears never
+/// invalidate the currently pinned section header.
+final class DeckHeaderFades {
+    @Observable final class Slot {
+        var value: CGFloat = 1
+    }
+
+    private var slots: [String: Slot] = [:]
+
+    private func slot(for id: String) -> Slot {
+        if let existing = slots[id] { return existing }
+        let created = Slot()
+        slots[id] = created
+        return created
+    }
 
     nonisolated static func fadeValue(frame: CGRect, headerHeight: CGFloat, isFirst: Bool, isLast: Bool,
                                       ledger: Bool) -> CGFloat {
@@ -332,17 +345,31 @@ struct DeckBandCards: Identifiable, Hashable, Sendable {
 
     func set(_ band: DeckBandCards, value: CGFloat) {
         guard band.isFirst || band.isLast else { return }
-        let id = band.id
-        if limits[id] != value { limits[id] = value }
+        let entry = slot(for: band.id)
+        if entry.value != value { entry.value = value }
     }
 
     func remove(_ band: DeckBandCards) {
-        if band.isFirst || band.isLast { limits[band.id] = nil }
+        guard band.isFirst || band.isLast else { return }
+        if let existing = slots[band.id], existing.value != 1 {
+            existing.value = 1
+        }
     }
 
     func strength(in bands: [DeckBandCards]) -> CGFloat {
         guard let first = bands.first, let last = bands.last else { return 0 }
-        return min(limits[first.id] ?? 1, limits[last.id] ?? 1)
+        return min(slot(for: first.id).value, slot(for: last.id).value)
+    }
+
+    func prune(keeping sections: [DeckSection]) {
+        guard !slots.isEmpty else { return }
+        var active = Set<String>()
+        active.reserveCapacity(sections.count * 2)
+        for section in sections {
+            if let first = section.bands.first { active.insert(first.id) }
+            if let last = section.bands.last { active.insert(last.id) }
+        }
+        slots = slots.filter { active.contains($0.key) }
     }
 }
 

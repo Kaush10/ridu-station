@@ -88,8 +88,10 @@ struct BuildProgressLine: View {
                     inspectSet(set)
                 } label: {
                     HStack(spacing: 8) {
-                        if let disc = station.inputs.catalog.discSets.first(where: { $0.id == set.id }) {
-                            PublicRemoteImage(CodexArtwork.discFace(for: disc), fit: true).frame(width: 20, height: 20)
+                        if let disc = board.discSet(for: set.id) ?? station.inputs.catalog.discSet(set.id) {
+                            PublicRemoteImage(board.remoteArt ? CodexArtwork.discFace(for: disc) : nil, fit: true,
+                                              knownSize: CGSize(width: 20, height: 20))
+                                .frame(width: 20, height: 20)
                         }
                         let keyword = Text(short.name).fontWeight(.semibold).foregroundStyle(PublicColor.text)
                         Text("\(count) more \(keyword) \(short.needs == 1 ? "disc turns" : "discs turn") on 4-piece")

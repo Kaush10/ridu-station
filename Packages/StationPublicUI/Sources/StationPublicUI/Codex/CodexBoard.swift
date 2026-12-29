@@ -190,26 +190,53 @@ public struct CodexBoard: Hashable, Sendable {
     struct Input: Equatable {
         let catalog: PublicCatalog
         let roster: AgentRoster
+        let endgame: EndgameArchive
+        let uid: GameUID?
+        let assaultRevision: UInt64
+        let bossesRevision: UInt64
+        let wEnginesRevision: UInt64
+        let driveDiscsRevision: UInt64
+        let remoteArt: Bool
+        let region: ServerRegion
+
         let currentBrief: DeadlyAssaultCycleBrief?
         let recentBriefs: [DeadlyAssaultCycleBrief]
         let bossIntel: [String: BossIntel]
         let engineIntel: [Int: WEngineCodexEntry]
         let discIntel: [Int: DriveDiscCodexEntry]
-        let assaultCycles: [AssaultCycle]
-        let remoteArt: Bool
-        let region: ServerRegion
+        var assaultCycles: [AssaultCycle] {
+            uid.map { endgame.assaultCycles(of: $0).map(\.cycle) } ?? []
+        }
 
         init(_ inputs: PublicInputs) {
             catalog = inputs.catalog
             roster = inputs.roster ?? AgentRoster()
+            endgame = inputs.archive.endgame
+            uid = inputs.uid
+            assaultRevision = inputs.companion.assaultRevision
+            bossesRevision = inputs.companion.bossesRevision
+            wEnginesRevision = inputs.companion.wEnginesRevision
+            driveDiscsRevision = inputs.companion.driveDiscsRevision
+            remoteArt = inputs.remoteArt
+            region = inputs.region
             currentBrief = inputs.companion.currentAssaultBrief
             recentBriefs = inputs.companion.recentAssaultBriefs
             bossIntel = inputs.companion.bossesByKey
             engineIntel = inputs.companion.wEnginesByID
             discIntel = inputs.companion.driveDiscsByID
-            assaultCycles = inputs.uid.map { inputs.archive.endgame.assaultCycles(of: $0).map(\.cycle) } ?? []
-            remoteArt = inputs.remoteArt
-            region = inputs.region
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.catalog == rhs.catalog
+                && lhs.roster == rhs.roster
+                && lhs.endgame == rhs.endgame
+                && lhs.uid == rhs.uid
+                && lhs.assaultRevision == rhs.assaultRevision
+                && lhs.bossesRevision == rhs.bossesRevision
+                && lhs.wEnginesRevision == rhs.wEnginesRevision
+                && lhs.driveDiscsRevision == rhs.driveDiscsRevision
+                && lhs.remoteArt == rhs.remoteArt
+                && lhs.region == rhs.region
         }
     }
 

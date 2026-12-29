@@ -254,7 +254,9 @@ private struct CodexNextCycleRow: View {
                     let name = boss.shortName.isEmpty ? boss.name : boss.shortName
                     TopDrawerJump(to: CodexNextCycle.place(of: boss), go: go) {
                         HStack(spacing: 8) {
-                            PublicRemoteImage(boss.art, focus: UnitPoint(x: 0.5, y: 0.2)).frame(width: 44, height: 52).clipped()
+                            PublicRemoteImage(boss.art, focus: UnitPoint(x: 0.5, y: 0.2),
+                                              knownSize: CGSize(width: 44, height: 52))
+                                .frame(width: 44, height: 52).clipped()
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(name).fontWidth(.condensed)
                                     .publicText(CodexDrawerStyle.nextName)

@@ -126,7 +126,8 @@ public enum AgentSearchEngine {
     {
         let documents = cachedAgentDocuments(for: agents, builtAgentIDs: builtAgentIDs)
         return SearchEngine.search(documents, text: query.text, tokens: query.tokens, singular: "agent", plural: "agents",
-                                   excludingTextToken: query.tokens.isEmpty ? nil : .built)
+                                   excludingTextToken: query.tokens.isEmpty ? nil : .built,
+                                   narrowedExcludingTextToken: .built)
     }
 
     public static func searchBangboos(_ query: AgentSearchQuery, in bangboos: [CatalogBangboo])

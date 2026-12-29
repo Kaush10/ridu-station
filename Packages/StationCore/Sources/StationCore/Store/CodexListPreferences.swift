@@ -124,16 +124,48 @@ extension CodexListPreferences {
         let value: ListRestore
     }
 
+    private struct CacheKey: Hashable {
+        let defaults: ObjectIdentifier
+        let key: String
+    }
+
+    private struct CacheEntry {
+        let data: Data
+        let value: ListRestore
+    }
+
+    private static var restoreCache: [CacheKey: CacheEntry] = [:]
+
     public subscript(restore scope: CodexListScope) -> ListRestore {
         get {
-            guard let data = defaults.data(forKey: scope.layoutKey + ".restore"),
-                  let record = try? JSONDecoder().decode(Record.self, from: data),
+            let key = scope.layoutKey + ".restore"
+            guard let data = defaults.data(forKey: key) else { return ListRestore() }
+            let cacheKey = CacheKey(defaults: ObjectIdentifier(defaults), key: key)
+            if let cached = Self.restoreCache[cacheKey], cached.data == data {
+                return cached.value
+            }
+            guard let record = try? JSONDecoder().decode(Record.self, from: data),
                   record.version == 1 else { return ListRestore() }
+            if Self.restoreCache.count >= 32 { Self.restoreCache.removeAll(keepingCapacity: true) }
+            Self.restoreCache[cacheKey] = CacheEntry(data: data, value: record.value)
             return record.value
         }
         nonmutating set {
+            let key = scope.layoutKey + ".restore"
+            let cacheKey = CacheKey(defaults: ObjectIdentifier(defaults), key: key)
+            if let cached = Self.restoreCache[cacheKey], cached.value == newValue,
+               defaults.data(forKey: key) == cached.data {
+                return
+            }
             let record = Record(version: 1, value: newValue)
-            defaults.set(try? JSONEncoder().encode(record), forKey: scope.layoutKey + ".restore")
+            if let data = try? JSONEncoder().encode(record) {
+                defaults.set(data, forKey: key)
+                if Self.restoreCache.count >= 32 { Self.restoreCache.removeAll(keepingCapacity: true) }
+                Self.restoreCache[cacheKey] = CacheEntry(data: data, value: newValue)
+            } else {
+                defaults.set(nil, forKey: key)
+                Self.restoreCache.removeValue(forKey: cacheKey)
+            }
         }
     }
 }

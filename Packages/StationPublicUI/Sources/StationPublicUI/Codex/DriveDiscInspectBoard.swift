@@ -51,10 +51,16 @@ public struct DriveDiscInspectBoard: Hashable, Sendable {
         self.partner = resolvedID.flatMap { setID in
             setsInDomain.first { $0.id != setID } ?? catalog.partner(of: setID)
         }
-        let fallbackTwo = WikiTemplateParser.structured(catalogSet?.twoPiece.text ?? "")
-        let fallbackFour = WikiTemplateParser.structured(catalogSet?.fourPiece ?? "")
-        self.twoPiece = entry.flatMap { $0.twoPiece.text.isEmpty ? nil : $0.twoPiece } ?? fallbackTwo
-        self.fourPiece = entry.flatMap { $0.fourPiece.text.isEmpty ? nil : $0.fourPiece } ?? fallbackFour
+        if let entry, !entry.twoPiece.text.isEmpty {
+            self.twoPiece = entry.twoPiece
+        } else {
+            self.twoPiece = WikiTemplateParser.structured(catalogSet?.twoPiece.text ?? "")
+        }
+        if let entry, !entry.fourPiece.text.isEmpty {
+            self.fourPiece = entry.fourPiece
+        } else {
+            self.fourPiece = WikiTemplateParser.structured(catalogSet?.fourPiece ?? "")
+        }
 
         let roster = inputs.roster ?? AgentRoster()
         self.wearers = resolvedID.map { setID in
@@ -81,12 +87,56 @@ public struct DriveDiscInspectBoard: Hashable, Sendable {
     public var domainChipLabel: String? {
         domain.map { "\($0.rawValue) · Area Patrol · 60" }
     }
+
+    struct MemoInput: Equatable {
+        let id: Int?
+        let name: String
+        let roster: AgentRoster
+        let entry: DriveDiscCodexEntry?
+        let isLoading: Bool
+        let catalog: PublicCatalog
+        let remoteArt: Bool
+    }
+
+    @MainActor final class Memo {
+        private var live = StationLiveMemo<MemoInput, DriveDiscInspectBoard>()
+
+        func value(for inputs: PublicInputs, id: Int?, name: String) -> DriveDiscInspectBoard {
+            let loadKey = id.map { "id:\($0)" } ?? "name:\(CodexKey.normalize(name))"
+            let input = MemoInput(
+                id: id, name: name, roster: inputs.roster ?? AgentRoster(),
+                entry: inputs.companion.driveDisc(id: id, name: name),
+                isLoading: inputs.companion.loadingDriveDiscKeys.contains(loadKey),
+                catalog: inputs.catalog, remoteArt: inputs.remoteArt
+            )
+            return live.value(for: input) {
+                DriveDiscInspectBoard(inputs, id: id, name: name)
+            }
+        }
+    }
 }
 
 /// Keep the order from the first page turn, even if a roster refresh finishes mid-swipe.
 struct DriveDiscDeck {
     let sets: [DiscSet]
     let wornOnly: Bool
+
+    struct MemoInput: Equatable {
+        let startingAt: Int?
+        let roster: AgentRoster
+        let catalog: PublicCatalog
+    }
+
+    @MainActor final class Memo {
+        private var live = StationLiveMemo<MemoInput, DriveDiscDeck>()
+
+        func value(for inputs: PublicInputs, startingAt id: Int?) -> DriveDiscDeck {
+            let input = MemoInput(startingAt: id, roster: inputs.roster ?? AgentRoster(), catalog: inputs.catalog)
+            return live.value(for: input) {
+                DriveDiscDeck(inputs, startingAt: id)
+            }
+        }
+    }
 
     init(_ inputs: PublicInputs, startingAt id: Int?) {
         let roster = inputs.roster ?? AgentRoster()

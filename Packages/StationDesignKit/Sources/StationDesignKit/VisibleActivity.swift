@@ -8,22 +8,34 @@ public struct VisibleActivity<Content: View>: View {
     @State private var inViewport = false
     private let respectsReduceMotion: Bool
     private let checksBothScrollAxes: Bool
+    private let pausesWhileScrolling: Bool
     private let content: (Bool) -> Content
 
-    public init(respectsReduceMotion: Bool = true, @ViewBuilder content: @escaping (Bool) -> Content) {
-        self.init(respectsReduceMotion: respectsReduceMotion, checksBothScrollAxes: false, content: content)
+    public init(respectsReduceMotion: Bool = true, pausesWhileScrolling: Bool = false,
+                @ViewBuilder content: @escaping (Bool) -> Content) {
+        self.init(respectsReduceMotion: respectsReduceMotion, checksBothScrollAxes: false,
+                  pausesWhileScrolling: pausesWhileScrolling, content: content)
     }
 
-    init(respectsReduceMotion: Bool = true, checksBothScrollAxes: Bool, @ViewBuilder content: @escaping (Bool) -> Content) {
+    init(respectsReduceMotion: Bool = true, checksBothScrollAxes: Bool, pausesWhileScrolling: Bool = false,
+         @ViewBuilder content: @escaping (Bool) -> Content) {
         self.respectsReduceMotion = respectsReduceMotion
         self.checksBothScrollAxes = checksBothScrollAxes
+        self.pausesWhileScrolling = pausesWhileScrolling
         self.content = content
     }
 
     public var body: some View {
         let checksBothScrollAxes = checksBothScrollAxes
-        return content(Self.runs(appeared: appeared, inViewport: inViewport, phase: phase, reduceMotion: reduceMotion,
-                          respectsReduceMotion: respectsReduceMotion))
+        let baseRunning = Self.runs(appeared: appeared, inViewport: inViewport, phase: phase, reduceMotion: reduceMotion,
+                                    respectsReduceMotion: respectsReduceMotion)
+        Group {
+            if pausesWhileScrolling {
+                ScrollPausedActivity(baseRunning: baseRunning, content: content)
+            } else {
+                content(baseRunning)
+            }
+        }
             .onGeometryChange(for: Bool.self) { proxy in
                 if checksBothScrollAxes {
                     VisibleActivityGeometry.intersectsViewport(proxy.bounds(of: .scrollView(axis: .vertical)), size: proxy.size)
@@ -43,6 +55,17 @@ public struct VisibleActivity<Content: View>: View {
     static func runs(appeared: Bool, inViewport: Bool, phase: ScenePhase, reduceMotion: Bool,
                      respectsReduceMotion: Bool = true) -> Bool {
         appeared && inViewport && phase == .active && !(reduceMotion && respectsReduceMotion)
+    }
+}
+
+private struct ScrollPausedActivity<Content: View>: View {
+    let baseRunning: Bool
+    let content: (Bool) -> Content
+    @Environment(\.oledScrollStates) private var scrollStates
+
+    var body: some View {
+        let scrolling = scrollStates.contains(where: \.active)
+        content(baseRunning && !scrolling)
     }
 }
 

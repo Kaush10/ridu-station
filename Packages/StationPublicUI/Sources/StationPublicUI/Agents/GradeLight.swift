@@ -6,6 +6,20 @@ extension EnvironmentValues {
     @Entry var gradeLightVisible = true
 }
 
+private enum GradeLightBands {
+    static let stops: [Gradient.Stop] = [
+        .init(color: .clear, location: 0),
+        .init(color: PublicColor.white.opacity(0.28), location: 0.31),
+        .init(color: PublicColor.white.opacity(0.96), location: 0.34),
+        .init(color: PublicColor.white.opacity(0.90), location: 0.53),
+        .init(color: .clear, location: 0.55),
+        .init(color: .clear, location: 0.62),
+        .init(color: PublicColor.white.opacity(0.84), location: 0.64),
+        .init(color: PublicColor.white.opacity(0.7), location: 0.69),
+        .init(color: .clear, location: 0.71)
+    ]
+}
+
 /// A slow shift in the foil continues between reflections. The bar catches the same light a beat later.
 nonisolated struct GradeLightPose {
     let time: Double
@@ -42,20 +56,32 @@ struct GradeLight<Stencil: View>: View {
     let surface: Surface
     @ViewBuilder let stencil: () -> Stencil
     @Environment(\.gradeLightVisible) private var visible
-    @State private var start = Date.now
+    @State private var accumulated: TimeInterval = 0
+    @State private var resumedAt: Date?
 
     var body: some View {
-        VisibleActivity { active in
+        VisibleActivity(pausesWhileScrolling: true) { active in
             let running = active && visible
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !running)) { tick in
-                let pose = GradeLightPose(tier: tier, elapsed: running ? tick.date.timeIntervalSince(start) : 0,
-                                          delay: surface.delay)
+                let elapsed: Double = if running {
+                    accumulated + max(0, tick.date.timeIntervalSince(resumedAt ?? tick.date))
+                } else {
+                    accumulated
+                }
+                let pose = GradeLightPose(tier: tier, elapsed: elapsed, delay: surface.delay)
                 ZStack {
                     foil(pose)
                     if running { sparks(pose) }
                 }
             }
-            .onChange(of: running) { _, on in if on { start = .now } }
+            .onChange(of: running, initial: true) { _, on in
+                if on {
+                    if resumedAt == nil { resumedAt = .now }
+                } else if let since = resumedAt {
+                    accumulated += max(0, Date.now.timeIntervalSince(since))
+                    resumedAt = nil
+                }
+            }
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
@@ -75,27 +101,13 @@ struct GradeLight<Stencil: View>: View {
                         let span = min(0.48, 52 / max(1, box.size.width))
                         let tilt = span * 0.42 * box.size.width / max(1, box.size.height)
                         stencil()
-                            .foregroundStyle(LinearGradient(stops: Self.bands,
+                            .foregroundStyle(LinearGradient(stops: GradeLightBands.stops,
                                 startPoint: UnitPoint(x: x - span / 2, y: (1 - tilt) / 2),
                                 endPoint: UnitPoint(x: x + span / 2, y: (1 + tilt) / 2)))
                             .frame(width: box.size.width, height: box.size.height)
                     }
                 }
             }
-    }
-
-    private static var bands: [Gradient.Stop] {
-        [
-            .init(color: .clear, location: 0),
-            .init(color: PublicColor.white.opacity(0.28), location: 0.31),
-            .init(color: PublicColor.white.opacity(0.96), location: 0.34),
-            .init(color: PublicColor.white.opacity(0.90), location: 0.53),
-            .init(color: .clear, location: 0.55),
-            .init(color: .clear, location: 0.62),
-            .init(color: PublicColor.white.opacity(0.84), location: 0.64),
-            .init(color: PublicColor.white.opacity(0.7), location: 0.69),
-            .init(color: .clear, location: 0.71)
-        ]
     }
 
     private func sparks(_ pose: GradeLightPose) -> some View {

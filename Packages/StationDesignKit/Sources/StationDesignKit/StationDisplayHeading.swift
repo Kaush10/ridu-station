@@ -1,5 +1,6 @@
 import CoreText
 import SwiftUI
+import Synchronization
 
 public struct StationDisplayHeading: View {
     private let name: String
@@ -47,6 +48,18 @@ public extension LinearGradient {
 }
 
 enum Tektur {
+    private struct FontKey: Hashable, Sendable {
+        let size: CGFloat
+        let width: CGFloat
+    }
+
+    private struct CachedCTFont: @unchecked Sendable {
+        let font: CTFont
+    }
+
+    private static let maxCacheEntries = 64
+    private static let fontCache = Mutex<[FontKey: CachedCTFont]>([:])
+
     private static let descriptor: CTFontDescriptor? = {
         guard let url = Bundle.module.url(forResource: "Tektur[wdth,wght]", withExtension: "ttf", subdirectory: "Tektur"),
               let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor]
@@ -58,8 +71,21 @@ enum Tektur {
     static func font(size: CGFloat, characterCount: Int, width: CGFloat? = nil) -> CTFont? {
         guard let descriptor else { return nil }
         let compression = min(max(CGFloat(characterCount - 10) / 10, 0), 1)
-        let axes = [0x7764_7468: width ?? 100 - 25 * compression, 0x7767_6874: 800]
+        let resolvedWidth = width ?? 100 - 25 * compression
+        guard size.isFinite, resolvedWidth.isFinite else { return nil }
+        let key = FontKey(size: size, width: resolvedWidth)
+        if let cached = fontCache.withLock({ $0[key] }) {
+            return cached.font
+        }
+        let axes = [0x7764_7468: resolvedWidth, 0x7767_6874: 800]
         let varied = CTFontDescriptorCreateCopyWithAttributes(descriptor, [kCTFontVariationAttribute: axes] as CFDictionary)
-        return CTFontCreateWithFontDescriptor(varied, size, nil)
+        let created = CTFontCreateWithFontDescriptor(varied, size, nil)
+        fontCache.withLock { cache in
+            if cache.count >= maxCacheEntries {
+                cache.removeAll(keepingCapacity: true)
+            }
+            cache[key] = CachedCTFont(font: created)
+        }
+        return created
     }
 }

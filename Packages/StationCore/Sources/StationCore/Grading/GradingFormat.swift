@@ -7,8 +7,15 @@ public enum GradingFormat {
         let scaled = abs(value) * 10 + 1e-9
         guard scaled.isFinite else { return String(format: "%.1f", value) }
         let tenths = scaled.rounded(.toNearestOrAwayFromZero)
+        if tenths == 0 { return "0.0" }
+        if tenths < Double(Int64.max) {
+            let total = Int64(tenths)
+            let whole = total / 10
+            let frac = total % 10
+            return value < 0 ? "-\(whole).\(frac)" : "\(whole).\(frac)"
+        }
         let rounded = value < 0 ? -tenths / 10 : tenths / 10
-        return String(format: "%.1f", tenths == 0 ? 0 : rounded)
+        return String(format: "%.1f", rounded)
     }
 
     public static func signedOneDecimal(_ value: Double) -> String {

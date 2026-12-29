@@ -2,7 +2,7 @@ import Foundation
 import StationCore
 import Synchronization
 
-struct EndgameFormat {
+struct EndgameFormat: Equatable {
     let timeZone: TimeZone
 
     init(region: ServerRegion) {

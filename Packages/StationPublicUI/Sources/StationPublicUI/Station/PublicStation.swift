@@ -134,10 +134,14 @@ public final class PublicStation {
     @ObservationIgnored var pullImportTask: Task<Void, Never>?
     @ObservationIgnored var scheduledNotifications: [PublicNotification]?
     @ObservationIgnored private(set) var todayBoardMemo = StationLiveMemo<TodayBoard.Input, TodayBoard>()
+    @ObservationIgnored private let publicActivityMemo = PublicActivity.Memo()
     @ObservationIgnored private(set) var codexBoardMemo = StationLiveMemo<CodexBoard.Input, CodexBoard.Projection>()
     @ObservationIgnored private(set) var agentsBoardMemo = StationLiveMemo<AgentsBoard.Input, AgentsBoard>()
+    @ObservationIgnored private let agentsGradeCache = AgentsBoard.GradeCache()
     @ObservationIgnored private(set) var eventsBoardMemo = StationLiveMemo<EventsBoard.Input, EventsBoard>()
     @ObservationIgnored private(set) var endgameBoardMemo = StationLiveMemo<EndgameBoard.Input, EndgameBoard>()
+    @ObservationIgnored private let endgameCoreMemo = EndgameBoard.CoreMemo()
+    @ObservationIgnored private var pullAdvisorCache: (context: PullAdvisorContext, board: PullAdvisorBoard)?
     @ObservationIgnored let pullsBoardMemo = PullsBoard.Memo()
 
     static let resumeAfter: TimeInterval = 15 * 60
@@ -168,8 +172,9 @@ public final class PublicStation {
 
     var todayBoard: TodayBoard {
         let inputs = inputs
+        let activityMemo = publicActivityMemo
         return todayBoardMemo.value(for: TodayBoard.Input(inputs)) {
-            StationPerf.boardBuild.withIntervalSignpost("TodayBoard") { TodayBoard(inputs) }
+            StationPerf.boardBuild.withIntervalSignpost("TodayBoard") { TodayBoard(inputs, activityMemo: activityMemo) }
         }
     }
 
@@ -187,8 +192,9 @@ public final class PublicStation {
 
     var agentsBoard: AgentsBoard {
         let input = AgentsBoard.Input(inputs)
+        let gradeCache = agentsGradeCache
         return agentsBoardMemo.value(for: input) {
-            StationPerf.boardBuild.withIntervalSignpost("AgentsBoard") { AgentsBoard(input) }
+            StationPerf.boardBuild.withIntervalSignpost("AgentsBoard") { AgentsBoard(input, gradeCache: gradeCache) }
         }
     }
 
@@ -201,9 +207,19 @@ public final class PublicStation {
 
     var endgameBoard: EndgameBoard {
         let inputs = inputs
+        let coreMemo = endgameCoreMemo
         return endgameBoardMemo.value(for: EndgameBoard.Input(inputs)) {
-            StationPerf.boardBuild.withIntervalSignpost("EndgameBoard") { EndgameBoard(inputs) }
+            StationPerf.boardBuild.withIntervalSignpost("EndgameBoard") { EndgameBoard(inputs, coreMemo: coreMemo) }
         }
+    }
+
+    func cachedPullAdvisor(for context: PullAdvisorContext) -> PullAdvisorBoard? {
+        guard let cached = pullAdvisorCache, cached.context == context else { return nil }
+        return cached.board
+    }
+
+    func cachePullAdvisor(_ board: PullAdvisorBoard, for context: PullAdvisorContext) {
+        pullAdvisorCache = (context, board)
     }
 
     func pullsBoard(horizon: GameDay? = nil) -> PullsBoard {
@@ -219,15 +235,16 @@ public final class PublicStation {
         guard !started else { return }
         started = true
         refreshedAt = services.now()
-        let catalog = await catalogStore.value
+        // iOS can start the process before the phone is first unlocked, when nothing saved can be read. Read again.
+        inputs.notify = services.loadNotify()
+        async let catalogHandle = catalogStore.value
+        if case .failure(.fileSystem)? = await opening?.value { opening = Self.openArchive(services) }
+        await openArchiveIfNeeded()
+        let catalog = await catalogHandle
         if case let .live(fetchedAt) = await catalog.origin {
             inputs.catalog = await catalog.catalog
             inputs.catalogCheckedAt = fetchedAt
         }
-        // iOS can start the process before the phone is first unlocked, when nothing saved can be read. Read again.
-        inputs.notify = services.loadNotify()
-        if case .failure(.fileSystem)? = await opening?.value { opening = Self.openArchive(services) }
-        await openArchiveIfNeeded()
         await restoreLaunchCacheAsync()
         launchProgress.cache = true
         launchProgress.linked = inputs.account.isLinked
@@ -274,8 +291,9 @@ public final class PublicStation {
             return (events: events, banners: banners, checkIn: checkIn)
         }.value
         if inputs.events == nil, let events = loaded.events { inputs.events = events }
-        if inputs.banners == nil, let banners = loaded.banners { inputs.banners = banners }
-        if inputs.checkIn == nil, case .hoyolab(_, let currentAccount) = inputs.account, currentAccount == account,
+        if inputs.banners == nil, inputs.region == region, let banners = loaded.banners { inputs.banners = banners }
+        if inputs.checkIn == nil, inputs.clock.day(containing: inputs.now) == day,
+           case .hoyolab(_, let currentAccount) = inputs.account, currentAccount == account,
            let checkIn = loaded.checkIn {
             inputs.checkIn = checkIn
         }

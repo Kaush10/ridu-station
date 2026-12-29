@@ -32,8 +32,31 @@ enum BuildFormat {
     }
 
     static func mainName(_ stat: StatKind) -> String {
-        statName(stat).replacingOccurrences(of: "%", with: "")
+        switch stat {
+        case .hp, .flatHP, .hpPercent: "HP"
+        case .atk, .flatATK, .atkPercent: "ATK"
+        case .def, .flatDEF, .defPercent: "DEF"
+        case .impact, .impactPercent: "Impact"
+        case .critRate: "CRIT Rate"
+        case .critDMG: "CRIT DMG"
+        case .pen: "PEN"
+        case .penRatio: "PEN Ratio"
+        case .anomalyProficiency: "Anomaly Prof."
+        case .anomalyMastery, .anomalyMasteryPercent: "Anomaly Mastery"
+        case .energyRegen, .energyRegenPercent: "Energy Regen"
+        case .physicalDMG: "Physical DMG"
+        case .fireDMG: "Fire DMG"
+        case .iceDMG: "Ice DMG"
+        case .electricDMG: "Electric DMG"
+        case .etherDMG: "Ether DMG"
+        case .windDMG: "Wind DMG"
+        case .sheerForce: "Sheer Force"
+        }
     }
+
+    private static let energyRegenStyle = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1...2))
+    private static let groupedWholeStyle = FloatingPointFormatStyle<Double>.number.grouping(.automatic)
+    private static let wholeNumberStyle = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0))
 
     static func amount(_ amount: StatAmount) -> String {
         value(amount.value, stat: amount.stat)
@@ -42,8 +65,8 @@ enum BuildFormat {
     /// Percent stats read to one decimal, Energy Regen to one or two (2.88 stays, 3 reads 3.0), the rest grouped whole.
     static func value(_ value: Double, stat: StatKind) -> String {
         if stat.isPercent { return "\(GradingFormat.oneDecimal(value))%" }
-        if stat == .energyRegen { return value.formatted(.number.precision(.fractionLength(1...2))) }
-        return value.rounded().formatted(.number.grouping(.automatic))
+        if stat == .energyRegen { return value.formatted(Self.energyRegenStyle) }
+        return value.rounded().formatted(Self.groupedWholeStyle)
     }
 
     static func bonus(_ amount: StatAmount) -> String {
@@ -119,7 +142,7 @@ enum BuildFormat {
     }
 
     static func whole(_ amount: StatAmount) -> String {
-        let value = amount.value.formatted(.number.precision(.fractionLength(0)))
+        let value = amount.value.formatted(Self.wholeNumberStyle)
         return value + (amount.stat.isPercent ? "%" : "")
     }
 }

@@ -43,13 +43,33 @@ public struct BuildBoard: Hashable, Sendable {
         public let slot: DiscSlot
         public let setID: Int
         public let setName: String?
+        let setCatalog: DiscSet?
         public let rarity: Rarity?
         public let level: Int
         public let main: StatAmount
         public let lines: [Line]
+        let sortedLines: [Line]
         /// The report's grade for this disc: tier and set-agnostic rolls.
         public let grade: BuildGrade.Slot?
         public let isOffStep: Bool
+
+        public static func == (lhs: Slot, rhs: Slot) -> Bool {
+            lhs.slot == rhs.slot && lhs.setID == rhs.setID && lhs.setName == rhs.setName
+                && lhs.rarity == rhs.rarity && lhs.level == rhs.level && lhs.main == rhs.main
+                && lhs.lines == rhs.lines && lhs.grade == rhs.grade && lhs.isOffStep == rhs.isOffStep
+        }
+
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(slot)
+            hasher.combine(setID)
+            hasher.combine(setName)
+            hasher.combine(rarity)
+            hasher.combine(level)
+            hasher.combine(main)
+            hasher.combine(lines)
+            hasher.combine(grade)
+            hasher.combine(isOffStep)
+        }
     }
 
     public struct Weakest: Hashable, Sendable {
@@ -87,8 +107,14 @@ public struct BuildBoard: Hashable, Sendable {
     public let state: State
     public let build: AgentBuild?
     public let engine: Engine?
+    let engineCatalog: CatalogWEngine?
+    let signatureEngine: CatalogWEngine?
+    let agentFullName: String
+    let remoteArt: Bool
+    private let setCatalogs: [Int: DiscSet]
     public let sets: [SetCount]
     public let slots: [Slot]
+    private let slotsBySlot: [DiscSlot: Slot]
     public let roleClass: RoleClass?
     private let profile: AgentBuildProfile?
     /// The agent's core stats: the report's when graded, else the catalog profile's.
@@ -97,6 +123,42 @@ public struct BuildBoard: Hashable, Sendable {
     public let suggested: Suggested?
     /// Effective rolls gained or lost since the baseline snapshot, and when that was.
     public let sinceBaseline: (delta: Double, since: Date)?
+    public let weakest: Weakest?
+    let weakestSlot: DiscSlot?
+    let stats: [Stat]
+
+    struct Input: Equatable {
+        let roster: AgentsBoard
+        let uid: GameUID?
+        let agentID: AgentID
+        let order: [AgentID]
+        let builds: BuildSnapshotHistory
+        let catalog: PublicCatalog
+        let remoteArt: Bool
+        let fixtureBoard: String?
+
+        init(_ inputs: PublicInputs, roster: AgentsBoard, agent: AgentID, order: [AgentID]) {
+            self.roster = roster
+            self.uid = inputs.uid
+            self.agentID = agent
+            self.order = order
+            self.builds = inputs.archive.builds
+            self.catalog = inputs.catalog
+            self.remoteArt = inputs.remoteArt
+            self.fixtureBoard = AgentDrawerFixture.board
+        }
+    }
+
+    @MainActor final class Memo {
+        private var live = StationLiveMemo<Input, BuildBoard?>()
+
+        func value(for inputs: PublicInputs, roster: AgentsBoard, agent: AgentID, order: [AgentID]) -> BuildBoard? {
+            let input = Input(inputs, roster: roster, agent: agent, order: order)
+            return live.value(for: input) {
+                BuildBoard(inputs, roster: roster, agent: agent, order: order)
+            }
+        }
+    }
 
     public static func == (a: BuildBoard, b: BuildBoard) -> Bool {
         a.agent == b.agent && a.roster == b.roster && a.state == b.state && a.build == b.build && a.slots == b.slots
@@ -117,53 +179,82 @@ public struct BuildBoard: Hashable, Sendable {
 
     init?(_ inputs: PublicInputs, roster: AgentsBoard, agent id: AgentID, order: [AgentID] = [],
           profiles: AgentBuildProfiles? = nil) {
-        guard let agent = roster.agent(id) ?? roster.kits.first(where: { $0.id == id }) else { return nil }
+        guard let agent = roster.agent(id) ?? roster.kit(id) else { return nil }
         let catalog = inputs.catalog
         let profiles = profiles ?? catalog.buildProfiles
         let profile = profiles.profile(for: id, specialty: agent.specialty, attribute: agent.attribute)
         let build = agent.build?.value
-        let sets = Dictionary(catalog.discSets.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        let catalogAgent = catalog.agent(id)
         self.agent = agent
-        let everyone = AgentsOnDeck.flattened(roster.sections(AgentsQuery())).map(\.id)
-        let listed = order.filter(everyone.contains)
-        self.roster = listed.contains(id) ? listed : everyone
-        faction = catalog.agent(id)?.faction
-        attributeName = catalog.agent(id)?.subAttribute?.rawValue ?? agent.attribute?.rawValue
+        if order.isEmpty {
+            self.roster = roster.defaultAgentOrder
+        } else {
+            let everyoneSet = roster.defaultAgentSet
+            let listed = order.filter { everyoneSet.contains($0) }
+            self.roster = listed.contains(id) ? listed : roster.defaultAgentOrder
+        }
+        faction = catalogAgent?.faction
+        agentFullName = catalogAgent?.fullName ?? agent.name
+        remoteArt = inputs.remoteArt
+        attributeName = catalogAgent?.subAttribute?.rawValue ?? agent.attribute?.rawValue
         self.build = build
         roleClass = profile?.roleClass
         self.profile = profile
 
+        let equippedCatalog = build?.engine.flatMap { catalog.wEngine($0.id) }
+        engineCatalog = equippedCatalog
+        signatureEngine = build != nil && build?.engine == nil ? catalog.signatureWEngine(of: id) : nil
         engine = build?.engine.map { equipped in
-            let known = catalog.wEngines.first { $0.id == equipped.id }
-            return Engine(id: equipped.id, name: known?.name ?? "W-Engine \(equipped.id)", rarity: equipped.rarity ?? known?.rarity,
+            return Engine(id: equipped.id, name: equippedCatalog?.name ?? "W-Engine \(equipped.id)",
+                          rarity: equipped.rarity ?? equippedCatalog?.rarity,
                           level: equipped.level, refinement: equipped.refinement,
-                          art: inputs.remoteArt ? known?.icon : nil,
+                          art: inputs.remoteArt ? equippedCatalog?.icon : nil,
                           isSignature: AgentsBoard.signatureEngine(of: id, in: catalog) == equipped.id)
         }
 
         let grade = AgentDrawerFixture.board == "04.1c" && build != nil ? BuildGrade.noProfile : agent.grade
         let report = grade?.report
-        let readings = Dictionary((build?.discs ?? []).map {
-            ($0.slot, DiscRollSteps.reading(for: $0, from: build?.source ?? .hoyolab))
-        }, uniquingKeysWith: { _, latest in latest })
-        slots = (build?.discs ?? []).map { disc in
-            let scored = report?.slots.first { $0.slot == disc.slot }
-            let rolls = readings[disc.slot]?.rolls ?? [:]
-            return Slot(slot: disc.slot, setID: disc.setID, setName: sets[disc.setID]?.name, rarity: disc.rarity,
-                        level: disc.level, main: disc.main,
-                        lines: disc.subs.map { sub in
-                            Line(stat: sub.amount.stat, value: sub.amount.value, rolls: rolls[sub.amount.stat],
-                                 useful: (profile?.weight(of: sub.amount.stat) ?? 0) >= 0.5)
-                        },
-                        grade: scored,
-                        isOffStep: { if case .ungraded = readings[disc.slot] { true } else { false } }())
+        var scoredBySlot: [DiscSlot: BuildGrade.Slot] = [:]
+        if let report {
+            scoredBySlot.reserveCapacity(report.slots.count)
+            for scored in report.slots { scoredBySlot[scored.slot] = scored }
         }
+        let precomputedUngraded: [DiscSlot: DiscRollSteps.Reading]? = if case .ungraded(let map)? = grade { map } else { nil }
+        let discs = build?.discs ?? []
+        var discSetMap: [Int: DiscSet] = [:]
+        var builtSlots: [Slot] = []
+        var builtSlotsBySlot: [DiscSlot: Slot] = [:]
+        builtSlots.reserveCapacity(discs.count)
+        builtSlotsBySlot.reserveCapacity(discs.count)
+        for disc in discs {
+            let scored = scoredBySlot[disc.slot]
+            let reading = scored?.reading ?? precomputedUngraded?[disc.slot]
+                ?? DiscRollSteps.reading(for: disc, from: build?.source ?? .hoyolab)
+            let rolls = reading.rolls
+            let isOffStep: Bool = if case .ungraded = reading { true } else { false }
+            let set = catalog.discSet(disc.setID)
+            if let set { discSetMap[disc.setID] = set }
+            let lines = disc.subs.map { sub in
+                Line(stat: sub.amount.stat, value: sub.amount.value, rolls: rolls[sub.amount.stat],
+                     useful: (profile?.weight(of: sub.amount.stat) ?? 0) >= 0.5)
+            }
+            let sortedLines = lines.sorted { ($0.useful ? 1 : 0, $0.rolls ?? 0) > ($1.useful ? 1 : 0, $1.rolls ?? 0) }
+            let built = Slot(slot: disc.slot, setID: disc.setID, setName: set?.name, setCatalog: set,
+                             rarity: disc.rarity, level: disc.level, main: disc.main, lines: lines,
+                             sortedLines: sortedLines, grade: scored, isOffStep: isOffStep)
+            builtSlots.append(built)
+            builtSlotsBySlot[disc.slot] = built
+        }
+        slots = builtSlots
+        slotsBySlot = builtSlotsBySlot
+        setCatalogs = discSetMap
 
-        let worn = Dictionary(grouping: build?.discs ?? [], by: \.setID)
-            .map { (id: $0.key, pieces: $0.value.count) }
+        var pieceCounts: [Int: Int] = [:]
+        for disc in discs { pieceCounts[disc.setID, default: 0] &+= 1 }
+        let worn = pieceCounts.map { (id: $0.key, pieces: $0.value) }
             .sorted { ($0.pieces, -$0.id) > ($1.pieces, -$1.id) }
         self.sets = worn.map { entry in
-            let set = sets[entry.id]
+            let set = discSetMap[entry.id] ?? catalog.discSet(entry.id)
             let bonus: String
             if entry.pieces >= 4 {
                 bonus = "4-piece on"
@@ -178,20 +269,22 @@ public struct BuildBoard: Hashable, Sendable {
         switch grade {
         case .graded(let report)?: state = .graded(report)
         case .unbuilt(let discs, _)?: state = .unbuilt(discs: discs)
-        case .ungraded(let readings)?: state = .ungraded(offStep: readings.values.filter { $0.precision == .ungradedHoYoLABOnly }.count)
+        case .ungraded(let readings)?: state = .ungraded(offStep: readings.values.count { $0.precision == .ungradedHoYoLABOnly })
         case .noProfile?: state = .noProfile
         case nil: state = agent.support == nil ? .kit : .support
         }
 
-        coreStats = report?.coreStats ?? profile?.coreStats ?? []
+        let resolvedCoreStats = report?.coreStats ?? profile?.coreStats ?? []
+        coreStats = resolvedCoreStats
         dock = report?.diagnostics.compactMap { diagnostic -> Dock? in
             guard case .fourPieceDocked(let equipped, let fit, let preferred, let from, let to) = diagnostic else { return nil }
-            return Dock(fit: fit, equipped: equipped.flatMap { sets[$0]?.name }, preferred: preferred.compactMap { sets[$0]?.name }.sorted(),
+            return Dock(fit: fit, equipped: equipped.flatMap { catalog.discSet($0)?.name },
+                        preferred: preferred.compactMap { catalog.discSet($0)?.name }.sorted(),
                         from: from, to: to)
         }.first
 
         suggested = profile.map { profile in
-            let named = { (ids: Set<Int>) in ids.compactMap { sets[$0]?.name }.sorted().first }
+            let named = { (ids: Set<Int>) in ids.compactMap { catalog.discSet($0)?.name }.sorted().first }
             let best = profile.substatWeights.values.max() ?? 0
             return Suggested(fourPiece: named(profile.preferredFourPiece), twoPiece: named(profile.preferredTwoPiece),
                              mains: Dictionary([DiscSlot.four, .five, .six].compactMap { slot in
@@ -201,7 +294,26 @@ public struct BuildBoard: Hashable, Sendable {
         }
 
         sinceBaseline = Self.sinceBaseline(of: id, in: inputs)
+
+        if let worst = report?.weakestSlot, let face = builtSlotsBySlot[worst.slot] {
+            let wasted = face.lines.filter { ($0.rolls ?? 0) > 1 }
+                .min { a, b in
+                    let weights = (profile?.weight(of: a.stat) ?? 0, profile?.weight(of: b.stat) ?? 0)
+                    return weights.0 != weights.1 ? weights.0 < weights.1 : (a.rolls ?? 0) > (b.rolls ?? 0)
+                }
+            weakest = Weakest(slot: worst.slot, main: worst.main.stat, wasted: wasted,
+                              effectiveRolls: worst.effectiveRolls, ceiling: worst.calibratedCeiling)
+            weakestSlot = worst.slot
+        } else {
+            weakest = nil
+            weakestSlot = report?.weakestSlot.slot
+        }
+
+        let resolvedKitTargets = agent.support?.targets ?? report?.kitTargets ?? []
+        stats = Stat.ordered(build?.stats ?? [:], agent: agent.id, core: resolvedCoreStats, targets: resolvedKitTargets)
     }
+
+    func discSet(for id: Int) -> DiscSet? { setCatalogs[id] }
 
     /// Effective rolls gained or lost since the agent's baseline snapshot, and when that was.
     static func sinceBaseline(of id: AgentID, in inputs: PublicInputs) -> (delta: Double, since: Date)? {
@@ -220,26 +332,13 @@ public struct BuildBoard: Hashable, Sendable {
         if case .graded(let report) = state { report } else { nil }
     }
 
-    public func slot(_ slot: DiscSlot) -> Slot? { slots.first { $0.slot == slot } }
-
-    public var weakest: Weakest? {
-        guard let worst = report?.weakestSlot, let face = slot(worst.slot) else { return nil }
-        let wasted = face.lines.filter { ($0.rolls ?? 0) > 1 }
-            .min { a, b in
-                let weights = (weight(a.stat), weight(b.stat))
-                return weights.0 != weights.1 ? weights.0 < weights.1 : (a.rolls ?? 0) > (b.rolls ?? 0)
-            }
-        return Weakest(slot: worst.slot, main: worst.main.stat, wasted: wasted, effectiveRolls: worst.effectiveRolls,
-                       ceiling: worst.calibratedCeiling)
-    }
+    public func slot(_ slot: DiscSlot) -> Slot? { slotsBySlot[slot] }
 
     /// The four-piece set the build is closest to finishing, and how many more discs it needs.
     public var fourPieceShort: (name: String, needs: Int)? {
         guard let top = sets.first, top.pieces < 4 else { return nil }
         return (top.name, 4 - top.pieces)
     }
-
-    private func weight(_ stat: StatKind) -> Double { profile?.weight(of: stat) ?? 0 }
 
     /// "01 / 36": where the agent sits in the roster.
     public var position: String {
@@ -319,10 +418,6 @@ public struct BuildBoard: Hashable, Sendable {
     }
 
     var kitTargets: [BuildGrade.KitTarget] { agent.support?.targets ?? report?.kitTargets ?? [] }
-
-    var stats: [Stat] {
-        Stat.ordered(build?.stats ?? [:], agent: agent.id, core: coreStats, targets: kitTargets)
-    }
 
     var critRecommendation: Double? {
         guard case .recommendation(let target, _) = stats.first(where: { $0.id == .critRate })?.detail else { return nil }
