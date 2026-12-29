@@ -162,6 +162,25 @@ struct LiveActivityTests {
         #expect(saved == .init())
     }
 
+    @Test func aSwipeAfterACancelledRefreshDismissesTheUpdatedRun() async {
+        let spent = battery(value: 200, fullAt: america(12, 4, 17, 0))
+        var saved = Sync.Memory(started: battery(value: 214).episode)
+        let change = Sync.decide(due: [spent], running: [.init(id: "a1", kind: .battery)],
+                                 memory: saved, isOn: true)
+        let task = Task.immediate { @MainActor in
+            await change.apply(previous: saved, save: { saved = $0 }) { step in
+                #expect(step == .update(id: "a1", spent))
+                await Task.yield()
+                return true
+            }
+        }
+        task.cancel()
+        await task.value
+        let swiped = Sync.decide(due: [spent], running: [], memory: saved, isOn: true)
+        #expect(swiped.steps.isEmpty)
+        #expect(swiped.memory.dismissed == [spent.episode])
+    }
+
     @Test func theSwitchOffEndsEverythingAndOnStartsAfresh() {
         let off = Sync.decide(due: [battery(value: 214)], running: [.init(id: "a1", kind: .battery)],
                               memory: .init(started: battery(value: 214).episode, dismissed: [endgame.episode]), isOn: false)

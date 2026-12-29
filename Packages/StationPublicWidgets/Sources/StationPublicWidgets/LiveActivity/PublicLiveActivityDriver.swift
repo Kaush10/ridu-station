@@ -136,6 +136,7 @@ extension PublicLiveActivitySync {
             }
             if await !perform(step) { result.started = nil }
         }
-        if !Task.isCancelled, result != saved { save(result) }
+        // A completed update can change the episode even if its caller was cancelled while awaiting it.
+        if result != saved { save(result) }
     }
 }
