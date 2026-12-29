@@ -38,7 +38,7 @@ extension PublicLiveActivity: ActivityAttributes {}
         let decision = PublicLiveActivitySync.decide(
             due: PublicLiveActivityPlan.due(snapshot, at: now, batteryOn: battery, endgameOn: endgame, bonusOn: bonus),
             running: running, memory: previousMemory, isOn: enabled)
-        let remembered = await decision.apply { step in
+        await decision.apply(previous: previousMemory, save: { self.memory = $0 }) { step in
             switch step {
             case .end(let id):
                 await Self.end(id)
@@ -55,9 +55,6 @@ extension PublicLiveActivity: ActivityAttributes {}
                 }
             }
             return true
-        }
-        if let remembered, remembered != previousMemory {
-            memory = remembered
         }
     }
 
@@ -97,13 +94,19 @@ extension PublicLiveActivity: ActivityAttributes {}
 #endif
 
 extension PublicLiveActivitySync {
-    /// The host can cancel a transition while ActivityKit is ending the old activity.
-    @MainActor func apply(_ perform: (Step) async -> Bool) async -> Memory? {
+    @MainActor func apply(previous: Memory, save: (Memory) -> Void, perform: (Step) async -> Bool) async {
+        var saved = previous
         var result = memory
         for step in steps {
-            guard !Task.isCancelled else { return nil }
+            guard !Task.isCancelled else { return }
+            // Record an app-initiated end before suspension. A superseding sync must not mistake it
+            // for a swipe or assume the replacement has already started.
+            if case .end = step, let started = saved.started, started.kind != result.started?.kind {
+                saved = Memory(dismissed: result.dismissed)
+                save(saved)
+            }
             if await !perform(step) { result.started = nil }
         }
-        return Task.isCancelled ? nil : result
+        if !Task.isCancelled, result != saved { save(result) }
     }
 }

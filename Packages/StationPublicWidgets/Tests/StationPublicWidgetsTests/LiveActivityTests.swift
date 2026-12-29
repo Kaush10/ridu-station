@@ -127,21 +127,25 @@ struct LiveActivityTests {
         #expect(newRun.memory == .init(started: spent.episode))
     }
 
-    @Test func cancellationWhileEndingSkipsTheReplacementAndMemoryWrite() async {
-        let change = Sync.decide(due: [endgame], running: [.init(id: "a1", kind: .battery)],
-                                 memory: .init(), isOn: true)
+    @Test func cancellationWhileEndingDoesNotStartOrDismissEitherRun() async {
+        let charge = battery(value: 214)
+        var saved = Sync.Memory(started: charge.episode)
+        let change = Sync.decide(due: [endgame, charge], running: [.init(id: "a1", kind: .battery)],
+                                 memory: saved, isOn: true)
         var performed: [Sync.Step] = []
         let task = Task.immediate { @MainActor in
-            await change.apply { step in
+            await change.apply(previous: saved, save: { saved = $0 }) { step in
                 performed.append(step)
                 await Task.yield()
                 return true
             }
         }
         task.cancel()
-        let result = await task.value
+        await task.value
         #expect(performed == [.end(id: "a1")])
-        #expect(result == nil)
+        #expect(saved == .init())
+        let next = Sync.decide(due: [charge], running: [], memory: saved, isOn: true)
+        #expect(next.steps == [.start(charge)])
     }
 
     @Test func theSwitchOffEndsEverythingAndOnStartsAfresh() {

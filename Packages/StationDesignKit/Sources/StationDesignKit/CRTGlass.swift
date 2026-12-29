@@ -533,6 +533,7 @@ public actor PublicImageCache {
     private var negativeCache: [URL: Date] = [:]
     private var diskWritesSincePrune = 0
     private var diskBytesSincePrune = 0
+    private var directoryChange: DispatchWallTime?
     private var latestWriteDuringPrune: URL?
     private var diskPruneInFlight = false
     private var lastDiskPruneAt: Date?
@@ -1091,15 +1092,16 @@ public actor PublicImageCache {
         guard maxDiskBytes > 0, data.count <= maxDiskBytes, data.count <= maxDownloadBytes else { return }
         let timestamp = now()
         let prepareDir = !directoryPrepared
-        let wrote = await Self.writeDiskFileAsync(data, to: url, in: directory, timestamp: timestamp,
-                                                  prepareDirectory: prepareDir)
-        if wrote {
-            directoryPrepared = true
-            lastDiskAccessByFileName[url.lastPathComponent] = timestamp
-        } else {
+        guard let change = await Self.writeDiskFileAsync(data, to: url, in: directory, timestamp: timestamp,
+                                                        prepareDirectory: prepareDir) else {
             directoryPrepared = false
             return
         }
+        directoryPrepared = true
+        lastDiskAccessByFileName[url.lastPathComponent] = timestamp
+        // A different handle wrote since our last count, or concurrent writes completed out of order.
+        if change.before == nil || change.before != directoryChange { lastDiskPruneAt = nil }
+        directoryChange = change.after
         diskWritesSincePrune += 1
         diskBytesSincePrune += data.count
         if diskPruneInFlight { latestWriteDuringPrune = url }
@@ -1124,31 +1126,40 @@ public actor PublicImageCache {
                 accessedAt > timestamp || result.survivingNames.contains(name)
             }
             protected = latestWriteDuringPrune
-        } while protected != nil && diskBytesSincePrune > maxDiskBytes
+        } while protected != nil && shouldPruneDisk(at: timestamp)
     }
 
     private func shouldPruneDisk(at timestamp: Date) -> Bool {
-        diskWritesSincePrune >= Self.defaultDiskPruneWriteInterval
+        lastDiskPruneAt == nil || diskWritesSincePrune >= Self.defaultDiskPruneWriteInterval
             || diskBytesSincePrune > maxDiskBytes
             || lastDiskPruneAt.map { timestamp.timeIntervalSince($0) >= Self.defaultDiskPruneTimeInterval } == true
     }
 
     @concurrent private static func writeDiskFileAsync(_ data: Data, to url: URL, in directory: URL,
-                                                       timestamp: Date, prepareDirectory: Bool) async -> Bool {
-        if prepareDirectory {
+                                                       timestamp: Date, prepareDirectory: Bool) async
+        -> (before: DispatchWallTime?, after: DispatchWallTime?)? {
+        func change() -> DispatchWallTime? {
+            var info = stat()
+            guard stat(directory.path(percentEncoded: false), &info) == 0 else { return nil }
+            return DispatchWallTime(timespec: info.st_mtimespec)
+        }
+        func write() throws -> (DispatchWallTime?, DispatchWallTime?) {
+            try diskMutations.withLock { _ in
+                let before = change()
+                try data.write(to: url, options: .atomic)
+                return (before, change())
+            }
+        }
+        var result = prepareDirectory ? nil : try? write()
+        if result == nil {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             Self.excludeFromBackup(directory)
+            result = try? write()
         }
-        var ok = (try? diskMutations.withLock({ _ in try data.write(to: url, options: .atomic) })) != nil
-        if !ok && !prepareDirectory {
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            Self.excludeFromBackup(directory)
-            ok = (try? diskMutations.withLock({ _ in try data.write(to: url, options: .atomic) })) != nil
-        }
-        guard ok else { return false }
+        guard let result else { return nil }
         Self.excludeFromBackup(url)
         try? FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: url.path(percentEncoded: false))
-        return true
+        return result
     }
 
     nonisolated private static func excludeFromBackup(_ url: URL) {

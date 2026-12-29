@@ -247,6 +247,22 @@ struct PublicImageCacheTests {
         #expect(cache.cachedImage(for: c, maxPixelSize: 128) == nil)
     }
 
+    @Test func alternatingWritersShareOneImageBudget() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 32, height: 32)
+        let session = StubImageProtocol.session { _ in png }
+        defer { session.invalidateAndCancel() }
+        let first = PublicImageCache(directory: dir, session: session, maxDiskBytes: 2 * png.count)
+        let second = PublicImageCache(directory: dir, session: session, maxDiskBytes: 2 * png.count)
+        for (index, cache) in [first, second, first].enumerated() {
+            let url = URL(string: "https://images.example.invalid/alternate-\(index).png")!
+            _ = try #require(await cache.image(for: url, maxPixelSize: 32))
+        }
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        #expect(files.filter { $0.pathExtension == "img" }.count == 2)
+    }
+
     @Test func concurrentWritesFinishWithinTheDiskBudget() async throws {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }

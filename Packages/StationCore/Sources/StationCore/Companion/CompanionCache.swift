@@ -11,18 +11,22 @@ private struct CompanionCacheDiskItem {
 /// An atomic replacement changes the directory mtime. A change between our writes means another
 /// cache handle has written here, so our running byte estimate no longer bounds the disk usage.
 struct CompanionDiskBudget {
-    private var directoryChange: timespec?
+    private static let writers = Mutex(())
+    private var directoryChange: DispatchWallTime?
     private var lastPrune: Date?
     private var writes = 0
     private var bytes = 0
 
     mutating func write(_ data: Data, to url: URL, in directory: URL, at date: Date) -> Bool {
-        let before = Self.change(in: directory)
-        guard CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: date) else { return false }
-        if before == nil || before?.tv_sec != directoryChange?.tv_sec || before?.tv_nsec != directoryChange?.tv_nsec {
-            lastPrune = nil
+        // No other handle may publish between sampling the directory and recording our own rename.
+        let written = Self.writers.withLock { _ in
+            let before = Self.change(in: directory)
+            guard CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: date) else { return false }
+            if before == nil || before != directoryChange { lastPrune = nil }
+            directoryChange = Self.change(in: directory)
+            return true
         }
-        directoryChange = Self.change(in: directory)
+        guard written else { return false }
         writes += 1
         bytes += data.count
         return true
@@ -40,9 +44,10 @@ struct CompanionDiskBudget {
         lastPrune = date
     }
 
-    private static func change(in directory: URL) -> timespec? {
+    private static func change(in directory: URL) -> DispatchWallTime? {
         var info = stat()
-        return stat(directory.path(percentEncoded: false), &info) == 0 ? info.st_mtimespec : nil
+        guard stat(directory.path(percentEncoded: false), &info) == 0 else { return nil }
+        return DispatchWallTime(timespec: info.st_mtimespec)
     }
 }
 
