@@ -97,6 +97,7 @@ public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: 
                 .accessibilityHidden(!motion.isOpen || motion.isSettling)
 
                 page(actions)
+                    .environment(\.publicHeadCover, motion)
                     .accessibilityHidden(presentsSidebar)
                     .allowsHitTesting(!presentsSidebar)
                     .overlay {

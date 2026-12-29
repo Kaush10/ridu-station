@@ -388,10 +388,21 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     }
 }
 
+/// Something that can cover a whole page, such as the open sidebar.
+@MainActor
+public protocol PublicHeadCover: AnyObject {
+    var coversPage: Bool { get }
+}
+
 public extension EnvironmentValues {
     /// True while the surrounding Top Drawer window is open or being dragged so heavy instrument animations stay idle
     /// while tucked in compact state.
     @Entry var publicHeadDrawerOpen = false
+
+    /// A head that arrives covered and closed builds its expanded instrument once the cover lifts, so that hidden work
+    /// never holds up the cover's own motion. This is the cover itself and not a flag, since a flag that flips would
+    /// send every view on the page an update just as the cover starts to move.
+    @Entry var publicHeadCover: (any PublicHeadCover)?
 }
 
 private struct PublicHeadHaptics: View {
@@ -429,6 +440,7 @@ private struct PublicHeadWindows<Medium: View, Expanded: View, Drag: Gesture>: V
     let expanded: Expanded
     let drag: Drag
     @Binding var expandedScroll: ScrollPosition
+    @Environment(\.publicHeadCover) private var cover
 
     var body: some View {
         let isDragging = model.isDragging
@@ -445,7 +457,7 @@ private struct PublicHeadWindows<Medium: View, Expanded: View, Drag: Gesture>: V
                 .gesture(drag)
                 .allowsHitTesting(mediumOpen)
                 .accessibilityHidden(!mediumOpen)
-            if hasExpanded {
+            if hasExpanded, expandedOpen || model.expandedHeight > 0 || cover?.coversPage != true {
                 let geometry = model.geometry
                 let fits = model.expandedHeight <= geometry.expandedShown + 1
                 ScrollView {

@@ -589,6 +589,47 @@ struct SidebarTests {
         }
     }
 
+    @Test func aHeadThatArrivesUnderTheSidebarBuildsItsExpandedInstrumentOnceTheSidebarCloses() async throws {
+        var built = 0, removed = 0
+        var isOpen = true
+        var actions: StationShellActions?
+        let shell = StationShell(isOpen: Binding(get: { isOpen }, set: { isOpen = $0 })) { shell in
+            let _ = (actions = shell)
+            NavigationStack {
+                PublicHead(detent: .constant(.compact), lip: .unlit, readout: "", title: "") {
+                    EmptyView()
+                } medium: {
+                    Color.clear.frame(height: 200)
+                } expanded: {
+                    Color.clear.frame(height: 400).onAppear { built += 1 }.onDisappear { removed += 1 }
+                } content: {
+                    EmptyView()
+                }
+            }
+        } header: { _ in
+            Color.clear.frame(height: 48)
+        } rows: { _ in
+            Color.clear.frame(height: 44)
+        }
+
+        let window = makeHostedWindow(rootView: shell, size: CGSize(width: 402, height: 874))
+        defer { window.isHidden = true }
+        try await settleHosting(window)
+        let sidebar = try #require(actions)
+        #expect(built == 0)
+
+        sidebar.close()
+        for _ in 0..<200 where built == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(built == 1)
+        #expect(!sidebar.isPresentingSidebar)
+
+        sidebar.open()
+        for _ in 0..<200 where !sidebar.isOpen { try await Task.sleep(for: .milliseconds(10)) }
+        try await settleHosting(window)
+        #expect(sidebar.isOpen)
+        #expect(built == 1 && removed == 0)
+    }
+
     @Test func openStationShellShadowDoesNotInterceptRightHalfSidebarTouches() async throws {
         let headerProbe = HitProbeBox()
         let rowProbe = HitProbeBox()
