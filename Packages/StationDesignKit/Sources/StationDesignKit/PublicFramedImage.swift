@@ -203,6 +203,7 @@ public extension View {
                     : [.init(color: .clear, location: 0), .init(color: .black, location: fade.sides),
                        .init(color: .black, location: 1 - fade.sides), .init(color: .clear, location: 1)],
                     startPoint: .leading, endPoint: .trailing)
+                    .flipsForRightToLeftLayoutDirection(true)
             }
         } else {
             self

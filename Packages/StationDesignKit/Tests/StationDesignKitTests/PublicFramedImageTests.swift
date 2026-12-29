@@ -108,50 +108,57 @@ struct PublicFramedImageTests {
     @Test func endgameFadeMatchesTheOriginalMaskBeforeAndAfterTheCropArrives() async throws {
         let size = CGSize(width: 40, height: 40)
         let canvas = try #require(PublicPixelSize(size, scale: 1))
+        let cache = PublicImageCache.shared
+        let placement = CGRect(x: -20, y: 0, width: 80, height: 40)
         for fade in [PublicEdgeFade.endgameCard, .endgameCeremony] {
-            let mask = LinearGradient(stops: fade == .endgameCard
-                ? [.init(color: .clear, location: 0), .init(color: .black, location: 0.38)]
-                : [.init(color: .clear, location: 0), .init(color: .black, location: 0.22),
-                   .init(color: .black, location: 0.78), .init(color: .clear, location: 1)],
-                startPoint: .leading, endPoint: .trailing)
             for cached in [false, true] {
                 let url = try writePNG()
                 defer { try? FileManager.default.removeItem(at: url) }
-                let cache = PublicImageCache.shared
-                let art = PublicFramedImage(url, framing: "boss", fade: fade, knownSize: size) { _, _ in
-                    CGRect(x: -20, y: 0, width: 80, height: 40)
-                } placeholder: { EmptyView() }
                 if !cached { _ = try #require(await cache.image(for: url, maxPixelSize: 1536)) }
                 for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+                    // A first render can populate its crop. Only the settled frames should reuse a key.
+                    let framing = cached ? "boss" : "loading-\(direction)"
+                    let resolved = fade.resolved(rightToLeft: direction == .rightToLeft)
                     if cached {
-                        let resolved = fade.resolved(rightToLeft: direction == .rightToLeft)
-                        _ = try #require(await cache.framedImage(for: url, canvas: canvas, framing: "boss", fade: resolved) { _ in
-                            CGRect(x: -20, y: 0, width: 80, height: 40)
-                        })
+                        _ = try #require(await cache.framedImage(for: url, canvas: canvas, framing: framing,
+                                                                fade: resolved) { _ in placement })
                         #expect(cache.cachedImage(for: url, maxPixelSize: 1536) == nil)
                     }
-                    for x: CGFloat in [4, 35] {
-                        let reference = try render(mask.environment(\.layoutDirection, direction), x: x)[3]
-                        let actual = try render(art.environment(\.layoutDirection, direction), x: x)[3]
-                        #expect(abs(Int(actual) - Int(reference)) <= 2, "\(direction) x=\(x), cached=\(cached), \(actual) vs \(reference)")
+                    let art = PublicFramedImage(url, framing: framing, fade: fade, knownSize: size) { _, _ in
+                        placement
+                    } placeholder: { EmptyView() }
+                    // Sample one frame against the intended ramp. A bare gradient's RTL behavior varies by SDK.
+                    let row = try renderRow(art.environment(\.layoutDirection, direction))
+                    for x in 0..<canvas.width {
+                        let u = (Double(x) + 0.5) / Double(canvas.width)
+                        let leading = direction == .rightToLeft ? 1 - u : u
+                        let ramp = fade == .endgameCard ? leading / 0.38 : min(u, 1 - u) / 0.22
+                        let expected = Int((min(1, ramp) * 255).rounded())
+                        let actual = Int(row[4 * x + 3])
+                        #expect(abs(actual - expected) <= 2, "\(direction) x=\(x), cached=\(cached), \(actual) vs \(expected)")
                     }
                 }
             }
         }
     }
 
-    private func render(_ view: some View, x: CGFloat = 20) throws -> [UInt8] {
+    private func render(_ view: some View) throws -> [UInt8] {
+        let row = try renderRow(view)
+        return Array(row[(20 * 4)..<(21 * 4)])
+    }
+
+    private func renderRow(_ view: some View) throws -> [UInt8] {
         let renderer = ImageRenderer(content: view.frame(width: 40, height: 40).environment(\.displayScale, 1))
         renderer.scale = 1
         let image = try #require(renderer.cgImage)
-        let context = try #require(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        let context = try #require(CGContext(data: nil, width: image.width, height: 1, bitsPerComponent: 8,
+                                             bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(image, in: CGRect(x: -x, y: -CGFloat(image.height - 1 - 20), width: CGFloat(image.width),
+        context.draw(image, in: CGRect(x: 0, y: -CGFloat(image.height - 1 - 20), width: CGFloat(image.width),
                                        height: CGFloat(image.height)))
-        let pixel = try #require(context.data)
+        let row = try #require(context.data)
         return withExtendedLifetime(context) {
-            Array(UnsafeBufferPointer(start: pixel.assumingMemoryBound(to: UInt8.self), count: 4))
+            Array(UnsafeBufferPointer(start: row.assumingMemoryBound(to: UInt8.self), count: image.width * 4))
         }
     }
 
