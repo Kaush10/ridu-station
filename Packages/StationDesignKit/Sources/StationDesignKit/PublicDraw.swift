@@ -280,11 +280,28 @@ public struct PublicSurface: View, Equatable {
 
     var outset: CGFloat { (shadows.map(\.reach).max() ?? 0).rounded(.up) }
 
+    /// Surfaces with only solid/linear fills and zero-blur inset shadows render directly as native GPU vector shapes
+    /// without `GeometryReader`, `ImageRenderer`, or occupying `PublicSurfaceRasterCache` slots.
+    var isDirectVector: Bool {
+        paints.allSatisfy {
+            switch $0 {
+            case .solid, .linear: true
+            case .stripes, .glint: false
+            }
+        } && shadows.allSatisfy { $0.inset && $0.blur <= 0 }
+    }
+
     public var body: some View {
-        drawing
-            .padding(-outset)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        if isDirectVector {
+            canvas
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else {
+            drawing
+                .padding(-outset)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     @ViewBuilder private var drawing: some View {
@@ -318,42 +335,39 @@ public struct PublicSurface: View, Equatable {
     private struct FixedSizedSurface: View, Equatable {
         let surface: PublicSurface
         let contentSize: CGSize
-        #if os(iOS)
         @Environment(\.displayScale) private var displayScale
         @Environment(\.colorScheme) private var colorScheme
         @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-        #endif
 
         nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.surface == rhs.surface && lhs.contentSize == rhs.contentSize
         }
 
         var body: some View {
-            #if os(iOS)
-            let outset = surface.outset
-            let rasterSize = CGSize(width: contentSize.width + 2 * outset, height: contentSize.height + 2 * outset)
-            Group {
-                if let image = PublicSurfaceRasterCache.shared.image(
-                    for: surface, size: rasterSize, scale: displayScale,
-                    colorScheme: colorScheme, contrast: colorSchemeContrast
-                ) {
-                    Image(decorative: image, scale: displayScale)
-                        .resizable()
-                        .frame(width: rasterSize.width, height: rasterSize.height)
-                } else {
-                    surface.canvas.frame(width: rasterSize.width, height: rasterSize.height)
+            if surface.isDirectVector {
+                surface.canvas
+                    .frame(width: contentSize.width, height: contentSize.height)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            } else {
+                let outset = surface.outset
+                let rasterSize = CGSize(width: contentSize.width + 2 * outset, height: contentSize.height + 2 * outset)
+                Group {
+                    if let image = PublicSurfaceRasterCache.shared.image(
+                        for: surface, size: rasterSize, scale: displayScale,
+                        colorScheme: colorScheme, contrast: colorSchemeContrast
+                    ) {
+                        Image(decorative: image, scale: displayScale)
+                            .resizable()
+                            .frame(width: rasterSize.width, height: rasterSize.height)
+                    } else {
+                        surface.canvas.frame(width: rasterSize.width, height: rasterSize.height)
+                    }
                 }
-            }
-            .frame(width: contentSize.width, height: contentSize.height)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            #else
-            surface.canvas
-                .padding(-surface.outset)
                 .frame(width: contentSize.width, height: contentSize.height)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            #endif
+            }
         }
     }
 
@@ -386,12 +400,16 @@ public struct PublicSurfaceGround: ViewModifier {
     public func body(content: Content) -> some View {
         let resolved = surface.resolved(for: sheetSurface)
         content.background {
-            GeometryReader { box in
-                #if os(iOS)
-                SizedPublicSurface(surface: resolved, contentSize: box.size, sheetSurface: sheetSurface).equatable()
-                #else
-                resolved.equatable().id(SurfaceKey(size: box.size, sheetSurface: sheetSurface)).transition(.identity)
-                #endif
+            if resolved.isDirectVector {
+                resolved.direct
+            } else {
+                GeometryReader { box in
+                    #if os(iOS)
+                    SizedPublicSurface(surface: resolved, contentSize: box.size, sheetSurface: sheetSurface).equatable()
+                    #else
+                    resolved.equatable().id(SurfaceKey(size: box.size, sheetSurface: sheetSurface)).transition(.identity)
+                    #endif
+                }
             }
         }
     }
@@ -434,6 +452,10 @@ struct SizedPublicSurface: View, Equatable {
                 // Tall cards can exceed the single-image budget. The backing provides its own shadow margins.
                 PublicSlabBacking(cornerRadius: PublicRadius.slab)
                     .raster(in: contentSize, scale: displayScale, colorScheme: colorScheme, contrast: colorSchemeContrast)
+                    .padding(outset)
+            } else if PublicMorphSurface.supportsNineSlice(surface) {
+                PublicMorphSurface(surface)
+                    .equatable()
                     .padding(outset)
             } else {
                 surface.canvas

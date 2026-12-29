@@ -1,11 +1,7 @@
 import SwiftUI
 
 nonisolated public struct AssaultSeal: Shape {
-    public init() {}
-
-    public func path(in rect: CGRect) -> Path {
-        guard rect.isDrawableRect else { return Path() }
-        let scale = min(rect.width, rect.height) / 64
+    private static let unitSeal: Path = {
         var seal = Path(ellipseIn: CGRect(x: 5.8, y: 5.8, width: 52.4, height: 52.4))
             .strokedPath(StrokeStyle(lineWidth: 5.2))
         var star = Path()
@@ -24,7 +20,15 @@ nonisolated public struct AssaultSeal: Shape {
         }
         seal.addPath(star, transform: turn(8))
         for angle in [8.0, 98, 188, 278] { seal.addPath(quadrant, transform: turn(angle)) }
-        return seal.applying(CGAffineTransform(translationX: rect.midX, y: rect.midY)
+        return seal
+    }()
+
+    public init() {}
+
+    public func path(in rect: CGRect) -> Path {
+        guard rect.isDrawableRect else { return Path() }
+        let scale = min(rect.width, rect.height) / 64
+        return Self.unitSeal.applying(CGAffineTransform(translationX: rect.midX, y: rect.midY)
             .scaledBy(x: scale, y: scale).translatedBy(x: -32, y: -32))
     }
 }
@@ -72,7 +76,7 @@ public struct ShiyuMark: View {
     }
 
     public var body: some View {
-        ZStack {
+        let content = ZStack {
             Path { path in
                 path.addLines([CGPoint(x: 24, y: 4), CGPoint(x: 98, y: 4), CGPoint(x: 82, y: 81),
                                CGPoint(x: 68, y: 96), CGPoint(x: 2, y: 96), CGPoint(x: 18, y: 15)])
@@ -87,7 +91,11 @@ public struct ShiyuMark: View {
                 .blendMode(monochrome ? .destinationOut : .normal)
         }
         .frame(width: size, height: size)
-        .compositingGroup()
         .accessibilityLabel("Rank \(rank)")
+        if monochrome {
+            content.compositingGroup()
+        } else {
+            content
+        }
     }
 }

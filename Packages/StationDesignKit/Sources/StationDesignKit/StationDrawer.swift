@@ -185,9 +185,16 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     @State private var viewport: CGFloat = 0
     @State private var footerHeight: CGFloat = 0
     @State private var bottomSafeArea: CGFloat = 0
+    private final class TrackBox {
+        var value: StationOverhang
+        init(_ value: StationOverhang) { self.value = value }
+    }
+
     @State private var heroReporter = StationHeroReporter()
-    @State private var track: StationOverhang
+    @State private var trackBox: TrackBox
     @State private var appearance: Appearance
+    @State private var dock: CGFloat
+    @State private var settleTicket: UInt = 0
     @State private var screenHeight: CGFloat?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -217,8 +224,9 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         let detent = kind.preferredDetent(accessibility: false, measured: height, prefersFull: prefersFull)
         self._selectedLarge = State(initialValue: prefersFull)
         let track = StationOverhang(presenting: detent == .large ? .large : .half)
-        self._track = State(initialValue: track)
+        self._trackBox = State(initialValue: TrackBox(track))
         self._appearance = State(initialValue: Appearance(track))
+        self._dock = State(initialValue: track.dock)
     }
 
 
@@ -284,7 +292,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reportFrame($0) }
             .environment(\.stationHeroReporter, heroReporter)
             .environment(\.stationHeroSurface, heroSurface)
-            .environment(\.stationDock, kind == .overhang ? track.dock : 1)
+            .environment(\.stationDock, kind == .overhang ? dock : 1)
             .environment(\.stationDrawerLandedLarge, landedLarge)
             .preferredColorScheme(.dark)
             .presentationDetents(regularDetents, selection: sheet.selectionBinding($selectedLarge))
@@ -293,7 +301,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             .onAppear {
                 let window = StationWindowMetrics.current()
                 screenHeight = window?.height
-                var next = track
+                var next = trackBox.value
                 next.largeEstimate = window?.largeHeight
                 if tracksFrame && accessibility { next.select(.large) }
                 publish(next)
@@ -304,7 +312,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
             }
             .onChange(of: detent) { _, selected in
                 guard tracksFrame else { return }
-                var next = track
+                var next = trackBox.value
                 next.select(selected == .large ? .large : .half)
                 publish(next)
             }
@@ -390,19 +398,20 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     private func reportFrame(_ frame: CGRect) {
         guard tracksFrame else { return }
-        var next = track
+        var next = trackBox.value
         next.halfHeight = halfHeight
         guard next.report(frame) else {
             publish(next)
             return
         }
         withAnimation(PublicMotion.land, completionCriteria: .logicallyComplete) {
+            settleTicket &+= 1
             publish(next)
         } completion: {
-            var settled = track
+            var settled = trackBox.value
             settled.halfHeight = halfHeight
             settled.completeSettle()
-            if settled != track { publish(settled) }
+            if settled != trackBox.value { publish(settled) }
         }
     }
 
@@ -420,8 +429,13 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     }
 
     private func publish(_ next: StationOverhang) {
-        track = next
-        appearance = Appearance(next)
+        trackBox.value = next
+        let nextAppearance = Appearance(next)
+        if appearance != nextAppearance { appearance = nextAppearance }
+        if kind == .overhang {
+            let nextDock = next.dock
+            if dock != nextDock { dock = nextDock }
+        }
         overhang?.wrappedValue = next
     }
 
@@ -599,8 +613,7 @@ private struct StationSheetGround: ViewModifier {
             .background {
                 PublicColor.glassTint.ignoresSafeArea()
                 if surface == .solid {
-                    PublicSurface(shape: .rounded(0), paints: [PublicSurface.sheetGround], shadows: [])
-                        .equatable()
+                    LinearGradient(stops: PublicSurface.sheetGroundStops, startPoint: .top, endPoint: .bottom)
                         .ignoresSafeArea()
                         .transition(.opacity)
                 }

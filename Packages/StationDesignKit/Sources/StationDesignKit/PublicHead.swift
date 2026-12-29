@@ -139,6 +139,8 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     @State private var model = PublicHeadModel()
     @State private var readoutStatus: PublicHeadReadout?
     @State private var latchedTop: CGFloat?
+    @State private var viewportMinY: CGFloat?
+    @State private var safeMinY: CGFloat?
     @State private var expandedScroll = ScrollPosition(edge: .top)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -174,9 +176,15 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     public var body: some View {
         GeometryReader { safeViewport in
             GeometryReader { viewport in
-                let frame = PublicHeadFrame(viewport: viewport.frame(in: .global),
-                                            safeTop: safeViewport.frame(in: .global).minY,
-                                            bottomInset: viewport.safeAreaInsets.bottom, barBottom: model.barBottom)
+                let inferredSafeTop = max(0, viewport.size.height - safeViewport.size.height)
+                let resolvedViewportMinY = viewportMinY ?? 0
+                let resolvedSafeTop = safeMinY ?? (resolvedViewportMinY + inferredSafeTop)
+                let frame = PublicHeadFrame(
+                    viewport: CGRect(x: 0, y: resolvedViewportMinY,
+                                     width: viewport.size.width, height: viewport.size.height),
+                    safeTop: resolvedSafeTop,
+                    bottomInset: viewport.safeAreaInsets.bottom, barBottom: model.barBottom
+                )
                 let clampedRecede = min(1, max(0, recedeProgress))
                 let effectiveTop = clampedRecede > 0.001 ? (latchedTop ?? frame.top) : frame.top
                 let recedeOffset = reduceMotion ? 0 : -(effectiveTop + PublicHeadGeometry.lipRow + 48) * clampedRecede
@@ -197,6 +205,14 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
                             .accessibilityHidden(clampedRecede >= 0.5)
                     }
                     .padding(.top, effectiveTop)
+                    .background {
+                        // Measure only global Y so horizontal Sidebar travel never invalidates PublicHead.
+                        Color.clear
+                            .allowsHitTesting(false)
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { minY in
+                                if viewportMinY != minY { viewportMinY = minY }
+                            }
+                    }
                     .onChange(of: frame, initial: true) { _, frame in
                         if recedeProgress <= 0.001 {
                             latchedTop = frame.top
@@ -206,6 +222,13 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             }
             .ignoresSafeArea(.container, edges: .top)
         }
+            .background {
+                Color.clear
+                    .allowsHitTesting(false)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { minY in
+                        if safeMinY != minY { safeMinY = minY }
+                    }
+            }
             .preference(key: PublicHeadPreference.self, value: model)
             .onPreferenceChange(PublicHeadReadoutPreference.self) { readoutStatus = $0 }
             .onDisappear { model.landingTask?.cancel() }
@@ -411,7 +434,7 @@ private struct PublicHeadWindows<Medium: View, Expanded: View, Drag: Gesture>: V
         let isDragging = model.isDragging
         let mediumOpen = model.detent == .medium || (model.detent == .expanded && !hasExpanded)
         let expandedOpen = model.detent == .expanded
-        ZStack(alignment: .top) {
+        let stack = ZStack(alignment: .top) {
             medium
                 .environment(\.publicHeadDrawerOpen, mediumOpen || isDragging)
                 .padding(.bottom, PublicHeadGeometry.openLipGap)
@@ -454,7 +477,11 @@ private struct PublicHeadWindows<Medium: View, Expanded: View, Drag: Gesture>: V
                 .blendMode(.plusLighter)
             }
         }
-        .compositingGroup()
+        if hasExpanded {
+            stack.compositingGroup()
+        } else {
+            stack
+        }
     }
 }
 
@@ -488,6 +515,125 @@ private struct PublicHeadFootShadow: View, Equatable {
                         .frame(width: box.size.width, height: height)
                 } else {
                     surface.canvas.padding(-surface.outset)
+                }
+            }
+        }
+        .frame(height: height)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Horizontal nine-slice of the foot's inset bevel with its top-half vertical linear fade baked into the cached raster,
+/// eliminating a persistent live GPU `.mask(LinearGradient)` pass on every 120Hz frame of every root screen.
+@MainActor
+private final class PublicHeadFootBevelCache {
+    static let shared = PublicHeadFootBevelCache()
+
+    private struct Key: Hashable {
+        let shape: PublicShape
+        let shadows: [PublicShadow]
+        let widthPx: Int
+        let heightPx: Int
+        let scaleBits: UInt64
+        let dark: Bool
+        let increasedContrast: Bool
+    }
+
+    private var entries: [Key: CGImage] = [:]
+    private var order: [Key] = []
+    private static let limit = 8
+
+    func image(for surface: PublicSurface, size: CGSize, scale: CGFloat,
+               colorScheme: ColorScheme, contrast: ColorSchemeContrast) -> CGImage? {
+        let pxScale = max(scale, 1)
+        let widthPx = Int((size.width * pxScale).rounded())
+        let heightPx = Int((size.height * pxScale).rounded())
+        guard widthPx > 0, heightPx > 0 else { return nil }
+        let key = Key(shape: surface.shape, shadows: surface.shadows, widthPx: widthPx, heightPx: heightPx,
+                      scaleBits: UInt64(bitPattern: Int64(bitPattern: Double(pxScale).bitPattern)),
+                      dark: colorScheme == .dark, increasedContrast: contrast == .increased)
+        if let hit = entries[key] { return hit }
+        guard let raw = PublicSurfaceRasterCache.shared.image(
+            for: surface, size: size, scale: pxScale,
+            colorScheme: colorScheme, contrast: contrast
+        ) else { return nil }
+        let w = raw.width, h = raw.height
+        guard w > 0, h > 0,
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        ctx.draw(raw, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.setBlendMode(.destinationIn)
+        let colors = [
+            CGColor(colorSpace: space, components: [0, 0, 0, 0])!,
+            CGColor(colorSpace: space, components: [0, 0, 0, 1])!,
+        ] as CFArray
+        let locations: [CGFloat] = [0, 1]
+        guard let gradient = CGGradient(colorsSpace: space, colors: colors, locations: locations) else { return nil }
+        // CGContext origin is bottom-left: y = h is top (alpha 0), y = h/2 is middle (alpha 1), bottom half stays 1.
+        ctx.drawLinearGradient(gradient,
+                               start: CGPoint(x: 0, y: CGFloat(h)),
+                               end: CGPoint(x: 0, y: CGFloat(h) * 0.5),
+                               options: [.drawsAfterEndLocation])
+        guard let baked = ctx.makeImage() else { return nil }
+        if entries.count >= Self.limit, let oldest = order.first {
+            order.removeFirst()
+            entries.removeValue(forKey: oldest)
+        }
+        entries[key] = baked
+        order.append(key)
+        return baked
+    }
+}
+
+struct PublicHeadFootBevel: View, Equatable {
+    let surface: PublicSurface
+    let height: CGFloat
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.surface == rhs.surface && lhs.height == rhs.height
+    }
+
+    var body: some View {
+        GeometryReader { box in
+            if box.size.width > 0 {
+                let scale = max(displayScale, 1)
+                let layer = PublicSlabBacking.RasterLayer.horizontalSlice(
+                    surface: surface, size: CGSize(width: box.size.width, height: height),
+                    radius: PublicRadius.head
+                )
+                if let image = PublicHeadFootBevelCache.shared.image(
+                    for: layer.surface, size: layer.size, scale: scale,
+                    colorScheme: colorScheme, contrast: colorSchemeContrast
+                ) {
+                    Image(decorative: image, scale: scale)
+                        .resizable(capInsets: layer.caps)
+                        .frame(width: box.size.width, height: height)
+                } else {
+                    Canvas { context, size in
+                        let rect = CGRect(origin: .zero, size: size).insetBy(dx: surface.outset, dy: surface.outset)
+                        PublicDraw.surface(&context, in: rect, shape: surface.shape,
+                                           paints: surface.paints, shadows: surface.shadows)
+                        context.blendMode = .destinationIn
+                        context.fill(
+                            Path(CGRect(origin: .zero, size: size)),
+                            with: .linearGradient(
+                                Gradient(stops: [
+                                    .init(color: .clear, location: 0),
+                                    .init(color: .black, location: 0.5),
+                                    .init(color: .black, location: 1),
+                                ]),
+                                startPoint: .zero,
+                                endPoint: CGPoint(x: 0, y: size.height)
+                            )
+                        )
+                    }
+                    .frame(width: box.size.width, height: height)
                 }
             }
         }
@@ -824,10 +970,7 @@ struct PublicHeadStretchSlab: View {
         ZStack(alignment: .bottom) {
             PublicHeadFootShadow(surface: Self.footShadow, height: Self.foot).equatable()
             Self.shape.fill(Self.paint)
-            Self.footBevel.equatable()
-                .frame(height: Self.foot)
-                .mask(LinearGradient(colors: [PublicColor.black.opacity(0), PublicColor.black],
-                                     startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.5)))
+            PublicHeadFootBevel(surface: Self.footBevel, height: Self.foot).equatable()
             if let color = lip.spillColor {
                 PublicHeadSpill(model: model, geometry: geometry, color: color, reduceMotion: reduceMotion)
                     .clipShape(Self.shape)
@@ -851,15 +994,43 @@ struct PublicHeadSpill: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            PublicHeadLampSpill(depth: model.shown, geometry: geometry, color: color)
+            PublicHeadActiveSpill(model: model, geometry: geometry, color: color)
             if !reduceMotion {
-                PublicHeadSpillGradient(spill: .armed, color: color).equatable()
-                    .opacity(model.armed ? 1 : 0)
-                    .animation(HeadTune.timed(PublicMotion.light), value: model.armed)
-                PublicHeadSpillGradient(spill: .glint, color: color).equatable()
-                    .modifier(HeadFlash(trigger: model.flashes))
+                PublicHeadArmedSpill(model: model, color: color)
+                PublicHeadGlintSpill(model: model, color: color)
             }
         }
+    }
+}
+
+private struct PublicHeadActiveSpill: View {
+    let model: PublicHeadModel
+    let geometry: PublicHeadGeometry
+    let color: Color
+
+    var body: some View {
+        PublicHeadLampSpill(depth: model.shown, geometry: geometry, color: color)
+    }
+}
+
+private struct PublicHeadArmedSpill: View {
+    let model: PublicHeadModel
+    let color: Color
+
+    var body: some View {
+        PublicHeadSpillGradient(spill: .armed, color: color).equatable()
+            .opacity(model.armed ? 1 : 0)
+            .animation(HeadTune.timed(PublicMotion.light), value: model.armed)
+    }
+}
+
+private struct PublicHeadGlintSpill: View {
+    let model: PublicHeadModel
+    let color: Color
+
+    var body: some View {
+        PublicHeadSpillGradient(spill: .glint, color: color).equatable()
+            .modifier(HeadFlash(trigger: model.flashes))
     }
 }
 
@@ -884,14 +1055,14 @@ struct PublicHeadSteadyLamp: View {
 
     var body: some View {
         ZStack {
-            tone.lamp(for: .rest, reduceMotion: reduceMotion).direct
-            tone.lamp(for: .open, reduceMotion: reduceMotion).direct
+            tone.lamp(for: .rest, reduceMotion: reduceMotion).sized(LipLamp.lamp)
+            tone.lamp(for: .open, reduceMotion: reduceMotion).sized(LipLamp.lamp)
                 .modifier(PublicHeadTrack(model: model, part: .lampOpen))
             if !reduceMotion {
-                tone.lamp(for: .armed, reduceMotion: false).direct
+                tone.lamp(for: .armed, reduceMotion: false).sized(LipLamp.lamp)
                     .opacity(model.armed ? 1 : 0)
                     .animation(HeadTune.timed(PublicMotion.light), value: model.armed)
-                tone.lamp(for: .glint, reduceMotion: false).direct
+                tone.lamp(for: .glint, reduceMotion: false).sized(LipLamp.lamp)
                     .modifier(HeadFlash(trigger: model.flashes))
             }
         }
@@ -1013,9 +1184,10 @@ struct PublicHeadDrumFace: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         let radians = still ? 0 : (face == .readout ? turn : turn - 1) * .pi / 2
         let shown = face == .readout ? 1 - turn : turn
+        let opacity = still ? shown : pow(max(0, cos(radians)), 1.5)
         content
-            .blur(radius: Self.blur * pow(sin(radians), 2))
-            .opacity(still ? shown : pow(max(0, cos(radians)), 1.5))
+            .blur(radius: opacity > 0 ? Self.blur * pow(sin(radians), 2) : 0)
+            .opacity(opacity)
             .modifier(PublicHeadDrumProjection(radians: radians, depth: PublicHeadGeometry.strip / 2))
     }
 }

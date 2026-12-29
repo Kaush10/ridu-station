@@ -113,8 +113,7 @@ public struct LipLamp: View {
     }
 
     public var body: some View {
-        tone.lamp(for: state, reduceMotion: reduceMotion).direct
-            .frame(width: Self.lamp.width, height: Self.lamp.height)
+        tone.lamp(for: state, reduceMotion: reduceMotion).sized(Self.lamp)
             .id(LipLampIdentity(tone: tone, state: state))
             .transition(.opacity.animation(state == .glint ? PublicMotion.light : PublicMotion.lipGlintFade))
             .frame(width: Self.slot.width, height: Self.slot.height)
@@ -177,17 +176,19 @@ public struct PublicBulbLamp: View {
         self.lit = lit
     }
 
+    private static let litSurface = PublicSurface(
+        shape: .capsule, paints: [.solid(PublicColor.lampGreen)],
+        shadows: [.inset(0, 1, 0, 0, 0xFFFFFF80), .outer(0, 0, 0, 2, 0x0B0C0EFF), .outer(0, 0, 8, 0, 0x39D3538C)]
+    )
+    private static let unlitSurface = PublicSurface(
+        shape: .capsule, paints: [.solid(PublicColor.unlit)],
+        shadows: [.outer(0, 0, 0, 2, 0x0B0C0EFF)]
+    )
+
     public var body: some View {
-        Group {
-            if lit {
-                PublicSurface(shape: .capsule, paints: [.solid(PublicColor.lampGreen)],
-                              shadows: [.inset(0, 1, 0, 0, 0xFFFFFF80), .outer(0, 0, 0, 2, 0x0B0C0EFF), .outer(0, 0, 8, 0, 0x39D3538C)])
-            } else {
-                PublicSurface(shape: .capsule, paints: [.solid(PublicColor.unlit)], shadows: [.outer(0, 0, 0, 2, 0x0B0C0EFF)])
-            }
-        }
-        .frame(width: 10, height: 10)
-        .animation(PublicMotion.light, value: lit)
+        (lit ? Self.litSurface : Self.unlitSurface)
+            .sized(CGSize(width: 10, height: 10))
+            .animation(PublicMotion.light, value: lit)
     }
 }
 
@@ -215,8 +216,7 @@ public struct ActivityLamp: View {
         }
         PublicSurface(shape: .rounded(min(6, safeSize * 0.3)), paints: [.solid(color)],
                       shadows: [.inset(0, 1, 0, 0, 0xFFFFFF59), .inset(0, -7, 8, 0, 0x0000002E)])
-            .equatable()
-            .frame(width: safeSize, height: safeSize)
+            .sized(CGSize(width: safeSize, height: safeSize))
     }
 }
 

@@ -96,7 +96,12 @@ public extension PublicSurface {
                       shadows: [.inset(0, 0, 0, 1, 0xFFFFFF17)])
     }
 
-    static let sheetGround = PublicPaint.vertical([(0x2E3034FF, 0), (0x232528FF, 0.5), (0x1A1B1EFF, 1)])
+    static let sheetGroundStops: [Gradient.Stop] = [
+        .init(color: Color(rgba: 0x2E3034FF), location: 0),
+        .init(color: Color(rgba: 0x232528FF), location: 0.5),
+        .init(color: Color(rgba: 0x1A1B1EFF), location: 1),
+    ]
+    static let sheetGround = PublicPaint.linear(angle: 180, stops: sheetGroundStops)
 
     func resolved(for sheetSurface: StationSheetSurface) -> PublicSurface {
         guard sheetSurface == .glass, let glassRole else { return self }
@@ -188,15 +193,18 @@ public struct PublicWell<Content: View>: View {
 /// shows its final outline from the first frame while its content is still moving. This one paints the fill as a live
 /// shape and stretches nine-slice shadow bitmaps by their caps, so every frame of the morph carries the bevel and
 /// shadows at the size drawn. Stripes and glint fall back to the raster.
-public struct PublicMorphSurface: View {
+public struct PublicMorphSurface: View, Equatable {
     /// Which of the surface's layers to draw. A box whose content should slide under its bevel draws `base` behind the
     /// content and `bevel` over it.
-    public enum Layers: Sendable {
+    nonisolated public enum Layers: Hashable, Sendable {
         case all, base, bevel
     }
 
     private let surface: PublicSurface
     private let layers: Layers
+    private let outer: PublicSurface
+    private let inner: PublicSurface
+    private let hasFills: Bool
     #if os(iOS)
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var colorScheme
@@ -204,18 +212,27 @@ public struct PublicMorphSurface: View {
     #endif
     @State private var size: CGSize?
 
+    public nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.surface == rhs.surface && lhs.layers == rhs.layers
+    }
+
+    static func supportsNineSlice(_ surface: PublicSurface) -> Bool {
+        fills(surface.paints) != nil
+    }
+
     public init(_ surface: PublicSurface, layers: Layers = .all) {
         self.surface = surface
         self.layers = layers
+        self.outer = PublicSurface(shape: surface.shape, paints: [], shadows: surface.shadows.filter { !$0.inset })
+        self.inner = PublicSurface(shape: surface.shape, paints: [], shadows: surface.shadows.filter(\.inset))
+        self.hasFills = Self.fills(surface.paints) != nil
     }
 
     public var body: some View {
         #if os(iOS)
-        if let fills = Self.fills(surface.paints) {
+        if hasFills, let fills = Self.fills(surface.paints) {
             let radius = surface.shape.largestRadius
             let scale = displayScale
-            let outer = PublicSurface(shape: surface.shape, paints: [], shadows: surface.shadows.filter { !$0.inset })
-            let inner = PublicSurface(shape: surface.shape, paints: [], shadows: surface.shadows.filter(\.inset))
             ZStack {
                 if layers != .bevel {
                     stretched(outer, radius: radius, scale: scale)
@@ -400,12 +417,25 @@ public struct PublicSlabBacking: View, Equatable {
         }
     }
 
+    private static let defaultSlabSplit: (outer: PublicSurface, inner: PublicSurface) = splitSlab(radius: PublicRadius.slab, contact: false)
+    private static let defaultContactSlabSplit: (outer: PublicSurface, inner: PublicSurface) = splitSlab(radius: PublicRadius.slab, contact: true)
+
+    private static func splitSlab(radius: CGFloat, contact: Bool) -> (outer: PublicSurface, inner: PublicSurface) {
+        let slab = PublicSurface.slab(shape: .continuous(radius), contact: contact)
+        return (
+            PublicSurface(shape: slab.shape, paints: [], shadows: slab.shadows.filter { !$0.inset }),
+            PublicSurface(shape: slab.shape, paints: [], shadows: slab.shadows.filter(\.inset))
+        )
+    }
+
     func rasterLayers(in size: CGSize, scale: CGFloat) -> (outer: RasterLayer, inner: RasterLayer) {
-        let slab = PublicSurface.slab(shape: .continuous(cornerRadius), contact: contact)
-        let outer = PublicSurface(shape: slab.shape, paints: [], shadows: slab.shadows.filter { !$0.inset })
-        let inner = PublicSurface(shape: slab.shape, paints: [], shadows: slab.shadows.filter(\.inset))
-        return (RasterLayer(surface: outer, size: size, radius: cornerRadius, scale: scale),
-                RasterLayer(surface: inner, size: size, radius: cornerRadius, scale: scale))
+        let split: (outer: PublicSurface, inner: PublicSurface) = if cornerRadius == PublicRadius.slab {
+            contact ? Self.defaultContactSlabSplit : Self.defaultSlabSplit
+        } else {
+            Self.splitSlab(radius: cornerRadius, contact: contact)
+        }
+        return (RasterLayer(surface: split.outer, size: size, radius: cornerRadius, scale: scale),
+                RasterLayer(surface: split.inner, size: size, radius: cornerRadius, scale: scale))
     }
 
     func raster(in size: CGSize, scale: CGFloat, colorScheme: ColorScheme, contrast: ColorSchemeContrast) -> some View {
