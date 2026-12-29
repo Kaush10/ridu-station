@@ -7,6 +7,45 @@ import Testing
 
 @MainActor
 struct PublicFramedImageTests {
+    #if os(macOS)
+    @Test func warmArtworkStaysVisibleOnTheFirstMorphFrame() async throws {
+        let url = try writePNG()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let cache = PublicImageCache.shared
+        let canvas = try #require(PublicPixelSize(CGSize(width: 88, height: 88), scale: 3))
+        _ = try #require(await cache.image(for: url, maxPixelSize: 320))
+        _ = try #require(await cache.framedImage(for: url, canvas: canvas, framing: "tile") { _ in
+            CGRect(x: 0, y: 0, width: 264, height: 264)
+        })
+        func art(side: CGFloat, live: Bool) -> some View {
+            let size = CGSize(width: side, height: side)
+            return HStack(spacing: 0) {
+                PublicRemoteImage(url, knownSize: size) { Color.clear }
+                PublicFramedImage(url, framing: "tile", live: live, knownSize: size) { _, frame in
+                    CGRect(origin: .zero, size: frame)
+                } placeholder: { Color.clear }
+            }
+            .environment(\.displayScale, 3)
+        }
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: art(side: 88, live: false))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 176, height: 88),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        await Task.yield()
+        host.rootView = art(side: 84, live: true)
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        for x in [bitmap.pixelsWide / 4, bitmap.pixelsWide * 3 / 4] {
+            let pixel = try #require(bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+            #expect(pixel.alphaComponent == 1 && pixel.redComponent > 0.8 && pixel.greenComponent < 0.3)
+        }
+    }
+    #endif
+
     @Test func aLiveFrameDrawsASourceAlreadyInMemoryOnItsFirstPass() async throws {
         let url = try writePNG()
         defer { try? FileManager.default.removeItem(at: url) }
