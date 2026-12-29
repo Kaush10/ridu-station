@@ -1550,6 +1550,21 @@
       "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code"
     },
     {
+      "code": "SEASUNBRINGER",
+      "firstSeen": "2026-12-27T00:00:00Z",
+      "regions": [
+        "prod_gf_eu",
+        "prod_gf_jp",
+        "prod_gf_sg",
+        "prod_gf_us"
+      ],
+      "rewards": [
+        "W-Engine Energy Module ×1",
+        "Denny ×20,000"
+      ],
+      "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code"
+    },
+    {
       "code": "ZENLESSGIFT",
       "firstSeen": "2024-07-04T00:00:00Z",
       "regions": [
@@ -2287,7 +2302,7 @@
     ],
     "shiyuWindows": []
   },
-  "generatedAt": "2026-12-20T12:07:17Z",
+  "generatedAt": "2026-12-29T01:51:52Z",
   "schemaVersion": 1,
   "standardPool": {
     "agents": [

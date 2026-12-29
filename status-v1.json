@@ -12,8 +12,8 @@
     },
     "catalog": {
       "file": "catalog-v1.json",
-      "generatedAt": "2026-12-20T12:07:17Z",
-      "sha256": "a936b82cb2a9127903137a70228fe9828226b68a0ec2f431f6b4b8c12803eaa9"
+      "generatedAt": "2026-12-29T01:51:52Z",
+      "sha256": "d2bf2e9d84cd96cdeea4ae3c500949af574e63beeb9c9862607446e94e4691c8"
     },
     "enka": {
       "file": "enka-v1.json",
@@ -39,7 +39,7 @@
     "useOTAEnkaTables": true,
     "useOTAEvents": true
   },
-  "generatedAt": "2026-12-24T22:57:04Z",
+  "generatedAt": "2026-12-29T01:51:52Z",
   "latestCatalogVersion": "3.4",
   "minSupportedVersion": "1.0.0",
   "notices": [],
@@ -51,10 +51,9 @@
       "status": "ok"
     },
     "catalogCodes": {
-      "detail": "1 malformed redemption code row(s); preserved prior entries",
-      "fallbackUsed": true,
+      "fallbackUsed": false,
       "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code",
-      "status": "degraded"
+      "status": "ok"
     },
     "catalogDeadlyAssault": {
       "fallbackUsed": false,
