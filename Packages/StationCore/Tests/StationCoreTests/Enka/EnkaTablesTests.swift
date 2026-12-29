@@ -331,6 +331,7 @@ struct EnkaTablesTests {
           {"Rarity":4.0,"Level":60,"EnhanceRate":9.409e4},
           {"Rarity":4,"Level":60,"EnhanceRate":true},
           {"Rarity":4,"Level":60,"EnhanceRate":1.5},
+          {"Rarity":4,"Level":60,"EnhanceRate":9223372036854775807.0},
           {"Rarity":4,"Level":60,"EnhanceRate":9223372036854775808}
         ]}
         """.utf8)

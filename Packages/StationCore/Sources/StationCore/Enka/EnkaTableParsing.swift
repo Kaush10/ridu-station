@@ -100,14 +100,28 @@ extension EnkaTables {
 
     private static func jsonObject(_ file: EnkaTableFile, _ files: [EnkaTableFile: Data]) throws(EnkaTablesUnreadable) -> [String: Any] {
         guard let data = files[file] else { throw EnkaTablesUnreadable(file: file) }
-        if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        if !mayContainDecimalNumbers(data), let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             return root
         }
-        // JSONSerialization rejects the entire file for one unrepresentable number or string.
+        // Decode individual fields when conversion to NSNumber could round a rate or one bad value rejects the file.
         guard let fields = try? JSONDecoder().decode([String: TableField].self, from: data) else {
             throw EnkaTablesUnreadable(file: file)
         }
         return fields.mapValues(\.value)
+    }
+
+    // Keep the scan vectorizable. A match inside a string only selects the field decoder.
+    private static func mayContainDecimalNumbers(_ data: Data) -> Bool {
+        data.withUnsafeBytes { bytes in
+            var found: UInt8 = 0
+            for i in bytes.indices.dropFirst() {
+                let digit: UInt8 = bytes[i - 1] &- UInt8(ascii: "0") <= 9 ? 1 : 0
+                let b = bytes[i]
+                let mark: UInt8 = b == UInt8(ascii: ".") || b == UInt8(ascii: "e") || b == UInt8(ascii: "E") ? 1 : 0
+                found |= digit & mark
+            }
+            return found != 0
+        }
     }
 
     private struct TableField: Decodable {
