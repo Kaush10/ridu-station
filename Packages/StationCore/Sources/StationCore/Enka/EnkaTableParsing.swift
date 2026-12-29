@@ -99,20 +99,53 @@ extension EnkaTables {
     }
 
     private static func jsonObject(_ file: EnkaTableFile, _ files: [EnkaTableFile: Data]) throws(EnkaTablesUnreadable) -> [String: Any] {
-        guard let data = files[file],
-              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        else {
+        guard let data = files[file] else { throw EnkaTablesUnreadable(file: file) }
+        if !mayContainDecimalNumbers(data), let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            return root
+        }
+        // Decode individual fields when conversion to NSNumber could round a rate or one bad value rejects the file.
+        guard let fields = try? JSONDecoder().decode([String: TableField].self, from: data) else {
             throw EnkaTablesUnreadable(file: file)
         }
-        return root
+        return fields.mapValues(\.value)
+    }
+
+    // Keep the scan vectorizable. A match inside a string only selects the field decoder.
+    private static func mayContainDecimalNumbers(_ data: Data) -> Bool {
+        data.withUnsafeBytes { bytes in
+            var found: UInt8 = 0
+            for i in bytes.indices.dropFirst() {
+                let digit: UInt8 = bytes[i - 1] &- UInt8(ascii: "0") <= 9 ? 1 : 0
+                let b = bytes[i]
+                let mark: UInt8 = b == UInt8(ascii: ".") || b == UInt8(ascii: "e") || b == UInt8(ascii: "E") ? 1 : 0
+                found |= digit & mark
+            }
+            return found != 0
+        }
+    }
+
+    private struct TableField: Decodable {
+        let value: Any
+
+        init(from decoder: Decoder) throws {
+            let field = try decoder.singleValueContainer()
+            if let object = try? field.decode([String: Self].self) {
+                value = object.mapValues(\.value)
+            } else if let array = try? field.decode([Self].self) {
+                value = array.map(\.value)
+            } else if let text = try? field.decode(String.self) {
+                value = text
+            } else if field.decodeNil() {
+                value = NSNull()
+            } else {
+                value = (try? field.decode(Int.self)) as Any
+            }
+        }
     }
 
     @inline(__always)
     private static func strictInt(_ raw: Any?) -> Int? {
-        guard let number = raw as? NSNumber,
-              CFGetTypeID(number) != CFBooleanGetTypeID(),
-              !CFNumberIsFloatType(number)
-        else { return nil }
+        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
         return Int(exactly: number)
     }
 

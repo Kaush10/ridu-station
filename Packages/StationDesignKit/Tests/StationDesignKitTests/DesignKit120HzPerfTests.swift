@@ -388,7 +388,8 @@ struct DesignKit120HzPerfTests {
     }
 
     @Test func activityGridFastISODateMatchesFoundationAcrossEdgeCases() throws {
-        let samples = ["2024-02-29", "2025-12-31", "2026-01-01", "2026-06-15", "2026-02-30", "First day", "1999-01-01"]
+        let samples = ["2024-02-29", "2025-12-31", "2026-01-01", "2026-06-15", "2026-02-30", "First day",
+                       "1999-01-01", "1500-03-01"]
         let iso = Date.ISO8601FormatStyle().year().month().day()
         let fmt = Date.FormatStyle(date: .complete, time: .omitted, timeZone: .gmt)
         for id in samples {

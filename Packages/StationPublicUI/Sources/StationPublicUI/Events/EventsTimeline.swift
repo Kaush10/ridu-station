@@ -6,7 +6,7 @@ struct EventsTimeline: Equatable {
         let timeline: EventsBoard.Timeline?
         let now: Date
         let region: ServerRegion
-        let catalogStamp: Date
+        let catalog: PublicCatalog
     }
 
     @MainActor final class Memo {
@@ -14,7 +14,7 @@ struct EventsTimeline: Equatable {
 
         func value(for board: EventsBoard, inputs: PublicInputs, format: EventsFormat) -> EventsTimeline? {
             let key = MemoInput(timeline: board.timeline, now: inputs.now, region: inputs.region,
-                                catalogStamp: inputs.catalog.generatedAt)
+                                catalog: inputs.catalog)
             return memo.value(for: key) {
                 board.timeline.map {
                     EventsTimeline($0, now: inputs.now, format: format) { banner in

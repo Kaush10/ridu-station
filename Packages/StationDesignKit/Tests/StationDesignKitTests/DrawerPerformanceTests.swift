@@ -3,6 +3,13 @@ import Testing
 @testable import StationDesignKit
 
 struct DrawerPerformanceTests {
+    @Test func scanlineTilesRespectFractionalDisplayScale() throws {
+        let standard = try #require(GameDrawerGround.scanlineTile(scale: 2))
+        let scaled = try #require(GameDrawerGround.scanlineTile(scale: 2.004))
+        #expect(standard.width == 128)
+        #expect(scaled.width == 129)
+    }
+
     @Observable final class Drag {
         var height: CGFloat = 340
         var reports: [CGRect] = []

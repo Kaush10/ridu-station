@@ -308,6 +308,38 @@ struct EnkaTablesTests {
         #expect(second.agentName(AgentID(9991)) == "Fixture Agent")
     }
 
+    @Test func invalidMetadataDoesNotDiscardUsableTableRows() throws {
+        var files: [EnkaTableFile: Data] = [:]
+        for file in EnkaTableFile.allCases {
+            files[file] = try Fixture.data("Enka/tables-update/\(file.fileName)")
+        }
+        files[.locs] = Data(#"{"en":{"Avatar_Fixture":"Étoile","unused":"\uD800"}}"#.utf8)
+        files[.weaponLevel] = Data(#"{"Items":[{"Rarity":4,"Level":60,"EnhanceRate":94090}],"extra":1e1000}"#.utf8)
+        let tables = try EnkaTables(files: files)
+        #expect(tables.agentName(AgentID(9991)) == "Étoile")
+        #expect(tables.engineLevelRates[.s]?[60] == 94090)
+    }
+
+    @Test func levelRatesAcceptWholeJSONNumbersAndSkipInvalidRows() throws {
+        var files: [EnkaTableFile: Data] = [:]
+        for file in EnkaTableFile.allCases {
+            files[file] = try Fixture.data("Enka/tables-update/\(file.fileName)")
+        }
+        files[.weaponLevel] = Data("""
+        {"Items":[
+          {"Rarity":4,"Level":59,"EnhanceRate":92000},
+          {"Rarity":4.0,"Level":60,"EnhanceRate":9.409e4},
+          {"Rarity":4,"Level":60,"EnhanceRate":true},
+          {"Rarity":4,"Level":60,"EnhanceRate":1.5},
+          {"Rarity":4,"Level":60,"EnhanceRate":9223372036854775807.0},
+          {"Rarity":4,"Level":60,"EnhanceRate":9223372036854775808}
+        ]}
+        """.utf8)
+
+        let tables = try EnkaTables(files: files)
+        #expect(tables.engineLevelRates[.s] == [59: 92000, 60: 94090])
+    }
+
     @Test func forwardCompatibleEnkaPayloadsWithFutureZZZ30IDsAndSchemaAdditionsDecodeCleanly() throws {
         var files: [EnkaTableFile: Data] = [:]
         for file in EnkaTableFile.allCases {

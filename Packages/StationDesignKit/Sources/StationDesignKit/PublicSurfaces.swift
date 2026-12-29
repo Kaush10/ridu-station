@@ -515,10 +515,12 @@ final class PublicSurfaceRasterCache {
             if let image = images.object(forKey: entry.box) {
                 counts.hits += 1
                 entry.lastUse = clock
-                if fastKeys[fastKey] !== entry {
-                    fastKeys[fastKey] = entry
-                    entry.aliases.append(fastKey)
+                // Keep room for both contrast levels in each color scheme.
+                if entry.aliases.count == 4 {
+                    fastKeys.removeValue(forKey: entry.aliases.removeFirst())
                 }
+                fastKeys[fastKey] = entry
+                entry.aliases.append(fastKey)
                 return image
             }
             evict(entry)

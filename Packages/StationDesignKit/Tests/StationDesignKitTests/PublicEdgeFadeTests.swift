@@ -3,6 +3,14 @@ import Testing
 @testable import StationDesignKit
 
 struct PublicEdgeFadeTests {
+    @Test func halfOpacityRoundsUpAtTheBottomRampMidpoint() throws {
+        let visible = CGRect(x: 0, y: 0, width: 354, height: 210)
+        let mask = try #require(PublicEdgeFade.overhang.clipMask(width: 354, height: 210, visible: visible))
+        let data = try #require(mask.dataProvider?.data)
+        let bytes = try #require(CFDataGetBytePtr(data))
+        #expect(bytes[157 * mask.bytesPerRow + 177] == 128)
+    }
+
     @Test func edgeFadeMatchesTheMeasuredProfile() {
         let fade = PublicEdgeFade.overhang
         #expect(fade.alpha(x: 0.5, y: 0.1) == 0.5)
@@ -15,7 +23,7 @@ struct PublicEdgeFadeTests {
         #expect(fade.alpha(x: 1, y: 1) == 0)
     }
 
-    @Test func disabledOrNonFiniteFadeEdgesStayOpaqueWithoutNaN() {
+    @Test func disabledOrNonFiniteFadeEdgesStayOpaqueWithoutNaN() throws {
         let none = PublicEdgeFade(top: 0, sides: 0, bottomFrom: 1)
         #expect(none.alpha(x: 0, y: 0) == 1)
         #expect(none.alpha(x: 0.5, y: 0.5) == 1)
@@ -28,6 +36,9 @@ struct PublicEdgeFadeTests {
 
         let nonFinite = PublicEdgeFade(top: .nan, sides: .nan, bottomFrom: .nan)
         #expect(nonFinite.alpha(x: 0.5, y: 0.5) == 1)
+        let rect = CGRect(x: 0, y: 0, width: 16, height: 16)
+        let mask = try #require(nonFinite.clipMask(width: 16, height: 16, visible: rect))
+        #expect(nonFinite.clipMask(width: 16, height: 16, visible: rect) === mask)
 
         #expect(PublicEdgeFade.overhang.alpha(x: .nan, y: 0.3) == 0)
         #expect(PublicEdgeFade.overhang.alpha(x: 0.5, y: .nan) == 0)

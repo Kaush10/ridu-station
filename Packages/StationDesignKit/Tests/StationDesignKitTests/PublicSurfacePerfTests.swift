@@ -3,6 +3,24 @@ import Testing
 @testable import StationDesignKit
 
 struct PublicSurfacePerfTests {
+    #if os(macOS)
+    @Test func oneRasterDoesNotRetainEveryEquivalentColorProvider() throws {
+        let cache = PublicSurfaceRasterCache(countLimit: 2)
+        let providers = NSHashTable<NSColor>.weakObjects()
+        for _ in 0..<32 {
+            try autoreleasepool {
+                let color = NSColor(name: nil) { _ in .black }
+                providers.add(color)
+                let surface = PublicSurface(shape: .capsule, paints: [.solid(Color(nsColor: color))])
+                _ = try #require(cache.image(for: surface, size: CGSize(width: 16, height: 16), scale: 2,
+                                             colorScheme: .dark, contrast: .standard))
+            }
+        }
+        #expect(cache.counts.hits == 31)
+        #expect(providers.allObjects.count <= 4)
+    }
+    #endif
+
     @Test func todayRailSharesOneGlassRasterAcrossAllEventCovers() throws {
         let cache = PublicSurfaceRasterCache()
         let size = CGSize(width: 268, height: 136)

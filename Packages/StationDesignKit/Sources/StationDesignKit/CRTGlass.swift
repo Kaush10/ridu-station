@@ -152,8 +152,14 @@ public struct PublicRemoteImage<Placeholder: View>: View {
                                                     loadedURL: loaded?.url, loadedPixelSize: loaded?.pixelSize ?? 0)
             rendered(image: currentImage, size: knownSize, pending: pending)
                 .frame(width: knownSize.width, height: knownSize.height)
-                .task(id: LoadKey(url: url, pixelSize: loadPixels)) {
-                    await fetch(targetPixels: loadPixels)
+                .task(id: LoadKey(url: url, pixelSize: targetPixels)) {
+                    if let url, let cached {
+                        if loaded?.url != url || loaded?.image !== cached {
+                            loaded = (url, targetPixels, cached)
+                        }
+                    } else {
+                        await fetch(targetPixels: loadPixels)
+                    }
                 }
                 .clipped()
                 .accessibilityHidden(true)
@@ -622,22 +628,17 @@ public actor PublicImageCache {
 
     /// Pre-decodes a bounded batch of URLs into memory off the main actor. Stops immediately when cancelled.
     public func preheat(urls: [URL], maxPixelSize: Int, maxConcurrency: Int = 3) async {
+        guard !Task.isCancelled else { return }
         let limit = max(1, maxPixelSize)
         let missing = urls.filter { cachedImage(for: $0, maxPixelSize: limit) == nil }
         guard !missing.isEmpty else { return }
-        let width = max(1, min(maxConcurrency, missing.count))
+        let width = max(1, maxConcurrency)
         await withTaskGroup(of: Void.self) { group in
-            var index = 0
-            for _ in 0..<width {
-                let url = missing[index]
-                index += 1
-                group.addTask { _ = await self.image(for: url, maxPixelSize: limit) }
-            }
-            for await _ in group {
-                guard !Task.isCancelled, index < missing.count else { continue }
-                let url = missing[index]
-                index += 1
-                group.addTask { _ = await self.image(for: url, maxPixelSize: limit) }
+            for (index, url) in missing.enumerated() {
+                if index >= width { await group.next() }
+                guard group.addTaskUnlessCancelled(operation: {
+                    _ = await self.image(for: url, maxPixelSize: limit)
+                }) else { break }
             }
         }
     }
@@ -663,6 +664,7 @@ public actor PublicImageCache {
     private func image(for key: MemoryKey,
                        renderFromDisk: @escaping @Sendable (URL) -> CGImage?,
                        renderFromData: @escaping @Sendable (Data) -> CGImage?) async -> CGImage? {
+        guard !Task.isCancelled else { return nil }
         if let cached = memory.withLock({ $0.image(for: key) }) { return cached }
         if let running = inFlight[key] {
             return await running.value
@@ -702,9 +704,13 @@ public actor PublicImageCache {
         decode(bytes)
     }
 
+    private static let diskMutations = Mutex(())
+
     @concurrent private static func decodeDiskFileAsync(at url: URL, timestamp: Date,
                                                         decode: @Sendable (URL) -> CGImage?) async -> CGImage? {
-        guard FileManager.default.fileExists(atPath: url.path()) else { return nil }
+        let path = url.path()
+        var original = stat()
+        guard stat(path, &original) == 0 else { return nil }
         if let image = decode(url) {
             var mutableURL = url
             var values = URLResourceValues()
@@ -712,9 +718,14 @@ public actor PublicImageCache {
             try? mutableURL.setResourceValues(values)
             return image
         }
-        // Corrupt on-disk payload: verify the file did not get replaced concurrently before removing it.
-        if let corrupt = try? Data(contentsOf: url), (try? Data(contentsOf: url)) == corrupt {
-            try? FileManager.default.removeItem(at: url)
+        // A failed crop does not imply a corrupt source. Another size may also have replaced it.
+        if downsample(at: url, maxPixelSize: 1) == nil {
+            diskMutations.withLock { _ in
+                var current = stat()
+                if stat(path, &current) == 0, current.st_ino == original.st_ino {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
         }
         return nil
     }
@@ -985,7 +996,7 @@ public actor PublicImageCache {
     @concurrent private static func writeDiskFileAsync(_ data: Data, to url: URL, in directory: URL, timestamp: Date) async -> Bool {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         Self.excludeFromBackup(directory)
-        guard (try? data.write(to: url, options: .atomic)) != nil else { return false }
+        guard (try? diskMutations.withLock({ _ in try data.write(to: url, options: .atomic) })) != nil else { return false }
         Self.excludeFromBackup(url)
         try? FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: url.path())
         return true

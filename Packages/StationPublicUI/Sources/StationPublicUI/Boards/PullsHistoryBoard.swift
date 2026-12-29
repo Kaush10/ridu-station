@@ -140,7 +140,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
         let catalog: PublicCatalog
         let region: ServerRegion
         let remoteArt: Bool
-        let today: GameDay
+        let today: Int
         let receipt: PullSyncReceipt?
         let result: Percentile?
 
@@ -155,7 +155,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
             catalog = inputs.catalog
             region = inputs.region
             remoteArt = inputs.remoteArt
-            today = inputs.clock.day(containing: inputs.now)
+            today = PullsFormat.serverDay(inputs.now, region: region)
             self.receipt = receipt?.uid == inputs.uid ? receipt : nil
             self.result = result
         }
@@ -406,28 +406,7 @@ struct PullsArrival: Hashable, Sendable {
 
 /// Every saved pull on a channel, grouped by server day.
 struct PullsLog: Sendable {
-    struct Input: Equatable {
-        let channel: SignalChannel
-        let history: PullHistory
-        /// A server read can verify pity without adding a pull.
-        let verifiedPity: GachaPity?
-        let region: ServerRegion
-        let remoteArt: Bool
-        let catalogStamp: Date
-        let today: GameDay
-
-        init(_ inputs: PublicInputs, channel: SignalChannel) {
-            self.channel = channel
-            history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
-            verifiedPity = inputs.uid.flatMap {
-                inputs.archive.pulls.verifiedPity(on: channel, for: $0, standardPool: inputs.catalog.standardPool)
-            }
-            region = inputs.region
-            remoteArt = inputs.remoteArt
-            catalogStamp = inputs.catalog.generatedAt
-            today = inputs.clock.day(containing: inputs.now)
-        }
-    }
+    typealias Input = PullsHistoryBoard.Input
 
     struct Filter: Equatable, Hashable {
         var query = ""
@@ -464,22 +443,20 @@ struct PullsLog: Sendable {
 
     @MainActor final class Memo {
         private var memo = StationLiveMemo<Input, PullsLog>()
-        private var lastFiltered: (input: Input, filter: Filter, days: [Day], shown: Int)?
-
-        func value(for inputs: PublicInputs, channel: SignalChannel) -> PullsLog {
-            memo.value(for: Input(inputs, channel: channel)) { PullsLog(inputs, channel: channel) }
-        }
+        private var lastFiltered: (filter: Filter, days: [Day], shown: Int)?
 
         func filtered(for inputs: PublicInputs, channel: SignalChannel,
                       filter: Filter) -> (log: PullsLog, days: [Day], shown: Int) {
-            let input = Input(inputs, channel: channel)
-            let log = memo.value(for: input) { PullsLog(inputs, channel: channel) }
-            if let cached = lastFiltered, cached.input == input, cached.filter == filter {
+            let log = memo.value(for: Input(inputs, channel: channel)) {
+                lastFiltered = nil
+                return PullsLog(inputs, channel: channel)
+            }
+            if let cached = lastFiltered, cached.filter == filter {
                 return (log, cached.days, cached.shown)
             }
             let days = log.days(matching: filter)
             let shown = days.reduce(0) { $0 + $1.entries.count }
-            lastFiltered = (input, filter, days, shown)
+            lastFiltered = (filter, days, shown)
             return (log, days, shown)
         }
     }
@@ -493,7 +470,7 @@ struct PullsLog: Sendable {
         faces.reserveCapacity(64)
         var counts: [Rarity: Int] = [:]
         var kinds: Set<PullItemKind> = []
-        let offset = Double(inputs.region.utcOffsetSeconds)
+        let region = inputs.region
         var days: [Day] = []
         var currentID = Int.min
         var currentEntries: [Entry] = []
@@ -520,7 +497,7 @@ struct PullsLog: Sendable {
             counts[rarity, default: 0] += 1
             let entry = Entry(id: record.id, face: face, rarity: rarity, time: record.time, pity: pull.pity,
                               isPityExact: pull.isPityExact, sRank: sRanks[record.id], hasGap: pull.hasGap)
-            let day = Int(((record.time.timeIntervalSince1970 + offset) / 86_400).rounded(.down))
+            let day = PullsFormat.serverDay(record.time, region: region)
             if currentID == day {
                 currentEntries.append(entry)
             } else {
@@ -599,6 +576,10 @@ extension PullItemKind {
 }
 
 extension PullsFormat {
+    static func serverDay(_ date: Date, region: ServerRegion) -> Int {
+        Int(((date.timeIntervalSince1970 + Double(region.utcOffsetSeconds)) / 86_400).rounded(.down))
+    }
+
     private static let shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
     private struct CivilParts {

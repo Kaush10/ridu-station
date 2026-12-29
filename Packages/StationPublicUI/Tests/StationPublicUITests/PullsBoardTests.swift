@@ -408,6 +408,34 @@ struct PullsHistoryBoardTests {
         #expect(late.rates.last == PullsArrival.Rate(title: "Pull 90", value: "Always an S-rank"))
     }
 
+    @Test func filteredLogRefreshesNamesWhenTheCatalogTimestampIsReused() async throws {
+        let record = PullRecord(id: PullID(rawValue: 1), channel: .exclusive, itemID: 1091, name: "Imported",
+                                kind: .agent, rarity: .s, time: america(12, 1, 12, 0))
+        var inputs = try await sceneInputs(saving: [record])
+        let memo = PullsLog.Memo()
+        let filter = PullsLog.Filter(query: "Miyabi")
+        #expect(memo.filtered(for: inputs, channel: .exclusive, filter: filter).shown == 1)
+        inputs.catalog = try PublicCatalog(generatedAt: inputs.catalog.generatedAt, agents: [], wEngines: [],
+                                           bangboos: [], discSets: [], coming: [], codes: [])
+        #expect(memo.filtered(for: inputs, channel: .exclusive, filter: filter).shown == 0)
+        #expect(memo.filtered(for: inputs, channel: .exclusive, filter: .init(query: "Imported")).shown == 1)
+    }
+
+    @Test func filteredLogRefreshesSyncAndYearAtServerMidnight() async throws {
+        var inputs = try await sceneInputs(saving: lostStreak(0))
+        let memo = PullsLog.Memo()
+        inputs.now = america(12, 31, 23, 59)
+        let before = memo.filtered(for: inputs, channel: .exclusive, filter: .init())
+        #expect(before.days.first?.title == "Dec 1")
+        inputs.archive.pulls.recordSync(for: try #require(inputs.uid), at: inputs.now)
+        let synced = memo.filtered(for: inputs, channel: .exclusive, filter: .init())
+        #expect(synced.log.board.status == "1 saved · Synced today, 11:59 PM")
+        inputs.now = america(1, 1, 0, 0, year: 2027)
+        let after = memo.filtered(for: inputs, channel: .exclusive, filter: .init())
+        #expect(after.days.first?.title == "Dec 1, 2026")
+        #expect(after.log.board.status == "1 saved · Synced Dec 31, 2026, 11:59 PM")
+    }
+
     @Test func theLogFiltersWithoutChangingDayCounts() async throws {
         let log = PullsLog(try await openScene(.pulls).inputs, channel: .exclusive)
         #expect(log.days.map(\.pulls).reduce(0, +) == 548)

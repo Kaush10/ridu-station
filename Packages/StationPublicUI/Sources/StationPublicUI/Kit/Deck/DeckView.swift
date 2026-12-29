@@ -51,7 +51,8 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
                             .modifier(DeckEdgeBandFadeObserver(band: band, section: section, ledger: drawn == .ledger,
                                                                fades: fades))
                             .onAppear {
-                                preheat.schedule(upcomingFrom: bands, after: index, cell: cell, scale: displayScale)
+                                let side = drawn == .ledger ? DeckStyle.rowObject : cell.object
+                                preheat.schedule(upcomingFrom: bands, after: index, objectSide: side, scale: displayScale)
                             }
                             .onDisappear {
                                 visible.bands[band.id] = nil
@@ -227,14 +228,12 @@ private struct DeckEdgeBandFadeObserver: ViewModifier {
 @MainActor final class DeckImagePreheater {
     private var task: Task<Void, Never>?
 
-    func schedule(upcomingFrom bands: [DeckBandCards], after index: Int, cell: DeckCell, scale: CGFloat) {
+    func schedule(upcomingFrom bands: [DeckBandCards], after index: Int, objectSide: CGFloat, scale: CGFloat) {
         let start = index + 1
         guard start < bands.count else { return }
         let end = min(bands.count, start + 2)
-        let safeScale = scale.isFinite && scale > 0 ? scale : 3
-        let iconPixels = PublicImageCache.bucketedPixelSize(CGSize(width: 16, height: 16), scale: safeScale)
-        let objectPixels = PublicImageCache.bucketedPixelSize(CGSize(width: cell.object, height: cell.object),
-                                                              scale: safeScale)
+        let iconPixels = PublicImageCache.bucketedPixelSize(CGSize(width: 16, height: 16), scale: scale)
+        let objectPixels = PublicImageCache.bucketedPixelSize(CGSize(width: objectSide, height: objectSide), scale: scale)
         var iconURLs: [URL] = []
         var objectURLs: [URL] = []
         for band in bands[start..<end] {
