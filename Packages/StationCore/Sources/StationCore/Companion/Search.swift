@@ -127,6 +127,12 @@ public struct SearchResults<Item: Sendable, Token: SearchToken>: Sendable {
     public let matches: [Item]
     public let totalCount: Int
     public let recovery: SearchRecovery<Item, Token>?
+    /// Document count matching active tokens + each suggested filter token (with empty text).
+    public let filterMatchCounts: [Token: Int]
+    /// For each item in `matches`, the subset of `filterSuggestions` carried by that document.
+    public let matchFilterTokens: [[Token]]
+    /// When `tokens` is empty and text is non-empty, exact match count if narrowed to `[filterSuggestions[0]]`.
+    public let topFilterTextMatchCount: Int?
 
     public var countLabel: String { "\(matches.count) of \(totalCount)" }
 }
@@ -335,6 +341,7 @@ enum SearchEngine {
 
     static func search<Item, Token>(_ documents: [SearchDocument<Item, Token>], text: String, tokens: [Token],
                                     singular: String, plural: String, excludingTextToken: Token? = nil,
+                                    narrowedExcludingTextToken: Token? = nil,
                                     preferTokenMatchesIn context: ((Item) -> Bool)? = nil) -> SearchResults<Item, Token> {
         let query = SearchText.trimWhitespace(text)
         let asciiQuery = query.isEmpty ? nil : SearchText.asciiLowercasedBytes(query)
@@ -417,8 +424,69 @@ enum SearchEngine {
             return contextualMatches.isEmpty ? textMatches : contextualMatches
         } ?? textMatches
         let matches = matchRows.map { documents[$0.index].item }
-        let suggestions = query.isEmpty ? []
-            : filterSuggestions(query, asciiQuery: asciiQuery, documents: documents, indices: tokenMatchIndices, excluding: tokens)
+        let suggestions: [Token]
+        let filterMatchCounts: [Token: Int]
+        if query.isEmpty {
+            suggestions = []
+            filterMatchCounts = [:]
+        } else {
+            let suggestionData = filterSuggestionsWithCounts(query, asciiQuery: asciiQuery, documents: documents,
+                                                             indices: tokenMatchIndices, excluding: tokens)
+            suggestions = suggestionData.suggestions
+            filterMatchCounts = suggestionData.counts
+        }
+
+        let matchFilterTokens: [[Token]]
+        if suggestions.isEmpty || matchRows.isEmpty {
+            matchFilterTokens = []
+        } else {
+            let suggestionSet = Set(suggestions)
+            matchFilterTokens = matchRows.map { row in
+                var found: [Token] = []
+                for entry in documents[row.index].tokenTerms where suggestionSet.contains(entry.token) {
+                    found.append(entry.token)
+                }
+                return found
+            }
+        }
+
+        let topFilterTextMatchCount: Int?
+        if tokens.isEmpty, !query.isEmpty, let top = suggestions.first {
+            let effectiveExcluded = narrowedExcludingTextToken ?? excludingTextToken
+            var narrowedRows: [RankedIndex] = []
+            narrowedRows.reserveCapacity(textMatches.count)
+            for row in textMatches {
+                let doc = documents[row.index]
+                guard doc.hasToken(top) else { continue }
+                if effectiveExcluded != excludingTextToken {
+                    guard let rank = doc.textRank(for: query, asciiQuery: asciiQuery, excluding: effectiveExcluded) else {
+                        continue
+                    }
+                    narrowedRows.append(RankedIndex(index: row.index, quality: rank.quality, field: rank.field))
+                } else {
+                    narrowedRows.append(row)
+                }
+            }
+            if let includes = context {
+                let hasNamePrefix = narrowedRows.contains {
+                    $0.field == 0 && $0.quality != SearchText.Match.substring.rawValue
+                }
+                if !hasNamePrefix {
+                    let contextualCount = narrowedRows.count { row in
+                        let doc = documents[row.index]
+                        return includes(doc.item)
+                            && doc.tokenRank(for: query, asciiQuery: asciiQuery, excluding: effectiveExcluded) != nil
+                    }
+                    topFilterTextMatchCount = contextualCount > 0 ? contextualCount : narrowedRows.count
+                } else {
+                    topFilterTextMatchCount = narrowedRows.count
+                }
+            } else {
+                topFilterTextMatchCount = narrowedRows.count
+            }
+        } else {
+            topFilterTextMatchCount = nil
+        }
 
         var recovery: SearchRecovery<Item, Token>?
         if matches.isEmpty, !query.isEmpty || hasTokens {
@@ -445,16 +513,18 @@ enum SearchEngine {
                                       tokenMatchCount: tokenMatchIndices.count, actions: actions)
         }
 
-        return SearchResults(filterSuggestions: suggestions, matches: matches, totalCount: documents.count, recovery: recovery)
+        return SearchResults(filterSuggestions: suggestions, matches: matches, totalCount: documents.count,
+                             recovery: recovery, filterMatchCounts: filterMatchCounts,
+                             matchFilterTokens: matchFilterTokens, topFilterTextMatchCount: topFilterTextMatchCount)
     }
 
-    private static func filterSuggestions<Item, Token>(
+    private static func filterSuggestionsWithCounts<Item, Token>(
         _ query: String,
         asciiQuery: [UInt8]?,
         documents: [SearchDocument<Item, Token>],
         indices: [Int],
         excluding active: [Token]
-    ) -> [Token] {
+    ) -> (suggestions: [Token], counts: [Token: Int]) {
         var ranks: [Token: Int] = [:]
         for idx in indices {
             for (token, terms) in documents[idx].tokenTerms where !active.contains(token) {
@@ -468,11 +538,21 @@ enum SearchEngine {
                 }
             }
         }
-        return ranks.sorted { lhs, rhs in
+        var counts: [Token: Int] = [:]
+        if !ranks.isEmpty {
+            counts.reserveCapacity(ranks.count)
+            for idx in indices {
+                for (token, _) in documents[idx].tokenTerms where ranks[token] != nil {
+                    counts[token, default: 0] &+= 1
+                }
+            }
+        }
+        let sorted = ranks.sorted { lhs, rhs in
             if lhs.value != rhs.value { return lhs.value < rhs.value }
             if lhs.key.facet.rawValue != rhs.key.facet.rawValue { return lhs.key.facet.rawValue < rhs.key.facet.rawValue }
             return lhs.key.label < rhs.key.label
         }.map(\.key)
+        return (sorted, counts)
     }
 
     private static func repair<Item, Token>(_ token: Token, using document: SearchDocument<Item, Token>)

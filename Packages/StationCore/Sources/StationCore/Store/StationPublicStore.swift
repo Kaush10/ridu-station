@@ -36,21 +36,40 @@ public actor StationPublicStore {
         case setAsideCorruptFile(URL)
     }
 
+    private struct FileStamp: Equatable {
+        let dev: dev_t
+        let ino: ino_t
+        let mtimeSec: Int
+        let mtimeNsec: Int
+        let size: off_t
+
+        static func of(_ url: URL) -> FileStamp? {
+            var info = stat()
+            guard stat(url.path, &info) == 0 else { return nil }
+            return FileStamp(dev: info.st_dev, ino: info.st_ino,
+                             mtimeSec: info.st_mtimespec.tv_sec, mtimeNsec: info.st_mtimespec.tv_nsec,
+                             size: info.st_size)
+        }
+    }
+
     public nonisolated let folder: URL
     public nonisolated let opening: Opening
     public private(set) var archive: PublicArchive
     private var archiveData: Data?
+    private var archiveStamp: FileStamp?
     /// The widget snapshot as last written to the folder.
     public private(set) var widget: PublicWidgetSnapshot?
+    private var widgetStamp: FileStamp?
     private var changeSubscribers: [UUID: AsyncStream<Void>.Continuation] = [:]
 
     public init(folder: URL, migratingFrom legacyFolders: [URL] = [],
                 now: @Sendable () -> Date = { Date() }) throws(StationPublicStoreError) {
         try Self.fileStep { () throws(StoreFileError) in try StoreFiles.createFolder(folder) }
-        let (archive, data, opening, widget) = try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
+        let (archive, data, archiveStamp, opening, widget, widgetStamp) = try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
             try PublicStoreMigration.run(from: legacyFolders, into: folder)
             let nowInstant = now()
             let (archive, data, opening) = try Self.load(from: folder, now: nowInstant)
+            let archiveStamp = data != nil ? FileStamp.of(folder.appending(path: Self.archiveFileName)) : nil
             let widgetURL = folder.appending(path: PublicWidgetSnapshot.fileName)
             let existing = Self.readOrQuarantineWidget(at: widgetURL, now: nowInstant)
             let facts = existing?.facts(for: archive.profiles.selectedUID) ?? .none
@@ -60,18 +79,20 @@ public actor StationPublicStore {
                     try Self.write(widget, in: folder)
                 } catch {
                     StationLog.record(.store(.widgetSnapshotWriteFailed))
-                    return (archive, data, opening, existing)
+                    return (archive, data, archiveStamp, opening, existing, FileStamp.of(widgetURL))
                 }
             } else {
                 StoreFiles.setExcludedFromBackup(true, at: widgetURL)
             }
-            return (archive, data, opening, widget)
+            return (archive, data, archiveStamp, opening, widget, FileStamp.of(widgetURL))
         }
         self.folder = folder
         self.opening = opening
         self.archive = archive
         self.archiveData = data
+        self.archiveStamp = archiveStamp
         self.widget = widget
+        self.widgetStamp = widgetStamp
     }
 
     deinit {
@@ -215,8 +236,19 @@ public actor StationPublicStore {
 
     private func loadForUpdate() throws(StationPublicStoreError) -> PublicArchive {
         try reloadArchive(from: folder.appending(path: Self.archiveFileName))
-        widget = PublicWidgetSnapshot.read(from: folder) ?? widget
+        widget = readWidgetIfChanged() ?? widget
         return archive
+    }
+
+    private func readWidgetIfChanged() -> PublicWidgetSnapshot? {
+        let widgetURL = folder.appending(path: PublicWidgetSnapshot.fileName)
+        let currentStamp = FileStamp.of(widgetURL)
+        if let widget, let widgetStamp, currentStamp == widgetStamp {
+            return widget
+        }
+        let read = PublicWidgetSnapshot.read(from: folder)
+        widgetStamp = read != nil ? currentStamp : nil
+        return read
     }
 
     private func commit(_ updated: PublicArchive) throws(StationPublicStoreError) {
@@ -236,6 +268,7 @@ public actor StationPublicStore {
         let facts = widget?.facts(for: next.profiles.selectedUID, linkChanged: linkChanged) ?? .none
         archive = next
         archiveData = data
+        archiveStamp = FileStamp.of(archiveURL)
         notifyChangeSubscribers()
         do {
             try refreshWidget(facts: facts, replacing: widget)
@@ -250,7 +283,7 @@ public actor StationPublicStore {
         try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
             try reloadArchive(from: folder.appending(path: Self.archiveFileName))
             guard profiles.map({ $0 == archive.profiles }) ?? true else { return }
-            let saved = PublicWidgetSnapshot.read(from: folder)
+            let saved = readWidgetIfChanged()
             let previous = (saved ?? widget)?.facts(for: archive.profiles.selectedUID) ?? .none
             try refreshWidget(facts: facts.keepingFeed(of: previous), replacing: saved)
         }
@@ -260,16 +293,27 @@ public actor StationPublicStore {
     /// as empty would erase the player's data here and, on the next sync, in iCloud.
     private func reloadArchive(from url: URL) throws(StationPublicStoreError) {
         let saved = archiveData
+        let beforeStamp = FileStamp.of(url)
+        if saved != nil, let archiveStamp, let beforeStamp, beforeStamp == archiveStamp {
+            return
+        }
+        var restored = false
         let data = try Self.fileStep { () throws(StoreFileError) -> Data? in
             if let data = try StoreFiles.read(url) { return data }
             guard let saved else { return nil }
             StationLog.record(.store(.fileReadFailed))
+            restored = true
             return try StoreFiles.restoreIfMissing(saved, to: url)
         }
-        guard let data, data != saved else { return }
+        let currentStamp = restored ? FileStamp.of(url) : (data != nil ? beforeStamp : nil)
+        guard let data, data != saved else {
+            archiveStamp = currentStamp
+            return
+        }
         guard var current = try StoreFiles.decodeArchive(data) else { throw .unreadableArchive(url) }
         current.absorbGuestScratchpad()
         archiveData = data
+        archiveStamp = currentStamp
         guard current != archive else { return }
         archive = current
         notifyChangeSubscribers()
@@ -278,7 +322,10 @@ public actor StationPublicStore {
     private func refreshWidget(facts: PublicWidgetFacts, replacing saved: PublicWidgetSnapshot?)
         throws(StationPublicStoreError) {
         let next = PublicWidgetSnapshot(archive: archive, facts: facts)
-        if next != saved { try Self.write(next, in: folder) }
+        if next != saved {
+            try Self.write(next, in: folder)
+            widgetStamp = FileStamp.of(folder.appending(path: PublicWidgetSnapshot.fileName))
+        }
         widget = next
     }
 
