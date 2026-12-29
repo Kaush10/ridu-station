@@ -11,6 +11,7 @@ extension PublicLiveActivity: ActivityAttributes {}
 
     public static var systemAllows: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
+    private static let queue = LiveActivitySyncQueue()
     private let defaults: UserDefaults
     private var cachedMemory: (data: Data?, value: PublicLiveActivitySync.Memory)?
 
@@ -29,6 +30,14 @@ extension PublicLiveActivity: ActivityAttributes {}
 
     public func sync(_ snapshot: PublicWidgetSnapshot, at now: Date, isOn: Bool, battery: Bool, endgame: Bool, bonus: Bool,
                      allowStart: Bool = true) async {
+        await Self.queue.run {
+            await reconcile(snapshot, at: now, isOn: isOn, battery: battery, endgame: endgame, bonus: bonus,
+                            allowStart: allowStart)
+        }
+    }
+
+    private func reconcile(_ snapshot: PublicWidgetSnapshot, at now: Date, isOn: Bool, battery: Bool,
+                           endgame: Bool, bonus: Bool, allowStart: Bool) async {
         let enabled = isOn && Self.systemAllows
         let running = Self.running()
         let previousMemory = memory
@@ -92,6 +101,26 @@ extension PublicLiveActivity: ActivityAttributes {}
     }
 }
 #endif
+
+/// The host and background refresh share ActivityKit. Read running activities only after the
+/// preceding update or end finishes, even when its caller was cancelled.
+@MainActor final class LiveActivitySyncQueue {
+    private var running = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func run(_ work: @MainActor () async -> Void) async {
+        if running {
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        running = true
+        if !Task.isCancelled { await work() }
+        if waiting.isEmpty {
+            running = false
+        } else {
+            waiting.removeFirst().resume()
+        }
+    }
+}
 
 extension PublicLiveActivitySync {
     @MainActor func apply(previous: Memory, save: (Memory) -> Void, perform: (Step) async -> Bool) async {

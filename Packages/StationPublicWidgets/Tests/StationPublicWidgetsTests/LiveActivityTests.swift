@@ -127,25 +127,39 @@ struct LiveActivityTests {
         #expect(newRun.memory == .init(started: spent.episode))
     }
 
-    @Test func cancellationWhileEndingDoesNotStartOrDismissEitherRun() async {
+    @Test func cancellationWhileEndingDoesNotStartOrDismissEitherRun() async throws {
         let charge = battery(value: 214)
+        let queue = LiveActivitySyncQueue()
         var saved = Sync.Memory(started: charge.episode)
-        let change = Sync.decide(due: [endgame, charge], running: [.init(id: "a1", kind: .battery)],
-                                 memory: saved, isOn: true)
+        var running = [Sync.Running(id: "a1", kind: .battery)]
         var performed: [Sync.Step] = []
+        var ending: CheckedContinuation<Void, Never>?
+        let change = Sync.decide(due: [endgame, charge], running: running, memory: saved, isOn: true)
         let task = Task.immediate { @MainActor in
-            await change.apply(previous: saved, save: { saved = $0 }) { step in
-                performed.append(step)
-                await Task.yield()
-                return true
+            await queue.run {
+                await change.apply(previous: saved, save: { saved = $0 }) { step in
+                    performed.append(step)
+                    if case .end = step {
+                        await withCheckedContinuation { ending = $0 }
+                        running = []
+                    }
+                    return true
+                }
             }
         }
+        let resume = try #require(ending)
         task.cancel()
+        let next = Task.immediate { @MainActor in
+            await queue.run {
+                let decision = Sync.decide(due: [charge], running: running, memory: saved, isOn: true)
+                performed += decision.steps
+            }
+        }
+        resume.resume()
         await task.value
-        #expect(performed == [.end(id: "a1")])
+        await next.value
+        #expect(performed == [.end(id: "a1"), .start(charge)])
         #expect(saved == .init())
-        let next = Sync.decide(due: [charge], running: [], memory: saved, isOn: true)
-        #expect(next.steps == [.start(charge)])
     }
 
     @Test func theSwitchOffEndsEverythingAndOnStartsAfresh() {
