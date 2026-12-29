@@ -63,9 +63,13 @@ struct CodeRewardDisplay: View {
 }
 
 private struct CodeFilm: View {
+    /// A canvas can't draw outside its own layer, and the front frame's corner and shadow fall below this view's frame.
+    /// The layer reaches the card's edges instead, where the card clips it.
+    private static let bleed: CGFloat = 20
+
     var body: some View {
         Canvas { context, size in
-            let scale = min(size.width / 132, size.height / 96)
+            let scale = min((size.width - Self.bleed * 2) / 132, (size.height - Self.bleed * 2) / 96)
             context.translateBy(x: size.width / 2, y: size.height / 2)
             context.scaleBy(x: scale, y: scale)
             for index in (0...2).reversed() {
@@ -75,6 +79,8 @@ private struct CodeFilm: View {
                 Self.frame(in: &c, rear: index > 0)
             }
         }
+        .padding(-Self.bleed)
+        .allowsHitTesting(false)
     }
 
     private static func frame(in c: inout GraphicsContext, rear: Bool) {

@@ -1,5 +1,5 @@
 #if os(iOS)
-import StationDesignKit
+@testable import StationDesignKit
 import SwiftUI
 import Testing
 import UIKit
@@ -118,6 +118,75 @@ struct ClipLayerTests {
         try await settleHosting(window)
         let canvas = try #require(visibleLayers(in: window).map(\.bounds.size).first { $0 != window.bounds.size })
         #expect(canvas == CGSize(width: digits.width + radius * 4, height: digits.height + radius * 4))
+    }
+
+    /// The glow shows on all four sides of the lit pixels, which still fill the mark's layout.
+    @Test func lcdMarksGlowPastEveryEdgeWithoutMovingTheLayout() async throws {
+        try await expectGlow(around: PublicLCDPixelGlyph(.ticket), size: CGSize(width: 11, height: 8))
+        try await expectGlow(around: PublicEventsTapeCanvas(lit: 2, total: 2), size: CGSize(width: 15, height: 6))
+        try await expectGlow(around: PublicEndgameStarRackCanvas(bossStars: [3]), size: CGSize(width: 25, height: 7))
+        try await expectGlow(around: PublicEndgameShiyuRackCanvas(cleared: 2, total: 2), size: CGSize(width: 13, height: 7))
+    }
+
+    private func expectGlow(around mark: some View, size: CGSize) async throws {
+        #expect(UIHostingController(rootView: mark).view.intrinsicContentSize == size)
+        let pixels = try await composited(mark)
+        #expect(pixels.luminance(atX: 0, y: 0) == 0)
+        let middle = Int(page.width / 2) - 40..<Int(page.width / 2) + 40, center = Int(page.height / 2)
+        let rows = (center - 40..<center + 40).filter { y in middle.contains { pixels.luminance(atX: $0, y: y) > 150 } }
+        let columns = middle.filter { x in rows.contains { pixels.luminance(atX: x, y: $0) > 150 } }
+        let top = try #require(rows.first), bottom = try #require(rows.last)
+        let left = try #require(columns.first), right = try #require(columns.last)
+        #expect(abs(bottom - top + 1 - Int(size.height)) <= 1 && abs(right - left + 1 - Int(size.width)) <= 1)
+        for (edge, glow) in [("top", columns.map { pixels.luminance(atX: $0, y: top - 2) }),
+                             ("bottom", columns.map { pixels.luminance(atX: $0, y: bottom + 2) }),
+                             ("left", rows.map { pixels.luminance(atX: left - 2, y: $0) }),
+                             ("right", rows.map { pixels.luminance(atX: right + 2, y: $0) })] {
+            #expect(glow.contains { $0 > 1 }, "No glow past the \(edge) edge")
+        }
+    }
+
+    /// The front frame's lower corner reaches below the film's own frame, which ends 12 points above the card's edge.
+    @Test func codeFilmKeepsItsLowerCorner() async throws {
+        let card = CGSize(width: 370, height: 116)
+        let pixels = try await composited(CodeRewardDisplay(amount: 300, caption: "Ready to claim").frame(width: card.width))
+        let left = Int((page.width - card.width) / 2), row = Int((page.height + card.height) / 2) - 12 + 1
+        func brightest(_ columns: Range<Int>) -> Double {
+            columns.map { pixels.luminance(atX: left + $0, y: row) }.max() ?? 0
+        }
+        let corner = brightest(255..<275), ground = brightest(180..<210)
+        #expect(corner > ground + 28)
+    }
+
+    /// Boss thumbnails zoom in on the face. Stripes finer than a decode at the frame's own size can hold must still show.
+    @Test func bossThumbnailStaysSharpAtItsZoom() async throws {
+        let url = URL.temporaryDirectory.appending(path: UUID().uuidString + ".png")
+        let data = UIGraphicsImageRenderer(size: CGSize(width: 484, height: 668), format: .init(for: .init(displayScale: 1)))
+            .pngData { renderer in
+                UIColor.black.setFill()
+                renderer.fill(CGRect(x: 0, y: 0, width: 484, height: 668))
+                UIColor.white.setFill()
+                for x in stride(from: 0, to: 484, by: 8) { renderer.fill(CGRect(x: x, y: 0, width: 4, height: 668)) }
+            }
+        try data.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        // Enlarge the finished layers, so one rendered pixel is one pixel of a 3x screen.
+        let pixels = try await composited(EndgameBossStage(url: url, name: "Boss", weakness: nil, mode: .thumbnail(radius: 10))
+            .frame(width: 40, height: 40).scaleEffect(3).environment(\.displayScale, 3))
+        let row = Int(page.height / 2), columns = Int(page.width / 2) - 40..<Int(page.width / 2) + 40
+        let light = columns.map { pixels.luminance(atX: $0, y: row) }
+        let contrast = zip(light, light.dropFirst()).map { abs($0 - $1) }.reduce(0, +) / Double(light.count - 1)
+        #expect(contrast > 40)
+    }
+
+    /// The view centered on a black page, top row first.
+    private func composited(_ view: some View) async throws -> RGBAPixels {
+        let window = makeHostedWindow(rootView: ZStack { PublicColor.black; view }.ignoresSafeArea(), size: page)
+        defer { window.isHidden = true }
+        for _ in 0..<3 { try await settleHosting(window) }
+        // Core Animation draws the bottom row first. Flipping the root keeps each layer and its contents the same way up.
+        window.layer.isGeometryFlipped = true
+        return try rgbaPixels(of: renderedFrame(of: window)).flipped()
     }
 
     private func clipMasks(in view: some View) async throws -> [CGSize] {
