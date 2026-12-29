@@ -40,7 +40,10 @@ public struct BangbooBoard: Hashable, Sendable {
     public let attributePartners: Partners?
 
     public init?(_ inputs: PublicInputs, bangboo id: Int, order: [Int] = [], profiles: AgentBuildProfiles? = nil) {
-        let roster = AgentsBoard(inputs, profiles: profiles)
+        self.init(inputs, roster: AgentsBoard(inputs, profiles: profiles), bangboo: id, order: order)
+    }
+
+    init?(_ inputs: PublicInputs, roster: AgentsBoard, bangboo id: Int, order: [Int] = []) {
         guard let bangboo = roster.bangboos.first(where: { $0.id == id }) else { return nil }
         let known = inputs.catalog.rosterBangboo(id: id, name: bangboo.name)
         self.bangboo = bangboo

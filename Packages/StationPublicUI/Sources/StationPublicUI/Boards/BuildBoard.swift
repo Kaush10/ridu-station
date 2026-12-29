@@ -112,9 +112,14 @@ public struct BuildBoard: Hashable, Sendable {
     /// leaves `id` out is ignored.
     public init?(_ inputs: PublicInputs, agent id: AgentID, order: [AgentID] = [], profiles: AgentBuildProfiles? = nil) {
         let profiles = profiles ?? inputs.catalog.buildProfiles
-        let roster = AgentsBoard(inputs, profiles: profiles)
+        self.init(inputs, roster: AgentsBoard(inputs, profiles: profiles), agent: id, order: order, profiles: profiles)
+    }
+
+    init?(_ inputs: PublicInputs, roster: AgentsBoard, agent id: AgentID, order: [AgentID] = [],
+          profiles: AgentBuildProfiles? = nil) {
         guard let agent = roster.agent(id) ?? roster.kits.first(where: { $0.id == id }) else { return nil }
         let catalog = inputs.catalog
+        let profiles = profiles ?? catalog.buildProfiles
         let profile = profiles.profile(for: id, specialty: agent.specialty, attribute: agent.attribute)
         let build = agent.build?.value
         let sets = Dictionary(catalog.discSets.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })

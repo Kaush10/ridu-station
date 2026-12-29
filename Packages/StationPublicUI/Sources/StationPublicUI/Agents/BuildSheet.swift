@@ -15,7 +15,8 @@ struct BuildSheet: View {
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        if let board = BuildBoard(station.inputs, agent: agent, order: browse?.order(on: station.inputs.uid) ?? []) {
+        if let board = BuildBoard(station.inputs, roster: station.agentsBoard, agent: agent,
+                                  order: browse?.order(on: station.inputs.uid) ?? []) {
             let prefersFull = tab != .overview || expandRequested || AgentDrawerFixture.fullBuild
             StationDrawer(.heroPeek, layout: .plain, prefersFull: prefersFull, heroHeight: Self.heroHeight) {
                 BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,

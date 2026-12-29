@@ -13,7 +13,8 @@ struct BangbooSheet: View {
     var body: some View {
         StationDrawer(.heroPeek, prefersFull: openPartners || AgentDrawerFixture.board == "04.12") {
             let order = browse.flatMap { $0.uid == station.inputs.uid ? $0.bangboos : nil } ?? []
-            if let board = BangbooBoard(station.inputs, bangboo: current ?? bangboo, order: order) {
+            if let board = BangbooBoard(station.inputs, roster: station.agentsBoard,
+                                        bangboo: current ?? bangboo, order: order) {
                 OwnedBangbooDrawer(board: board, openPartners: $openPartners) { next in
                     current = next
                     onPage(next)

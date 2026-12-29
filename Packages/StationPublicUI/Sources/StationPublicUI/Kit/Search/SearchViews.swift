@@ -375,6 +375,12 @@ struct StationSearchFace<Query: StationSearchQuery> {
         title = surface.title(of:)
         icon = surface.icon(of:)
     }
+
+    func offeredSuggestions(_ query: Query) -> SearchSuggestions<Query.Token>? {
+        guard !query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let model = suggestions(query)
+        return model.offers ? model : nil
+    }
 }
 
 extension EnvironmentValues {
@@ -395,11 +401,10 @@ struct StationSearch<Query: StationSearchQuery, SortMenu: View, Accessory: View>
     @State private var edits = 0
 
     func body(content: Content) -> some View {
-        let suggestions = focused ? surface.suggestions(query) : nil
+        let suggestions = focused ? surface.offeredSuggestions(query) : nil
         content
-            .environment(\.stationSearchSuggestions, suggestions.flatMap { suggestions in
-                suggestions.offers ? AnyView(SearchSuggestionsList(suggestions: suggestions, commit: commit, apply: fix,
-                                                                   open: open)) : nil
+            .environment(\.stationSearchSuggestions, suggestions.map { suggestions in
+                AnyView(SearchSuggestionsList(suggestions: suggestions, commit: commit, apply: fix, open: open))
             })
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             .modifier(PublicHeadBottomBar(onOpen: { focused = false }) {

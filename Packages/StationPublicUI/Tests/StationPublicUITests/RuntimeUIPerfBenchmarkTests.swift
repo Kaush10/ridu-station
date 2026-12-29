@@ -1,5 +1,7 @@
 import Foundation
 import StationCore
+import StationDesignKit
+import SwiftUI
 import Testing
 @testable import StationPublicUI
 
@@ -45,6 +47,106 @@ struct RuntimeUIPerfBenchmarkTests {
             times.append(ms)
         }
         return (Stats(samplesMs: times), check)
+    }
+
+    @Test func agentDrawerPaging() async throws {
+        let station = try await openScene(.agents)
+        await station.readAgents()
+        let roster = station.agentsBoard
+        let order = AgentsOnDeck.flattened(roster.sections(AgentsQuery())).map(\.id)
+        let bangboos = AgentsOnDeck.bangboos(roster).map(\.id)
+        #expect(order.count == 36)
+        #expect(bangboos.count == 14)
+
+        var builds: [BuildBoard?] = []
+        var partners: [BangbooBoard?] = []
+        var domains: [DomainsBoard] = []
+        let inputs = station.inputs
+        let scopes = DomainsBoard.Scope.allCases
+        let (baseline, _) = measure {
+            builds = order.map { BuildBoard(inputs, agent: $0, order: order) }
+            partners = bangboos.map { BangbooBoard(inputs, bangboo: $0, order: bangboos) }
+            domains = scopes.map { DomainsBoard(inputs, scope: $0) }
+            return builds.count + partners.count + domains.count
+        }
+        let originals = (builds, partners, domains)
+        let (cached, _) = measure {
+            builds = order.map { BuildBoard(inputs, roster: station.agentsBoard, agent: $0, order: order) }
+            partners = bangboos.map { BangbooBoard(inputs, roster: station.agentsBoard, bangboo: $0, order: bangboos) }
+            domains = scopes.map { DomainsBoard(inputs, roster: station.agentsBoard, scope: $0) }
+            return builds.count + partners.count + domains.count
+        }
+        #expect(builds == originals.0)
+        #expect(partners == originals.1)
+        #expect(domains == originals.2)
+        #expect(station.agentsBoardMemo.buildCount == 1)
+        let work = "36 builds, 14 Bangboos, both Area Patrol scopes"
+        print(baseline.line("DrawerRebuildRoster", work: work))
+        print(cached.line("DrawerReuseRoster", work: work))
+    }
+
+    @Test func discDeckAndEmptySearch() async throws {
+        let station = try await openScene(.agents)
+        await station.readAgents()
+        let inputs = station.inputs
+        let roster = try #require(inputs.roster)
+        let counts = inputs.catalog.discSets.map { ($0, CodexInventory.discSetWearers(for: $0.id, in: roster).count) }
+        let worn = counts.filter { $0.1 > 0 }
+        let id = try #require(worn.first?.0.id)
+        let (deck, _) = measure { DriveDiscDeck(inputs, startingAt: id).sets.count }
+        let ranked = DriveDiscDeck(inputs, startingAt: id).sets.map(\.id)
+        let reference = worn.sorted { a, b in
+            a.1 == b.1 ? a.0.name.localizedStandardCompare(b.0.name) == .orderedAscending : a.1 > b.1
+        }
+        #expect(ranked == reference.map { $0.0.id })
+        print(deck.line("DriveDiscDeck", work: "rank equipped sets"))
+
+        let face = StationSearchFace(CodexSearchSurface(engine: station.codex.engine))
+        let empty = CodexSearchQuery(category: .wEngines)
+        let (focus, offers) = measure { face.offeredSuggestions(empty) == nil ? 0 : 1 }
+        #expect(offers == 0)
+        let typed = CodexSearchQuery(category: .wEngines, text: "Deep Sea")
+        #expect(face.offeredSuggestions(typed) == face.suggestions(typed))
+        print(focus.line("FocusWEngineSearch", work: "empty field"))
+    }
+
+    @Test func expandedDrawerScrub() async throws {
+        let station = try await openScene(.agents)
+        await station.readAgents()
+        let board = try #require(BuildBoard(station.inputs, agent: AgentID(1091)))
+        var pages = 0
+        var labels = 0
+        var screenHeight: CGFloat = 0
+        let drag = DrawerDrag()
+        let pager = DrawerPager(items: BuildTab.allCases, selection: .constant(.overview),
+                                title: { $0.rawValue.capitalized }, symbol: { _ in "bolt.square" },
+                                detail: { item in
+                                    labels += 1
+                                    return board.readout(item)
+                                }, identifier: "build", height: { $0.screenHeight(available: $1) }, drag: drag) { height in
+            let _ = (screenHeight = height)
+            Text(board.agent.name).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } page: { item, _ in
+            let _ = (pages += 1)
+            Text(item.rawValue)
+        }
+        let view = pager.environment(\.stationDrawerLandedLarge, true).frame(width: 402, height: 820)
+        let renderer = ImageRenderer(content: view)
+        renderer.render { _, _ in }
+        let initialHeight = screenHeight
+        pages = 0
+        labels = 0
+        let time = ContinuousClock().measure {
+            for step in 1...120 {
+                drag.position = CGFloat(step) / 40
+                renderer.render { _, _ in }
+            }
+        }
+        #expect(initialHeight == 216)
+        #expect(screenHeight == 112)
+        #expect(pages == 0)
+        #expect(labels == 0)
+        print("BENCH Scrub 120 steps in \(time), \(pages) pages, \(labels) labels")
     }
 
     @Test func codexKeyNormalize() {

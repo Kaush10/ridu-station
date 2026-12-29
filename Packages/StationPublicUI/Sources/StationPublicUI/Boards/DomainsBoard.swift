@@ -20,7 +20,10 @@ public struct DomainsBoard: Hashable, Sendable {
     public let doubleDropEnds: Date?
 
     public init(_ inputs: PublicInputs, scope: Scope? = nil, profiles: AgentBuildProfiles? = nil) {
-        let roster = AgentsBoard(inputs, profiles: profiles)
+        self.init(inputs, roster: AgentsBoard(inputs, profiles: profiles), scope: scope, profiles: profiles)
+    }
+
+    init(_ inputs: PublicInputs, roster: AgentsBoard, scope: Scope? = nil, profiles: AgentBuildProfiles? = nil) {
         starred = roster.starredAgents
         atSixty = roster.agents.filter { $0.level >= 60 }
         let scope = starred.isEmpty ? .sixty : scope ?? .starred
