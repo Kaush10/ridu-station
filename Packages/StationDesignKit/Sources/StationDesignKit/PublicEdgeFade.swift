@@ -156,23 +156,20 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
                                 let rowByte = UInt8(rowScale.rounded())
                                 var c = firstActiveCol
                                 while c < firstOpaqueCol {
-                                    let ca = colPtr[c]
-                                    if ca > 0 { rowPtr[c] = UInt8((ca * rowScale).rounded()) }
+                                    rowPtr[c] = UInt8((colPtr[c] * rowScale).rounded())
                                     c &+= 1
                                 }
                                 memset(rowPtr + firstOpaqueCol, Int32(rowByte), lastOpaqueCol - firstOpaqueCol + 1)
                                 c = lastOpaqueCol &+ 1
                                 while c <= lastActiveCol {
-                                    let ca = colPtr[c]
-                                    if ca > 0 { rowPtr[c] = UInt8((ca * rowScale).rounded()) }
+                                    rowPtr[c] = UInt8((colPtr[c] * rowScale).rounded())
                                     c &+= 1
                                 }
                             } else {
                                 let rowScale = rowAlpha * 255
                                 var c = firstActiveCol
                                 while c <= lastActiveCol {
-                                    let ca = colPtr[c]
-                                    if ca > 0 { rowPtr[c] = UInt8((ca * rowScale).rounded()) }
+                                    rowPtr[c] = UInt8((colPtr[c] * rowScale).rounded())
                                     c &+= 1
                                 }
                             }
