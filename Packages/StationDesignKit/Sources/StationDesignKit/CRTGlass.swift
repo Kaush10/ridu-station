@@ -123,8 +123,15 @@ public struct PublicRemoteImage<Placeholder: View>: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.publicLaunchCovered) private var launchCovered
     @State private var pixelSize = 0
-    @State private var loaded: (url: URL, image: CGImage)?
+    @State private var loaded: (url: URL, pixelSize: Int, image: CGImage)?
     @State private var failed: URL?
+
+    nonisolated static func loadPixelsToFetch(url: URL?, targetPixels: Int, hasCached: Bool,
+                                              loadedURL: URL?, loadedPixelSize: Int) -> Int {
+        guard let url, targetPixels > 0 else { return 0 }
+        let hasTarget = hasCached || (loadedURL == url && loadedPixelSize >= targetPixels)
+        return hasTarget ? 0 : targetPixels
+    }
 
     public init(_ url: URL?, focus: UnitPoint = .center, fit: Bool = false, knownSize: CGSize? = nil,
                 @ViewBuilder placeholder: () -> Placeholder) {
@@ -141,7 +148,8 @@ public struct PublicRemoteImage<Placeholder: View>: View {
             let cached = url.flatMap { PublicImageCache.shared.cachedImage(for: $0, maxPixelSize: targetPixels) }
             let currentImage: CGImage? = cached ?? (loaded?.url == url ? loaded?.image : nil)
             let pending = url != nil && currentImage == nil && failed != url
-            let loadPixels = currentImage != nil ? 0 : targetPixels
+            let loadPixels = Self.loadPixelsToFetch(url: url, targetPixels: targetPixels, hasCached: cached != nil,
+                                                    loadedURL: loaded?.url, loadedPixelSize: loaded?.pixelSize ?? 0)
             rendered(image: currentImage, size: knownSize, pending: pending)
                 .frame(width: knownSize.width, height: knownSize.height)
                 .task(id: LoadKey(url: url, pixelSize: loadPixels)) {
@@ -208,8 +216,8 @@ public struct PublicRemoteImage<Placeholder: View>: View {
         }
         guard targetPixels > 0 else { return }
         if let cached = PublicImageCache.shared.cachedImage(for: url, maxPixelSize: targetPixels) {
-            if loaded?.url != url || loaded?.image !== cached {
-                loaded = (url, cached)
+            if loaded?.url != url || loaded?.pixelSize != targetPixels || loaded?.image !== cached {
+                loaded = (url, targetPixels, cached)
             }
             return
         }
@@ -222,7 +230,7 @@ public struct PublicRemoteImage<Placeholder: View>: View {
         }
         // Under the launch cover the art lands drawn; the unfold is for art arriving in view.
         withAnimation(launchCovered ? nil : PublicMotion.unfold) {
-            loaded = (url, fetched)
+            loaded = (url, targetPixels, fetched)
         }
     }
 }

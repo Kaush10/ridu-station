@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 
 public extension PublicSurface {
@@ -471,23 +474,40 @@ final class PublicSurfaceRasterCache {
             environment = constructed
         }
 
+        #if os(iOS)
+        let traits: UITraitCollection? = suppliedEnvironment == nil ? UITraitCollection { mutable in
+            mutable.userInterfaceStyle = colorScheme == .dark ? .dark : .light
+            mutable.accessibilityContrast = contrast == .increased ? .high : .normal
+            mutable.displayScale = scale
+        } : nil
+        #endif
+
+        let resolveColor: (Color) -> Color = { color in
+            #if os(iOS)
+            if let traits {
+                return Color(Color(uiColor: UIColor(color).resolvedColor(with: traits)).resolve(in: environment))
+            }
+            #endif
+            return Color(color.resolve(in: environment))
+        }
+
         let paints = surface.paints.map { paint -> PublicPaint in
             switch paint {
             case .solid(let color):
-                PublicPaint.solid(Color(color.resolve(in: environment)))
+                PublicPaint.solid(resolveColor(color))
             case .linear(let angle, let stops):
                 .linear(angle: angle, stops: stops.map {
-                    .init(color: Color($0.color.resolve(in: environment)), location: $0.location)
+                    .init(color: resolveColor($0.color), location: $0.location)
                 })
             case .stripes(let angle, let color, let from, let to, let period):
-                .stripes(angle: angle, color: Color(color.resolve(in: environment)), from: from, to: to, period: period)
+                .stripes(angle: angle, color: resolveColor(color), from: from, to: to, period: period)
             case .glint:
                 .glint
             }
         }
         let shadows = surface.shadows.map { shadow in
             var resolved = shadow
-            resolved.color = Color(shadow.color.resolve(in: environment))
+            resolved.color = resolveColor(shadow.color)
             return resolved
         }
         let key = Key(size: size, scale: scale, shape: surface.shape, paints: paints, shadows: shadows)

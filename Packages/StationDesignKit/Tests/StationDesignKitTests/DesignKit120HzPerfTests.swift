@@ -4,6 +4,9 @@ import Foundation
 import ImageIO
 import SwiftUI
 import Testing
+#if os(iOS)
+import UIKit
+#endif
 @testable import StationDesignKit
 
 /// Repeatable micro-benchmark suite for StationDesignKit 120Hz rendering, layout, typography, and image decode paths.
@@ -399,6 +402,75 @@ struct DesignKit120HzPerfTests {
             #expect(action.label == "\(expectedDate), Full daily")
         }
     }
+
+    @Test func remoteImageKnownSizeUpgradesResolutionWhenTargetGrows() {
+        let urlA = URL(string: "https://bench.example.invalid/wengine-a.png")!
+        let urlB = URL(string: "https://bench.example.invalid/wengine-b.png")!
+
+        // Initial load at Ledger bucket (128px) must fetch 128px.
+        #expect(PublicRemoteImage<EmptyView>.loadPixelsToFetch(
+            url: urlA, targetPixels: 128, hasCached: false, loadedURL: nil, loadedPixelSize: 0
+        ) == 128)
+        // Once loaded at 128px, steady-state skips fetch.
+        #expect(PublicRemoteImage<EmptyView>.loadPixelsToFetch(
+            url: urlA, targetPixels: 128, hasCached: false, loadedURL: urlA, loadedPixelSize: 128
+        ) == 0)
+        // Growing to Gallery bucket (320px) without a 320px cache hit must upgrade instead of staying blurry.
+        #expect(PublicRemoteImage<EmptyView>.loadPixelsToFetch(
+            url: urlA, targetPixels: 320, hasCached: false, loadedURL: urlA, loadedPixelSize: 128
+        ) == 320)
+        // Once upgraded to 320px (or served from memory cache), no fetch is needed; shrinking keeps the sharper image.
+        #expect(PublicRemoteImage<EmptyView>.loadPixelsToFetch(
+            url: urlA, targetPixels: 320, hasCached: false, loadedURL: urlA, loadedPixelSize: 320
+        ) == 0)
+        #expect(PublicRemoteImage<EmptyView>.loadPixelsToFetch(
+            url: urlA, targetPixels: 128, hasCached: false, loadedURL: urlA, loadedPixelSize: 320
+        ) == 0)
+        #expect(PublicRemoteImage<EmptyView>.loadPixelsToFetch(
+            url: urlA, targetPixels: 320, hasCached: true, loadedURL: urlA, loadedPixelSize: 128
+        ) == 0)
+        // Switching to a new URL requires fetching unless already cached at targetPixels; nil URL fetches nothing.
+        #expect(PublicRemoteImage<EmptyView>.loadPixelsToFetch(
+            url: urlB, targetPixels: 128, hasCached: false, loadedURL: urlA, loadedPixelSize: 320
+        ) == 128)
+        #expect(PublicRemoteImage<EmptyView>.loadPixelsToFetch(
+            url: urlB, targetPixels: 128, hasCached: true, loadedURL: urlA, loadedPixelSize: 320
+        ) == 0)
+        #expect(PublicRemoteImage<EmptyView>.loadPixelsToFetch(
+            url: nil, targetPixels: 320, hasCached: false, loadedURL: urlA, loadedPixelSize: 320
+        ) == 0)
+    }
+
+    #if os(iOS)
+    @Test func surfaceRasterCacheResolvesHighContrastColorsDistinctly() throws {
+        let dynamicColor = Color(uiColor: UIColor { traits in
+            traits.accessibilityContrast == .high ? .white : .black
+        })
+        let surface = PublicSurface(shape: .rounded(0), paints: [.solid(dynamicColor)], shadows: [])
+        let cache = PublicSurfaceRasterCache()
+        let size = CGSize(width: 12, height: 12)
+
+        let standardImg = try #require(cache.image(for: surface, size: size, scale: 2,
+                                                   colorScheme: .dark, contrast: .standard))
+        let increasedImg = try #require(cache.image(for: surface, size: size, scale: 2,
+                                                    colorScheme: .dark, contrast: .increased))
+        let standardBytes = try Self.rgbaBytes(standardImg)
+        let increasedBytes = try Self.rgbaBytes(increasedImg)
+        #expect(standardBytes != increasedBytes)
+        // Center pixel: dark (0,0,0) for standard contrast vs bright (255,255,255) for increased contrast.
+        let center = (standardImg.height / 2 * standardImg.width + standardImg.width / 2) * 4
+        #expect(standardBytes[center] < 16)
+        #expect(increasedBytes[center] > 239)
+
+        // Subsequent warm hits must keep each contrast variant isolated in fastKeys.
+        let warmStandard = try #require(cache.image(for: surface, size: size, scale: 2,
+                                                    colorScheme: .dark, contrast: .standard))
+        let warmIncreased = try #require(cache.image(for: surface, size: size, scale: 2,
+                                                     colorScheme: .dark, contrast: .increased))
+        #expect(warmStandard === standardImg)
+        #expect(warmIncreased === increasedImg)
+    }
+    #endif
 
     private static func rgbaBytes(_ image: CGImage) throws -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
