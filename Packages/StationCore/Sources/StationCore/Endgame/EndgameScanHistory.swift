@@ -87,12 +87,32 @@ public struct EndgameScanRecord: Hashable, Codable, Sendable {
 
 public struct EndgameScanHistory: Hashable, Codable, Sendable {
     private static let scansPerUID = 24
-    private var byUID: [GameUID: [EndgameScanRecord]] = [:]
+
+    private final class Storage: @unchecked Sendable {
+        var byUID: [GameUID: [EndgameScanRecord]]
+
+        init(byUID: [GameUID: [EndgameScanRecord]] = [:]) {
+            self.byUID = byUID
+        }
+
+        func copy() -> Storage { Storage(byUID: byUID) }
+    }
+
+    private var storage = Storage()
 
     public init() {}
 
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        if lhs.storage === rhs.storage { return true }
+        return lhs.storage.byUID == rhs.storage.byUID
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(storage.byUID)
+    }
+
     /// Newest scans first. Each cycle and ordered boss lineup appears once.
-    public func records(for uid: GameUID) -> [EndgameScanRecord] { byUID[uid] ?? [] }
+    public func records(for uid: GameUID) -> [EndgameScanRecord] { storage.byUID[uid] ?? [] }
 
     /// Keep the newest complete scan for a lineup. Equal timestamps keep the local scan.
     public mutating func record(_ scan: EndgameScanRecord, for uid: GameUID) {
@@ -105,12 +125,13 @@ public struct EndgameScanHistory: Hashable, Codable, Sendable {
             scans.append(scan)
         }
         scans.sort { $0.scannedAt > $1.scannedAt }
-        byUID[uid] = Array(scans.prefix(Self.scansPerUID))
+        if !isKnownUniquelyReferenced(&storage) { storage = storage.copy() }
+        storage.byUID[uid] = Array(scans.prefix(Self.scansPerUID))
     }
 
     func merging(_ other: Self) -> Self {
         var merged = self
-        for (uid, scans) in other.byUID {
+        for (uid, scans) in other.storage.byUID {
             for scan in scans { merged.record(scan, for: uid) }
         }
         return merged
@@ -132,6 +153,6 @@ public struct EndgameScanHistory: Hashable, Codable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
-        try container.encode(byUID)
+        try container.encode(storage.byUID)
     }
 }

@@ -60,6 +60,7 @@ public actor StationPublicStore {
     public private(set) var archive: PublicArchive
     private var archiveData: Data?
     private var archiveStamp: FileStamp?
+    private var cachedHistories: StoreFiles.CachedHistoriesBytes?
     /// The widget snapshot as last written to the folder.
     public private(set) var widget: PublicWidgetSnapshot?
     private var widgetStamp: FileStamp?
@@ -264,12 +265,13 @@ public actor StationPublicStore {
         var next = updated
         next.absorbGuestScratchpad()
         guard next != archive else { return }
-        let data: Data
+        let encoded: (data: Data, historiesCache: StoreFiles.CachedHistoriesBytes?)
         do {
-            data = try StoreFiles.encodeArchive(next)
+            encoded = try StoreFiles.encodeArchive(next, cachedHistories: cachedHistories)
         } catch {
             throw .unencodable
         }
+        let data = encoded.data
         let archiveURL = folder.appending(path: Self.archiveFileName)
         try Self.fileStep { () throws(StoreFileError) in try StoreFiles.write(data, to: archiveURL) }
 
@@ -278,6 +280,7 @@ public actor StationPublicStore {
         archive = next
         archiveData = data
         archiveStamp = FileStamp.of(archiveURL)
+        cachedHistories = encoded.historiesCache
         notifyChangeSubscribers()
         do {
             try refreshWidget(facts: facts, replacing: widget)
@@ -320,6 +323,7 @@ public actor StationPublicStore {
         current.absorbGuestScratchpad()
         archiveData = data
         archiveStamp = beforeStamp
+        cachedHistories = nil
         guard current != archive else { return }
         archive = current
         notifyChangeSubscribers()

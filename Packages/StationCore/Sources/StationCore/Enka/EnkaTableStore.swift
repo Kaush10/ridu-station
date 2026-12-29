@@ -151,6 +151,13 @@ extension EnkaTables {
     }
 
     static func parseOTABundle(_ data: Data) -> (files: [EnkaTableFile: Data], generatedAt: Date?)? {
+        if let fast = parseOTABundleFast(data) {
+            return fast
+        }
+        return parseOTABundleFallback(data)
+    }
+
+    private static func parseOTABundleFallback(_ data: Data) -> (files: [EnkaTableFile: Data], generatedAt: Date?)? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         if let rawVersion = object["schemaVersion"] {
             guard let number = rawVersion as? NSNumber,
@@ -184,6 +191,227 @@ extension EnkaTables {
             }
         }
         return (files, generatedAt)
+    }
+
+    /// Slices raw UTF-8 table payloads directly from `enka-v1.json` without parsing and re-serializing all 8 tables
+    /// through `JSONSerialization`. Returns `nil` to fall back if keys use JSON escapes or unexpected syntax.
+    private static func parseOTABundleFast(_ data: Data) -> (files: [EnkaTableFile: Data], generatedAt: Date?)? {
+        data.withUnsafeBytes { raw -> (files: [EnkaTableFile: Data], generatedAt: Date?)? in
+            let base = data.startIndex
+            let bytes = raw.bindMemory(to: UInt8.self)
+            let count = bytes.count
+            var i = 0
+
+            @inline(__always) func skipWS() {
+                while i < count {
+                    let b = bytes[i]
+                    if b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D { i &+= 1 } else { break }
+                }
+            }
+
+            // Reads an unescaped JSON string key; returns nil if escaped or malformed (fallback handles escapes).
+            func readPlainKey() -> String? {
+                guard i < count, bytes[i] == 0x22 else { return nil }
+                i &+= 1
+                let start = i
+                while i < count {
+                    let b = bytes[i]
+                    if b == 0x22 {
+                        let key = String(decoding: UnsafeBufferPointer(start: bytes.baseAddress?.advanced(by: start), count: i - start), as: UTF8.self)
+                        i &+= 1
+                        return key
+                    }
+                    if b == 0x5C || b < 0x20 { return nil }
+                    i &+= 1
+                }
+                return nil
+            }
+
+            // Advances past any JSON value, returning its byte range.
+            func scanValue() -> Range<Int>? {
+                skipWS()
+                guard i < count else { return nil }
+                let start = i
+                let first = bytes[i]
+                if first == 0x7B || first == 0x5B { // '{' or '['
+                    var depth = 0
+                    var inString = false
+                    var escaped = false
+                    while i < count {
+                        let b = bytes[i]
+                        if inString {
+                            if escaped { escaped = false }
+                            else if b == 0x5C { escaped = true }
+                            else if b == 0x22 { inString = false }
+                        } else if b == 0x22 {
+                            inString = true
+                        } else if b == 0x7B || b == 0x5B {
+                            depth &+= 1
+                        } else if b == 0x7D || b == 0x5D {
+                            depth &-= 1
+                            if depth == 0 {
+                                i &+= 1
+                                return start..<i
+                            }
+                        }
+                        i &+= 1
+                    }
+                    return nil
+                } else if first == 0x22 { // '"'
+                    i &+= 1
+                    var escaped = false
+                    while i < count {
+                        let b = bytes[i]
+                        if escaped { escaped = false }
+                        else if b == 0x5C { escaped = true }
+                        else if b == 0x22 {
+                            i &+= 1
+                            return start..<i
+                        }
+                        i &+= 1
+                    }
+                    return nil
+                } else {
+                    while i < count {
+                        let b = bytes[i]
+                        if b == 0x2C || b == 0x7D || b == 0x5D || b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D {
+                            break
+                        }
+                        i &+= 1
+                    }
+                    return i > start ? start..<i : nil
+                }
+            }
+
+            func scanObjectEntries(at range: Range<Int>) -> [String: Range<Int>]? {
+                var j = range.lowerBound
+                let end = range.upperBound
+                guard j < end, bytes[j] == 0x7B else { return nil }
+                j &+= 1
+                var entries: [String: Range<Int>] = [:]
+                while true {
+                    while j < end && (bytes[j] == 0x20 || bytes[j] == 0x09 || bytes[j] == 0x0A || bytes[j] == 0x0D) { j &+= 1 }
+                    guard j < end else { return nil }
+                    if bytes[j] == 0x7D { return entries }
+                    let saved = i
+                    i = j
+                    guard let key = readPlainKey() else { return nil }
+                    skipWS()
+                    guard i < end, bytes[i] == 0x3A else { return nil }
+                    i &+= 1
+                    guard let valueRange = scanValue(), valueRange.upperBound <= end else { return nil }
+                    entries[key] = valueRange
+                    skipWS()
+                    j = i
+                    i = saved
+                    guard j < end else { return nil }
+                    if bytes[j] == 0x2C {
+                        j &+= 1
+                        continue
+                    } else if bytes[j] == 0x7D {
+                        return entries
+                    } else {
+                        return nil
+                    }
+                }
+            }
+
+            skipWS()
+            guard i < count, bytes[i] == 0x7B else { return nil }
+            i &+= 1
+            var schemaRange: Range<Int>?
+            var generatedAtRange: Range<Int>?
+            var tablesRange: Range<Int>?
+            var filesRange: Range<Int>?
+
+            while true {
+                skipWS()
+                guard i < count else { return nil }
+                if bytes[i] == 0x7D { i &+= 1; break }
+                guard let key = readPlainKey() else { return nil }
+                skipWS()
+                guard i < count, bytes[i] == 0x3A else { return nil }
+                i &+= 1
+                guard let valueRange = scanValue() else { return nil }
+                switch key {
+                case "schemaVersion": schemaRange = valueRange
+                case "generatedAt": generatedAtRange = valueRange
+                case "tables": tablesRange = valueRange
+                case "files": filesRange = valueRange
+                default: break
+                }
+                skipWS()
+                guard i < count else { return nil }
+                if bytes[i] == 0x2C {
+                    i &+= 1
+                } else if bytes[i] == 0x7D {
+                    i &+= 1
+                    break
+                } else {
+                    return nil
+                }
+            }
+            skipWS()
+            guard i == count else { return nil }
+
+            if let schemaRange {
+                let slice = UnsafeBufferPointer(start: bytes.baseAddress?.advanced(by: schemaRange.lowerBound),
+                                                count: schemaRange.count)
+                var value = 0
+                guard !slice.isEmpty else { return nil }
+                for b in slice {
+                    guard (b &- 0x30) <= 9 else { return nil }
+                    let (scaled, ov1) = value.multipliedReportingOverflow(by: 10)
+                    let (next, ov2) = scaled.addingReportingOverflow(Int(b &- 0x30))
+                    guard !ov1, !ov2 else { return nil }
+                    value = next
+                }
+                guard value == Self.schemaVersion else { return nil }
+            }
+
+            let generatedAt: Date?
+            if let generatedAtRange {
+                let first = bytes[generatedAtRange.lowerBound]
+                if generatedAtRange.count == 4 && first == 0x6E
+                    && bytes[generatedAtRange.lowerBound + 1] == 0x75
+                    && bytes[generatedAtRange.lowerBound + 2] == 0x6C
+                    && bytes[generatedAtRange.lowerBound + 3] == 0x6C {
+                    generatedAt = nil
+                } else if first == 0x22 {
+                    let sub = data[(base + generatedAtRange.lowerBound)..<(base + generatedAtRange.upperBound)]
+                    guard let rawDate = try? JSONDecoder().decode(String.self, from: sub),
+                          let parsed = parseISO8601(rawDate) else { return nil }
+                    generatedAt = parsed
+                } else {
+                    return nil
+                }
+            } else {
+                generatedAt = nil
+            }
+
+            guard let mapRange = tablesRange ?? filesRange,
+                  let rawEntries = scanObjectEntries(at: mapRange) else { return nil }
+
+            var files: [EnkaTableFile: Data] = [:]
+            files.reserveCapacity(EnkaTableFile.allCases.count)
+            for file in EnkaTableFile.allCases {
+                let stem = file.fileName.hasSuffix(".json") ? String(file.fileName.dropLast(5)) : file.rawValue
+                guard let valueRange = rawEntries[file.fileName] ?? rawEntries[file.rawValue] ?? rawEntries[stem] else {
+                    return nil
+                }
+                let first = bytes[valueRange.lowerBound]
+                let slice = data[(base + valueRange.lowerBound)..<(base + valueRange.upperBound)]
+                if first == 0x22 {
+                    guard let text = try? JSONDecoder().decode(String.self, from: slice) else { return nil }
+                    files[file] = Data(text.utf8)
+                } else if first == 0x7B || first == 0x5B {
+                    files[file] = Data(slice)
+                } else {
+                    return nil
+                }
+            }
+            return (files, generatedAt)
+        }
     }
 
     private static func parseISO8601(_ value: String) -> Date? {

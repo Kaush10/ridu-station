@@ -35,6 +35,13 @@ public struct HoYoLABCookieJar: Equatable, Sendable {
 
     public let accountID: HoYoLABAccountID
     private let cookies: [String: String]
+    public let headerValue: String
+    /// One-way digest of the session cookie values used to scope auth cooldowns without exposing raw tokens.
+    let sessionFingerprint: String
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.accountID == rhs.accountID && lhs.cookies == rhs.cookies
+    }
 
     public init?(cookieHeader: String) {
         var kept = Self.allowlisted(cookieHeader)
@@ -58,8 +65,7 @@ public struct HoYoLABCookieJar: Equatable, Sendable {
                 kept["cookie_token\(suffix)"] = nil
             }
         }
-        self.accountID = accountID
-        cookies = kept
+        self.init(accountID: accountID, cookies: kept)
     }
 
     /// The Account Center's session: a cookie_token without the ltoken pair the game record APIs read.
@@ -84,10 +90,6 @@ public struct HoYoLABCookieJar: Equatable, Sendable {
         return kept
     }
 
-    public var headerValue: String {
-        Self.allowlist.compactMap { name in cookies[name].map { "\(name)=\($0)" } }.joined(separator: "; ")
-    }
-
     public var canRedeemCodes: Bool {
         let v2 = cookies["cookie_token_v2"] != nil && (cookies["account_mid_v2"] != nil || cookies["account_id_v2"] != nil)
         let v1 = cookies["cookie_token"] != nil && cookies["account_id"] != nil
@@ -109,6 +111,9 @@ public struct HoYoLABCookieJar: Equatable, Sendable {
     private init(accountID: HoYoLABAccountID, cookies: [String: String]) {
         self.accountID = accountID
         self.cookies = cookies
+        let header = Self.allowlist.compactMap { name in cookies[name].map { "\(name)=\($0)" } }.joined(separator: "; ")
+        self.headerValue = header
+        self.sessionFingerprint = Self.hexDigest(SHA256.hash(data: Data(header.utf8)))
     }
 
     init?(storedForm: Data) {
@@ -117,10 +122,18 @@ public struct HoYoLABCookieJar: Equatable, Sendable {
 
     var storedForm: Data { Data(headerValue.utf8) }
 
-    /// One-way digest of the session cookie values used to scope auth cooldowns without exposing raw tokens.
-    var sessionFingerprint: String {
-        let digest = SHA256.hash(data: Data(headerValue.utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
+    static func hexDigest(_ digest: SHA256.Digest) -> String {
+        String(unsafeUninitializedCapacity: 64) { buffer in
+            let digits: StaticString = "0123456789abcdef"
+            let table = digits.utf8Start
+            var i = 0
+            for byte in digest {
+                buffer[i] = table[Int(byte >> 4)]
+                buffer[i &+ 1] = table[Int(byte & 0x0F)]
+                i &+= 2
+            }
+            return 64
+        }
     }
 }
 

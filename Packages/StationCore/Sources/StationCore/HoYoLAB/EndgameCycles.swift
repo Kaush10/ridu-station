@@ -221,11 +221,22 @@ public struct AssaultCycle: Hashable, Codable, Sendable {
         public var description: String { text }
         public var iconURL: URL? { icon }
 
+        private static let colorTagRegex = try! NSRegularExpression(
+            pattern: #"<color=[^<>\r\n]+>|</color>"#,
+            options: [.caseInsensitive]
+        )
+
         public init(name: String, text: String, icon: URL?) {
             self.name = name
-            self.text = text
-                .replacingOccurrences(of: #"(?i)<color=[^<>\r\n]+>|</color>"#, with: "", options: .regularExpression)
-                .replacingOccurrences(of: #"\n"#, with: "\n")
+            var cleaned = text
+            if cleaned.utf8.contains(UInt8(ascii: "<")) {
+                let range = NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned)
+                cleaned = Self.colorTagRegex.stringByReplacingMatches(in: cleaned, range: range, withTemplate: "")
+            }
+            if cleaned.utf8.contains(UInt8(ascii: "\\")) {
+                cleaned = cleaned.replacingOccurrences(of: #"\n"#, with: "\n")
+            }
+            self.text = cleaned
             self.icon = icon
         }
 

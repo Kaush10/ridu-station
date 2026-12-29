@@ -2,11 +2,53 @@ import Foundation
 
 public struct PublicEventsFeedClient: Sendable {
     public struct Snapshot: Hashable, Sendable {
-        public let version: String
-        public let versionName: String
-        public let versionWindow: EventWindow
-        public let versionCover: URL?
-        public let events: [GameEvent]
+        private final class Storage: Sendable {
+            let version: String
+            let versionName: String
+            let versionWindow: EventWindow
+            let versionCover: URL?
+            let events: [GameEvent]
+
+            init(version: String, versionName: String, versionWindow: EventWindow,
+                 versionCover: URL?, events: [GameEvent]) {
+                self.version = version
+                self.versionName = versionName
+                self.versionWindow = versionWindow
+                self.versionCover = versionCover
+                self.events = events
+            }
+        }
+
+        private let storage: Storage
+
+        public var version: String { storage.version }
+        public var versionName: String { storage.versionName }
+        public var versionWindow: EventWindow { storage.versionWindow }
+        public var versionCover: URL? { storage.versionCover }
+        public var events: [GameEvent] { storage.events }
+
+        public init(version: String, versionName: String, versionWindow: EventWindow,
+                    versionCover: URL?, events: [GameEvent]) {
+            storage = Storage(version: version, versionName: versionName, versionWindow: versionWindow,
+                              versionCover: versionCover, events: events)
+        }
+
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            if lhs.storage === rhs.storage { return true }
+            return lhs.storage.version == rhs.storage.version
+                && lhs.storage.versionName == rhs.storage.versionName
+                && lhs.storage.versionWindow == rhs.storage.versionWindow
+                && lhs.storage.versionCover == rhs.storage.versionCover
+                && lhs.storage.events == rhs.storage.events
+        }
+
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(storage.version)
+            hasher.combine(storage.versionName)
+            hasher.combine(storage.versionWindow)
+            hasher.combine(storage.versionCover)
+            hasher.combine(storage.events)
+        }
 
         public func current(at now: Date, on region: ServerRegion) -> [GameEvent] {
             events.filter { $0.window.status(at: now, on: region) != .ended }

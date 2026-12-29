@@ -46,6 +46,10 @@ public struct PullHistoryStore: Hashable, Codable, Sendable {
 
     public func lastSyncedAt(for uid: GameUID) -> Date? { syncDates?[uid] }
 
+    public func pityEvidence(on channel: SignalChannel, for uid: GameUID) -> SignalSearchImporter.PityEvidence? {
+        pityEvidence?[uid]?[channel]
+    }
+
     public mutating func recordSync(for uid: GameUID, at date: Date, now: Date = .distantFuture) {
         var dates = syncDates ?? [:]
         guard dates[uid].map({ $0 < date || $0 > now }) != false else { return }

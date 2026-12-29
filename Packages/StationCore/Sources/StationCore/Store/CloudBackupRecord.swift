@@ -11,7 +11,7 @@ public struct CloudBackupDigest: RawRepresentable, Hashable, Codable, Sendable {
     }
 
     public init(of data: Data) {
-        rawValue = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        rawValue = HoYoLABCookieJar.hexDigest(SHA256.hash(data: data))
     }
 }
 
