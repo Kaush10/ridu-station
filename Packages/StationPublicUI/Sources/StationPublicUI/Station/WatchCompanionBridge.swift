@@ -64,7 +64,8 @@ public final class WatchCompanionBridge: WatchSessionHandler {
         }
         Task { [weak self] in
             for await _ in changes {
-                if let offer = self?.station?.watchOffer { self?.send(offer) }
+                guard let self, self.pairing.session.canReceive else { continue }
+                if let offer = self.station?.watchOffer { self.send(offer) }
             }
         }
     }
@@ -107,7 +108,8 @@ public final class WatchCompanionBridge: WatchSessionHandler {
     /// Returns `true` when a new payload was delivered to `updateApplicationContext`.
     @discardableResult
     public func push(_ snapshot: WatchStationSnapshot, force: Bool = false) -> Bool {
-        sendContext(snapshot, force: force)
+        lastEvaluatedSnapshot = nil
+        return sendContext(snapshot, force: force)
     }
 
     /// Deterministically trims optional and secondary details until the WatchConnectivity application context

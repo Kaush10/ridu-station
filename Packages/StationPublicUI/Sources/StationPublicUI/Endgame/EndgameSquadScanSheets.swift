@@ -195,6 +195,7 @@ struct EndgameSquadCustomSheet: View {
                     }
                     .scrollIndicators(.hidden)
 
+                    let availableIDs = availableAgentIDs
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 10)], spacing: 10) {
                         ForEach(ownedAgents) { face in
                             let id = AgentID(face.id)
@@ -203,14 +204,14 @@ struct EndgameSquadCustomSheet: View {
                                 id,
                                 to: activeBoss.id,
                                 pinsByEncounter: pinsByEncounter,
-                                availableIDs: availableAgentIDs
+                                availableIDs: availableIDs
                             )
                             Button {
                                 pinsByEncounter = EndgameSquadScanPlanner.toggledPins(
                                     agentID: id,
                                     encounterID: activeBoss.id,
                                     in: pinsByEncounter,
-                                    availableIDs: availableAgentIDs
+                                    availableIDs: availableIDs
                                 )
                             } label: {
                                 VStack(spacing: 4) {

@@ -168,7 +168,7 @@ struct CodexAgentKitSheet: View {
                         }
                     } label: {
                         HStack(spacing: 8) {
-                            KitSkillIcon(kind: kind, size: 20)
+                            KitSkillIcon(kind: kind, size: 20, remoteArt: station.inputs.remoteArt)
                                 .saturation(kind == .chain ? 0 : 1)
                                 .opacity(0.85)
                             VStack(alignment: .leading, spacing: 1) {

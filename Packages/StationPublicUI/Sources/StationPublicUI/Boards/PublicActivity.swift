@@ -47,12 +47,61 @@ public struct PublicActivity: Hashable, Sendable {
     private let uid: GameUID
     private let milestonesByDay: [GameDay: [Milestone]]
 
+    /// Exact bidirectional pull-window boundaries within `today` across which `PublicActivity` stays invariant.
+    struct PullWindow: Equatable, Sendable {
+        let oldestIncludedSRank: Date?
+        let newestIncludedSRank: Date?
+        let latestExpiredSRank: Date?
+        let earliestFutureSRank: Date?
+    }
+
+    @MainActor final class Memo {
+        private struct Key: Equatable {
+            let uid: GameUID
+            let today: GameDay
+            let region: ServerRegion
+            let activity: PlayActivityMatrix
+            let builds: BuildSnapshotHistory
+            let pulls: PullHistoryStore
+            let catalog: PublicCatalog
+        }
+
+        private var cached: (key: Key, window: PullWindow, value: PublicActivity)?
+
+        func value(for inputs: PublicInputs, uid: GameUID) -> PublicActivity {
+            let today = inputs.clock.day(containing: inputs.now)
+            let key = Key(uid: uid, today: today, region: inputs.region, activity: inputs.archive.activity,
+                          builds: inputs.archive.builds, pulls: inputs.archive.pulls, catalog: inputs.catalog)
+            if let cached, cached.key == key {
+                let now = inputs.now
+                let window = cached.window
+                let earliest = EventsBoard.calendar(for: inputs.region).date(byAdding: .month, value: -6, to: now)
+                let futureOK = window.earliestFutureSRank.map { now < $0 } ?? true
+                let newestOK = window.newestIncludedSRank.map { $0 <= now } ?? true
+                let oldestOK = window.oldestIncludedSRank.map { oldest in
+                    earliest.map { $0 <= oldest } ?? false
+                } ?? true
+                let expiredOK = window.latestExpiredSRank.map { expired in
+                    earliest.map { expired < $0 } ?? false
+                } ?? true
+                if futureOK && newestOK && oldestOK && expiredOK {
+                    return cached.value
+                }
+            }
+            let (built, window) = PublicActivity.makeWithWindow(inputs, uid: uid)
+            cached = (key, window, built)
+            return built
+        }
+    }
+
     init(_ inputs: PublicInputs, uid: GameUID) {
+        self = Self.makeWithWindow(inputs, uid: uid).0
+    }
+
+    private static func makeWithWindow(_ inputs: PublicInputs, uid: GameUID) -> (PublicActivity, PullWindow) {
         let clock = inputs.clock
         let today = clock.day(containing: inputs.now)
-        self.today = today
-        matrix = inputs.archive.activity
-        self.uid = uid
+        let matrix = inputs.archive.activity
         let observedStart = matrix.firstObservedDay(of: uid)
         var byDay: [GameDay: [Milestone]] = [:]
         for agent in inputs.archive.builds.agents(for: uid) {
@@ -63,15 +112,35 @@ public struct PublicActivity: Hashable, Sendable {
             }
         }
         let calendar = EventsBoard.calendar(for: inputs.region)
+        var oldestIncludedSRank: Date?
+        var newestIncludedSRank: Date?
+        var latestExpiredSRank: Date?
+        var earliestFutureSRank: Date?
         if let earliest = calendar.date(byAdding: .month, value: -6, to: inputs.now) {
-            for pull in inputs.archive.pulls.history(of: uid).records
-                where pull.rarity == .s && pull.time >= earliest && pull.time <= inputs.now {
-                byDay[clock.day(containing: pull.time), default: []].append(.pull(pull))
+            for pull in inputs.archive.pulls.history(of: uid).records where pull.rarity == .s {
+                if pull.time > inputs.now {
+                    if earliestFutureSRank == nil || pull.time < earliestFutureSRank! {
+                        earliestFutureSRank = pull.time
+                    }
+                } else if pull.time >= earliest {
+                    if oldestIncludedSRank == nil || pull.time < oldestIncludedSRank! {
+                        oldestIncludedSRank = pull.time
+                    }
+                    if newestIncludedSRank == nil || pull.time > newestIncludedSRank! {
+                        newestIncludedSRank = pull.time
+                    }
+                    byDay[clock.day(containing: pull.time), default: []].append(.pull(pull))
+                } else if latestExpiredSRank == nil || pull.time > latestExpiredSRank! {
+                    latestExpiredSRank = pull.time
+                }
             }
         }
-        milestonesByDay = byDay.mapValues { $0.sorted { $0.at < $1.at } }
-        archiveStart = [observedStart, byDay.keys.min()].compactMap { $0 }.min()
-        milestones = byDay.values.reduce(0) { $0 + $1.count }
+        let milestonesByDay = byDay.mapValues { $0.sorted { $0.at < $1.at } }
+        let archiveStart = [observedStart, byDay.keys.min()].compactMap { $0 }.min()
+        let milestones = byDay.values.reduce(0) { $0 + $1.count }
+        let streak: Int
+        let activeDays: Int
+        let days: Int
         if let start = archiveStart, start <= today {
             let summary = matrix.summary(of: uid, from: start, through: today)
             streak = summary.currentStreak
@@ -82,6 +151,24 @@ public struct PublicActivity: Hashable, Sendable {
             activeDays = 0
             days = 0
         }
+        let activity = PublicActivity(today: today, archiveStart: archiveStart, streak: streak, activeDays: activeDays,
+                                      days: days, milestones: milestones, matrix: matrix, uid: uid,
+                                      milestonesByDay: milestonesByDay)
+        return (activity, PullWindow(oldestIncludedSRank: oldestIncludedSRank, newestIncludedSRank: newestIncludedSRank,
+                                     latestExpiredSRank: latestExpiredSRank, earliestFutureSRank: earliestFutureSRank))
+    }
+
+    private init(today: GameDay, archiveStart: GameDay?, streak: Int, activeDays: Int, days: Int, milestones: Int,
+                 matrix: PlayActivityMatrix, uid: GameUID, milestonesByDay: [GameDay: [Milestone]]) {
+        self.today = today
+        self.archiveStart = archiveStart
+        self.streak = streak
+        self.activeDays = activeDays
+        self.days = days
+        self.milestones = milestones
+        self.matrix = matrix
+        self.uid = uid
+        self.milestonesByDay = milestonesByDay
     }
 
     public var isDayOne: Bool { archiveStart == today }

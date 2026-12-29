@@ -79,15 +79,40 @@ extension StationSearchSurface {
         var titles: Set<String> = []
         let offered = results.filterSuggestions.filter { titles.insert(chipTitle(of: $0)).inserted }
         let filters = offered.map { token in
-            Model.Filter(token: token, title: chipTitle(of: token), icon: icon(of: token), facet: facet(of: token),
-                         count: "\(count(query, text: "", tokens: query.tokens + [token])) of \(total)")
+            let matchCount = results.filterMatchCounts[token]
+                ?? count(query, text: "", tokens: query.tokens + [token])
+            return Model.Filter(token: token, title: chipTitle(of: token), icon: icon(of: token), facet: facet(of: token),
+                                count: "\(matchCount) of \(total)")
         }
         let focus = query.tokens.first ?? offered.first
-        let strays = strays(of: results.filterSuggestions.filter { !offered.contains($0) }, besides: offered, in: query)
-        let rows = results.matches.map { match($0, focus: focus, text: text) }
-            .filter { !strays.contains($0.id) || $0.row.name.localizedStandardContains(text) }
-        let matches = Model.Matches(title: heading(matchesTitled(query, top: offered.first, rows: rows.count, text: text),
-                                                   in: query),
+        let hidden = results.filterSuggestions.filter { !offered.contains($0) }
+        let rows: [Model.Match]
+        if hidden.isEmpty {
+            rows = results.matches.map { match($0, focus: focus, text: text) }
+        } else if results.matchFilterTokens.count == results.matches.count {
+            let hiddenSet = Set(hidden)
+            let offeredSet = Set(offered)
+            var kept: [Model.Match] = []
+            kept.reserveCapacity(results.matches.count)
+            for (idx, item) in results.matches.enumerated() {
+                let itemTokens = results.matchFilterTokens[idx]
+                let inHidden = itemTokens.contains { hiddenSet.contains($0) }
+                let inOffered = inHidden && itemTokens.contains { offeredSet.contains($0) }
+                let isStray = inHidden && !inOffered
+                let m = match(item, focus: focus, text: text)
+                if !isStray || m.row.name.localizedStandardContains(text) {
+                    kept.append(m)
+                }
+            }
+            rows = kept
+        } else {
+            let strays = strays(of: hidden, besides: offered, in: query)
+            rows = results.matches.map { match($0, focus: focus, text: text) }
+                .filter { !strays.contains($0.id) || $0.row.name.localizedStandardContains(text) }
+        }
+        let titled = matchesTitled(query, top: offered.first, topCount: results.topFilterTextMatchCount,
+                                   rows: rows.count, text: text)
+        let matches = Model.Matches(title: heading(titled, in: query),
                                     count: matchCount(rows.count, text: text, tokens: query.tokens),
                                     rows: rows)
 
@@ -100,9 +125,10 @@ extension StationSearchSurface {
                      isEmpty: text.isEmpty)
     }
 
-    private func matchesTitled(_ query: Query, top: Query.Token?, rows: Int, text: String) -> [Query.Token] {
+    private func matchesTitled(_ query: Query, top: Query.Token?, topCount: Int?, rows: Int, text: String) -> [Query.Token] {
         guard query.tokens.isEmpty, let top, rows > 0 else { return query.tokens }
-        return count(query, text: text, tokens: [top]) == rows ? [top] : []
+        let matched = topCount ?? count(query, text: text, tokens: [top])
+        return matched == rows ? [top] : []
     }
 
     /// A filter that reads the same as a better one is not offered, so the rows only it kept are strays.

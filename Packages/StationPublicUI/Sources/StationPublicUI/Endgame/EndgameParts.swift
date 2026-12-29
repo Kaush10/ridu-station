@@ -22,6 +22,7 @@ struct EndgameArt: View {
     var initials: PublicTextStyle = EndgameStyle.faceInitials
     /// Art already in hand, which an image renderer can draw where `AsyncImage` would stay empty.
     var image: Image?
+    var knownSize: CGSize?
 
     var body: some View {
         ZStack {
@@ -31,7 +32,7 @@ struct EndgameArt: View {
             if let image {
                 image.resizable().scaledToFill()
             } else {
-                PublicRemoteImage(url, focus: focus)
+                PublicRemoteImage(url, focus: focus, knownSize: knownSize)
             }
         }
         .clipShape(.rect(cornerRadius: radius))
@@ -55,7 +56,8 @@ struct EndgameFaceChip: View {
 
     var body: some View {
         EndgameArt(url: face.art, name: face.name, tint: face.attribute?.tint ?? PublicColor.muted, focus: focus,
-                   radius: radius, initials: size < 34 ? EndgameStyle.faceInitialsSmall : EndgameStyle.faceInitials)
+                   radius: radius, initials: size < 34 ? EndgameStyle.faceInitialsSmall : EndgameStyle.faceInitials,
+                   knownSize: CGSize(width: size, height: size))
             .overlay(alignment: .bottom) {
                 if showsRarity, let rarity = face.rarity?.rarityLine { RarityLine(rarity, height: 2) }
             }
@@ -168,7 +170,7 @@ struct EndgameBossStage: View {
                 bossVisual(size: box.size, palette: palette)
                 stageLighting(palette: palette, size: box.size)
                 if sealedGlint && !reduceMotion {
-                    VisibleActivity { running in
+                    VisibleActivity(pausesWhileScrolling: true) { running in
                         if running { EndgameSealedGlintSweep() } else { Color.clear }
                     }
                 }
@@ -252,64 +254,89 @@ struct EndgameBossStage: View {
             .publicText(EndgameStyle.bossInitials, color: palette.horizon.opacity(0.28))
         switch mode {
         case .card:
-            let artWidth = size.width * (252.0 / 370.0)
+            let artSize = CGSize(width: size.width * (252.0 / 370.0), height: size.height)
             ZStack {
                 monogram.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing).padding(.trailing, 32)
-                artLayer(focus: UnitPoint(x: 0.5, y: 0.28))
-                    .frame(width: artWidth, height: size.height)
-                    .mask {
-                        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.38)],
-                                       startPoint: .leading, endPoint: .trailing)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                if let image {
+                    image.resizable().scaledToFill()
+                        .frame(width: artSize.width, height: artSize.height)
+                        .mask {
+                            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.38)],
+                                           startPoint: .leading, endPoint: .trailing)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                } else {
+                    PublicFramedImage(url, framing: "endgame.boss.card", fade: .endgameCard, knownSize: artSize,
+                                      place: Self.fillPlacement(focus: UnitPoint(x: 0.5, y: 0.28))) { EmptyView() }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                }
             }
         case .ceremony:
+            let artSize = CGSize(width: max(0, size.width - 20), height: max(0, size.height - 30))
             ZStack {
                 monogram
-                artLayer(focus: UnitPoint(x: 0.5, y: 0.20))
-                    .frame(width: max(0, size.width - 20), height: max(0, size.height - 30))
-                    .mask {
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0),
-                                .init(color: .black, location: 0.22),
-                                .init(color: .black, location: 0.78),
-                                .init(color: .clear, location: 1),
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                if let image {
+                    image.resizable().scaledToFill()
+                        .frame(width: artSize.width, height: artSize.height)
+                        .mask {
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0),
+                                    .init(color: .black, location: 0.22),
+                                    .init(color: .black, location: 0.78),
+                                    .init(color: .clear, location: 1),
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                } else {
+                    PublicFramedImage(url, framing: "endgame.boss.ceremony", fade: .endgameCeremony, knownSize: artSize,
+                                      place: Self.fillPlacement(focus: UnitPoint(x: 0.5, y: 0.20))) { EmptyView() }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
             }
         case .triptych:
+            let artSize = CGSize(width: size.width + 120, height: max(0, size.height - 56))
             ZStack {
                 monogram
-                artLayer(focus: UnitPoint(x: 0.5, y: 0.24))
-                    .frame(width: size.width + 120, height: max(0, size.height - 56))
+                artLayer(focus: UnitPoint(x: 0.5, y: 0.24), knownSize: artSize)
+                    .frame(width: artSize.width, height: artSize.height)
                     .frame(width: size.width, height: size.height, alignment: .bottom)
             }
         case .thumbnail:
             ZStack {
                 Text(EndgameArt.initials(of: name))
                     .publicText(EndgameStyle.faceInitialsSmall, color: palette.horizon.opacity(0.65))
-                artLayer(focus: UnitPoint(x: 0.45, y: 0.20))
+                artLayer(focus: UnitPoint(x: 0.45, y: 0.20), knownSize: size)
                     .scaleEffect(1.85, anchor: UnitPoint(x: 0.45, y: 0.22))
             }
         case .trophyHero:
             ZStack {
                 monogram
-                artLayer(focus: UnitPoint(x: 0.45, y: 0.22))
+                artLayer(focus: UnitPoint(x: 0.45, y: 0.22), knownSize: size)
                     .frame(width: size.width, height: size.height)
             }
         }
     }
 
-    @ViewBuilder private func artLayer(focus: UnitPoint) -> some View {
+    @ViewBuilder private func artLayer(focus: UnitPoint, knownSize: CGSize? = nil) -> some View {
         if let image {
             image.resizable().scaledToFill()
         } else {
-            PublicRemoteImage(url, focus: focus)
+            PublicRemoteImage(url, focus: focus, knownSize: knownSize)
+        }
+    }
+
+    nonisolated private static func fillPlacement(focus: UnitPoint) -> PublicFramedImage<EmptyView>.Place {
+        { image, frame in
+            guard image.width > 0, image.height > 0, frame.width > 0, frame.height > 0 else { return nil }
+            let scale = max(frame.width / image.width, frame.height / image.height)
+            let width = image.width * scale
+            let height = image.height * scale
+            return CGRect(x: (frame.width - width) * focus.x, y: (frame.height - height) * focus.y,
+                          width: width, height: height)
         }
     }
 
@@ -464,12 +491,12 @@ struct EndgameBossStage: View {
 
 private struct EndgameSealedGlintSweep: View {
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-            let period: Double = 2.4
-            let phase = context.date.timeIntervalSinceReferenceDate
-                .truncatingRemainder(dividingBy: period) / period
-            let progress = max(0, min(1, phase * 1.45))
-            GeometryReader { box in
+        GeometryReader { box in
+            TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                let period: Double = 2.4
+                let phase = context.date.timeIntervalSinceReferenceDate
+                    .truncatingRemainder(dividingBy: period) / period
+                let progress = max(0, min(1, phase * 1.45))
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0),
@@ -502,7 +529,7 @@ struct EndgameRiduSticker: View {
                     .resizable()
                     .scaledToFit()
             } else if let url {
-                PublicRemoteImage(url, fit: true)
+                PublicRemoteImage(url, fit: true, knownSize: CGSize(width: size, height: size))
             }
         }
         .frame(width: size, height: size)

@@ -388,15 +388,18 @@ struct AgentsOnDeckAvatar: View {
     let ring: Color
 
     var body: some View {
+        let boxSize = CGSize(width: size, height: size)
         ZStack {
             PublicColor.bezel
             if let framing = AgentArtFraming(avatar.face, role: .avatar), avatar.art != nil {
-                PublicFramedImage(avatar.art, framing: framing.cacheName) { framing.place(image: $0, frame: $1) } placeholder: {
+                PublicFramedImage(avatar.art, framing: framing.cacheName, knownSize: boxSize) {
+                    framing.place(image: $0, frame: $1)
+                } placeholder: {
                     EmptyView()
                 }
             } else {
                 // A Bangboo's head: the whole portrait at 150%, held 20% from its top, as 02.1 crops it.
-                PublicRemoteImage(avatar.art, fit: true)
+                PublicRemoteImage(avatar.art, fit: true, knownSize: boxSize)
                     .scaleEffect(1.5, anchor: UnitPoint(x: 0.5, y: 0.2))
             }
         }

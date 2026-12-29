@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import Synchronization
 
 public struct AgentsBoard: Hashable, Sendable {
     public struct Agent: Hashable, Identifiable, Sendable {
@@ -97,6 +98,48 @@ public struct AgentsBoard: Hashable, Sendable {
     private final class IdentityToken: Sendable {}
     private let identity = IdentityToken()
 
+    private struct DerivedState: Sendable {
+        var gradeOverview: AgentsGradeOverview?
+        var averageTier: BuildGrade.Tier??
+        var starredAgents: [Agent]?
+        var domain: Domain??
+        var defaultAgentOrder: [AgentID]?
+        var defaultAgentSet: Set<AgentID>?
+    }
+
+    private final class DerivedCache: Sendable {
+        let state = Mutex(DerivedState())
+    }
+
+    /// Reuses per-agent grades across `AgentsBoard` rebuilds (star/unstar, support mark, banner open, streaming sync batches).
+    final class GradeCache {
+        private struct Entry {
+            let build: AgentBuild
+            let profile: AgentBuildProfile?
+            let grade: BuildGrade
+        }
+
+        private var uid: GameUID?
+        private var entries: [AgentID: Entry] = [:]
+
+        func grade(for id: AgentID, uid: GameUID?, build: AgentBuild, profile: AgentBuildProfile?) -> BuildGrade {
+            if self.uid != uid {
+                self.uid = uid
+                entries.removeAll(keepingCapacity: true)
+            }
+            if let cached = entries[id], cached.build == build, cached.profile == profile {
+                return cached.grade
+            }
+            let computed = DiscGradingEngine.grade(build, profile: profile)
+            entries[id] = Entry(build: build, profile: profile, grade: computed)
+            return computed
+        }
+    }
+
+    private let derived = DerivedCache()
+    private let agentsByID: [AgentID: Agent]
+    private let kitsByID: [AgentID: Agent]
+
     public let agents: [Agent]
     /// The catalog remains browsable until there are owned agents to show.
     public let kits: [Agent]
@@ -108,6 +151,11 @@ public struct AgentsBoard: Hashable, Sendable {
     public let signatureEngines: Share
     /// Agents with their core skill at F, of those whose skills were read.
     public let coreSkillF: Share?
+    public let atSixty: Int
+    public let fifties: Int
+    public let underFifty: Int
+    public let fullBuilds: Int
+    public let bangboosAtSixty: Int
     private let catalogSets: [DiscSet]
 
     public static func == (lhs: AgentsBoard, rhs: AgentsBoard) -> Bool {
@@ -159,10 +207,10 @@ public struct AgentsBoard: Hashable, Sendable {
     }
 
     public init(_ inputs: PublicInputs, profiles: AgentBuildProfiles? = nil) {
-        self.init(Input(inputs), profiles: profiles)
+        self.init(Input(inputs), profiles: profiles, gradeCache: nil)
     }
 
-    init(_ input: Input, profiles: AgentBuildProfiles? = nil) {
+    init(_ input: Input, profiles: AgentBuildProfiles? = nil, gradeCache: GradeCache? = nil) {
         let roster = input.roster
         let catalog = input.catalog
         let art = input.remoteArt
@@ -186,12 +234,18 @@ public struct AgentsBoard: Hashable, Sendable {
             let support = goals.flatMap { skills in
                 build.map { SupportProgress(build: $0.value, skills: skills, profile: profile) }
             }
+            let grade: BuildGrade? = if support == nil, let build {
+                gradeCache?.grade(for: id, uid: input.uid, build: build.value, profile: profile)
+                    ?? DiscGradingEngine.grade(build.value, profile: profile)
+            } else {
+                nil
+            }
             return Agent(id: id, name: name ?? known?.name ?? "Agent \(id.rawValue)",
                          fullName: known?.fullName ?? name ?? "", rarity: rarity ?? known?.rarity, attribute: attribute,
                          subAttribute: known?.subAttribute, specialty: specialty,
                          level: level ?? build?.value.level ?? 0, mindscape: mindscape ?? build?.value.mindscape ?? 0,
                          art: art ? known?.portrait : nil, face: art ? catalog.artFace(for: id) : nil, build: build,
-                         grade: support == nil ? build.map { DiscGradingEngine.grade($0.value, profile: profile) } : nil,
+                         grade: grade,
                          isStarred: roster.isStarred(id), changedAt: changed[id],
                          preferredFourPiece: profile?.preferredFourPiece ?? [], support: support)
         }
@@ -211,50 +265,106 @@ public struct AgentsBoard: Hashable, Sendable {
             agents = []
             source = .none
         }
-        let owned = Set(agents.map(\.id))
+        var agentsMap: [AgentID: Agent] = [:]
+        agentsMap.reserveCapacity(agents.count)
+        var countSixty = 0
+        var countFifties = 0
+        var countUnderFifty = 0
+        var countFull = 0
+        var coreTotal = 0
+        var coreAtF = 0
+        for agent in agents {
+            if agentsMap[agent.id] == nil { agentsMap[agent.id] = agent }
+            if agent.level >= 60 { countSixty &+= 1 }
+            else if agent.level >= 50 { countFifties &+= 1 }
+            else { countUnderFifty &+= 1 }
+            if agent.isBuilt { countFull &+= 1 }
+            if let core = agent.build?.value.skills[.core] {
+                coreTotal &+= 1
+                if core >= Self.coreF { coreAtF &+= 1 }
+            }
+        }
+        agentsByID = agentsMap
+        atSixty = countSixty
+        fifties = countFifties
+        underFifty = countUnderFifty
+        fullBuilds = countFull
+        let owned = Set(agentsMap.keys)
         coming = source == .hoyolab && !agents.isEmpty ? Self.coming(owned: owned, input: input) : []
         kits = agents.isEmpty ? catalog.agents
             .sorted { ($0.rarity, $0.id) > ($1.rarity, $1.id) }
             .map { entry($0.id, name: $0.name, level: nil, mindscape: nil, rarity: $0.rarity, attribute: $0.attribute,
                          specialty: $0.specialty) } : []
+        var kitsMap: [AgentID: Agent] = [:]
+        kitsMap.reserveCapacity(kits.count)
+        for kit in kits where kitsMap[kit.id] == nil { kitsMap[kit.id] = kit }
+        kitsByID = kitsMap
         bangboos = (roster.bangboos?.value ?? []).map { bangboo in
             let known = catalog.rosterBangboo(id: bangboo.id, name: bangboo.name)
             return Bangboo(id: bangboo.id, name: bangboo.name, rarity: bangboo.rarity ?? known?.rarity,
                            level: bangboo.level, rank: bangboo.rank,
                            art: art ? known.flatMap(CodexArtwork.bangbooPortrait) ?? known?.portrait : nil)
         }
+        bangboosAtSixty = bangboos.count { $0.level >= 60 }
         starred = roster.starred.filter(owned.contains)
         catalogSets = catalog.discSets
         signatureEngines = Self.signatureEngines(agents, catalog: catalog)
-        let cores = agents.compactMap { $0.build?.value.skills[.core] }
-        coreSkillF = cores.isEmpty ? nil : Share(count: cores.filter { $0 >= Self.coreF }.count, of: cores.count)
+        coreSkillF = coreTotal == 0 ? nil : Share(count: coreAtF, of: coreTotal)
     }
 
     public var count: Int { agents.count }
 
-    public var averageTier: BuildGrade.Tier? { BuildGrade.rosterTier(agents.compactMap(\.grade)) }
+    public var averageTier: BuildGrade.Tier? {
+        if let cached = derived.state.withLock({ $0.averageTier }) { return cached }
+        let computed = BuildGrade.rosterTier(agents.compactMap(\.grade))
+        derived.state.withLock { $0.averageTier = .some(computed) }
+        return computed
+    }
 
     /// E1: the graded agents per tier and the three closest to their next tier.
     public var gradeOverview: AgentsGradeOverview {
-        AgentsGradeOverview(grades: Dictionary(agents.compactMap { agent in agent.grade.map { (agent.id, $0) } },
-                                               uniquingKeysWith: { first, _ in first }))
+        if let cached = derived.state.withLock({ $0.gradeOverview }) { return cached }
+        var grades: [AgentID: BuildGrade] = [:]
+        grades.reserveCapacity(agents.count)
+        for agent in agents {
+            if let grade = agent.grade, grades[agent.id] == nil { grades[agent.id] = grade }
+        }
+        let overview = AgentsGradeOverview(grades: grades)
+        derived.state.withLock { $0.gradeOverview = overview }
+        return overview
     }
 
-    public var atSixty: Int { agents.filter { $0.level >= 60 }.count }
-    public var fifties: Int { agents.filter { (50..<60).contains($0.level) }.count }
-    public var underFifty: Int { agents.filter { $0.level < 50 }.count }
+    public func count(of tier: BuildGrade.Tier) -> Int { agents.count { $0.tier == tier } }
 
-    public func count(of tier: BuildGrade.Tier) -> Int { agents.filter { $0.tier == tier }.count }
+    public var ungradedCount: Int { agents.count { $0.tier == nil } }
 
-    public var ungradedCount: Int { agents.filter { $0.tier == nil }.count }
+    public func count(of rarity: Rarity) -> Int { agents.count { $0.rarity == rarity } }
 
-    public var fullBuilds: Int { agents.filter(\.isBuilt).count }
+    public func agent(_ id: AgentID) -> Agent? { agentsByID[id] }
 
-    public func count(of rarity: Rarity) -> Int { agents.filter { $0.rarity == rarity }.count }
+    func kit(_ id: AgentID) -> Agent? { kitsByID[id] }
 
-    public var bangboosAtSixty: Int { bangboos.filter { $0.level >= 60 }.count }
+    var defaultAgentOrder: [AgentID] {
+        if let cached = derived.state.withLock({ $0.defaultAgentOrder }) { return cached }
+        let order = AgentsOnDeck.flattened(sections(AgentsQuery())).map(\.id)
+        let set = Set(order)
+        derived.state.withLock {
+            $0.defaultAgentOrder = order
+            $0.defaultAgentSet = set
+        }
+        return order
+    }
 
-    public func agent(_ id: AgentID) -> Agent? { agents.first { $0.id == id } }
+    var defaultAgentSet: Set<AgentID> {
+        if let cached = derived.state.withLock({ $0.defaultAgentSet }) { return cached }
+        let order = AgentsOnDeck.flattened(sections(AgentsQuery())).map(\.id)
+        let set = Set(order)
+        derived.state.withLock {
+            $0.defaultAgentOrder = order
+            $0.defaultAgentSet = set
+        }
+        return set
+    }
 
     public func sections(_ query: AgentsQuery) -> [Section] {
         if agents.isEmpty {
@@ -351,7 +461,7 @@ public struct AgentsBoard: Hashable, Sendable {
         let catalog = input.catalog
         let region = input.region
         func known(_ name: String) -> CatalogAgent? {
-            catalog.agents.first { $0.name == name || $0.fullName == name }
+            catalog.agent(named: name)
         }
         var seen = Set<String>()
         var coming: [(Coming, phase: Int, rarity: Int)] = []
@@ -422,9 +532,19 @@ public struct AgentsBoard: Hashable, Sendable {
         }
     }
 
-    public var starredAgents: [Agent] { starred.compactMap(agent) }
+    public var starredAgents: [Agent] {
+        if let cached = derived.state.withLock({ $0.starredAgents }) { return cached }
+        let computed = starred.compactMap(agent)
+        derived.state.withLock { $0.starredAgents = computed }
+        return computed
+    }
 
-    public var domain: Domain? { domains(for: starredAgents).first }
+    public var domain: Domain? {
+        if let cached = derived.state.withLock({ $0.domain }) { return cached }
+        let computed = domains(for: starredAgents).first
+        derived.state.withLock { $0.domain = .some(computed) }
+        return computed
+    }
 }
 
 public struct AgentsQuery: Hashable, Sendable {

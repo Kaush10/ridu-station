@@ -85,17 +85,19 @@ private struct SearchAvatarView: View {
     var body: some View {
         switch avatar {
         case let .portrait(url, tint):
-            PublicRemoteImage(url, focus: .top)
+            PublicRemoteImage(url, focus: .top, knownSize: CGSize(width: SearchStyle.avatar, height: SearchStyle.avatar))
                 .frame(width: SearchStyle.avatar, height: SearchStyle.avatar)
                 .background(url == nil ? Attribute.tint(tint).opacity(0.34) : PublicColor.bezel)
                 .clipShape(.circle)
         case let .tile(url, fit, monogram):
+            let inner = max(1, tileSize - (fit ? 8 : 0))
             ZStack {
                 PublicColor.sidebarChamber
                 if url == nil {
                     Text(monogram).publicText(SearchStyle.monogram).lineLimit(1).minimumScaleFactor(0.6)
                 } else {
-                    PublicRemoteImage(url, focus: UnitPoint(x: 0.3, y: 0.3), fit: fit) {
+                    PublicRemoteImage(url, focus: UnitPoint(x: 0.3, y: 0.3), fit: fit,
+                                      knownSize: CGSize(width: inner, height: inner)) {
                         Text(monogram).publicText(SearchStyle.monogram)
                     }
                     .padding(fit ? 4 : 0)
@@ -241,7 +243,7 @@ private struct SearchSuggestionSection<Rows: View>: View {
             .padding(.horizontal, SearchStyle.headerInset)
             Group(subviews: rows) { subviews in
                 if !subviews.isEmpty {
-                    VStack(spacing: 0) { subviews }
+                    LazyVStack(spacing: 0) { subviews }
                         .background(PublicColor.recess, in: .rect(cornerRadius: PublicRadius.drawerTile))
                         .clipShape(.rect(cornerRadius: PublicRadius.drawerTile))
                 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import Synchronization
 
 public struct BrushWordmark: View {
     nonisolated public enum Name: String, CaseIterable, Hashable, Sendable {
@@ -17,7 +18,7 @@ public struct BrushWordmark: View {
         }
     }
 
-    public static let height: CGFloat = 35.2
+    public nonisolated static let height: CGFloat = 35.2
 
     private let name: Name
 
@@ -27,7 +28,7 @@ public struct BrushWordmark: View {
 
     public var body: some View {
         ZStack {
-            if let baked = Self.bakedImages[name] {
+            if let baked = Self.bakedImage(for: name) {
                 Image(decorative: baked.image, scale: 1)
                     .resizable()
                     .interpolation(.high)
@@ -50,26 +51,43 @@ public struct BrushWordmark: View {
         let verticalBleed: CGFloat
     }
 
-    static let images: [Name: CGImage] = Name.allCases.reduce(into: [:]) { images, name in
-        guard let image = decodeSourceImage(name) else { return }
-        images[name] = image
+    nonisolated final class LazyImageCache<Value: Sendable>: Sendable {
+        private let storage = Mutex<[Name: Value]>([:])
+        private let loader: @Sendable (Name) -> Value?
+
+        init(loader: @escaping @Sendable (Name) -> Value?) {
+            self.loader = loader
+        }
+
+        subscript(_ name: Name) -> Value? {
+            if let cached = storage.withLock({ $0[name] }) { return cached }
+            guard let built = loader(name) else { return nil }
+            storage.withLock { $0[name] = built }
+            return built
+        }
     }
 
-    static let bakedImages: [Name: BakedImage] = Name.allCases.reduce(into: [:]) { baked, name in
-        guard let source = decodeSourceImage(name),
-              let rendered = bakeEngravedWordmark(source)
-        else { return }
-        baked[name] = rendered
+    nonisolated static let images = LazyImageCache<CGImage> { name in
+        decodeSourceImage(name)
     }
 
-    private static func decodeSourceImage(_ name: Name) -> CGImage? {
+    nonisolated static let bakedImages = LazyImageCache<BakedImage> { name in
+        guard let source = images[name] else { return nil }
+        return bakeEngravedWordmark(source)
+    }
+
+    static func bakedImage(for name: Name) -> BakedImage? {
+        bakedImages[name]
+    }
+
+    nonisolated private static func decodeSourceImage(_ name: Name) -> CGImage? {
         guard let url = Bundle.module.url(forResource: name.rawValue, withExtension: "png", subdirectory: "Bundled/Wordmarks"),
               let provider = CGDataProvider(url: url as CFURL)
         else { return nil }
         return CGImage(pngDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
-    private static func bakeEngravedWordmark(_ source: CGImage) -> BakedImage? {
+    nonisolated private static func bakeEngravedWordmark(_ source: CGImage) -> BakedImage? {
         guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         let pxPerPt = CGFloat(source.height) / Self.height
         let padX = Int(ceil(1.0 * pxPerPt))
@@ -145,7 +163,7 @@ public struct BrushWordmark: View {
         )
     }
 
-    private static func makeInvertedMask(
+    nonisolated private static func makeInvertedMask(
         source: CGImage,
         canvasWidth: Int,
         canvasHeight: Int,
@@ -166,7 +184,7 @@ public struct BrushWordmark: View {
         return maskContext.makeImage()
     }
 
-    private static func makeContext(width: Int, height: Int, colorSpace: CGColorSpace) -> CGContext? {
+    nonisolated private static func makeContext(width: Int, height: Int, colorSpace: CGColorSpace) -> CGContext? {
         CGContext(
             data: nil,
             width: width,

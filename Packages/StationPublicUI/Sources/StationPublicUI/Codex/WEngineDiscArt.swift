@@ -65,7 +65,7 @@ private struct WEnginePlayback: View {
     var body: some View {
         let animated = !reduceMotion && playAnimatedImages
         let active = visible && scenePhase == .active
-        let pixels = Int((artSize * displayScale).rounded(.up))
+        let pixels = PublicImageCache.bucketedPixelSize(CGSize(width: artSize, height: artSize), scale: displayScale)
         ZStack {
             switch engine == nil && fallback == nil ? .initials : frame {
             case .disc(let image), .icon(let image):

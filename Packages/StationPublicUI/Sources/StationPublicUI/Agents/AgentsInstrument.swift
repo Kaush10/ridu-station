@@ -13,15 +13,26 @@ enum AgentsDrawerPlace: Hashable {
 
 /// 03.2 Medium answers "how well is my roster built?"; 03.3 Expanded keeps it and adds the roster's numbers and the
 /// Go to jumps. Content is set with the detent: nothing staggers or rises.
-struct AgentsInstrument: View {
+struct AgentsInstrument: View, @MainActor Equatable {
     let board: AgentsBoard
     let expanded: Bool
     let reading: Bool
     let failure: String?
     let format: EndgameFormat
-    var doubleDropEnds: Date?
-    var now = Date()
+    var doubleDropDetail: String?
+    var reduceMotion: Bool = false
     let go: (AgentsDrawerPlace) -> Void
+    @Environment(\.publicHeadDrawerOpen) private var drawerOpen
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.board == rhs.board
+            && lhs.expanded == rhs.expanded
+            && lhs.reading == rhs.reading
+            && lhs.failure == rhs.failure
+            && lhs.format == rhs.format
+            && lhs.doubleDropDetail == rhs.doubleDropDetail
+            && lhs.reduceMotion == rhs.reduceMotion
+    }
 
     var body: some View {
         let awaitingBuilds = reading && !board.agents.contains { $0.build != nil }
@@ -41,7 +52,7 @@ struct AgentsInstrument: View {
             } else {
                 let grades = board.gradeOverview
                 AgentsGradeFigures(board: board, grades: grades)
-                AgentsGradeHistogram(grades: grades)
+                AgentsGradeHistogram(grades: grades).equatable()
                 if !grades.upgradeNext.isEmpty {
                     AgentsUpgradeNext(board: board, upgrades: grades.upgradeNext, go: go)
                 }
@@ -49,9 +60,10 @@ struct AgentsInstrument: View {
             if expanded {
                 AgentsWells(board: board)
                 if !awaitingBuilds && !board.agents.isEmpty { AgentsReadiness(board: board) }
-                AgentsGoTo(board: board, format: format, doubleDropEnds: doubleDropEnds, now: now, go: go)
+                AgentsGoTo(board: board, format: format, doubleDropDetail: doubleDropDetail, go: go)
             }
         }
+        .environment(\.gradeLightVisible, drawerOpen)
         .padding(EdgeInsets(top: 14, leading: PublicMetric.gutter, bottom: 4, trailing: PublicMetric.gutter))
     }
 }
@@ -113,8 +125,16 @@ private struct AgentsGradeFigures: View {
 }
 
 /// The LCD histogram: one lit cell per graded agent in each tier, up to six, with the count above and the tier under.
-private struct AgentsGradeHistogram: View {
+private struct AgentsGradeHistogram: View, @MainActor Equatable {
     let grades: AgentsGradeOverview
+
+    private static let cellSize = CGSize(width: 28, height: 7)
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.grades.averageTier == rhs.grades.averageTier
+            && lhs.grades.histogram.count == rhs.grades.histogram.count
+            && zip(lhs.grades.histogram, rhs.grades.histogram).allSatisfy { $0.tier == $1.tier && $0.count == $1.count }
+    }
 
     var body: some View {
         HStack(alignment: .bottom) {
@@ -133,10 +153,14 @@ private struct AgentsGradeHistogram: View {
     private func column(_ tier: BuildGrade.Tier, count: Int) -> some View {
         let average = tier == grades.averageTier
         return VStack(spacing: 7) {
-            Text("\(count)")
+            let countText = Text("\(count)")
                 .fixedPublicFont(.lcd(12, .bold))
                 .foregroundStyle(count > 0 ? PublicColor.lcdInk : AgentsStyle.lcdCountOff)
-                .publicGlow(count > 0 ? DrawerStyle.countGlow : .clear, radius: 3)
+            if count > 0 {
+                countText.publicGlow(DrawerStyle.countGlow, radius: 3)
+            } else {
+                countText
+            }
             VStack(spacing: 3) {
                 ForEach(0..<DrawerStyle.cellsPerColumn, id: \.self) { row in
                     cell(on: DrawerStyle.cellsPerColumn - row <= count)
@@ -155,7 +179,7 @@ private struct AgentsGradeHistogram: View {
     }
 
     private func cell(on: Bool) -> some View {
-        (on ? DrawerStyle.cellOn : DrawerStyle.cellOff).equatable().frame(width: 28, height: 7)
+        (on ? DrawerStyle.cellOn : DrawerStyle.cellOff).sized(Self.cellSize)
     }
 }
 
@@ -210,8 +234,7 @@ private struct AgentsUpgradeNext: View {
 private struct AgentsGoTo: View {
     let board: AgentsBoard
     let format: EndgameFormat
-    let doubleDropEnds: Date?
-    let now: Date
+    let doubleDropDetail: String?
     let go: (AgentsDrawerPlace) -> Void
 
     var body: some View {
@@ -226,9 +249,8 @@ private struct AgentsGoTo: View {
                 .jump(to: .bangboos, go: go)
             }
             if let domain = board.domain {
-                AgentsDrawerRow(title: "Area Patrol · \(domain.name)", lamp: doubleDropEnds != nil,
-                                detail: doubleDropEnds.map { "Double drops · \(EndgameFormat.spanText($0.timeIntervalSince(now))) left" }
-                                    ?? AgentsFormat.domainDetail(domain, starred: starred.count)) {
+                AgentsDrawerRow(title: "Area Patrol · \(domain.name)", lamp: doubleDropDetail != nil,
+                                detail: doubleDropDetail ?? AgentsFormat.domainDetail(domain, starred: starred.count)) {
                     HStack(spacing: -6) { ForEach(domain.sets.prefix(2), id: \.id) { AgentsDiscGlyph(set: $0.name, size: 32) } }
                 }
                 .jump(to: .domains, go: go)
@@ -289,7 +311,7 @@ private struct AgentsDrawerRow<Art: View>: View {
                 Text(title).publicText(DrawerStyle.rowTitle).lineLimit(1)
                 HStack(spacing: 6) {
                     if let lamp {
-                        (lamp ? DrawerStyle.lampOn : DrawerStyle.lampOff).equatable().frame(width: 6, height: 6)
+                        (lamp ? DrawerStyle.lampOn : DrawerStyle.lampOff).sized(CGSize(width: 6, height: 6))
                     }
                     detail.publicText(DrawerStyle.rowDetail).lineLimit(1)
                 }

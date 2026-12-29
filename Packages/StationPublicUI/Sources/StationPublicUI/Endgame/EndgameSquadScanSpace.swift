@@ -21,6 +21,7 @@ struct EndgameSquadScanSpace: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     @Namespace private var scanNamespace
 
     @State private var beat: EndgameSquadScanBeat = .scope
@@ -441,7 +442,7 @@ struct EndgameSquadScanSpace: View {
                     endRadius: max(box.size.width, box.size.height) * 0.9
                 )
 
-                PublicRemoteImage(boss.art, focus: UnitPoint(x: 0.5, y: 0.3))
+                PublicRemoteImage(boss.art, focus: UnitPoint(x: 0.5, y: 0.3), knownSize: box.size)
                     .frame(width: box.size.width, height: box.size.height)
 
                 LinearGradient(
@@ -549,8 +550,10 @@ struct EndgameSquadScanSpace: View {
                     endRadius: box.size.height * 0.72
                 )
 
-                PublicRemoteImage(boss.art, focus: UnitPoint(x: 0.5, y: 0.3))
-                    .frame(width: box.size.width, height: min(290, box.size.height * 0.54))
+                let artHeight = min(290, box.size.height * 0.54)
+                PublicRemoteImage(boss.art, focus: UnitPoint(x: 0.5, y: 0.3),
+                                  knownSize: CGSize(width: box.size.width, height: artHeight))
+                    .frame(width: box.size.width, height: artHeight)
                     .overlay(alignment: .bottom) {
                         LinearGradient(
                             stops: [
@@ -588,7 +591,7 @@ struct EndgameSquadScanSpace: View {
                 .padding(.bottom, 48)
 
                 if !isLocked && !reduceMotion {
-                    TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+                    TimelineView(.animation) { context in
                         let elapsed = context.date.timeIntervalSince(sweepStartTime) + Double(bayIndex) * 0.18
                         let cycle = elapsed.truncatingRemainder(dividingBy: 1.15) / 1.15
                         let yPosition = box.size.height * (0.14 + 0.74 * cycle)
@@ -834,7 +837,7 @@ struct EndgameSquadScanSpace: View {
                 endRadius: 150
             )
 
-            PublicRemoteImage(boss.art, focus: UnitPoint(x: 0.5, y: 0.3))
+            PublicRemoteImage(boss.art, focus: UnitPoint(x: 0.5, y: 0.3), knownSize: CGSize(width: 134, height: 190))
                 .frame(width: 134, height: 190)
 
             LinearGradient(
@@ -1007,9 +1010,14 @@ struct EndgameSquadScanSpace: View {
     private func prefetchBossArt(_ targetBosses: [EndgameSquadScanBoss]) {
         let urls = targetBosses.compactMap(\.art)
         guard !urls.isEmpty else { return }
+        let scopePixels = PublicImageCache.bucketedPixelSize(CGSize(width: 318, height: 318), scale: displayScale)
+        let deckPixels = PublicImageCache.bucketedPixelSize(CGSize(width: 134, height: 190), scale: displayScale)
         Task.detached(priority: .userInitiated) {
             for url in urls {
-                _ = await PublicImageCache.shared.image(for: url, maxPixelSize: 640)
+                _ = await PublicImageCache.shared.image(for: url, maxPixelSize: scopePixels)
+                if deckPixels != scopePixels {
+                    _ = await PublicImageCache.shared.image(for: url, maxPixelSize: deckPixels)
+                }
             }
         }
     }

@@ -6,6 +6,7 @@ struct EndgameScreen: View {
     @Environment(PublicStation.self) private var station
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     @State private var activeAfterglow: EndgameAfterglowPresentation?
     @State private var scanSpacePresented = false
     @State private var scanSpaceMounted = false
@@ -225,9 +226,14 @@ struct EndgameScreen: View {
         }
         let bossArtURLs = EndgameSquadScanPlanner.primaryBossCards(from: board).compactMap(\.art)
         if !bossArtURLs.isEmpty {
+            let scopePixels = PublicImageCache.bucketedPixelSize(CGSize(width: 318, height: 318), scale: displayScale)
+            let deckPixels = PublicImageCache.bucketedPixelSize(CGSize(width: 134, height: 190), scale: displayScale)
             Task.detached(priority: .userInitiated) {
                 for url in bossArtURLs {
-                    _ = await PublicImageCache.shared.image(for: url, maxPixelSize: 640)
+                    _ = await PublicImageCache.shared.image(for: url, maxPixelSize: scopePixels)
+                    if deckPixels != scopePixels {
+                        _ = await PublicImageCache.shared.image(for: url, maxPixelSize: deckPixels)
+                    }
                 }
             }
         }

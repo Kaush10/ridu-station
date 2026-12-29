@@ -8,7 +8,6 @@ struct BuildDiscs: View {
     let inspectSet: (BuildBoard.SetCount) -> Void
     @Binding var picked: DiscSlot?
     let inspectEngine: (BuildBoard.Engine) -> Void
-    @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -45,7 +44,7 @@ struct BuildDiscs: View {
     private func setRow(_ set: BuildBoard.SetCount, inline: Bool) -> some View {
         let bonus = set.pieces >= 4 ? "4pc active" : set.bonus == "2-piece on" ? "2pc active" : "2pc · \(set.bonus)"
         return HStack(spacing: inline ? 4 : 10) {
-            if !inline, let disc = station.inputs.catalog.discSet(set.id) {
+            if !inline, let disc = board.discSet(for: set.id) {
                 DiscFace(set: disc, size: 36)
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -96,8 +95,7 @@ struct BuildDiscs: View {
     @ViewBuilder private func engine(size: CGFloat) -> some View {
         if let engine = board.engine {
             Button { inspectEngine(engine) } label: {
-                let inputs = station.inputs
-                WEngineDiscArt(engine: inputs.remoteArt ? inputs.catalog.wEngine(engine.id) : nil,
+                WEngineDiscArt(engine: board.remoteArt ? board.engineCatalog : nil,
                                fallback: engine.art, name: engine.name, ringSize: size)
                     .id(engine.id)
                     .contentShape(.circle)
@@ -119,10 +117,10 @@ struct BuildDiscs: View {
     @ViewBuilder private func selector(_ slot: DiscSlot, shown: DiscSlot?, size: CGFloat, left: Bool) -> some View {
         let disc = board.slot(slot)
         let selected = slot == shown
-        let weakest = board.report?.weakestSlot.slot == slot
+        let weakest = board.weakestSlot == slot
         let label = HStack(spacing: size > 50 ? 13 : 10) {
             if left { readout(disc, slot: slot, left: true, weakest: weakest) }
-            DiscSocket(slot: slot, disc: disc, selected: selected, size: size)
+            DiscSocket(slot: slot, disc: disc, remoteArt: board.remoteArt, selected: selected, size: size)
             if !left { readout(disc, slot: slot, left: false, weakest: weakest) }
         }
         .contentShape(.rect)
@@ -215,23 +213,23 @@ private struct DiscHousing: View {
 private struct DiscSocket: View {
     let slot: DiscSlot
     let disc: BuildBoard.Slot?
+    let remoteArt: Bool
     let selected: Bool
     let size: CGFloat
-    @Environment(PublicStation.self) private var station
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let artSize = max(0, size - 8)
         ZStack {
-            PublicSurface.instrumentWell(radius: size / 2)
+            PublicSurface.instrumentWell(radius: size / 2).sized(CGSize(width: size, height: size))
             if let disc {
-                let set = station.inputs.catalog.discSet(disc.setID)
-                let url = set.flatMap { DiscFace.url(for: $0, detail: nil, size: size - 8) }
-                PublicRemoteImage(station.inputs.remoteArt ? url : nil, fit: true) {
+                let url = disc.setCatalog.flatMap { DiscFace.url(for: $0, detail: nil, size: artSize) }
+                PublicRemoteImage(remoteArt ? url : nil, fit: true, knownSize: CGSize(width: artSize, height: artSize)) {
                     Image(systemName: "opticaldisc")
                         .fixedPublicFont(.symbol(26, .regular))
                         .foregroundStyle(PublicColor.inactiveMetal)
                 }
-                .frame(width: size - 8, height: size - 8)
+                .frame(width: artSize, height: artSize)
                 .clipShape(.circle)
             } else {
                 Circle()
@@ -312,9 +310,8 @@ private struct BuildSlotDetail: View {
             StationHairline()
             VStack(spacing: 4) {
                 if slot.lines.isEmpty { Text("NO SUBSTATS").publicText(PublicType.kicker) }
-                let lines = slot.lines.sorted { ($0.useful ? 1 : 0, $0.rolls ?? 0) > ($1.useful ? 1 : 0, $1.rolls ?? 0) }
                 // Keep each row in place when a shared stat has a different roll count on the next disc.
-                ForEach(lines.enumerated(), id: \.offset) { _, line in
+                ForEach(slot.sortedLines.enumerated(), id: \.offset) { _, line in
                     HStack(spacing: 4) {
                         BuildStatSymbol(stat: line.stat)
                         Text(BuildFormat.statName(line.stat))

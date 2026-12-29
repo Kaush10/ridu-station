@@ -49,10 +49,13 @@ struct AgentSheetAvatar: View {
     var size: CGFloat = 22
 
     var body: some View {
+        let boxSize = CGSize(width: size, height: size)
         ZStack {
             PublicColor.bezel
             if let framing = AgentArtFraming(agent.face, role: .avatar), agent.art != nil {
-                PublicFramedImage(agent.art, framing: framing.cacheName) { framing.place(image: $0, frame: $1) } placeholder: {
+                PublicFramedImage(agent.art, framing: framing.cacheName, knownSize: boxSize) {
+                    framing.place(image: $0, frame: $1)
+                } placeholder: {
                     EmptyView()
                 }
             }

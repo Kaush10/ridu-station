@@ -76,7 +76,7 @@ private struct BuildAgentTrack: View {
             let width = box.size.width
             ZStack {
                 ForEach(pages) { slot in
-                    BuildAgentFace(agent: slot.agent, faction: slot.faction, height: height)
+                    BuildAgentFace(agent: slot.agent, faction: slot.faction, height: height).equatable()
                         .frame(width: width, height: box.size.height)
                         .offset(x: CGFloat(slot.offset) * width + drag)
                         .accessibilityHidden(slot.offset != 0)
@@ -96,11 +96,24 @@ private struct BuildAgentTrack: View {
     }
 }
 
-struct BuildAgentFace: View {
+struct BuildAgentFace: View, @MainActor Equatable {
     let agent: AgentsBoard.Agent
     let faction: String?
     let height: CGFloat
     @Environment(\.stationSheetSurface) private var surface
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.agent.id == rhs.agent.id
+            && lhs.agent.name == rhs.agent.name
+            && lhs.agent.art == rhs.agent.art
+            && lhs.agent.face == rhs.agent.face
+            && lhs.agent.rarity == rhs.agent.rarity
+            && lhs.agent.attribute == rhs.agent.attribute
+            && lhs.agent.subAttribute == rhs.agent.subAttribute
+            && lhs.agent.specialty == rhs.agent.specialty
+            && lhs.faction == rhs.faction
+            && lhs.height == rhs.height
+    }
 
     private var compression: CGFloat { min(1, max(0, (216 - height) / 104)) }
 
@@ -170,9 +183,11 @@ struct BuildAgentFace: View {
                                center: center, startRadius: 0, endRadius: reach)
                     .opacity(surface == .glass ? 0.68 : 1)
                 // Keep one decoded crop as the bezel moves. Only the visible portion of the portrait changes.
+                let artHeight = max(208, height - 8)
                 FramedArtwork(url: agent.art, slot: ArtworkSlot(.agent, .drawer, String(agent.id.rawValue)),
-                              framing: framing.cacheName, place: framing.place) { EmptyView() }
-                    .frame(height: max(208, height - 8))
+                              framing: framing.cacheName, knownSize: CGSize(width: geometry.size.width, height: artHeight),
+                              place: framing.place) { EmptyView() }
+                    .frame(height: artHeight)
                     .offset(y: -compression * 27)
                 LinearGradient(colors: [PublicColor.crtInk.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
                     .frame(height: 52)

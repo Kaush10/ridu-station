@@ -9,14 +9,17 @@ struct BuildSheet: View {
     @State var tab: BuildTab
     let onPage: (AgentID) -> Void
     @State private var expandRequested = false
+    @State private var boardMemo = BuildBoard.Memo()
 
     // Reserve one two-line status row for every build, including while a new agent loads.
     private static let heroHeight: CGFloat = 22 + 216 + 64 + 52 + 56 + 3 * 12
     @Environment(PublicStation.self) private var station
 
     var body: some View {
-        if let board = BuildBoard(station.inputs, roster: station.agentsBoard, agent: agent,
-                                  order: browse?.order(on: station.inputs.uid) ?? []) {
+        let inputs = station.inputs
+        let roster = station.agentsBoard
+        if let board = boardMemo.value(for: inputs, roster: roster, agent: agent,
+                                       order: browse?.order(on: inputs.uid) ?? []) {
             let prefersFull = tab != .overview || expandRequested || AgentDrawerFixture.fullBuild
             StationDrawer(.heroPeek, layout: .plain, prefersFull: prefersFull, heroHeight: Self.heroHeight) {
                 BuildDrawerContent(board: board, root: root, tab: $tab, expandRequested: $expandRequested,
@@ -131,7 +134,7 @@ private struct BuildDrawerContent: View {
     }
 
     @ViewBuilder private var engineRow: some View {
-        let signature = board.build != nil && board.engine == nil ? station.inputs.catalog.signatureWEngine(of: id) : nil
+        let signature = board.signatureEngine
         if let engineID = board.engine?.id ?? signature?.id, let name = board.engine?.name ?? signature?.name {
             Button {
                 detail = .engine(engineID, name)
@@ -342,6 +345,7 @@ private struct BuildDrawerContent: View {
                     .padding(.bottom, 16)
                 }
                 .scrollIndicators(.hidden)
+                .pausesOLEDChromaWhileScrolling()
                 .scrollBounceBehavior(.basedOnSize)
                 .clipShape(.rect(cornerRadius: 28))
             }
@@ -409,7 +413,7 @@ struct BuildEngineRow: View {
         HStack(spacing: 12) {
             Group {
                 if let engine {
-                    PublicRemoteImage(engine.art, fit: true)
+                    PublicRemoteImage(engine.art, fit: true, knownSize: CGSize(width: 48, height: 48))
                 } else {
                     Image(systemName: "plus")
                         .fixedPublicFont(.symbol(18))
@@ -437,7 +441,8 @@ struct BuildEngineRow: View {
             Spacer(minLength: 4)
             if let signature {
                 VStack(spacing: 2) {
-                    PublicRemoteImage(signature.icon, fit: true).frame(width: 30, height: 30).opacity(0.5)
+                    PublicRemoteImage(signature.icon, fit: true, knownSize: CGSize(width: 30, height: 30))
+                        .frame(width: 30, height: 30).opacity(0.5)
                     Text("SIG").fixedPublicFont(.lcd(8)).tracking(0.8).foregroundStyle(PublicColor.amber)
                 }
             }

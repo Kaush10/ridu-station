@@ -204,7 +204,8 @@ struct WEngineInspectSheet: View {
             ZStack(alignment: .topLeading) {
                 ForEach(WEngineRefinement.allCases, id: \.self) { rank in
                     if let other = board.passive(for: rank) {
-                        CodexProse(paragraphs: other.mechanic.paragraphs, litVariables: true, rollValues: true).hidden()
+                        CodexProse(paragraphs: other.mechanic.paragraphs, litVariables: true, rollValues: false,
+                                   monospacedVariables: true).hidden()
                     }
                 }
                 CodexProse(paragraphs: passive.mechanic.paragraphs, litVariables: true, rollValues: true)

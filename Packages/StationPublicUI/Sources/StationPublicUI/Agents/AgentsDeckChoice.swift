@@ -89,6 +89,29 @@ struct AgentsDeckFaces {
     func tab(under list: AgentsList) -> AgentsDeckTab? {
         list == .agents ? bangbooTab : agentTab
     }
+
+    struct MemoInput: Equatable {
+        let board: AgentsBoard
+        let uid: GameUID?
+        let builds: BuildSnapshotHistory
+        let catalog: PublicCatalog
+        let remoteArt: Bool
+        let region: ServerRegion
+        let choices: AgentsDeckChoices
+    }
+
+    @MainActor final class Memo {
+        private var live = StationLiveMemo<MemoInput, AgentsDeckFaces>()
+
+        func value(for board: AgentsBoard, inputs: PublicInputs, choices: AgentsDeckChoices) -> AgentsDeckFaces {
+            let input = MemoInput(board: board, uid: inputs.uid, builds: inputs.archive.builds,
+                                  catalog: inputs.catalog, remoteArt: inputs.remoteArt,
+                                  region: inputs.region, choices: choices)
+            return live.value(for: input) {
+                AgentsDeckFaces(board, inputs: inputs, choices: choices)
+            }
+        }
+    }
 }
 
 struct DeckHighlights: DynamicProperty {

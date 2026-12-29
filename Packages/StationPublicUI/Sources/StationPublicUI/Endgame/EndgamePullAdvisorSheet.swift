@@ -17,13 +17,14 @@ struct EndgamePullAdvisorSheet: View {
     var body: some View {
         let context = PullAdvisorContext(inputs: station.inputs)
         let prompt = PullAdvisorBoard.prompt(for: context)
+        let resolved = prompt ?? station.cachedPullAdvisor(for: context) ?? board
         StationDrawer(prompt == nil ? .workspace : .fitted, spacing: 18) {
             StationDrawerHeader("Pull Advisor", subtitle: "Best unowned agent for your roster") {
-                if case .advice(let advice) = board, !advice.candidates.isEmpty {
+                if case .advice(let advice) = resolved, !advice.candidates.isEmpty {
                     scopeMenu
                 }
             }
-            switch prompt ?? board {
+            switch resolved {
             case nil:
                 HStack(spacing: 8) {
                     PublicLoadingIndicator("Weighing every unowned agent")
@@ -56,8 +57,13 @@ struct EndgamePullAdvisorSheet: View {
             }
         }
         .task(id: context) {
+            if let cached = station.cachedPullAdvisor(for: context) {
+                board = cached
+                return
+            }
             let result = await PullAdvisorBoard.load(context)
             guard !Task.isCancelled else { return }
+            station.cachePullAdvisor(result, for: context)
             board = result
         }
         .sensoryFeedback(PublicHaptics.selection, trigger: expanded)

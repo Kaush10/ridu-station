@@ -1,5 +1,6 @@
 import Foundation
 import StationCore
+import Synchronization
 
 public struct SidebarBattery: Equatable, Sendable {
     public enum State: Equatable, Sendable {
@@ -15,10 +16,28 @@ public struct SidebarBattery: Equatable, Sendable {
         case full(TimeInterval?)
         case text(String)
 
+        private struct FormatKey: Hashable, Sendable {
+            let locale: Locale
+            let timeZone: TimeZone
+        }
+
+        private static let timeStyleCache = Mutex<[FormatKey: Date.FormatStyle]>([:])
+
+        private static func timeStyle(locale: Locale, timeZone: TimeZone) -> Date.FormatStyle {
+            let key = FormatKey(locale: locale, timeZone: timeZone)
+            if let cached = timeStyleCache.withLock({ $0[key] }) { return cached }
+            let style = Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute()
+            timeStyleCache.withLock { cache in
+                if cache.count >= 16 { cache.removeAll(keepingCapacity: true) }
+                cache[key] = style
+            }
+            return style
+        }
+
         public func text(locale: Locale, timeZone: TimeZone) -> String {
             switch self {
             case .forecast(let date):
-                let style = Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute()
+                let style = Self.timeStyle(locale: locale, timeZone: timeZone)
                 return "Full \(date.formatted(style))"
             case .countdown(let remaining):
                 let minutes = max(1, Int((max(0, remaining) / 60).rounded(.up)))

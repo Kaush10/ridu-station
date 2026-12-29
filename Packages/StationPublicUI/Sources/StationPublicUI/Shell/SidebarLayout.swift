@@ -2,11 +2,27 @@ import Foundation
 import SwiftUI
 
 struct SidebarLayout: Codable, Equatable {
+    private struct CacheKey: Hashable {
+        let ids: [String]
+        let saved: Data
+    }
+
+    private static var decodeCache: [CacheKey: SidebarLayout] = [:]
+
     private(set) var order: [String] = []
     private(set) var hidden: Set<String> = []
 
     init(ids: [String], saved: Data = Data()) {
-        if !saved.isEmpty, let previous = try? JSONDecoder().decode(Self.self, from: saved) {
+        if saved.isEmpty {
+            order = ids
+            return
+        }
+        let key = CacheKey(ids: ids, saved: saved)
+        if let cached = Self.decodeCache[key] {
+            self = cached
+            return
+        }
+        if let previous = try? JSONDecoder().decode(Self.self, from: saved) {
             var remaining = Set(ids)
             order = previous.order.filter { remaining.remove($0) != nil }
             order += ids.filter(remaining.contains)
@@ -15,6 +31,8 @@ struct SidebarLayout: Codable, Equatable {
         } else {
             order = ids
         }
+        if Self.decodeCache.count >= 16 { Self.decodeCache.removeAll(keepingCapacity: true) }
+        Self.decodeCache[key] = self
     }
 
     var data: Data { (try? JSONEncoder().encode(self)) ?? Data() }
