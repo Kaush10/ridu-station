@@ -15,12 +15,13 @@ struct EndgameScreen: View {
     @State private var initialSavedScan: EndgameScanRecord?
     @State private var pullAdvisorPresented = false
     @State private var linkAfterDismiss: PublicSheetRoute?
+    @State private var savedScansMemo = EndgameSavedScansMemo()
 
     var body: some View {
         let inputs = station.inputs
         let board = station.endgameBoard
         let format = EndgameFormat(region: inputs.region)
-        let savedScans = EndgameSquadScanPlanner.savedGroups(inputs: inputs, board: board)
+        let savedScans = savedScansMemo.value(inputs: inputs, board: board)
         let wordmark = BrushWordmark.Name.endgame
 
         GeometryReader { viewport in
@@ -294,6 +295,23 @@ private enum EndgamePresentedSheet: Hashable, Identifiable {
         case .companion(let route): "companion:\(route.id)"
         case .afterglow(let payload): payload.id
         case .pullAdvisor: "pullAdvisor"
+        }
+    }
+}
+
+@MainActor private final class EndgameSavedScansMemo {
+    private struct Key: Equatable {
+        let cycleID: String
+        let scans: [EndgameScanRecord]
+    }
+
+    private var memo = StationLiveMemo<Key, EndgameSquadScanSavedGroups>()
+
+    func value(inputs: PublicInputs, board: EndgameBoard) -> EndgameSquadScanSavedGroups {
+        let cycleID = EndgameSquadScanPlanner.currentCycleID(board: board, inputs: inputs)
+        let key = Key(cycleID: cycleID, scans: inputs.savedScans)
+        return memo.value(for: key) {
+            EndgameSquadScanPlanner.savedGroups(inputs: inputs, board: board)
         }
     }
 }

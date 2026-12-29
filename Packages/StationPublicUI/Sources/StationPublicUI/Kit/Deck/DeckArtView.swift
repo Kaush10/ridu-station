@@ -79,7 +79,12 @@ struct DeckArtView: View {
                 }
                 .background(PublicColor.recess)
                 .clipShape(shape)
-                .overlay { CRTGlass(radius: DeckMorph.radius(p), depth: p < 0.5 ? .tile : .strip).clipShape(shape) }
+                .overlay {
+                    CRTGlass(radius: DeckMorph.radius(p), depth: p < 0.5 ? .tile : .strip,
+                             cached: p == 0 || p == 1)
+                        .equatable()
+                        .clipShape(shape)
+                }
                 .overlay(alignment: .topTrailing) {
                     let cut = DeckMorph.cut * late
                     Path { path in
@@ -103,28 +108,33 @@ struct DeckArtView: View {
         case .portrait(let url, let face):
             let framing = AgentArtFraming(face, role: .morph(p))
             FramedArtwork(url: url, slot: ArtworkSlot(.agent, .gallery, id),
-                          framing: framing?.cacheName ?? "agent.top", progress: p, place: { image, frame in
+                          framing: framing?.cacheName ?? "agent.top", progress: p, knownSize: size,
+                          place: { image, frame in
                 framing?.place(image: image, frame: frame) ?? Self.topAligned(image, in: frame)
             }) { initials(p, size: size) }
         case .bangboo(let url):
             FramedArtwork(url: url, slot: ArtworkSlot(.bangboo, .gallery, id),
-                          framing: p == 0 ? "bangboo.tile" : "bangboo.avatar", progress: p, place: {
+                          framing: p == 0 ? "bangboo.tile" : "bangboo.avatar", progress: p, knownSize: size,
+                          place: {
                 BangbooCardFraming.place(image: $0, frame: $1, progress: p)
             }) { initials(p, size: size) }
         case .cutout(let url):
             FramedArtwork(url: url, slot: ArtworkSlot(.boss, .gallery, id),
-                          framing: p == 0 ? "boss.tile" : "boss.avatar", progress: p, place: {
+                          framing: p == 0 ? "boss.tile" : "boss.avatar", progress: p, knownSize: size,
+                          place: {
                 Self.topAligned($0, in: $1, zoom: 1 + 0.4 * p)
             }) { initials(p, size: size) }
         case .object(let url):
             object(p) { side in
-                PublicRemoteImage(url, fit: true) {
+                PublicRemoteImage(url, fit: true, knownSize: CGSize(width: side, height: side)) {
                     initials(p, size: CGSize(width: side, height: side))
                 }
             }
         case .discFace(let url):
-            object(p) { _ in
-                PublicRemoteImage(url, fit: true) { Circle().fill(PublicColor.bezel) }.clipShape(.circle)
+            object(p) { side in
+                PublicRemoteImage(url, fit: true, knownSize: CGSize(width: side, height: side)) {
+                    Circle().fill(PublicColor.bezel)
+                }.clipShape(.circle)
             }
         case .monogram(let initials, let label):
             monogram(initials, label: label, p: p, size: size)

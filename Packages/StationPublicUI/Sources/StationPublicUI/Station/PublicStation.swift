@@ -148,6 +148,9 @@ public final class PublicStation {
         catalogStore = Task.detached(priority: .userInitiated) {
             PublicCatalogStore(cacheURL: services.catalogCacheURL, now: services.now)
         }
+        Task.detached(priority: .utility) {
+            _ = EnkaTables.bundled
+        }
         inputs = PublicInputs(now: services.now(), isReading: true,
                               fallbackRegion: services.fallbackRegion)
         liveActivitySystemAllowed = services.liveActivitiesAllowed()

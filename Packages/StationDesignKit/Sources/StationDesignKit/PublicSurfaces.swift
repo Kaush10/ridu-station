@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 
 public extension PublicSurface {
@@ -189,7 +192,11 @@ public struct PublicMorphSurface: View {
 
     private let surface: PublicSurface
     private let layers: Layers
-    @Environment(\.self) private var environment
+    #if os(iOS)
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    #endif
     @State private var size: CGSize?
 
     public init(_ surface: PublicSurface, layers: Layers = .all) {
@@ -201,7 +208,7 @@ public struct PublicMorphSurface: View {
         #if os(iOS)
         if let fills = Self.fills(surface.paints) {
             let radius = surface.shape.largestRadius
-            let scale = environment.displayScale
+            let scale = displayScale
             let outer = PublicSurface(shape: surface.shape, paints: [], shadows: surface.shadows.filter { !$0.inset })
             let inner = PublicSurface(shape: surface.shape, paints: [], shadows: surface.shadows.filter(\.inset))
             ZStack {
@@ -241,7 +248,7 @@ public struct PublicMorphSurface: View {
                                 height: size.height + 2 * layer.outset > nineSlice.height ? far : size.height)
             let slice = PublicSlabBacking.RasterLayer(surface: layer, size: sample, radius: fit, scale: scale)
             if let image = PublicSurfaceRasterCache.shared.image(for: slice.surface, size: slice.size, scale: scale,
-                                                                 environment: environment) {
+                                                                 colorScheme: colorScheme, contrast: colorSchemeContrast) {
                 Image(decorative: image, scale: scale)
                     .resizable(capInsets: slice.caps)
                     .padding(-layer.outset)
@@ -300,20 +307,28 @@ extension PublicShape {
 }
 
 /// A tall slab with a native gradient and stretchable shadow bitmaps at the display's scale.
-public struct PublicSlabBacking: View {
+public struct PublicSlabBacking: View, Equatable {
     private let cornerRadius: CGFloat
     private let contact: Bool
-    @Environment(\.self) private var environment
+    #if os(iOS)
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    #endif
 
     public init(cornerRadius: CGFloat, contact: Bool = false) {
         self.cornerRadius = cornerRadius
         self.contact = contact
     }
 
+    nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.cornerRadius == rhs.cornerRadius && lhs.contact == rhs.contact
+    }
+
     public var body: some View {
         #if os(iOS)
         GeometryReader { box in
-            let layers = rasterLayers(in: box.size, scale: environment.displayScale)
+            let layers = rasterLayers(in: box.size, scale: displayScale)
             ZStack {
                 shadow(layers.outer, in: box.size)
                 RoundedRectangle(cornerRadius: cornerRadius)
@@ -369,9 +384,9 @@ public struct PublicSlabBacking: View {
 
     #if os(iOS)
     @ViewBuilder private func shadow(_ layer: RasterLayer, in size: CGSize) -> some View {
-        let scale = environment.displayScale
+        let scale = displayScale
         if let image = PublicSurfaceRasterCache.shared.image(for: layer.surface, size: layer.size, scale: scale,
-                                                             environment: environment) {
+                                                             colorScheme: colorScheme, contrast: colorSchemeContrast) {
             let margin = 2 * layer.surface.outset
             Image(decorative: image, scale: scale)
                 .resizable(capInsets: layer.caps)
@@ -388,15 +403,15 @@ public struct PublicSlabBacking: View {
 final class PublicSurfaceRasterCache {
     static let shared = PublicSurfaceRasterCache()
 
-    private let images = NSCache<KeyBox, CGImage>()
+    private let images = NSCache<EntryBox, CGImage>()
     private let countLimit: Int
     private let byteLimit = 24 * 1_024 * 1_024
     private let imageLimit = 4 * 1_024 * 1_024
-    private var usages: [Key: Usage] = [:]
-    private var fastKeys: [FastKey: Key] = [:]
-    private var fastKeysByKey: [Key: [FastKey]] = [:]
+    private var entriesByKey: [Key: CacheEntry] = [:]
+    private var fastKeys: [FastKey: CacheEntry] = [:]
     private var totalBytes = 0
     private var clock: UInt64 = 0
+    private var nextBoxID: UInt64 = 0
     private(set) var counts = StationPerf.SurfaceCacheCounts()
 
     init(countLimit: Int = 96) {
@@ -413,7 +428,20 @@ final class PublicSurfaceRasterCache {
     }
 
     func image(for surface: PublicSurface, size: CGSize, scale: CGFloat,
+               colorScheme: ColorScheme, contrast: ColorSchemeContrast) -> CGImage? {
+        image(for: surface, size: size, scale: scale, colorScheme: colorScheme, contrast: contrast,
+              environment: nil)
+    }
+
+    func image(for surface: PublicSurface, size: CGSize, scale: CGFloat,
                environment: EnvironmentValues) -> CGImage? {
+        image(for: surface, size: size, scale: scale, colorScheme: environment.colorScheme,
+              contrast: environment.colorSchemeContrast, environment: environment)
+    }
+
+    private func image(for surface: PublicSurface, size: CGSize, scale: CGFloat,
+                       colorScheme: ColorScheme, contrast: ColorSchemeContrast,
+                       environment suppliedEnvironment: EnvironmentValues?) -> CGImage? {
         guard size.width.isFinite, size.height.isFinite, scale.isFinite,
               size.width > 0, size.height > 0, scale > 0 else { return nil }
         let rowBytes = ceil(size.width * scale * 4 / 64) * 64
@@ -423,53 +451,77 @@ final class PublicSurfaceRasterCache {
             return nil
         }
 
-        let fastKey = FastKey(size: size, scale: scale, colorScheme: environment.colorScheme,
-                              contrast: environment.colorSchemeContrast, shape: surface.shape,
+        let fastKey = FastKey(size: size, scale: scale, colorScheme: colorScheme,
+                              contrast: contrast, shape: surface.shape,
                               paints: surface.paints, shadows: surface.shadows)
-        clock += 1
-        if let resolvedKey = fastKeys[fastKey], var usage = usages[resolvedKey],
-           let image = images.object(forKey: usage.box) {
-            counts.hits += 1
-            usage.lastUse = clock
-            usages[resolvedKey] = usage
-            return image
+        clock &+= 1
+        if let entry = fastKeys[fastKey] {
+            if let image = images.object(forKey: entry.box) {
+                counts.hits += 1
+                entry.lastUse = clock
+                return image
+            }
+            evict(entry)
+        }
+
+        let environment: EnvironmentValues
+        if let suppliedEnvironment {
+            environment = suppliedEnvironment
+        } else {
+            var constructed = EnvironmentValues()
+            constructed.displayScale = scale
+            constructed.colorScheme = colorScheme
+            environment = constructed
+        }
+
+        #if os(iOS)
+        let traits: UITraitCollection? = suppliedEnvironment == nil ? UITraitCollection { mutable in
+            mutable.userInterfaceStyle = colorScheme == .dark ? .dark : .light
+            mutable.accessibilityContrast = contrast == .increased ? .high : .normal
+            mutable.displayScale = scale
+        } : nil
+        #endif
+
+        let resolveColor: (Color) -> Color = { color in
+            #if os(iOS)
+            if let traits {
+                return Color(Color(uiColor: UIColor(color).resolvedColor(with: traits)).resolve(in: environment))
+            }
+            #endif
+            return Color(color.resolve(in: environment))
         }
 
         let paints = surface.paints.map { paint -> PublicPaint in
             switch paint {
             case .solid(let color):
-                PublicPaint.solid(Color(color.resolve(in: environment)))
+                PublicPaint.solid(resolveColor(color))
             case .linear(let angle, let stops):
                 .linear(angle: angle, stops: stops.map {
-                    .init(color: Color($0.color.resolve(in: environment)), location: $0.location)
+                    .init(color: resolveColor($0.color), location: $0.location)
                 })
             case .stripes(let angle, let color, let from, let to, let period):
-                .stripes(angle: angle, color: Color(color.resolve(in: environment)), from: from, to: to, period: period)
+                .stripes(angle: angle, color: resolveColor(color), from: from, to: to, period: period)
             case .glint:
                 .glint
             }
         }
         let shadows = surface.shadows.map { shadow in
             var resolved = shadow
-            resolved.color = Color(shadow.color.resolve(in: environment))
+            resolved.color = resolveColor(shadow.color)
             return resolved
         }
         let key = Key(size: size, scale: scale, shape: surface.shape, paints: paints, shadows: shadows)
-        if var usage = usages[key], let image = images.object(forKey: usage.box) {
-            counts.hits += 1
-            usage.lastUse = clock
-            usages[key] = usage
-            if fastKeys[fastKey] != key {
-                fastKeys[fastKey] = key
-                fastKeysByKey[key, default: []].append(fastKey)
+        if let entry = entriesByKey[key] {
+            if let image = images.object(forKey: entry.box) {
+                counts.hits += 1
+                entry.lastUse = clock
+                if fastKeys[fastKey] !== entry {
+                    fastKeys[fastKey] = entry
+                    entry.aliases.append(fastKey)
+                }
+                return image
             }
-            return image
-        }
-        let box = KeyBox(key)
-        if let image = images.object(forKey: box) {
-            counts.hits += 1
-            usages[key]?.lastUse = clock
-            return image
+            evict(entry)
         }
 
         counts.misses += 1
@@ -485,27 +537,29 @@ final class PublicSurfaceRasterCache {
             return nil
         }
 
-        if let evicted = usages.removeValue(forKey: key) {
-            totalBytes -= evicted.bytes
-            if let aliases = fastKeysByKey.removeValue(forKey: key) {
-                for alias in aliases { fastKeys.removeValue(forKey: alias) }
-            }
+        while entriesByKey.count >= countLimit || totalBytes + bytes > byteLimit {
+            guard let oldest = entriesByKey.values.min(by: { $0.lastUse < $1.lastUse }) else { break }
+            evict(oldest)
         }
-        while usages.count >= countLimit || totalBytes + bytes > byteLimit {
-            guard let oldest = usages.min(by: { $0.value.lastUse < $1.value.lastUse }) else { break }
-            usages.removeValue(forKey: oldest.key)
-            totalBytes -= oldest.value.bytes
-            images.removeObject(forKey: oldest.value.box)
-            if let aliases = fastKeysByKey.removeValue(forKey: oldest.key) {
-                for alias in aliases { fastKeys.removeValue(forKey: alias) }
-            }
-        }
-        usages[key] = Usage(box: box, bytes: bytes, lastUse: clock)
-        fastKeys[fastKey] = key
-        fastKeysByKey[key] = [fastKey]
+        nextBoxID &+= 1
+        let box = EntryBox(id: nextBoxID)
+        let entry = CacheEntry(key: key, box: box, bytes: bytes, lastUse: clock, aliases: [fastKey])
+        entriesByKey[key] = entry
+        fastKeys[fastKey] = entry
         totalBytes += bytes
         images.setObject(image, forKey: box, cost: bytes)
         return image
+    }
+
+    private func evict(_ entry: CacheEntry) {
+        if entriesByKey[entry.key] === entry {
+            entriesByKey.removeValue(forKey: entry.key)
+            totalBytes -= entry.bytes
+        }
+        for alias in entry.aliases where fastKeys[alias] === entry {
+            fastKeys.removeValue(forKey: alias)
+        }
+        images.removeObject(forKey: entry.box)
     }
 
     private nonisolated struct FastKey: Hashable {
@@ -526,21 +580,31 @@ final class PublicSurfaceRasterCache {
         let shadows: [PublicShadow]
     }
 
-    private struct Usage {
-        let box: KeyBox
+    private final class CacheEntry {
+        let key: Key
+        let box: EntryBox
         let bytes: Int
         var lastUse: UInt64
+        var aliases: [FastKey]
+
+        init(key: Key, box: EntryBox, bytes: Int, lastUse: UInt64, aliases: [FastKey]) {
+            self.key = key
+            self.box = box
+            self.bytes = bytes
+            self.lastUse = lastUse
+            self.aliases = aliases
+        }
     }
 
-    private nonisolated final class KeyBox: NSObject {
-        let key: Key
+    private nonisolated final class EntryBox: NSObject {
+        let id: UInt64
 
-        init(_ key: Key) { self.key = key }
+        init(id: UInt64) { self.id = id }
 
-        override var hash: Int { key.hashValue }
+        override var hash: Int { id.hashValue }
 
         override func isEqual(_ object: Any?) -> Bool {
-            (object as? KeyBox)?.key == key
+            self === (object as AnyObject)
         }
     }
 }

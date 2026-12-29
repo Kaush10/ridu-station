@@ -20,12 +20,14 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
     @ViewBuilder var footer: (DeckSection) -> Footer
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     @State private var drawnLayout: CodexListLayout?
     @State private var ownMarks = UnobservedScrollMarks()
     @State private var order: [String: Int] = [:]
     @State private var width: CGFloat = 0
     @State private var rail = ScrollPosition()
     @State private var fades = DeckHeaderFades()
+    @State private var preheat = DeckImagePreheater()
 
     private var drawn: CodexListLayout { drawnLayout ?? layout }
     private var visible: UnobservedScrollMarks { marks ?? ownMarks }
@@ -40,18 +42,16 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
                 .frame(height: chrome.topSpacing(for: drawn))
                 .animation(lead.morph, value: drawn)
             ForEach(sections) { section in
-                let bands = DeckBandCards.bands(in: section)
+                let bands = section.bands
+                let cell = section.form.cell(count: section.cards.count)
                 Section {
-                    ForEach(bands) { band in
-                        let edge = band.isFirst || band.isLast
+                    ForEach(Array(bands.enumerated()), id: \.element.id) { index, band in
                         self.band(band, section: section)
-                            .onGeometryChange(for: CGRect.self) {
-                                tracksPage ? $0.frame(in: NamedCoordinateSpace.deckPage) : $0.frame(in: .scrollView(axis: .vertical))
-                            } action: { visible.bands[band.id] = $0 }
-                            .onGeometryChange(for: CGRect.self) {
-                                edge ? $0.frame(in: .scrollView(axis: .vertical)) : .zero
-                            } action: {
-                                fades.update(band, frame: $0, section: section, ledger: drawn == .ledger)
+                            .modifier(DeckBandMarksObserver(tracksPage: tracksPage, bandID: band.id, visible: visible))
+                            .modifier(DeckEdgeBandFadeObserver(band: band, section: section, ledger: drawn == .ledger,
+                                                               fades: fades))
+                            .onAppear {
+                                preheat.schedule(upcomingFrom: bands, after: index, cell: cell, scale: displayScale)
                             }
                             .onDisappear {
                                 visible.bands[band.id] = nil
@@ -80,6 +80,7 @@ struct DeckView<Top: View, Footer: View, CardMenu: View>: View {
         .padding(.bottom, 8)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onAppear { if drawnLayout == nil { drawnLayout = layout } }
+        .onDisappear { preheat.cancel() }
         .onChange(of: layout) { _, next in
             order = DeckMorph.order(sections, visible: visible.cards)
             let anchor = visible.anchor(in: sections)
@@ -181,7 +182,97 @@ private struct DeckCardMenu<Menu: View>: ViewModifier {
     }
 }
 
-struct DeckBandCards: Identifiable {
+private struct DeckBandMarksObserver: ViewModifier {
+    let tracksPage: Bool
+    let bandID: String
+    let visible: UnobservedScrollMarks
+
+    func body(content: Content) -> some View {
+        if tracksPage {
+            content.onGeometryChange(for: CGRect.self) {
+                $0.frame(in: NamedCoordinateSpace.deckPage)
+            } action: { visible.bands[bandID] = $0 }
+        } else {
+            content
+        }
+    }
+}
+
+/// Computes the clamped 0…1 header fade value inside `onGeometryChange` on edge bands only, so scrolling across the
+/// middle of a section produces zero `action` callbacks outside the 24 pt / 44 pt fade ramps.
+private struct DeckEdgeBandFadeObserver: ViewModifier {
+    let band: DeckBandCards
+    let section: DeckSection
+    let ledger: Bool
+    let fades: DeckHeaderFades
+
+    func body(content: Content) -> some View {
+        if band.isFirst || band.isLast {
+            let header = section.headerHeight(ledger: ledger)
+            let isFirst = band.isFirst
+            let isLast = band.isLast
+            content.onGeometryChange(for: CGFloat.self) { proxy in
+                DeckHeaderFades.fadeValue(frame: proxy.frame(in: .scrollView(axis: .vertical)),
+                                          headerHeight: header, isFirst: isFirst, isLast: isLast, ledger: ledger)
+            } action: { value in
+                fades.set(band, value: value)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// Bounded, cancellation-aware preheating for the next two viewport bands off the main actor.
+@MainActor final class DeckImagePreheater {
+    private var task: Task<Void, Never>?
+
+    func schedule(upcomingFrom bands: [DeckBandCards], after index: Int, cell: DeckCell, scale: CGFloat) {
+        let start = index + 1
+        guard start < bands.count else { return }
+        let end = min(bands.count, start + 2)
+        let safeScale = scale.isFinite && scale > 0 ? scale : 3
+        let iconPixels = PublicImageCache.bucketedPixelSize(CGSize(width: 16, height: 16), scale: safeScale)
+        let objectPixels = PublicImageCache.bucketedPixelSize(CGSize(width: cell.object, height: cell.object),
+                                                              scale: safeScale)
+        var iconURLs: [URL] = []
+        var objectURLs: [URL] = []
+        for band in bands[start..<end] {
+            for card in band.cards {
+                if let mark = card.mark,
+                   PublicImageCache.shared.cachedImage(for: mark, maxPixelSize: iconPixels) == nil {
+                    iconURLs.append(mark)
+                }
+                switch card.art {
+                case .object(let url?), .discFace(let url?):
+                    if PublicImageCache.shared.cachedImage(for: url, maxPixelSize: objectPixels) == nil {
+                        objectURLs.append(url)
+                    }
+                case .portrait, .bangboo, .cutout, .object(nil), .discFace(nil), .monogram:
+                    break
+                }
+            }
+        }
+        guard !iconURLs.isEmpty || !objectURLs.isEmpty else { return }
+        task?.cancel()
+        task = Task(priority: .utility) {
+            if !iconURLs.isEmpty {
+                await PublicImageCache.shared.preheat(urls: iconURLs, maxPixelSize: iconPixels, maxConcurrency: 3)
+            }
+            guard !Task.isCancelled else { return }
+            if !objectURLs.isEmpty {
+                await PublicImageCache.shared.preheat(urls: objectURLs, maxPixelSize: objectPixels, maxConcurrency: 3)
+            }
+        }
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
+    }
+}
+
+struct DeckBandCards: Identifiable, Hashable, Sendable {
     let id: String
     let section: String
     let cards: [DeckCard]
@@ -203,13 +294,22 @@ struct DeckBandCards: Identifiable {
     }
 
     static func bands(in section: DeckSection) -> [DeckBandCards] {
-        let cards = section.cards
-        let columns = section.form.cell(count: cards.count).columns
-        return stride(from: 0, to: cards.count, by: columns).map { start in
+        section.bands
+    }
+
+    static func build(sectionID: String, cards: [DeckCard], form: DeckSectionForm) -> [DeckBandCards] {
+        let columns = form.cell(count: cards.count).columns
+        guard columns > 0, !cards.isEmpty else { return [] }
+        var result: [DeckBandCards] = []
+        result.reserveCapacity((cards.count + columns - 1) / columns)
+        var start = 0
+        while start < cards.count {
             let end = min(start + columns, cards.count)
-            return DeckBandCards(section: section.id, cards: Array(cards[start..<end]), isFirst: start == 0,
-                                 isLast: end == cards.count)
+            result.append(DeckBandCards(section: sectionID, cards: Array(cards[start..<end]),
+                                        isFirst: start == 0, isLast: end == cards.count))
+            start = end
         }
+        return result
     }
 }
 
@@ -217,12 +317,22 @@ struct DeckBandCards: Identifiable {
 @Observable final class DeckHeaderFades {
     private var limits: [String: CGFloat] = [:]
 
+    nonisolated static func fadeValue(frame: CGRect, headerHeight: CGFloat, isFirst: Bool, isLast: Bool,
+                                      ledger: Bool) -> CGFloat {
+        let rise = headerHeight - frame.minY - (ledger ? 0 : DeckBand.lead)
+        let room = frame.maxY - headerHeight
+        return max(0, min(1, isFirst ? rise / 24 : 1, isLast ? room / 44 : 1))
+    }
+
     func update(_ band: DeckBandCards, frame: CGRect, section: DeckSection, ledger: Bool) {
         guard band.isFirst || band.isLast else { return }
-        let header = section.headerHeight(ledger: ledger)
-        let rise = header - frame.minY - (ledger ? 0 : DeckBand.lead)
-        let room = frame.maxY - header
-        let value = max(0, min(1, band.isFirst ? rise / 24 : 1, band.isLast ? room / 44 : 1))
+        let value = Self.fadeValue(frame: frame, headerHeight: section.headerHeight(ledger: ledger),
+                                   isFirst: band.isFirst, isLast: band.isLast, ledger: ledger)
+        set(band, value: value)
+    }
+
+    func set(_ band: DeckBandCards, value: CGFloat) {
+        guard band.isFirst || band.isLast else { return }
         let id = band.id
         if limits[id] != value { limits[id] = value }
     }

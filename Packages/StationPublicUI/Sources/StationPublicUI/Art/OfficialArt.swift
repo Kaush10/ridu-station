@@ -4,12 +4,12 @@ import SwiftUI
 
 /// HoYoverse's own icon, fetched from its source and cached on disk, drawn in full colour.
 /// With no art it draws nothing, never a stand-in glyph.
-struct OfficialIcon: View {
+struct OfficialIcon: View, Equatable {
     let url: URL?
     let size: CGFloat
 
     var body: some View {
-        PublicRemoteImage(url, fit: true).frame(width: size, height: size)
+        PublicRemoteImage(url, fit: true, knownSize: CGSize(width: size, height: size))
     }
 }
 
@@ -55,10 +55,10 @@ struct DiscFace: View {
     let size: CGFloat
 
     var body: some View {
-        PublicRemoteImage(Self.url(for: set, detail: detail, size: size), fit: true) {
+        PublicRemoteImage(Self.url(for: set, detail: detail, size: size), fit: true,
+                          knownSize: CGSize(width: size, height: size)) {
             Circle().fill(PublicColor.recess)
         }
-        .frame(width: size, height: size)
         .clipShape(.circle)
         .accessibilityHidden(true)
     }

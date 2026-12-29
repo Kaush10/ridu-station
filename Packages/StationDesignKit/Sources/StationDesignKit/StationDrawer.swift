@@ -537,19 +537,51 @@ extension View {
     }
 }
 
-private struct GameDrawerGround: View {
+struct GameDrawerGround: View, Equatable {
     let tint: Color
+    @Environment(\.displayScale) private var displayScale
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.tint == rhs.tint
+    }
+
+    @MainActor private static var tileCache: [Int: CGImage] = [:]
+
+    @MainActor static func scanlineTile(scale: CGFloat) -> CGImage? {
+        let safeScale = scale.isFinite && scale > 0 ? scale : 1
+        let key = Int((safeScale * 100).rounded())
+        if let cached = tileCache[key] { return cached }
+        let tileSize = CGSize(width: 64, height: 32)
+        let tile = Canvas { context, size in
+            var lines = Path()
+            for y in stride(from: 0.0, to: size.height, by: 2) {
+                lines.addRect(CGRect(x: 0, y: y, width: size.width, height: 0.5))
+            }
+            context.fill(lines, with: .color(PublicColor.white.opacity(0.024)))
+        }
+        .frame(width: tileSize.width, height: tileSize.height)
+        let renderer = ImageRenderer(content: tile)
+        renderer.scale = safeScale
+        guard let image = renderer.cgImage else { return nil }
+        tileCache[key] = image
+        return image
+    }
 
     var body: some View {
         RadialGradient(colors: [tint.opacity(0.055), .clear], center: .topTrailing,
                        startRadius: 0, endRadius: 390)
             .overlay {
-                Canvas { context, size in
-                    var lines = Path()
-                    for y in stride(from: 0.0, to: size.height, by: 2) {
-                        lines.addRect(CGRect(x: 0, y: y, width: size.width, height: 0.5))
+                if let tile = Self.scanlineTile(scale: displayScale) {
+                    Image(decorative: tile, scale: displayScale)
+                        .resizable(resizingMode: .tile)
+                } else {
+                    Canvas { context, size in
+                        var lines = Path()
+                        for y in stride(from: 0.0, to: size.height, by: 2) {
+                            lines.addRect(CGRect(x: 0, y: y, width: size.width, height: 0.5))
+                        }
+                        context.fill(lines, with: .color(PublicColor.white.opacity(0.024)))
                     }
-                    context.fill(lines, with: .color(PublicColor.white.opacity(0.024)))
                 }
             }
             .allowsHitTesting(false)
@@ -572,7 +604,7 @@ private struct StationSheetGround: ViewModifier {
                         .ignoresSafeArea()
                         .transition(.opacity)
                 }
-                if let gameTint { GameDrawerGround(tint: gameTint).ignoresSafeArea() }
+                if let gameTint { GameDrawerGround(tint: gameTint).equatable().ignoresSafeArea() }
             }
             .animation(PublicMotion.reducedToFade(PublicMotion.headFade, reduceMotion), value: surface)
     }

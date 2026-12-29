@@ -44,37 +44,16 @@ extension EnkaTables {
     }
 
     init(files: [EnkaTableFile: Data]) throws(EnkaTablesUnreadable) {
-        let decoder = JSONDecoder()
-        let english = try Self.decode(WireLocs.self, .locs, files, decoder: decoder).english
+        let english = try Self.parseLocs(files)
         let name = { (key: String) in english[key] }
 
-        let agents = try Self.decode(LossyIntKeyedMap<WireAgent>.self, .avatars, files, decoder: decoder).entries.compactMapKeysAndValues { id, row in
-            row.agent(name: name).map { (AgentID(id), $0) }
-        }
-        let engines = try Self.decode(LossyIntKeyedMap<WireEngine>.self, .weapons, files, decoder: decoder).entries.compactMapKeysAndValues { id, row in
-            row.engine(name: name).map { (id, $0) }
-        }
-        let equipments = try Self.decode(WireEquipments.self, .equipments, files, decoder: decoder)
-        let discs = equipments.items.compactMapKeysAndValues { id, row in
-            Rarity(enkaRarity: row.rarity).map { (id, Disc(rarity: $0, setID: row.suitID)) }
-        }
-        let discSets = equipments.suits.mapValues { row in
-            DiscSet(name: name(row.nameKey),
-                    bonus: row.setBonusProps.map { EnkaProperty(id: $0.key, value: $0.value) },
-                    iconURL: row.icon.flatMap { path in
-                        guard path.hasPrefix("/ui/zzz/"), !path.contains("..") else { return nil }
-                        return CompanionURL.https("https://enka.network" + path)
-                    })
-        }
-        let statNames = try Self.decode(LossyIntKeyedMap<WireProperty>.self, .property, files, decoder: decoder).entries.compactMapValues { name($0.nameKey) }
-        let engineLevelRates = try Self.levelRates(Self.decode(WireItems<WireLevelRate>.self, .weaponLevel, files, decoder: decoder))
-        let discLevelRates = try Self.levelRates(Self.decode(WireItems<WireLevelRate>.self, .equipmentLevel, files, decoder: decoder))
-        var engineStars: [Rarity: [Int: EngineStar]] = [:]
-        for row in try Self.decode(WireItems<WireStarRate>.self, .weaponStar, files, decoder: decoder).items {
-            guard let rarity = Rarity(enkaRarity: row.rarity) else { continue }
-            engineStars[rarity, default: [:]][row.breakLevel] = EngineStar(mainRate: row.starRate,
-                                                                            secondaryRate: row.randRate)
-        }
+        let agents = try Self.parseAgents(files, name: name)
+        let engines = try Self.parseEngines(files, name: name)
+        let (discs, discSets) = try Self.parseEquipments(files, name: name)
+        let statNames = try Self.parseProperties(files, name: name)
+        let engineLevelRates = try Self.parseLevelRates(.weaponLevel, files)
+        let discLevelRates = try Self.parseLevelRates(.equipmentLevel, files)
+        let engineStars = try Self.parseEngineStars(files)
 
         guard !agents.isEmpty else { throw EnkaTablesUnreadable(file: .avatars) }
         for agent in agents.values {
@@ -119,31 +98,241 @@ extension EnkaTables {
                   statNames: statNames)
     }
 
-    private static func decode<T: Decodable>(_ type: T.Type, _ file: EnkaTableFile,
-                                             _ files: [EnkaTableFile: Data], decoder: JSONDecoder) throws(EnkaTablesUnreadable) -> T {
-        guard let data = files[file], let value = try? decoder.decode(T.self, from: data) else {
+    private static func jsonObject(_ file: EnkaTableFile, _ files: [EnkaTableFile: Data]) throws(EnkaTablesUnreadable) -> [String: Any] {
+        guard let data = files[file],
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else {
             throw EnkaTablesUnreadable(file: file)
         }
-        return value
+        return root
+    }
+
+    @inline(__always)
+    private static func strictInt(_ raw: Any?) -> Int? {
+        guard let number = raw as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID(),
+              !CFNumberIsFloatType(number)
+        else { return nil }
+        return Int(exactly: number)
+    }
+
+    private static func parseIntPropMap(_ raw: Any?) -> [Int: Int]? {
+        guard let dict = raw as? [String: Any] else { return nil }
+        var result: [Int: Int] = [:]
+        result.reserveCapacity(dict.count)
+        for (key, value) in dict {
+            guard let id = parseCanonicalIntKey(key) else { continue }
+            guard let intValue = strictInt(value) else { return nil }
+            result[id] = intValue
+        }
+        return result
+    }
+
+    private static func parseLocs(_ files: [EnkaTableFile: Data]) throws(EnkaTablesUnreadable) -> [String: String] {
+        let root = try jsonObject(.locs, files)
+        guard let rawEN = root["en"] as? [String: Any] else { throw EnkaTablesUnreadable(file: .locs) }
+        var map: [String: String] = [:]
+        map.reserveCapacity(rawEN.count)
+        for (key, value) in rawEN {
+            if let text = value as? String {
+                map[key] = text
+            }
+        }
+        return map
+    }
+
+    private static func parseAgents(_ files: [EnkaTableFile: Data], name: (String) -> String?)
+        throws(EnkaTablesUnreadable) -> [AgentID: Agent] {
+        let root = try jsonObject(.avatars, files)
+        let expectedPromotions = StatCalculator.Progression.promotions.count
+        let expectedCores = StatCalculator.Progression.coreEnhancements.count
+        var agents: [AgentID: Agent] = [:]
+        agents.reserveCapacity(root.count)
+        for (key, value) in root {
+            guard let id = parseCanonicalIntKey(key),
+                  let dict = value as? [String: Any],
+                  let nameKey = dict["Name"] as? String,
+                  let professionType = dict["ProfessionType"] as? String,
+                  let baseProps = parseIntPropMap(dict["BaseProps"]),
+                  let growthProps = parseIntPropMap(dict["GrowthProps"]),
+                  let rawPromotions = dict["PromotionProps"] as? [Any],
+                  rawPromotions.count == expectedPromotions,
+                  let rawCores = dict["CoreEnhancementProps"] as? [Any],
+                  rawCores.count == expectedCores
+            else { continue }
+
+            var promotionProps: [[Int: Int]] = []
+            promotionProps.reserveCapacity(expectedPromotions)
+            var valid = true
+            for entry in rawPromotions {
+                guard let parsed = parseIntPropMap(entry) else { valid = false; break }
+                promotionProps.append(parsed)
+            }
+            guard valid else { continue }
+
+            var coreProps: [[Int: Int]] = []
+            coreProps.reserveCapacity(expectedCores)
+            for entry in rawCores {
+                guard let parsed = parseIntPropMap(entry) else { valid = false; break }
+                coreProps.append(parsed)
+            }
+            guard valid else { continue }
+
+            let elementTypes = (dict["ElementTypes"] as? [String]) ?? []
+            var damageStats: [StatKind] = []
+            damageStats.reserveCapacity(elementTypes.count)
+            for element in elementTypes {
+                if let stat = Self.damageStat(element) { damageStats.append(stat) }
+            }
+            agents[AgentID(id)] = Agent(name: name(nameKey), specialty: Specialty(rawValue: professionType),
+                                        damageStats: damageStats, baseProps: baseProps, growthProps: growthProps,
+                                        promotionProps: promotionProps, coreProps: coreProps)
+        }
+        return agents
+    }
+
+    private static func damageStat(_ element: String) -> StatKind? {
+        switch element {
+        case "Physics": .physicalDMG
+        case "Fire": .fireDMG
+        case "Ice": .iceDMG
+        case "Elec": .electricDMG
+        case "Ether": .etherDMG
+        case "Wind": .windDMG
+        default: nil
+        }
+    }
+
+    private static func parseStat(_ raw: Any?) -> EnkaProperty? {
+        guard let dict = raw as? [String: Any],
+              let propID = strictInt(dict["PropertyId"]),
+              let propVal = strictInt(dict["PropertyValue"])
+        else { return nil }
+        return EnkaProperty(id: propID, value: propVal)
+    }
+
+    private static func parseEngines(_ files: [EnkaTableFile: Data], name: (String) -> String?)
+        throws(EnkaTablesUnreadable) -> [Int: Engine] {
+        let root = try jsonObject(.weapons, files)
+        var engines: [Int: Engine] = [:]
+        engines.reserveCapacity(root.count)
+        for (key, value) in root {
+            guard let id = parseCanonicalIntKey(key),
+                  let dict = value as? [String: Any],
+                  let nameKey = dict["ItemName"] as? String,
+                  let rarityRaw = strictInt(dict["Rarity"]),
+                  let rarity = Rarity(enkaRarity: rarityRaw),
+                  let main = parseStat(dict["MainStat"]),
+                  let secondary = parseStat(dict["SecondaryStat"])
+            else { continue }
+            engines[id] = Engine(name: name(nameKey), rarity: rarity, main: main, secondary: secondary)
+        }
+        return engines
+    }
+
+    private static func parseEquipments(_ files: [EnkaTableFile: Data], name: (String) -> String?)
+        throws(EnkaTablesUnreadable) -> ([Int: Disc], [Int: DiscSet]) {
+        let root = try jsonObject(.equipments, files)
+        guard let rawItems = root["Items"] as? [String: Any],
+              let rawSuits = root["Suits"] as? [String: Any]
+        else {
+            throw EnkaTablesUnreadable(file: .equipments)
+        }
+        var discs: [Int: Disc] = [:]
+        discs.reserveCapacity(rawItems.count)
+        for (key, value) in rawItems {
+            guard let id = parseCanonicalIntKey(key),
+                  let dict = value as? [String: Any],
+                  let rarityRaw = strictInt(dict["Rarity"]),
+                  let rarity = Rarity(enkaRarity: rarityRaw),
+                  let suitID = strictInt(dict["SuitId"])
+            else { continue }
+            discs[id] = Disc(rarity: rarity, setID: suitID)
+        }
+
+        var discSets: [Int: DiscSet] = [:]
+        discSets.reserveCapacity(rawSuits.count)
+        for (key, value) in rawSuits {
+            guard let id = parseCanonicalIntKey(key),
+                  let dict = value as? [String: Any],
+                  let nameKey = dict["Name"] as? String
+            else { continue }
+            let bonusProps: [Int: Int]
+            if let rawBonus = dict["SetBonusProps"], !(rawBonus is NSNull) {
+                guard let parsed = parseIntPropMap(rawBonus) else { continue }
+                bonusProps = parsed
+            } else {
+                bonusProps = [:]
+            }
+            let iconURL: URL?
+            if let path = dict["Icon"] as? String, path.hasPrefix("/ui/zzz/"), !path.contains("..") {
+                iconURL = CompanionURL.https("https://enka.network" + path)
+            } else {
+                iconURL = nil
+            }
+            var bonus: [EnkaProperty] = []
+            bonus.reserveCapacity(bonusProps.count)
+            for (propID, propVal) in bonusProps {
+                bonus.append(EnkaProperty(id: propID, value: propVal))
+            }
+            discSets[id] = DiscSet(name: name(nameKey), bonus: bonus, iconURL: iconURL)
+        }
+        return (discs, discSets)
+    }
+
+    private static func parseProperties(_ files: [EnkaTableFile: Data], name: (String) -> String?)
+        throws(EnkaTablesUnreadable) -> [Int: String] {
+        let root = try jsonObject(.property, files)
+        var statNames: [Int: String] = [:]
+        statNames.reserveCapacity(root.count)
+        for (key, value) in root {
+            guard let id = parseCanonicalIntKey(key),
+                  let dict = value as? [String: Any],
+                  let nameKey = dict["Name"] as? String,
+                  let resolved = name(nameKey)
+            else { continue }
+            statNames[id] = resolved
+        }
+        return statNames
+    }
+
+    private static func parseLevelRates(_ file: EnkaTableFile, _ files: [EnkaTableFile: Data])
+        throws(EnkaTablesUnreadable) -> [Rarity: [Int: Int]] {
+        let root = try jsonObject(file, files)
+        guard let rawItems = root["Items"] as? [Any] else { throw EnkaTablesUnreadable(file: file) }
+        var rates: [Rarity: [Int: Int]] = [:]
+        for entry in rawItems {
+            guard let dict = entry as? [String: Any],
+                  let rarityRaw = strictInt(dict["Rarity"]),
+                  let rarity = Rarity(enkaRarity: rarityRaw),
+                  let level = strictInt(dict["Level"]),
+                  let enhanceRate = strictInt(dict["EnhanceRate"])
+            else { continue }
+            rates[rarity, default: [:]][level] = enhanceRate
+        }
+        return rates
+    }
+
+    private static func parseEngineStars(_ files: [EnkaTableFile: Data])
+        throws(EnkaTablesUnreadable) -> [Rarity: [Int: EngineStar]] {
+        let root = try jsonObject(.weaponStar, files)
+        guard let rawItems = root["Items"] as? [Any] else { throw EnkaTablesUnreadable(file: .weaponStar) }
+        var engineStars: [Rarity: [Int: EngineStar]] = [:]
+        for entry in rawItems {
+            guard let dict = entry as? [String: Any],
+                  let rarityRaw = strictInt(dict["Rarity"]),
+                  let rarity = Rarity(enkaRarity: rarityRaw),
+                  let breakLevel = strictInt(dict["BreakLevel"]),
+                  let starRate = strictInt(dict["StarRate"]),
+                  let randRate = strictInt(dict["RandRate"])
+            else { continue }
+            engineStars[rarity, default: [:]][breakLevel] = EngineStar(mainRate: starRate, secondaryRate: randRate)
+        }
+        return engineStars
     }
 
     private static func fit(_ numbers: some Sequence<Int>, within limit: Int = largestNumber) -> Bool {
         numbers.allSatisfy { (-limit...limit).contains($0) }
-    }
-
-    private static func levelRates(_ table: WireItems<WireLevelRate>) -> [Rarity: [Int: Int]] {
-        var rates: [Rarity: [Int: Int]] = [:]
-        for row in table.items {
-            guard let rarity = Rarity(enkaRarity: row.rarity) else { continue }
-            rates[rarity, default: [:]][row.level] = row.enhanceRate
-        }
-        return rates
-    }
-}
-
-private extension Dictionary {
-    func compactMapKeysAndValues<K: Hashable, V>(_ transform: (Key, Value) -> (K, V)?) -> [K: V] {
-        Dictionary<K, V>(compactMap(transform), uniquingKeysWith: { first, _ in first })
     }
 }
 
@@ -188,211 +377,4 @@ private func parseCanonicalIntKey(_ text: String) -> Int? {
     }
     guard value <= UInt64(Int.max) else { return nil }
     return Int(value)
-}
-
-/// Decodes a JSON object keyed by integer strings while skipping non-integer metadata keys or
-/// individually unrecognized future entries, preserving all valid rows.
-private struct LossyIntKeyedMap<Value: Decodable>: Decodable {
-    let entries: [Int: Value]
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: StringCodingKey.self)
-        var parsed: [Int: Value] = [:]
-        parsed.reserveCapacity(container.allKeys.count)
-        for key in container.allKeys {
-            guard let id = parseCanonicalIntKey(key.stringValue) else { continue }
-            if let value = try? container.decode(Value.self, forKey: key) {
-                parsed[id] = value
-            }
-        }
-        entries = parsed
-    }
-}
-
-private struct LossyIntPropMap: Decodable {
-    let values: [Int: Int]
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: StringCodingKey.self)
-        var parsed: [Int: Int] = [:]
-        parsed.reserveCapacity(container.allKeys.count)
-        for key in container.allKeys {
-            guard let id = parseCanonicalIntKey(key.stringValue) else { continue }
-            parsed[id] = try container.decode(Int.self, forKey: key)
-        }
-        values = parsed
-    }
-}
-
-private struct WireLocs: Decodable {
-    let english: [String: String]
-
-    private enum CodingKeys: String, CodingKey { case english = "en" }
-
-    init(from decoder: Decoder) throws {
-        let root = try decoder.container(keyedBy: CodingKeys.self)
-        if let direct = try? root.decode([String: String].self, forKey: .english) {
-            english = direct
-            return
-        }
-        let en = try root.nestedContainer(keyedBy: StringCodingKey.self, forKey: .english)
-        var map: [String: String] = [:]
-        map.reserveCapacity(en.allKeys.count)
-        for key in en.allKeys {
-            if let text = try? en.decode(String.self, forKey: key) {
-                map[key.stringValue] = text
-            }
-        }
-        english = map
-    }
-}
-
-private struct WireAgent: Decodable {
-    let nameKey: String
-    let professionType: String
-    let elementTypes: [String]
-    let baseProps: [Int: Int]
-    let growthProps: [Int: Int]
-    let promotionProps: [[Int: Int]]
-    let coreEnhancementProps: [[Int: Int]]
-
-    enum CodingKeys: String, CodingKey {
-        case nameKey = "Name", professionType = "ProfessionType", elementTypes = "ElementTypes"
-        case baseProps = "BaseProps", growthProps = "GrowthProps", promotionProps = "PromotionProps"
-        case coreEnhancementProps = "CoreEnhancementProps"
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        nameKey = try c.decode(String.self, forKey: .nameKey)
-        professionType = try c.decode(String.self, forKey: .professionType)
-        elementTypes = (try? c.decodeIfPresent([String].self, forKey: .elementTypes)) ?? []
-        baseProps = try c.decode(LossyIntPropMap.self, forKey: .baseProps).values
-        growthProps = try c.decode(LossyIntPropMap.self, forKey: .growthProps).values
-        promotionProps = try c.decode([LossyIntPropMap].self, forKey: .promotionProps).map(\.values)
-        coreEnhancementProps = try c.decode([LossyIntPropMap].self, forKey: .coreEnhancementProps).map(\.values)
-    }
-
-    func agent(name: (String) -> String?) -> EnkaTables.Agent? {
-        guard promotionProps.count == StatCalculator.Progression.promotions.count,
-              coreEnhancementProps.count == StatCalculator.Progression.coreEnhancements.count
-        else { return nil }
-        return EnkaTables.Agent(name: name(nameKey), specialty: Specialty(rawValue: professionType),
-                                damageStats: elementTypes.compactMap(Self.damageStat),
-                                baseProps: baseProps, growthProps: growthProps,
-                                promotionProps: promotionProps, coreProps: coreEnhancementProps)
-    }
-
-    private static func damageStat(_ element: String) -> StatKind? {
-        switch element {
-        case "Physics": .physicalDMG
-        case "Fire": .fireDMG
-        case "Ice": .iceDMG
-        case "Elec": .electricDMG
-        case "Ether": .etherDMG
-        case "Wind": .windDMG
-        default: nil
-        }
-    }
-}
-
-private struct WireStat: Decodable {
-    let propertyID: Int
-    let propertyValue: Int
-
-    enum CodingKeys: String, CodingKey { case propertyID = "PropertyId", propertyValue = "PropertyValue" }
-
-    var property: EnkaProperty { EnkaProperty(id: propertyID, value: propertyValue) }
-}
-
-private struct WireEngine: Decodable {
-    let nameKey: String
-    let rarity: Int
-    let mainStat: WireStat
-    let secondaryStat: WireStat
-
-    enum CodingKeys: String, CodingKey {
-        case nameKey = "ItemName", rarity = "Rarity", mainStat = "MainStat", secondaryStat = "SecondaryStat"
-    }
-
-    func engine(name: (String) -> String?) -> EnkaTables.Engine? {
-        Rarity(enkaRarity: rarity).map {
-            EnkaTables.Engine(name: name(nameKey), rarity: $0, main: mainStat.property, secondary: secondaryStat.property)
-        }
-    }
-}
-
-private struct WireEquipments: Decodable {
-    struct Item: Decodable {
-        let rarity: Int
-        let suitID: Int
-
-        enum CodingKeys: String, CodingKey { case rarity = "Rarity", suitID = "SuitId" }
-    }
-
-    struct Suit: Decodable {
-        let nameKey: String
-        let setBonusProps: [Int: Int]
-        let icon: String?
-
-        enum CodingKeys: String, CodingKey { case nameKey = "Name", setBonusProps = "SetBonusProps", icon = "Icon" }
-
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            nameKey = try c.decode(String.self, forKey: .nameKey)
-            setBonusProps = try c.decodeIfPresent(LossyIntPropMap.self, forKey: .setBonusProps)?.values ?? [:]
-            icon = try? c.decodeIfPresent(String.self, forKey: .icon)
-        }
-    }
-
-    let items: [Int: Item]
-    let suits: [Int: Suit]
-
-    enum CodingKeys: String, CodingKey { case items = "Items", suits = "Suits" }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        items = try c.decode(LossyIntKeyedMap<Item>.self, forKey: .items).entries
-        suits = try c.decode(LossyIntKeyedMap<Suit>.self, forKey: .suits).entries
-    }
-}
-
-private struct WireProperty: Decodable {
-    let nameKey: String
-
-    enum CodingKeys: String, CodingKey { case nameKey = "Name" }
-}
-
-private struct WireItems<Row: Decodable>: Decodable {
-    let items: [Row]
-
-    enum CodingKeys: String, CodingKey { case items = "Items" }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        guard c.contains(.items) else {
-            throw DecodingError.keyNotFound(CodingKeys.items,
-                                            .init(codingPath: decoder.codingPath, debugDescription: "Missing Items"))
-        }
-        items = try c.lossyArray(Row.self, forKey: .items)
-    }
-}
-
-private struct WireLevelRate: Decodable {
-    let rarity: Int
-    let level: Int
-    let enhanceRate: Int
-
-    enum CodingKeys: String, CodingKey { case rarity = "Rarity", level = "Level", enhanceRate = "EnhanceRate" }
-}
-
-private struct WireStarRate: Decodable {
-    let rarity: Int
-    let breakLevel: Int
-    let starRate: Int
-    let randRate: Int
-
-    enum CodingKeys: String, CodingKey {
-        case rarity = "Rarity", breakLevel = "BreakLevel", starRate = "StarRate", randRate = "RandRate"
-    }
 }

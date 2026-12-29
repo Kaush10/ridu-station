@@ -14,9 +14,10 @@ struct PullsLogPage: View {
     }
 
     var body: some View {
-        let log = memo.value(for: station.inputs, channel: channel)
-        let days = log.days(matching: filter)
-        let shown = days.reduce(0) { $0 + $1.entries.count }
+        let filtered = memo.filtered(for: station.inputs, channel: channel, filter: filter)
+        let log = filtered.log
+        let days = filtered.days
+        let shown = filtered.shown
         let total = log.board.totalPulls
         let format = PullsFormat(region: station.inputs.region)
         PullsHistoryScreen(title: "Pull log",

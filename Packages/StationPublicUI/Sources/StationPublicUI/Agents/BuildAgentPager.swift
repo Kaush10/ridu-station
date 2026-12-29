@@ -29,7 +29,7 @@ struct BuildAgentPager<Actions: View>: View {
         .animation(PublicMotion.reducedToFade(PublicMotion.land, reduceMotion), value: center)
         .background(PublicColor.crtInk)
         .clipShape(.rect(cornerRadius: 12))
-        .crtGlass(radius: 12, depth: .hero)
+        .crtGlass(radius: 12, depth: .hero, cached: false)
         .overlay(alignment: .topTrailing) {
             VStack(spacing: 0) { actions }.padding(.trailing, 4)
         }

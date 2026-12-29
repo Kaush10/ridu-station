@@ -1,4 +1,5 @@
 import SwiftUI
+import Synchronization
 
 nonisolated public struct ActivityDay: Hashable, Sendable, Identifiable {
     nonisolated public enum Level: Hashable, Sendable {
@@ -160,11 +161,85 @@ nonisolated struct ActivityGridDayAction: Sendable {
         return parts.joined(separator: ", ")
     }
 
+    private struct LabelCache {
+        var localeIdentifier = ""
+        var labels: [String: String] = [:]
+    }
+
+    private static let maxCachedLabels = 512
+    private static let labelCache = Mutex(LabelCache())
+    private static let gmtFormatStyle = Date.FormatStyle(date: .complete, time: .omitted, timeZone: .gmt)
+
     private var dateLabel: String {
+        let id = day.id
+        let localeID = Locale.current.identifier
+        if let cached = Self.labelCache.withLock({ state -> String? in
+            state.localeIdentifier == localeID ? state.labels[id] : nil
+        }) {
+            return cached
+        }
         // A play day has no time of day. Keep parsing and narration in the same time zone.
-        let format = Date.ISO8601FormatStyle().year().month().day()
-        guard let date = try? format.parse(day.id) else { return day.id }
-        return date.formatted(Date.FormatStyle(date: .complete, time: .omitted, timeZone: .gmt))
+        let date: Date
+        if let fast = Self.parseISODay(id) {
+            date = fast
+        } else if let parsed = try? Date.ISO8601FormatStyle().year().month().day().parse(id) {
+            date = parsed
+        } else {
+            return id
+        }
+        let formatted = date.formatted(Self.gmtFormatStyle)
+        Self.labelCache.withLock { state in
+            if state.localeIdentifier != localeID {
+                state.localeIdentifier = localeID
+                state.labels.removeAll(keepingCapacity: true)
+            } else if state.labels.count >= Self.maxCachedLabels {
+                state.labels.removeAll(keepingCapacity: true)
+            }
+            state.labels[id] = formatted
+        }
+        return formatted
+    }
+
+    /// Fast ASCII `YYYY-MM-DD` parser returning midnight UTC matching `Date.ISO8601FormatStyle().year().month().day()`.
+    private static func parseISODay(_ raw: String) -> Date? {
+        let utf8 = raw.utf8
+        guard utf8.count == 10 else { return nil }
+        var bytes: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        var i = utf8.startIndex
+        func next() -> UInt8 {
+            let b = utf8[i]
+            i = utf8.index(after: i)
+            return b
+        }
+        bytes.0 = next(); bytes.1 = next(); bytes.2 = next(); bytes.3 = next(); bytes.4 = next()
+        bytes.5 = next(); bytes.6 = next(); bytes.7 = next(); bytes.8 = next(); bytes.9 = next()
+        guard bytes.4 == 0x2D, bytes.7 == 0x2D else { return nil } // '-'
+        let d0 = bytes.0 &- 0x30, d1 = bytes.1 &- 0x30, d2 = bytes.2 &- 0x30, d3 = bytes.3 &- 0x30
+        let m0 = bytes.5 &- 0x30, m1 = bytes.6 &- 0x30
+        let day0 = bytes.8 &- 0x30, day1 = bytes.9 &- 0x30
+        guard d0 <= 9, d1 <= 9, d2 <= 9, d3 <= 9, m0 <= 9, m1 <= 9, day0 <= 9, day1 <= 9 else { return nil }
+        let year = Int(d0) * 1000 + Int(d1) * 100 + Int(d2) * 10 + Int(d3)
+        let month = Int(m0) * 10 + Int(m1)
+        let day = Int(day0) * 10 + Int(day1)
+        guard year >= 1, (1...12).contains(month), day >= 1 else { return nil }
+        let leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+        let maxDay: Int
+        switch month {
+        case 1, 3, 5, 7, 8, 10, 12: maxDay = 31
+        case 4, 6, 9, 11: maxDay = 30
+        case 2: maxDay = leap ? 29 : 28
+        default: return nil
+        }
+        guard day <= maxDay else { return nil }
+        // Howard Hinnant civil-to-days from 1970-01-01 (proleptic Gregorian).
+        let y = month <= 2 ? year - 1 : year
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let mp = month + (month > 2 ? -3 : 9)
+        let doy = (153 * mp + 2) / 5 + day - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        let days = era * 146_097 + doe - 719_468
+        return Date(timeIntervalSince1970: Double(days) * 86_400)
     }
 }
 

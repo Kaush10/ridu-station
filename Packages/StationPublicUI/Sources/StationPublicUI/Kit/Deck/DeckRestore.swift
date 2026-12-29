@@ -51,7 +51,7 @@ struct DeckRestore: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let bands = sections.flatMap { DeckBandCards.bands(in: $0).map(\.id) }
+        let bands = pending == nil ? [] : sections.flatMap { $0.bands.map(\.id) }
         let target = loadedScope == scope ? pending.flatMap { bands.contains($0.id) ? $0 : nil } : nil
         content
             .onChange(of: scope, initial: true) { _, scope in
