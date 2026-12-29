@@ -48,29 +48,18 @@ struct DrawerTabs<Item: Hashable>: View {
             }
             .background {
                 if !reduceMotion {
-                    GeometryReader { box in
-                        let step = DrawerTabTrack(width: box.size.width, count: items.count).step
-                        AgentSheetStyle.satin(PublicRadius.iconWell)
-                            .frame(width: step - DrawerTabTrack.spacing)
-                            .offset(x: step * progress())
-                    }
+                    DrawerTabSatinTrack(count: items.count, progress: progress)
                 }
             }
             .overlay {
                 if !reduceMotion {
                     // Reveal the dark ink only where the sliding satin key passes under each label.
-                    GeometryReader { box in
-                        let step = DrawerTabTrack(width: box.size.width, count: items.count).step
+                    DrawerTabInkReveal(count: items.count, progress: progress) {
                         HStack(spacing: DrawerTabTrack.spacing) {
                             ForEach(items, id: \.self) { item in
                                 label(item, ink: PublicColor.chromeSatinInk)
                             }
                         }
-                        .frame(width: box.size.width)
-                        .offset(x: -step * progress())
-                        .frame(width: step - DrawerTabTrack.spacing, alignment: .leading)
-                        .clipShape(.rect(cornerRadius: PublicRadius.iconWell))
-                        .offset(x: step * progress())
                     }
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -143,5 +132,40 @@ struct DrawerTabs<Item: Hashable>: View {
         .accessibilityValue(detail(item))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("\(identifier).tab.\(String(describing: item))")
+    }
+}
+
+/// Isolates `@Observable` drag progress reads from `DrawerTabs.body` so 120Hz paging only updates the sliding key.
+private struct DrawerTabSatinTrack: View {
+    let count: Int
+    let progress: () -> CGFloat
+
+    var body: some View {
+        GeometryReader { box in
+            let step = DrawerTabTrack(width: box.size.width, count: count).step
+            AgentSheetStyle.satin(PublicRadius.iconWell)
+                .frame(width: step - DrawerTabTrack.spacing)
+                .offset(x: step * progress())
+        }
+    }
+}
+
+/// Isolates `@Observable` drag progress reads for the dark-ink label mask layer.
+private struct DrawerTabInkReveal<Content: View>: View {
+    let count: Int
+    let progress: () -> CGFloat
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        GeometryReader { box in
+            let step = DrawerTabTrack(width: box.size.width, count: count).step
+            let offset = step * progress()
+            content
+                .frame(width: box.size.width)
+                .offset(x: -offset)
+                .frame(width: step - DrawerTabTrack.spacing, alignment: .leading)
+                .clipShape(.rect(cornerRadius: PublicRadius.iconWell))
+                .offset(x: offset)
+        }
     }
 }

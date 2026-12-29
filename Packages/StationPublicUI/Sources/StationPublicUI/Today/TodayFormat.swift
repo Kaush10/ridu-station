@@ -257,7 +257,7 @@ struct TodayFormat {
         }
     }
 
-    static func number(_ value: Int) -> String {
+    nonisolated static func number(_ value: Int) -> String {
         if value >= 0 && value < 1_000 { return String(value) }
         let negative = value < 0
         var n = value.magnitude

@@ -92,10 +92,10 @@ nonisolated public struct PublicServices: Sendable {
     public static func live() -> PublicServices {
         let location = StationPublicStore.location(in: .main)
         let group = location.widgetsCanRead ? StationPublicStore.appGroupIdentifier(in: .main) : nil
-        let preferences: @Sendable () -> UserDefaults = {
-            group.flatMap(UserDefaults.init(suiteName:)) ?? .standard
-        }
-        if let group, let shared = UserDefaults(suiteName: group) {
+        let sharedDefaults = group.flatMap(UserDefaults.init(suiteName:))
+        let defaultsBox = SendableUserDefaults(sharedDefaults ?? .standard)
+        let preferences: @Sendable () -> UserDefaults = { defaultsBox.defaults }
+        if let shared = sharedDefaults {
             StationPublicStore.migratePreferences([PublicNotifySettings.key], from: .standard, to: shared)
             if let legacy = UserDefaults.standard.data(forKey: SavedReadGate.key) {
                 if shared.data(forKey: SavedReadGate.key) == nil { shared.set(legacy, forKey: SavedReadGate.key) }
@@ -193,4 +193,10 @@ nonisolated enum SavedReadGate {
     private static func key(for account: HoYoLABAccountID) -> String {
         key + "." + account.rawValue
     }
+}
+
+/// `UserDefaults` is documented thread-safe by Foundation; box it once so `live()` closures avoid re-opening the suite.
+nonisolated private final class SendableUserDefaults: @unchecked Sendable {
+    let defaults: UserDefaults
+    init(_ defaults: UserDefaults) { self.defaults = defaults }
 }

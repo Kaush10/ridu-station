@@ -101,8 +101,8 @@ promotion_rules = {
 promotion_ceilings = {
     "no-inline-formatter": {},
     "no-live-blur-or-mask": {
-        # Veil and drum blurs, the drawer window's foot fade, and the stretch slab's fixed-height bevel fade.
-        station_design + "PublicHead.swift": 4,
+        # Veil and drum blurs, plus the drawer window's foot fade; the stretch slab bakes its bevel fade.
+        station_design + "PublicHead.swift": 3,
         # Only the narrow material strip under a pinned deck heading, never the scrolling cards.
         public_ui + "Kit/Deck/DeckRow.swift": 1,
         # One shared fade for supplied and loading boss art. Settled remote art bakes it into the crop.

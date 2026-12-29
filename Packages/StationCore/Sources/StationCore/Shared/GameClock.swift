@@ -58,9 +58,10 @@ public struct GameDay: Hashable, Comparable, Sendable, CustomStringConvertible {
 
     public init?(year: Int, month: Int, day: Int) {
         guard (1...9999).contains(year), (1...12).contains(month), (1...31).contains(day) else { return nil }
-        let candidate = GameDay(index: Self.daysFromCivil(year: year, month: month, day: day))
-        guard candidate.year == year, candidate.month == month, candidate.day == day else { return nil }
-        self = candidate
+        let idx = Self.daysFromCivil(year: year, month: month, day: day)
+        let civil = Self.civil(from: idx)
+        guard civil.year == year, civil.month == month, civil.day == day else { return nil }
+        self.index = idx
     }
 
     public var year: Int { Self.civil(from: index).year }
@@ -75,10 +76,44 @@ public struct GameDay: Hashable, Comparable, Sendable, CustomStringConvertible {
 
     public var description: String {
         let (year, month, day) = Self.civil(from: index)
-        return String(format: "%04ld-%02d-%02d", year, month, day)
+        guard (0...9999).contains(year), (0...99).contains(month), (0...99).contains(day) else {
+            return String(format: "%04ld-%02d-%02d", year, month, day)
+        }
+        return String(unsafeUninitializedCapacity: 10) { buf in
+            buf[0] = UInt8(48 &+ (year / 1000))
+            buf[1] = UInt8(48 &+ ((year / 100) % 10))
+            buf[2] = UInt8(48 &+ ((year / 10) % 10))
+            buf[3] = UInt8(48 &+ (year % 10))
+            buf[4] = 45 // '-'
+            buf[5] = UInt8(48 &+ (month / 10))
+            buf[6] = UInt8(48 &+ (month % 10))
+            buf[7] = 45 // '-'
+            buf[8] = UInt8(48 &+ (day / 10))
+            buf[9] = UInt8(48 &+ (day % 10))
+            return 10
+        }
     }
 
     public init?(_ description: String) {
+        let utf8 = description.utf8
+        if utf8.count == 10 {
+            let parsed: (Int, Int, Int)? = description.utf8.withContiguousStorageIfAvailable { b -> (Int, Int, Int)? in
+                guard b[4] == 45, b[7] == 45 else { return nil }
+                let y0 = b[0] &- 48, y1 = b[1] &- 48, y2 = b[2] &- 48, y3 = b[3] &- 48
+                let m0 = b[5] &- 48, m1 = b[6] &- 48
+                let d0 = b[8] &- 48, d1 = b[9] &- 48
+                guard y0 <= 9, y1 <= 9, y2 <= 9, y3 <= 9,
+                      m0 <= 9, m1 <= 9, d0 <= 9, d1 <= 9 else { return nil }
+                let year = Int(y0) * 1000 &+ Int(y1) * 100 &+ Int(y2) * 10 &+ Int(y3)
+                let month = Int(m0) * 10 &+ Int(m1)
+                let day = Int(d0) * 10 &+ Int(d1)
+                return (year, month, day)
+            } ?? nil
+            if let (year, month, day) = parsed {
+                self.init(year: year, month: month, day: day)
+                return
+            }
+        }
         let parts = description.split(separator: "-", omittingEmptySubsequences: false)
         guard parts.count == 3, let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else {
             return nil

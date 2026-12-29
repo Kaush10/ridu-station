@@ -63,7 +63,17 @@ public struct PlayActivityMatrix: Hashable, Codable, Sendable {
         guard first <= last else { return [] }
         let (diff, overflow) = last.index.subtractingReportingOverflow(first.index)
         let startIndex = (overflow || diff >= Self.maxSpanDays) ? last.index - (Self.maxSpanDays - 1) : first.index
-        return (startIndex...last.index).map { cell(of: uid, on: GameDay(index: $0)) }
+        let userPeaks = peaks[uid]
+        let userBackfill = backfills?[uid]?.days
+        var result: [Cell] = []
+        result.reserveCapacity(last.index - startIndex + 1)
+        for index in startIndex...last.index {
+            let day = GameDay(index: index)
+            let peak = userPeaks?[day]
+            let state = if peak != nil { DayState(peak: peak) } else { userBackfill?[day]?.state ?? .unobserved }
+            result.append(Cell(day: day, state: state, peakEngagement: peak))
+        }
+        return result
     }
 
     private func cell(of uid: GameUID, on day: GameDay) -> Cell {
@@ -88,19 +98,48 @@ public struct PlayActivityMatrix: Hashable, Codable, Sendable {
     }
 
     public func summary(of uid: GameUID, from first: GameDay, through last: GameDay) -> Summary {
-        let states = cells(of: uid, from: first, through: last).map(\.state)
+        guard first <= last else {
+            return Summary(days: 0, observedDays: 0, unobservedDays: 0,
+                           activeDays: 0, dailiesCompleteDays: 0, currentStreak: 0, longestStreak: 0)
+        }
+        let (diff, overflow) = last.index.subtractingReportingOverflow(first.index)
+        let startIndex = (overflow || diff >= Self.maxSpanDays) ? last.index - (Self.maxSpanDays - 1) : first.index
+        let totalDays = last.index - startIndex + 1
+        let userPeaks = peaks[uid]
+        let userBackfill = backfills?[uid]?.days
+        var observed = 0
+        var active = 0
+        var dailiesComplete = 0
         var longest = 0
         var run = 0
-        for state in states {
-            run = state.isActive ? run + 1 : 0
-            longest = max(longest, run)
+        var previousRun = 0
+        var lastIsActive = false
+        for index in startIndex...last.index {
+            let day = GameDay(index: index)
+            let state: DayState
+            if let peak = userPeaks?[day] {
+                state = DayState(peak: peak)
+            } else if let backfilled = userBackfill?[day] {
+                state = backfilled.state
+            } else {
+                state = .unobserved
+            }
+            if state != .unobserved { observed &+= 1 }
+            let isActive = state.isActive
+            if isActive {
+                active &+= 1
+                if state == .dailiesComplete { dailiesComplete &+= 1 }
+            }
+            if index == last.index {
+                previousRun = run
+                lastIsActive = isActive
+            }
+            run = isActive ? run &+ 1 : 0
+            if run > longest { longest = run }
         }
-        let settled = states.last?.isActive == true ? states : states.dropLast()
-        let current = settled.reversed().prefix { $0.isActive }.count
-        let observed = states.filter { $0 != .unobserved }.count
-        return Summary(days: states.count, observedDays: observed, unobservedDays: states.count - observed,
-                       activeDays: states.filter(\.isActive).count,
-                       dailiesCompleteDays: states.filter { $0 == .dailiesComplete }.count,
+        let current = lastIsActive ? run : previousRun
+        return Summary(days: totalDays, observedDays: observed, unobservedDays: totalDays - observed,
+                       activeDays: active, dailiesCompleteDays: dailiesComplete,
                        currentStreak: current, longestStreak: longest)
     }
 

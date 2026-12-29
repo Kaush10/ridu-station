@@ -136,7 +136,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
         let uid: GameUID?
         let history: PullHistory
         let lastSyncedAt: Date?
-        let verifiedPity: GachaPity?
+        let pityEvidence: SignalSearchImporter.PityEvidence?
         let catalog: PublicCatalog
         let region: ServerRegion
         let remoteArt: Bool
@@ -149,9 +149,7 @@ struct PullsHistoryBoard: Hashable, Sendable {
             uid = inputs.uid
             history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
             lastSyncedAt = inputs.uid.flatMap { inputs.archive.pulls.lastSyncedAt(for: $0) }
-            verifiedPity = inputs.uid.flatMap {
-                inputs.archive.pulls.verifiedPity(on: channel, for: $0, standardPool: inputs.catalog.standardPool)
-            }
+            pityEvidence = inputs.uid.flatMap { inputs.archive.pulls.pityEvidence(on: channel, for: $0) }
             catalog = inputs.catalog
             region = inputs.region
             remoteArt = inputs.remoteArt
@@ -161,16 +159,58 @@ struct PullsHistoryBoard: Hashable, Sendable {
         }
     }
 
+    /// Bounds `(lower, upper)` around `SignalSearchImporter.keptSince(now, on: region)` when an S-rank on `channel`
+    /// falls on the same calendar day as the 6-month retention boundary. Nil on all other days (zero hit-path cost).
+    static func retentionBounds(for history: PullHistory, channel: SignalChannel, now: Date, region: ServerRegion)
+        -> (lower: Date, upper: Date)?
+    {
+        let day = PullsFormat.serverDay(now, region: region)
+        let dayStart = Date(timeIntervalSince1970: Double(day) * 86_400 - Double(region.utcOffsetSeconds))
+        let dayEnd = dayStart.addingTimeInterval(86_400)
+        let sinceStart = SignalSearchImporter.keptSince(dayStart, on: region)
+        let sinceEnd = SignalSearchImporter.keptSince(dayEnd, on: region)
+        var intersectsDay = false
+        for record in history.records where record.channel == channel && record.rarity == .s {
+            if record.time >= sinceStart && record.time < sinceEnd {
+                intersectsDay = true
+                break
+            }
+        }
+        guard intersectsDay else { return nil }
+        let since = SignalSearchImporter.keptSince(now, on: region)
+        var lower = Date.distantPast
+        var upper = Date.distantFuture
+        for record in history.records where record.channel == channel && record.rarity == .s {
+            if record.time < since {
+                if record.time > lower { lower = record.time }
+            } else if record.time < upper {
+                upper = record.time
+            }
+        }
+        return (lower, upper)
+    }
+
     @MainActor final class Memo {
-        private var memo = StationLiveMemo<Input, PullsHistoryBoard>()
+        private var cached: (input: Input, board: PullsHistoryBoard, retentionBounds: (lower: Date, upper: Date)?)?
 
         func value(for inputs: PublicInputs, channel: SignalChannel, receipt: PullSyncReceipt? = nil,
                    result: Percentile? = nil) -> PullsHistoryBoard {
             let input = Input(inputs, channel: channel, receipt: receipt, result: result)
-            return memo.value(for: input) {
-                PullsHistoryBoard(inputs, channel: channel, receipt: receipt, result: result,
-                                  precomputedVerifiedPity: input.verifiedPity != nil)
+            if let cached, cached.input == input {
+                if let bounds = cached.retentionBounds {
+                    let since = SignalSearchImporter.keptSince(inputs.now, on: inputs.region)
+                    if since > bounds.lower && since <= bounds.upper {
+                        return cached.board
+                    }
+                } else {
+                    return cached.board
+                }
             }
+            let board = PullsHistoryBoard(inputs, channel: channel, receipt: receipt, result: result)
+            let bounds = PullsHistoryBoard.retentionBounds(for: input.history, channel: channel,
+                                                           now: inputs.now, region: input.region)
+            cached = (input, board, bounds)
+            return board
         }
     }
 
@@ -442,14 +482,31 @@ struct PullsLog: Sendable {
     private let uniqueNames: [String]
 
     @MainActor final class Memo {
-        private var memo = StationLiveMemo<Input, PullsLog>()
+        private var cached: (input: Input, log: PullsLog, retentionBounds: (lower: Date, upper: Date)?)?
         private var lastFiltered: (filter: Filter, days: [Day], shown: Int)?
 
         func filtered(for inputs: PublicInputs, channel: SignalChannel,
                       filter: Filter) -> (log: PullsLog, days: [Day], shown: Int) {
-            let log = memo.value(for: Input(inputs, channel: channel)) {
+            let input = Input(inputs, channel: channel)
+            let log: PullsLog
+            var hit = false
+            if let cached, cached.input == input {
+                if let bounds = cached.retentionBounds {
+                    let since = SignalSearchImporter.keptSince(inputs.now, on: inputs.region)
+                    hit = since > bounds.lower && since <= bounds.upper
+                } else {
+                    hit = true
+                }
+            }
+            if hit, let cached {
+                log = cached.log
+            } else {
                 lastFiltered = nil
-                return PullsLog(inputs, channel: channel)
+                let built = PullsLog(inputs, channel: channel)
+                let bounds = PullsHistoryBoard.retentionBounds(for: input.history, channel: channel,
+                                                               now: inputs.now, region: input.region)
+                cached = (input, built, bounds)
+                log = built
             }
             if let cached = lastFiltered, cached.filter == filter {
                 return (log, cached.days, cached.shown)
@@ -582,34 +639,8 @@ extension PullsFormat {
 
     private static let shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-    private struct CivilParts {
-        let year: Int
-        let month: Int
-        let day: Int
-        let hour: Int
-        let minute: Int
-    }
-
-    private func civilParts(_ date: Date) -> CivilParts {
-        let localSeconds = Int64(floor(date.timeIntervalSince1970)) &+ Int64(timeZone.secondsFromGMT(for: date))
-        let days = localSeconds >= 0 ? localSeconds / 86_400 : (localSeconds &- 86_399) / 86_400
-        let secOfDay = Int(localSeconds &- days &* 86_400)
-        // Proleptic Gregorian civil-from-days.
-        let z = days &+ 719_468
-        let era = (z >= 0 ? z : z &- 146_096) / 146_097
-        let doe = z &- era &* 146_097
-        let yoe = (doe &- doe / 1460 &+ doe / 36_524 &- doe / 146_096) / 365
-        let y = yoe &+ era &* 400
-        let doy = doe &- (365 &* yoe &+ yoe / 4 &- yoe / 100)
-        let mp = (5 &* doy &+ 2) / 153
-        let d = Int(doy &- (153 &* mp &+ 2) / 5 &+ 1)
-        let m = Int(mp &+ (mp < 10 ? 3 : -9))
-        let year = Int(y &+ (m <= 2 ? 1 : 0))
-        return CivilParts(year: year, month: m, day: d, hour: secOfDay / 3600, minute: (secOfDay % 3600) / 60)
-    }
-
     func time(_ date: Date) -> String {
-        let p = civilParts(date)
+        let p = EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds)
         let h12 = p.hour % 12 == 0 ? 12 : p.hour % 12
         let ampm = p.hour < 12 ? "AM" : "PM"
         return p.minute < 10 ? "\(h12):0\(p.minute) \(ampm)" : "\(h12):\(p.minute) \(ampm)"
@@ -617,8 +648,8 @@ extension PullsFormat {
 
     /// "Dec 2", or "Dec 2, 2025" in another year.
     func recentDay(_ date: Date, now: Date) -> String {
-        let p = civilParts(date)
-        let n = civilParts(now)
+        let p = EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds)
+        let n = EndgameFormat.civilParts(now, utcOffsetSeconds: utcOffsetSeconds)
         let month = Self.shortMonths[p.month - 1]
         if p.year == n.year {
             return "\(month) \(p.day)"
@@ -628,8 +659,8 @@ extension PullsFormat {
 
     /// "today, 9:38 AM", or the day and time.
     func recent(_ date: Date, now: Date) -> String {
-        let p = civilParts(date)
-        let n = civilParts(now)
+        let p = EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds)
+        let n = EndgameFormat.civilParts(now, utcOffsetSeconds: utcOffsetSeconds)
         let day: String
         if p.year == n.year && p.month == n.month && p.day == n.day {
             day = "today"

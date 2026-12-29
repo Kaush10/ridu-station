@@ -123,8 +123,8 @@ struct ShutterKey: ViewModifier {
                                     .opacity(state.recessed ? 1 : 0)
                             }
                             .overlay {
-                                if !reduced && phase == .ready && enabled {
-                                    ShutterReflection(raised: state == .raised, silver: silver, compact: compact)
+                                if !reduced && !compact && phase == .ready && enabled {
+                                    ShutterReflection(raised: state == .raised, silver: silver)
                                 }
                             }
                             .padding(.bottom, travel)
@@ -263,19 +263,17 @@ struct ShutterPlate: View, Equatable {
 private struct ShutterReflection: View {
     let raised: Bool
     let silver: Bool
-    let compact: Bool
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.oledScrollStates) private var scrollStates
     @State private var visible = true
     @State private var token = UUID()
     @State private var position: CGFloat = -0.2
 
-    private var active: Bool {
-        visible && scenePhase == .active && !scrollStates.contains(where: \.active)
-    }
+    private var eligible: Bool { visible && scenePhase == .active }
+    private var active: Bool { eligible && !scrollStates.contains(where: \.active) }
 
     var body: some View {
-        let illuminate = active && raised && !compact && ShutterLights.shared.lead == token
+        let illuminate = active && raised && ShutterLights.shared.lead == token
         GeometryReader { proxy in
             let width = proxy.size.width
             LinearGradient(colors: [.clear, PublicColor.white.opacity(silver ? 0.19 : 0.085), .clear],
@@ -297,8 +295,8 @@ private struct ShutterReflection: View {
             }
         }
         .onScrollVisibilityChange(threshold: 0.6) { visible = $0 }
-        .onChange(of: active && !compact, initial: true) { _, eligible in
-            ShutterLights.shared.update(token, silver: silver, visible: eligible)
+        .onChange(of: eligible, initial: true) { _, canLead in
+            ShutterLights.shared.update(token, silver: silver, visible: canLead)
         }
         .onDisappear { ShutterLights.shared.update(token, silver: silver, visible: false) }
         .task(id: illuminate) {

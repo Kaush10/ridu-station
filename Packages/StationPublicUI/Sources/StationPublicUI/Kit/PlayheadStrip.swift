@@ -209,9 +209,11 @@ public struct PlayheadStrip: View {
         let layout = PlayheadLayout(lanes: lanes, domain: domain, now: now, width: width)
         ZStack(alignment: .topLeading) {
             PlayheadCanvas(layout: layout, ticks: ticks.map { (layout.x(of: $0.date, domain: domain), $0.label) })
+                .equatable()
             ForEach(layout.items, id: \.item.id) { placed in
                 if case .banner(let name, let art, let focus, let rarity) = placed.item.kind {
-                    PlayheadBanner(name: name, art: art, focus: focus, rarity: rarity, nowX: layout.nowX - placed.rect.minX)
+                    PlayheadBanner(name: name, art: art, focus: focus, rarity: rarity,
+                                   nowX: layout.nowX - placed.rect.minX, size: placed.rect.size)
                         .frame(width: placed.rect.width, height: placed.rect.height)
                         .offset(x: placed.rect.minX, y: placed.rect.minY)
                 }
@@ -259,7 +261,11 @@ private struct PlayheadCanvas: View, Equatable {
     @Environment(\.stationTypography) private var typography
 
     nonisolated static func == (a: PlayheadCanvas, b: PlayheadCanvas) -> Bool {
-        a.layout == b.layout && a.ticks.map(\.x) == b.ticks.map(\.x) && a.ticks.map(\.label) == b.ticks.map(\.label)
+        guard a.layout == b.layout, a.ticks.count == b.ticks.count else { return false }
+        for idx in a.ticks.indices {
+            if a.ticks[idx].x != b.ticks[idx].x || a.ticks[idx].label != b.ticks[idx].label { return false }
+        }
+        return true
     }
 
     var body: some View {
@@ -358,15 +364,16 @@ private struct PlayheadBanner: View {
     let focus: UnitPoint
     let rarity: PublicRarity
     let nowX: CGFloat
+    let size: CGSize
 
     var body: some View {
-        PublicRemoteImage(art, focus: focus)
+        PublicRemoteImage(art, focus: focus, knownSize: size)
             .overlay {
                 LinearGradient(stops: [.init(color: Color(rgba: 0x0B0C0EB3), location: 0), .init(color: .clear, location: 0.6)],
                                startPoint: .leading, endPoint: .trailing)
             }
             .clipShape(.rect(cornerRadius: 7))
-            .crtGlass(radius: 7, depth: .strip)
+            .crtGlass(radius: 7, depth: .strip, knownSize: size)
             .overlay(alignment: .leading) {
                 Text(name)
                     .fixedPublicFont(.text(12, .bold))

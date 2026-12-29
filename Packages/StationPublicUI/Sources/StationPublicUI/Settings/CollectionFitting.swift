@@ -13,6 +13,7 @@ struct CollectionFitting: View {
     @Binding var skin: StoreCard.Skin
     let build: BuildBoard?
     @State private var preview: StationPreset?
+    @State private var previewImage: CGImage?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -29,9 +30,8 @@ struct CollectionFitting: View {
             case .skins: share
             case .frames:
                 if let preset = preview {
-                    let image = WidgetLibrary().image(for: preset)
-                    WidgetPreview(preset: preset, image: image)
-                    FrameGrid(preset: Binding(get: { preset }, set: { preview = $0 }), image: image,
+                    WidgetPreview(preset: preset, image: previewImage)
+                    FrameGrid(preset: Binding(get: { preset }, set: { preview = $0 }), image: previewImage,
                               owned: store.craft.collections.contains(.frames))
                 } else { SettingsFooter("Link a Proxy") }
             case .finishes:
@@ -59,12 +59,21 @@ struct CollectionFitting: View {
         }
         .task(id: collection) {
             if collection == .skins { await station.readAgents() }
+            if collection == .frames, let uid = station.inputs.uid {
+                let presets = await WidgetLibrary().loadPresets()
+                guard !Task.isCancelled else { return }
+                preview = presets.first { $0.uid == uid } ?? StationPreset(uid: uid, name: "Daily")
+            }
+        }
+        .task(id: collection == .frames ? preview?.id : nil) {
+            guard collection == .frames, let preset = preview else { return }
+            let image = await WidgetLibrary().loadImage(for: preset, maxPixelSize: WidgetLibrary.storageMaxPixelSize)
+            guard !Task.isCancelled else { return }
+            previewImage = image
         }
         .onChange(of: collection, initial: true) {
             picked = 0
-            if let uid = station.inputs.uid {
-                preview = WidgetLibrary().presets.first { $0.uid == uid } ?? StationPreset(uid: uid, name: "Daily")
-            }
+            if collection != .frames { previewImage = nil }
         }
     }
 

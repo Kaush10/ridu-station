@@ -138,7 +138,7 @@ public final class PublicStation {
     @ObservationIgnored private(set) var codexBoardMemo = StationLiveMemo<CodexBoard.Input, CodexBoard.Projection>()
     @ObservationIgnored private(set) var agentsBoardMemo = StationLiveMemo<AgentsBoard.Input, AgentsBoard>()
     @ObservationIgnored private let agentsGradeCache = AgentsBoard.GradeCache()
-    @ObservationIgnored private(set) var eventsBoardMemo = StationLiveMemo<EventsBoard.Input, EventsBoard>()
+    @ObservationIgnored private(set) var eventsBoardMemo = EventsBoard.Memo()
     @ObservationIgnored private(set) var endgameBoardMemo = StationLiveMemo<EndgameBoard.Input, EndgameBoard>()
     @ObservationIgnored private let endgameCoreMemo = EndgameBoard.CoreMemo()
     @ObservationIgnored private var pullAdvisorCache: (context: PullAdvisorContext, board: PullAdvisorBoard)?
@@ -200,7 +200,7 @@ public final class PublicStation {
 
     var eventsBoard: EventsBoard {
         let inputs = inputs
-        return eventsBoardMemo.value(for: EventsBoard.Input(inputs)) {
+        return eventsBoardMemo.value(for: inputs) {
             StationPerf.boardBuild.withIntervalSignpost("EventsBoard") { EventsBoard(inputs) }
         }
     }
@@ -299,9 +299,18 @@ public final class PublicStation {
         }
     }
 
-    func restoreCachedCheckIn() {
+    func restoreCachedCheckInAsync() async {
         guard inputs.checkIn == nil, case .hoyolab(_, let account) = inputs.account else { return }
-        inputs.checkIn = launchCache.checkIn(for: account, on: inputs.clock.day(containing: inputs.now))
+        let cache = launchCache
+        let day = inputs.clock.day(containing: inputs.now)
+        let loaded = await Task.detached(priority: .userInitiated) {
+            cache.checkIn(for: account, on: day)
+        }.value
+        if inputs.checkIn == nil, inputs.clock.day(containing: inputs.now) == day,
+           case .hoyolab(_, let currentAccount) = inputs.account, currentAccount == account,
+           let loaded {
+            inputs.checkIn = loaded
+        }
     }
 
     /// An earlier session's archive and launch cache draw every card Today's first screen shows.
@@ -1031,6 +1040,8 @@ public final class PublicStation {
             inputs.archive = archive
         }
         catchUpClock(toReadsIn: inputs.archive)
+        let written = await store.widget
+        if written != widgetSnapshot { widgetSnapshot = written }
     }
 
     public func runForegroundClock() async {

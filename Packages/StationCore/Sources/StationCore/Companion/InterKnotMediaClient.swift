@@ -434,13 +434,23 @@ actor InterKnotTicketCutoutCache {
     /// Room for every ticket in the catalog and years of new ones.
     static let maxDiskBytes = 16 * 1024 * 1024
 
+    private static let maxMemoryEntries = 24
+    private static let diskPruneWriteInterval = 16
+    private static let diskPruneTimeInterval: TimeInterval = 300
+
     private let directory: URL
     private let maxDiskBytes: Int
     private let negativeCacheTTL: TimeInterval
     private let limiter: CompanionLoadLimiter
     private let now: @Sendable () -> Date
+    private var memoryEntries: [String: Data] = [:]
+    private var memoryOrder: [String] = []
+    private var lastAccessByStem: [String: Date] = [:]
     private var pending: [String: InFlightCutoutLoad] = [:]
     private var negativeFailures: [String: Date] = [:]
+    private var diskWritesSincePrune = 0
+    private var diskBytesSincePrune = 0
+    private var lastDiskPruneAt: Date?
 
     init(directory: URL,
          maxDiskBytes: Int = InterKnotTicketCutoutCache.maxDiskBytes,
@@ -462,6 +472,11 @@ actor InterKnotTicketCutoutCache {
               load: @Sendable @escaping () async -> CutoutLoadResult) async -> Data? {
         guard !Task.isCancelled else { return nil }
         let stem = ticket.stem
+        if let inMemory = memoryEntries[stem] {
+            touchMemory(stem)
+            lastAccessByStem[stem] = now()
+            return inMemory
+        }
         if let existing = pending[stem], let waiterID = existing.addWaiter() {
             return await existing.wait(waiterID: waiterID)
         }
@@ -469,8 +484,11 @@ actor InterKnotTicketCutoutCache {
         if let cached = try? Data(contentsOf: url),
            CompanionMediaValidator.format(of: cached) == .png,
            InterKnotTicketCutoutProcessor.matchesCutout(cached, for: ticket) {
+            let timestamp = now()
+            recordMemory(stem, data: cached)
+            lastAccessByStem[stem] = timestamp
             try? FileManager.default.setAttributes(
-                [.modificationDate: now()],
+                [.modificationDate: timestamp],
                 ofItemAtPath: url.path(percentEncoded: false)
             )
             return cached
@@ -519,9 +537,16 @@ actor InterKnotTicketCutoutCache {
                 return nil
             }
             negativeFailures.removeValue(forKey: stem)
+            recordMemory(stem, data: data)
+            let timestamp = now()
+            lastAccessByStem[stem] = timestamp
             if maxDiskBytes > 0,
-               CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: now()) {
-                pruneDiskIfNeeded(keeping: url)
+               CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: timestamp) {
+                diskWritesSincePrune &+= 1
+                diskBytesSincePrune &+= data.count
+                if shouldPruneDisk(at: timestamp) {
+                    pruneDiskIfNeeded(keeping: url, at: timestamp)
+                }
             }
             return data
         case .negativeFailure:
@@ -541,6 +566,8 @@ actor InterKnotTicketCutoutCache {
     }
 
     func purgeMemoryCache() {
+        memoryEntries.removeAll()
+        memoryOrder.removeAll()
         let current = now()
         guard negativeCacheTTL > 0 else {
             negativeFailures.removeAll()
@@ -549,6 +576,36 @@ actor InterKnotTicketCutoutCache {
         negativeFailures = negativeFailures.filter { _, failedAt in
             (0..<negativeCacheTTL).contains(current.timeIntervalSince(failedAt))
         }
+    }
+
+    private func recordMemory(_ stem: String, data: Data) {
+        memoryEntries[stem] = data
+        touchMemory(stem)
+        while memoryEntries.count > Self.maxMemoryEntries, !memoryOrder.isEmpty {
+            let evicted = memoryOrder.removeFirst()
+            memoryEntries.removeValue(forKey: evicted)
+        }
+    }
+
+    private func touchMemory(_ stem: String) {
+        if let index = memoryOrder.firstIndex(of: stem) {
+            memoryOrder.remove(at: index)
+        }
+        memoryOrder.append(stem)
+    }
+
+    private func removeMemory(_ stem: String) {
+        guard memoryEntries.removeValue(forKey: stem) != nil else { return }
+        if let index = memoryOrder.firstIndex(of: stem) {
+            memoryOrder.remove(at: index)
+        }
+    }
+
+    private func shouldPruneDisk(at timestamp: Date) -> Bool {
+        lastDiskPruneAt == nil
+            || diskBytesSincePrune > maxDiskBytes
+            || diskWritesSincePrune >= Self.diskPruneWriteInterval
+            || lastDiskPruneAt.map { timestamp.timeIntervalSince($0) >= Self.diskPruneTimeInterval } == true
     }
 
     func diskUsageBytes() -> Int {
@@ -578,23 +635,36 @@ actor InterKnotTicketCutoutCache {
         negativeFailures[stem] = now()
     }
 
-    private func pruneDiskIfNeeded(keeping protectedURL: URL) {
+    private func pruneDiskIfNeeded(keeping protectedURL: URL, at timestamp: Date) {
+        diskWritesSincePrune = 0
+        lastDiskPruneAt = timestamp
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
-        ) else { return }
+        ) else {
+            diskBytesSincePrune = 0
+            return
+        }
 
-        var items: [(url: URL, size: Int, modifiedAt: Date)] = []
+        var items: [(url: URL, stem: String, size: Int, modifiedAt: Date)] = []
+        var survivingStems: Set<String> = []
         var totalBytes = 0
         for url in urls where url.pathExtension == "png" {
             guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
             let size = values.fileSize ?? 0
-            let modifiedAt = values.contentModificationDate ?? .distantPast
-            items.append((url, size, modifiedAt))
+            let stem = url.deletingPathExtension().lastPathComponent
+            let diskMtime = values.contentModificationDate ?? .distantPast
+            let memAccess = lastAccessByStem[stem] ?? .distantPast
+            items.append((url, stem, size, max(diskMtime, memAccess)))
+            survivingStems.insert(stem)
             totalBytes += size
         }
 
-        guard totalBytes > maxDiskBytes else { return }
+        guard totalBytes > maxDiskBytes else {
+            lastAccessByStem = lastAccessByStem.filter { survivingStems.contains($0.key) }
+            diskBytesSincePrune = totalBytes
+            return
+        }
         let protectedPath = protectedURL.standardizedFileURL.path(percentEncoded: false)
         let candidates = items.sorted { lhs, rhs in
             if lhs.modifiedAt != rhs.modifiedAt { return lhs.modifiedAt < rhs.modifiedAt }
@@ -604,12 +674,20 @@ actor InterKnotTicketCutoutCache {
             if item.url.standardizedFileURL.path(percentEncoded: false) == protectedPath { continue }
             if (try? FileManager.default.removeItem(at: item.url)) != nil {
                 totalBytes -= item.size
+                removeMemory(item.stem)
+                survivingStems.remove(item.stem)
             }
         }
         if totalBytes > maxDiskBytes,
            let protected = items.first(where: { $0.url.standardizedFileURL.path(percentEncoded: false) == protectedPath }),
            protected.size > maxDiskBytes {
-            _ = try? FileManager.default.removeItem(at: protected.url)
+            if (try? FileManager.default.removeItem(at: protected.url)) != nil {
+                totalBytes -= protected.size
+                removeMemory(protected.stem)
+                survivingStems.remove(protected.stem)
+            }
         }
+        lastAccessByStem = lastAccessByStem.filter { survivingStems.contains($0.key) }
+        diskBytesSincePrune = totalBytes
     }
 }

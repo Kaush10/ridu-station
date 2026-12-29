@@ -81,7 +81,7 @@ struct DeckArtView: View {
                 .clipShape(shape)
                 .overlay {
                     CRTGlass(radius: DeckMorph.radius(p), depth: p < 0.5 ? .tile : .strip,
-                             cached: p == 0 || p == 1)
+                             cached: p == 0 || p == 1, knownSize: box.size)
                         .equatable()
                         .clipShape(shape)
                 }

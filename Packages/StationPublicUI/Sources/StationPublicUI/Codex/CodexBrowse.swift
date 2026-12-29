@@ -59,6 +59,35 @@ struct CodexPager: Hashable {
     let index: Int?
 
     init(_ route: CodexSheetRoute, browse: CodexBrowse?, catalog: PublicCatalog, uid: GameUID?) {
+        let current = CodexPage(route, in: catalog)
+        func place(in pages: [CodexPage]) -> Int? {
+            current.flatMap { current in pages.firstIndex { $0.matches(current) } }
+        }
+        let browseOrder = browse?.order(on: uid) ?? []
+        if !browseOrder.isEmpty {
+            let byID: [Int: CodexPage]
+            switch route {
+            case .agentKit:
+                byID = Dictionary(catalog.agents.map { ($0.id.rawValue, CodexPage($0)) }, uniquingKeysWith: { first, _ in first })
+            case .bangboo:
+                byID = Dictionary(
+                    catalog.bangboos.compactMap { bangboo in bangboo.id.map { ($0, CodexPage(bangboo)) } },
+                    uniquingKeysWith: { first, _ in first }
+                )
+            default:
+                byID = [:]
+            }
+            // An ID the catalog has since dropped leaves the order.
+            let listed = browseOrder.compactMap { page -> CodexPage? in
+                guard let id = page.id else { return page }
+                return byID[id]
+            }
+            if let index = place(in: listed) {
+                pages = listed
+                self.index = index
+                return
+            }
+        }
         let everyone: [CodexPage]
         switch route {
         case .agentKit:
@@ -69,21 +98,8 @@ struct CodexPager: Hashable {
         default:
             everyone = []
         }
-        // An ID the catalog has since dropped leaves the order.
-        let listed = (browse?.order(on: uid) ?? []).compactMap { page in
-            page.id == nil ? page : everyone.first { $0.id == page.id }
-        }
-        let current = CodexPage(route, in: catalog)
-        func place(in pages: [CodexPage]) -> Int? {
-            current.flatMap { current in pages.firstIndex { $0.matches(current) } }
-        }
-        if let index = place(in: listed) {
-            pages = listed
-            self.index = index
-        } else {
-            pages = everyone
-            index = place(in: everyone)
-        }
+        pages = everyone
+        index = place(in: everyone)
     }
 
     /// Nil past either end.

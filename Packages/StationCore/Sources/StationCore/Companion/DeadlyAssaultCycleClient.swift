@@ -54,9 +54,29 @@ extension DeadlyAssaultCycleBrief {
         Self.countdown(endingAt: endsAt, at: now, region: region)
     }
 
+    private static let weekdayCaps = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+
     static func countdown(endingAt endsAt: Date, at now: Date, region: ServerRegion) -> String {
-        let end = CachedFormatters.shared.date(endsAt, format: "EEE HH:mm", locale: Locale(identifier: "en_US_POSIX"),
+        let shifted = endsAt.timeIntervalSince1970 + Double(region.utcOffsetSeconds)
+        let end: String
+        if shifted.isFinite, shifted >= -62_135_596_800, shifted < 253_402_300_800 {
+            let secs = Int64(shifted.rounded(.down))
+            var dayIndex = Int(secs / 86_400)
+            var secOfDay = Int(secs % 86_400)
+            if secOfDay < 0 {
+                secOfDay += 86_400
+                dayIndex -= 1
+            }
+            let weekday = GameDay(index: dayIndex).weekdayFromMonday
+            let hour = secOfDay / 3600
+            let minute = (secOfDay % 3600) / 60
+            let hh = hour < 10 ? "0\(hour)" : "\(hour)"
+            let mm = minute < 10 ? "0\(minute)" : "\(minute)"
+            end = "\(Self.weekdayCaps[weekday]) \(hh):\(mm)"
+        } else {
+            end = CachedFormatters.shared.date(endsAt, format: "EEE HH:mm", locale: Locale(identifier: "en_US_POSIX"),
                                                timeZone: region.timeZone).uppercased()
+        }
         guard now < endsAt else { return "ENDED \(end)" }
         let rawMinutes = endsAt.timeIntervalSince(now) / 60
         let minutes: Int

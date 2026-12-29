@@ -369,7 +369,7 @@ nonisolated struct EndgameShareCardDrawing: Sendable {
     // MARK: Words
 
     private static func number(_ value: Int) -> String {
-        value.formatted(.number.locale(Locale(identifier: "en_US")))
+        TodayFormat.number(value)
     }
 
     /// "01:32", or a dash when the time wasn't read.

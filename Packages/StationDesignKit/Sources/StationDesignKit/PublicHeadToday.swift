@@ -261,12 +261,13 @@ private struct PublicHeadDailies: View {
                                            shadows: [.outer(0, 0, 5, 0, PublicColor.headDailyBloom)])
     private static let unlit = PublicSurface(shape: PublicHeadTodayPills.shape, paints: [.solid(PublicColor.headDailyUnlit)])
 
+    private static let pillSize = CGSize(width: PublicHeadTodayPills.width, height: PublicHeadTodayPills.height)
+
     var body: some View {
         HStack(spacing: PublicHeadTodayPills.gap) {
             ForEach(0..<PublicHeadTodayStatus.dailyCount, id: \.self) { index in
                 (index < done ? Self.lit : Self.unlit)
-                    .equatable()
-                    .frame(width: PublicHeadTodayPills.width, height: PublicHeadTodayPills.height)
+                    .sized(Self.pillSize)
             }
         }
         .accessibilityHidden(true)

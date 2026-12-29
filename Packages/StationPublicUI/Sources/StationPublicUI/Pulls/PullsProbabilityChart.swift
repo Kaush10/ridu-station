@@ -241,7 +241,14 @@ private struct ProbabilityTrace: View, Equatable {
     @Environment(\.stationTypography) private var typography
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.scale == rhs.scale && lhs.curve == rhs.curve && lhs.milestones == rhs.milestones
+        guard lhs.scale == rhs.scale, lhs.milestones == rhs.milestones, lhs.curve.count == rhs.curve.count else {
+            return false
+        }
+        // CDF curves hold finite [0, 1] probabilities, so shared CoW buffer identity avoids scanning 1,800 Doubles at 120Hz.
+        let sameCurve = !lhs.curve.isEmpty && lhs.curve.withUnsafeBufferPointer { l in
+            rhs.curve.withUnsafeBufferPointer { r in l.baseAddress == r.baseAddress }
+        }
+        return sameCurve || lhs.curve == rhs.curve
     }
 
     var body: some View {

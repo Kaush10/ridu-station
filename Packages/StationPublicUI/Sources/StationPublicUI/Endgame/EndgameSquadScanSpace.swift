@@ -591,33 +591,35 @@ struct EndgameSquadScanSpace: View {
                 .padding(.bottom, 48)
 
                 if !isLocked && !reduceMotion {
-                    TimelineView(.animation) { context in
-                        let elapsed = context.date.timeIntervalSince(sweepStartTime) + Double(bayIndex) * 0.18
-                        let cycle = elapsed.truncatingRemainder(dividingBy: 1.15) / 1.15
-                        let yPosition = box.size.height * (0.14 + 0.74 * cycle)
-                        VStack(spacing: 0) {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: palette.horizon.opacity(0), location: 0),
-                                    .init(color: palette.horizon.opacity(0.22), location: 1),
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                            .frame(height: 46)
-                            LinearGradient(
-                                stops: [
-                                    .init(color: palette.cone.opacity(0), location: 0),
-                                    .init(color: palette.cone.opacity(0.95), location: 0.5),
-                                    .init(color: palette.cone.opacity(0), location: 1),
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                            .frame(height: 2)
-                            .publicGlow(palette.horizon.opacity(0.7), radius: 5)
+                    VisibleActivity { running in
+                        TimelineView(.animation(paused: !running)) { context in
+                            let elapsed = context.date.timeIntervalSince(sweepStartTime) + Double(bayIndex) * 0.18
+                            let cycle = elapsed.truncatingRemainder(dividingBy: 1.15) / 1.15
+                            let yPosition = box.size.height * (0.14 + 0.74 * cycle)
+                            VStack(spacing: 0) {
+                                LinearGradient(
+                                    stops: [
+                                        .init(color: palette.horizon.opacity(0), location: 0),
+                                        .init(color: palette.horizon.opacity(0.22), location: 1),
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                                .frame(height: 46)
+                                LinearGradient(
+                                    stops: [
+                                        .init(color: palette.cone.opacity(0), location: 0),
+                                        .init(color: palette.cone.opacity(0.95), location: 0.5),
+                                        .init(color: palette.cone.opacity(0), location: 1),
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(height: 2)
+                                .publicGlow(palette.horizon.opacity(0.7), radius: 5)
+                            }
+                            .offset(y: yPosition - 48)
                         }
-                        .offset(y: yPosition - 48)
                     }
                     .allowsHitTesting(false)
                 }
@@ -632,7 +634,7 @@ struct EndgameSquadScanSpace: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, 20)
 
-                CRTGlass(radius: PublicRadius.slab, depth: .card).equatable()
+                CRTGlass(radius: PublicRadius.slab, depth: .card, knownSize: box.size).equatable()
             }
             .frame(width: box.size.width, height: box.size.height)
             .clipShape(.rect(cornerRadius: PublicRadius.slab))

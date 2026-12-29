@@ -110,17 +110,34 @@ extension EnkaTables {
         return fields.mapValues(\.value)
     }
 
-    // Keep the scan vectorizable. A match inside a string only selects the field decoder.
+    // Skip JSON string literals so asset paths ("...01.png") and localized text ("1.5", "1er") stay on the fast
+    // JSONSerialization path; only unquoted decimals/exponents select the strict TableField fallback.
     private static func mayContainDecimalNumbers(_ data: Data) -> Bool {
         data.withUnsafeBytes { bytes in
-            var found: UInt8 = 0
-            for i in bytes.indices.dropFirst() {
-                let digit: UInt8 = bytes[i - 1] &- UInt8(ascii: "0") <= 9 ? 1 : 0
-                let b = bytes[i]
-                let mark: UInt8 = b == UInt8(ascii: ".") || b == UInt8(ascii: "e") || b == UInt8(ascii: "E") ? 1 : 0
-                found |= digit & mark
+            var inString = false
+            var escaped = false
+            var prevDigit = false
+            for b in bytes {
+                if inString {
+                    if escaped {
+                        escaped = false
+                    } else if b == 0x5C { // '\'
+                        escaped = true
+                    } else if b == 0x22 { // '"'
+                        inString = false
+                        prevDigit = false
+                    }
+                } else if b == 0x22 { // '"'
+                    inString = true
+                    prevDigit = false
+                } else {
+                    if prevDigit && (b == 0x2E || b == 0x65 || b == 0x45) { // '.', 'e', 'E'
+                        return true
+                    }
+                    prevDigit = (b &- 0x30) <= 9
+                }
             }
-            return found != 0
+            return false
         }
     }
 
@@ -129,16 +146,18 @@ extension EnkaTables {
 
         init(from decoder: Decoder) throws {
             let field = try decoder.singleValueContainer()
-            if let object = try? field.decode([String: Self].self) {
+            if field.decodeNil() {
+                value = NSNull()
+            } else if let integer = try? field.decode(Int.self) {
+                value = integer
+            } else if let text = try? field.decode(String.self) {
+                value = text
+            } else if let object = try? field.decode([String: Self].self) {
                 value = object.mapValues(\.value)
             } else if let array = try? field.decode([Self].self) {
                 value = array.map(\.value)
-            } else if let text = try? field.decode(String.self) {
-                value = text
-            } else if field.decodeNil() {
-                value = NSNull()
             } else {
-                value = (try? field.decode(Int.self)) as Any
+                value = Optional<Int>.none as Any
             }
         }
     }

@@ -99,10 +99,19 @@ public struct SignalSearchImporter: Sendable {
     /// HoYo serves Signal Search history for the last six months.
     public static let keptMonths = 6
 
+    private static let calendars: [ServerRegion: Calendar] = {
+        var map: [ServerRegion: Calendar] = [:]
+        for region in ServerRegion.allCases {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = region.timeZone
+            map[region] = calendar
+        }
+        return map
+    }()
+
     public static func keptSince(_ now: Date, on region: ServerRegion) -> Date {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = region.timeZone
-        return calendar.date(byAdding: .month, value: -keptMonths, to: now) ?? now
+        (calendars[region] ?? Calendar(identifier: .gregorian))
+            .date(byAdding: .month, value: -keptMonths, to: now) ?? now
     }
 
     public static let pageSize = 20

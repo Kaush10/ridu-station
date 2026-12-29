@@ -250,11 +250,7 @@ nonisolated public struct PublicCompanionState: Equatable, Sendable {
     }
 
     public func bossIntel(named name: String) -> BossIntel? {
-        let key = CodexKey.normalize(name)
-        if let exact = bossesByKey[key] { return exact }
-        return bossesByKey.values.first {
-            CodexKey.normalize($0.name) == key || CodexKey.normalize($0.wikiTitle) == key
-        }
+        bossesByKey[CodexKey.normalize(name)]
     }
 
     public func stageBrief(for bossName: String, cycleId: String? = nil) -> (cycle: DeadlyAssaultCycleBrief, stage: DeadlyAssaultStageBrief)? {

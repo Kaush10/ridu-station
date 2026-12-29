@@ -32,11 +32,13 @@ public struct CRTGlass: View, Equatable {
     private let radius: CGFloat
     private let depth: CRTDepth
     let cached: Bool
+    private let knownSize: CGSize?
 
-    public init(radius: CGFloat, depth: CRTDepth = .tile, cached: Bool = true) {
+    public init(radius: CGFloat, depth: CRTDepth = .tile, cached: Bool = true, knownSize: CGSize? = nil) {
         self.radius = radius
         self.depth = depth
         self.cached = cached
+        self.knownSize = knownSize
     }
 
     fileprivate static let scanlines = PublicPaint.stripes(angle: 180, color: Color(rgba: 0x0000002E), from: 0, to: 1, period: 3)
@@ -57,7 +59,11 @@ public struct CRTGlass: View, Equatable {
         // Fixed screens share one cached raster. Morphing screens (`cached: false`) tile a 3pt scanline strip over
         // a native sheen and nine-slice cached inset shadows so 120Hz height changes avoid live blur:40 Canvas redraws.
         if cached {
-            surface
+            if let knownSize {
+                surface.sized(knownSize)
+            } else {
+                surface
+            }
         } else {
             MorphCRTGlass(radius: radius, depth: depth)
         }
@@ -149,9 +155,9 @@ private struct MorphCRTGlass: View {
 }
 
 public extension View {
-    func crtGlass(radius: CGFloat, depth: CRTDepth = .tile, cached: Bool = true) -> some View {
+    func crtGlass(radius: CGFloat, depth: CRTDepth = .tile, cached: Bool = true, knownSize: CGSize? = nil) -> some View {
         overlay {
-            CRTGlass(radius: radius, depth: depth, cached: cached).equatable()
+            CRTGlass(radius: radius, depth: depth, cached: cached, knownSize: knownSize).equatable()
         }
     }
 }
@@ -527,7 +533,12 @@ public actor PublicImageCache {
     private var negativeCache: [URL: Date] = [:]
     private var diskWritesSincePrune = 0
     private var diskBytesSincePrune = 0
+    private var bytesWrittenDuringPrune = 0
+    private var diskPruneInFlight = false
     private var lastDiskPruneAt: Date?
+    private var startupPruneScheduled = false
+    private var directoryPrepared = false
+    private var lastDiskAccessByFileName: [String: Date] = [:]
 
     #if canImport(UIKit)
     private static let defaultMemoryWarningNotification: Notification.Name? = UIApplication.didReceiveMemoryWarningNotification
@@ -770,13 +781,19 @@ public actor PublicImageCache {
     private func loadAndStore(key: MemoryKey,
                               renderFromDisk: @escaping @Sendable (URL) -> CGImage?,
                               renderFromData: @escaping @Sendable (Data) -> CGImage?) async -> CGImage? {
-        if lastDiskPruneAt == nil { await pruneDisk(at: now(), keeping: nil) }
         let fileURL = diskURL(for: key.url)
-        if let image = await Self.decodeDiskFileAsync(at: fileURL, timestamp: now(), decode: renderFromDisk) {
+        let timestamp = now()
+        if let image = await Self.decodeDiskFileAsync(at: fileURL, timestamp: timestamp, decode: renderFromDisk) {
             guard !Task.isCancelled else { return nil }
+            lastDiskAccessByFileName[fileURL.lastPathComponent] = timestamp
             storeInMemory(image, for: key)
+            if lastDiskPruneAt == nil && !startupPruneScheduled {
+                startupPruneScheduled = true
+                Task(priority: .utility) { await self.pruneDiskIfUnpruned() }
+            }
             return image
         }
+        if lastDiskPruneAt == nil { await pruneDisk(at: now(), keeping: nil) }
         guard !Task.isCancelled else { return nil }
         let outcome = await fetchRemoteCoalesced(url: key.url)
         guard case .data(let bytes) = outcome, !Task.isCancelled else { return nil }
@@ -789,22 +806,31 @@ public actor PublicImageCache {
         return decoded
     }
 
+    private func pruneDiskIfUnpruned() async {
+        guard lastDiskPruneAt == nil else { return }
+        await pruneDisk(at: now(), keeping: nil)
+    }
+
     @concurrent private static func decodeDataAsync(_ bytes: Data, decode: @Sendable (Data) -> CGImage?) async -> CGImage? {
         decode(bytes)
     }
 
     private static let diskMutations = Mutex(())
+    private static let diskTouchInterval: TimeInterval = 3600
 
     @concurrent private static func decodeDiskFileAsync(at url: URL, timestamp: Date,
                                                         decode: @Sendable (URL) -> CGImage?) async -> CGImage? {
-        let path = url.path()
+        let path = url.path(percentEncoded: false)
         var original = stat()
         guard stat(path, &original) == 0 else { return nil }
         if let image = decode(url) {
-            var mutableURL = url
-            var values = URLResourceValues()
-            values.contentModificationDate = timestamp
-            try? mutableURL.setResourceValues(values)
+            let diskMtime = Double(original.st_mtimespec.tv_sec) + Double(original.st_mtimespec.tv_nsec) / 1e9
+            if abs(timestamp.timeIntervalSince1970 - diskMtime) >= diskTouchInterval {
+                var mutableURL = url
+                var values = URLResourceValues()
+                values.contentModificationDate = timestamp
+                try? mutableURL.setResourceValues(values)
+            }
             return image
         }
         // A failed crop does not imply a corrupt source. Another size may also have replaced it.
@@ -1064,16 +1090,37 @@ public actor PublicImageCache {
     private func writeDisk(_ data: Data, to url: URL) async {
         guard maxDiskBytes > 0, data.count <= maxDiskBytes, data.count <= maxDownloadBytes else { return }
         let timestamp = now()
-        guard await Self.writeDiskFileAsync(data, to: url, in: directory, timestamp: timestamp) else { return }
+        let prepareDir = !directoryPrepared
+        let wrote = await Self.writeDiskFileAsync(data, to: url, in: directory, timestamp: timestamp,
+                                                  prepareDirectory: prepareDir)
+        if wrote {
+            directoryPrepared = true
+            lastDiskAccessByFileName[url.lastPathComponent] = timestamp
+        } else {
+            directoryPrepared = false
+            return
+        }
         diskWritesSincePrune += 1
         diskBytesSincePrune += data.count
+        if diskPruneInFlight { bytesWrittenDuringPrune += data.count }
         if shouldPruneDisk(at: timestamp) { await pruneDisk(at: timestamp, keeping: url) }
     }
 
     private func pruneDisk(at timestamp: Date, keeping url: URL?) async {
+        guard !diskPruneInFlight else { return }
+        diskPruneInFlight = true
+        bytesWrittenDuringPrune = 0
+        defer { diskPruneInFlight = false }
         diskWritesSincePrune = 0
         lastDiskPruneAt = timestamp
-        diskBytesSincePrune = await Self.pruneDiskFilesAsync(in: directory, maxDiskBytes: maxDiskBytes, keeping: url)
+        let accessSnapshot = lastDiskAccessByFileName
+        let result = await Self.pruneDiskFilesAsync(in: directory, maxDiskBytes: maxDiskBytes,
+                                                    keeping: url, recentAccess: accessSnapshot)
+        diskBytesSincePrune = result.totalBytes + bytesWrittenDuringPrune
+        bytesWrittenDuringPrune = 0
+        lastDiskAccessByFileName = lastDiskAccessByFileName.filter { name, accessedAt in
+            accessedAt > timestamp || result.survivingNames.contains(name)
+        }
     }
 
     private func shouldPruneDisk(at timestamp: Date) -> Bool {
@@ -1082,12 +1129,21 @@ public actor PublicImageCache {
             || lastDiskPruneAt.map { timestamp.timeIntervalSince($0) >= Self.defaultDiskPruneTimeInterval } == true
     }
 
-    @concurrent private static func writeDiskFileAsync(_ data: Data, to url: URL, in directory: URL, timestamp: Date) async -> Bool {
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        Self.excludeFromBackup(directory)
-        guard (try? diskMutations.withLock({ _ in try data.write(to: url, options: .atomic) })) != nil else { return false }
+    @concurrent private static func writeDiskFileAsync(_ data: Data, to url: URL, in directory: URL,
+                                                       timestamp: Date, prepareDirectory: Bool) async -> Bool {
+        if prepareDirectory {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            Self.excludeFromBackup(directory)
+        }
+        var ok = (try? diskMutations.withLock({ _ in try data.write(to: url, options: .atomic) })) != nil
+        if !ok && !prepareDirectory {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            Self.excludeFromBackup(directory)
+            ok = (try? diskMutations.withLock({ _ in try data.write(to: url, options: .atomic) })) != nil
+        }
+        guard ok else { return false }
         Self.excludeFromBackup(url)
-        try? FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: url.path())
+        try? FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: url.path(percentEncoded: false))
         return true
     }
 
@@ -1098,42 +1154,66 @@ public actor PublicImageCache {
         try? mutableURL.setResourceValues(values)
     }
 
-    @concurrent private static func pruneDiskFilesAsync(in directory: URL, maxDiskBytes: Int, keeping protectedURL: URL?) async -> Int {
-        Self.pruneDiskFiles(in: directory, maxDiskBytes: maxDiskBytes, keeping: protectedURL)
+    @concurrent private static func pruneDiskFilesAsync(
+        in directory: URL, maxDiskBytes: Int, keeping protectedURL: URL?, recentAccess: [String: Date]
+    ) async -> (totalBytes: Int, survivingNames: Set<String>) {
+        Self.pruneDiskFiles(in: directory, maxDiskBytes: maxDiskBytes, keeping: protectedURL, recentAccess: recentAccess)
     }
 
-    nonisolated private static func pruneDiskFiles(in directory: URL, maxDiskBytes: Int, keeping protectedURL: URL?) -> Int {
-        if FileManager.default.fileExists(atPath: directory.path()) {
-            Self.excludeFromBackup(directory)
-        }
-        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
-        guard let urls = try? FileManager.default.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
-        ) else { return 0 }
+    nonisolated private static func pruneDiskFiles(
+        in directory: URL, maxDiskBytes: Int, keeping protectedURL: URL?, recentAccess: [String: Date]
+    ) -> (totalBytes: Int, survivingNames: Set<String>) {
+        let dirPath = directory.path(percentEncoded: false)
+        guard let dir = opendir(dirPath) else { return (0, []) }
+        defer { closedir(dir) }
+        Self.excludeFromBackup(directory)
+        let dirFD = dirfd(dir)
 
-        var items: [DiskItem] = []
+        struct POSIXItem {
+            let name: String
+            let size: Int
+            let modifiedAt: Double
+        }
+
+        var items: [POSIXItem] = []
+        var survivingNames: Set<String> = []
         var totalBytes = 0
-        for url in urls where url.pathExtension == "img" {
-            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
-            let size = values.fileSize ?? 0
-            let modifiedAt = values.contentModificationDate ?? .distantPast
-            items.append(DiskItem(url: url, size: size, modifiedAt: modifiedAt))
+        while let entry = readdir(dir) {
+            let namePtr = withUnsafePointer(to: &entry.pointee.d_name) {
+                UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self)
+            }
+            let nameLen = Int(entry.pointee.d_namlen)
+            guard nameLen > 4 else { continue }
+            let raw = UnsafeBufferPointer(start: namePtr, count: nameLen)
+            guard raw[nameLen - 4] == 0x2E, raw[nameLen - 3] == 0x69,
+                  raw[nameLen - 2] == 0x6D, raw[nameLen - 1] == 0x67 else { continue } // ".img"
+            var info = stat()
+            guard fstatat(dirFD, namePtr, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                  (info.st_mode & S_IFMT) == S_IFREG else { continue }
+            let name = String(cString: namePtr)
+            let size = Int(info.st_size)
+            let diskMtime = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9
+            let memMtime = recentAccess[name]?.timeIntervalSince1970 ?? -Double.infinity
+            items.append(POSIXItem(name: name, size: size, modifiedAt: max(diskMtime, memMtime)))
+            survivingNames.insert(name)
             totalBytes += size
         }
 
-        guard totalBytes > maxDiskBytes else { return totalBytes }
-        let protectedPath = protectedURL?.standardizedFileURL.path()
+        guard totalBytes > maxDiskBytes else { return (totalBytes, survivingNames) }
+        let protectedName = protectedURL?.lastPathComponent
         let candidates = items.sorted { lhs, rhs in
             if lhs.modifiedAt != rhs.modifiedAt { return lhs.modifiedAt < rhs.modifiedAt }
-            return lhs.url.lastPathComponent < rhs.url.lastPathComponent
+            return lhs.name < rhs.name
         }
         for item in candidates where totalBytes > maxDiskBytes {
-            if item.url.standardizedFileURL.path() == protectedPath { continue }
-            if (try? FileManager.default.removeItem(at: item.url)) != nil {
+            if item.name == protectedName { continue }
+            let unlinked = diskMutations.withLock { _ in unlinkat(dirFD, item.name, 0) == 0 }
+            if unlinked {
                 totalBytes -= item.size
+                survivingNames.remove(item.name)
             }
         }
-        return totalBytes
+        return (totalBytes, survivingNames)
     }
 }
 

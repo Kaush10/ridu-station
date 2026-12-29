@@ -8,9 +8,11 @@ struct EventsFormat {
     }
 
     let zone: TimeZone
+    let utcOffsetSeconds: Int
 
     init(region: ServerRegion) {
         zone = region.timeZone
+        utcOffsetSeconds = region.utcOffsetSeconds
     }
 
     private static let shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -18,24 +20,24 @@ struct EventsFormat {
     private static let shortWeekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
     func day(_ date: Date) -> String {
-        let p = EndgameFormat.civilParts(date, in: zone)
+        let p = EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds)
         return "\(Self.shortMonths[p.month - 1]) \(p.day)"
     }
 
     func weekdayDay(_ date: Date) -> String {
-        let p = EndgameFormat.civilParts(date, in: zone)
+        let p = EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds)
         return "\(Self.shortWeekdays[p.weekday]) \(Self.shortMonths[p.month - 1]) \(p.day)"
     }
 
     func time(_ date: Date) -> String {
-        let p = EndgameFormat.civilParts(date, in: zone)
+        let p = EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds)
         let h12 = p.hour % 12 == 0 ? 12 : p.hour % 12
         let ampm = p.hour < 12 ? "AM" : "PM"
         return p.minute < 10 ? "\(h12):0\(p.minute) \(ampm)" : "\(h12):\(p.minute) \(ampm)"
     }
 
     func weekdayTime(_ date: Date) -> String {
-        let p = EndgameFormat.civilParts(date, in: zone)
+        let p = EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds)
         let h12 = p.hour % 12 == 0 ? 12 : p.hour % 12
         let ampm = p.hour < 12 ? "AM" : "PM"
         let min = p.minute < 10 ? "0\(p.minute)" : "\(p.minute)"
@@ -43,24 +45,26 @@ struct EventsFormat {
     }
 
     func dayOfMonth(_ date: Date) -> String {
-        "\(EndgameFormat.civilParts(date, in: zone).day)"
+        "\(EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds).day)"
     }
 
     func weekday(_ date: Date) -> String {
-        Self.shortWeekdays[EndgameFormat.civilParts(date, in: zone).weekday]
+        Self.shortWeekdays[EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds).weekday]
     }
 
     func dayCaps(_ date: Date) -> String {
-        let p = EndgameFormat.civilParts(date, in: zone)
+        let p = EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds)
         return "\(Self.shortMonthsUpper[p.month - 1]) \(p.day)"
     }
 
     func month(_ date: Date) -> Int {
-        EndgameFormat.civilParts(date, in: zone).month
+        EndgameFormat.civilParts(date, utcOffsetSeconds: utcOffsetSeconds).month
     }
 
     func startOfDay(_ date: Date) -> Date {
-        EndgameFormat.calendar(for: zone).startOfDay(for: date)
+        let localSeconds = Int64(floor(date.timeIntervalSince1970)) &+ Int64(utcOffsetSeconds)
+        let days = localSeconds >= 0 ? localSeconds / 86_400 : (localSeconds &- 86_399) / 86_400
+        return Date(timeIntervalSince1970: Double(days &* 86_400 &- Int64(utcOffsetSeconds)))
     }
 
     nonisolated static let locale = Locale(identifier: "en_US")
@@ -79,7 +83,8 @@ struct EventsFormat {
 
     static func seconds(_ interval: TimeInterval) -> String {
         let seconds = max(0, Int(interval.rounded(.up)))
-        return "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
+        let secs = seconds % 60
+        return secs < 10 ? "\(seconds / 60):0\(secs)" : "\(seconds / 60):\(secs)"
     }
 
     static func length(_ interval: DateInterval) -> String {
@@ -91,7 +96,7 @@ struct EventsFormat {
     static func reward(_ reward: PublicReward) -> String {
         let name = shortNames[reward.name] ?? reward.name
         guard let count = reward.count else { return name }
-        return "\(count.formatted(.number.locale(locale))) \(count == 1 ? name : plural(name))"
+        return "\(TodayFormat.number(count)) \(count == 1 ? name : plural(name))"
     }
 
     static func rewards(_ rewards: [PublicReward]) -> String {
@@ -99,7 +104,7 @@ struct EventsFormat {
     }
 
     static func number(_ count: Int) -> String {
-        count.formatted(.number.locale(locale))
+        TodayFormat.number(count)
     }
 
     static func polychromes(_ count: Int) -> String {

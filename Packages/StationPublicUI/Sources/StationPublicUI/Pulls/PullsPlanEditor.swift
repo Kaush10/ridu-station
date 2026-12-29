@@ -112,11 +112,14 @@ struct PullsPlanEditor: View {
             planID == nil ? resolvedFirstGoal.makeGoals() : []
         }
 
-        /// New goals get fresh IDs each time, so a new plan compares what they are instead.
+        /// Compare draft fields directly without allocating fresh `PullGoal` UUIDs on every keystroke.
         var isDirty: Bool {
             let start = Draft(entry: entry, plan: original)
-            return name != start.name || avatar != start.avatar || goals != start.goals
-                || initialGoals().map(\.kind) != start.initialGoals().map(\.kind)
+            guard name == start.name, avatar == start.avatar, goals == start.goals else { return true }
+            if planID == nil {
+                return resolvedFirstGoal.goalKinds != start.resolvedFirstGoal.goalKinds
+            }
+            return false
         }
     }
 
@@ -374,9 +377,12 @@ struct PullsPlanEditor: View {
         }
     }
 
+    private static let zzzPrefix = /^Zenless Zone Zero\s+/
+    private static let strollPrefix = /^Ridu Stroll\s+(?:Sticker\s+)?/
+
     static func stickerCaption(pack: String, sort: Int) -> String {
-        let shortTitle = pack.replacing(/^Zenless Zone Zero\s+/, with: "")
-            .replacing(/^Ridu Stroll\s+(?:Sticker\s+)?/, with: "")
+        let shortTitle = pack.replacing(Self.zzzPrefix, with: "")
+            .replacing(Self.strollPrefix, with: "")
         return "\(shortTitle) · \(sort + 1)"
     }
 

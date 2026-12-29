@@ -195,6 +195,17 @@ public struct StationShellRow: View {
     }
 }
 
+extension EnvironmentValues {
+    /// True whenever the sidebar is visible, dragging, settling, or hosted standalone outside `StationShell`.
+    /// When false, sidebar subviews stop observing `PublicStation.inputs` so background minute ticks and app
+    /// mutations never rebuild hidden sidebar rows or scan pull history behind the opaque page.
+    @Entry var sidebarActive = true
+}
+
+private final class SidebarInputsCache {
+    var last: PublicInputs?
+}
+
 public struct StationShellAccountHeader: View {
     private let fallbackTitle: String
     private let inputsOverride: PublicInputs?
@@ -203,7 +214,9 @@ public struct StationShellAccountHeader: View {
     @Environment(PublicStation.self) private var station: PublicStation?
     @Environment(\.stationShell) private var shell
     @Environment(\.editingSidebar) private var editing
+    @Environment(\.sidebarActive) private var sidebarActive
     @State private var showsSettings = false
+    @State private var inputsCache = SidebarInputsCache()
 
     public init(fallbackTitle: String = "Ridu Station", openSettings: (() -> Void)? = nil,
                 openAccount: @escaping () -> Void) {
@@ -222,7 +235,13 @@ public struct StationShellAccountHeader: View {
     }
 
     private var inputs: PublicInputs {
-        inputsOverride ?? station?.inputs ?? PublicInputs(now: Date())
+        if let inputsOverride { return inputsOverride }
+        guard sidebarActive else {
+            return inputsCache.last ?? PublicInputs(now: Date(timeIntervalSinceReferenceDate: 0))
+        }
+        let live = station?.inputs ?? PublicInputs(now: Date())
+        inputsCache.last = live
+        return live
     }
 
     var avatarURL: URL? {
@@ -293,7 +312,7 @@ public struct StationShellAccountHeader: View {
     }
 
     private var avatar: some View {
-        PublicRemoteImage(avatarURL) {
+        PublicRemoteImage(avatarURL, knownSize: CGSize(width: 44, height: 44)) {
             Image(systemName: "person.crop.circle.fill")
                 .fixedPublicFont(.symbol(26))
                 .foregroundStyle(PublicColor.figureDim)
@@ -307,9 +326,11 @@ public struct StationShellAccountHeader: View {
 public struct StationShellDestinationList<Destination: StationShellDestination>: View {
     @Binding private var selection: Destination
     @Environment(\.editingSidebar) private var editing
+    @Environment(\.sidebarActive) private var sidebarActive
     private let sections: [StationShellSection<Destination>]
     private let inputsOverride: PublicInputs?
     @Environment(PublicStation.self) private var station: PublicStation?
+    @State private var inputsCache = SidebarInputsCache()
 
     public init(selection: Binding<Destination>, sections: [StationShellSection<Destination>]) {
         _selection = selection
@@ -328,7 +349,13 @@ public struct StationShellDestinationList<Destination: StationShellDestination>:
     }
 
     private var inputs: PublicInputs {
-        inputsOverride ?? station?.inputs ?? PublicInputs(now: Date())
+        if let inputsOverride { return inputsOverride }
+        guard sidebarActive else {
+            return inputsCache.last ?? PublicInputs(now: Date(timeIntervalSinceReferenceDate: 0))
+        }
+        let live = station?.inputs ?? PublicInputs(now: Date())
+        inputsCache.last = live
+        return live
     }
 
     public var body: some View {
@@ -480,6 +507,8 @@ public struct StationShellBatteryFooter<ExtraFooter: View>: View {
     private let inputsOverride: PublicInputs?
     private let extraFooter: ExtraFooter
     @Environment(PublicStation.self) private var station: PublicStation?
+    @Environment(\.sidebarActive) private var sidebarActive
+    @State private var inputsCache = SidebarInputsCache()
 
     public init(@ViewBuilder footer: () -> ExtraFooter) {
         self.inputsOverride = nil
@@ -492,7 +521,13 @@ public struct StationShellBatteryFooter<ExtraFooter: View>: View {
     }
 
     private var inputs: PublicInputs {
-        inputsOverride ?? station?.inputs ?? PublicInputs(now: Date())
+        if let inputsOverride { return inputsOverride }
+        guard sidebarActive else {
+            return inputsCache.last ?? PublicInputs(now: Date(timeIntervalSinceReferenceDate: 0))
+        }
+        let live = station?.inputs ?? PublicInputs(now: Date())
+        inputsCache.last = live
+        return live
     }
 
     public var body: some View {

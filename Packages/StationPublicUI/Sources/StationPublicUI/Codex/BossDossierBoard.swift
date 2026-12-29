@@ -137,14 +137,14 @@ public struct BossDossierBoard: Equatable, Sendable {
             if let cycleId, let id = Int(cycleId) { return cycle.id == id }
             return cycle.opens <= inputs.now && inputs.now < cycle.closes
         }
+        let trials = brief?.stages.filter { $0.mode == .trial } ?? []
         if let stage, stage.mode == .trial {
-            self.stageNumber = brief?.stages.filter { $0.mode == .trial }.firstIndex(of: stage).map { $0 + 1 }
+            self.stageNumber = trials.firstIndex(of: stage).map { $0 + 1 }
         } else {
             self.stageNumber = nil
         }
+        let recorded = brief.flatMap { brief in archiveCycles.first { $0.opens == brief.startsAt } }
         self.cycleBossNames = brief?.stages.map { stage in
-            let recorded = archiveCycles.first { $0.opens == brief?.startsAt }
-            let trials = brief?.stages.filter { $0.mode == .trial } ?? []
             if stage.mode == .trial, let index = trials.firstIndex(of: stage),
                let recorded, recorded.runs.indices.contains(index), recorded.runs[index].boss.contains("???") {
                 return recorded.runs[index].boss

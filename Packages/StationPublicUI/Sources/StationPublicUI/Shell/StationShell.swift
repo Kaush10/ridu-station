@@ -90,6 +90,7 @@ public struct StationShell<Page: View, Header: View, Rows: View, Footer: View>: 
                     rows: rows(actions),
                     footer: footer(actions)
                 )
+                .environment(\.sidebarActive, presentsSidebar)
                 .frame(width: width, height: viewport.size.height)
                 .modifier(SidebarPanelOffset(motion: motion, width: width, reduceMotion: reduceMotion))
                 .allowsHitTesting(canInteract)

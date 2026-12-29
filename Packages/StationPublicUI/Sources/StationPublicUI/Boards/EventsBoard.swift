@@ -3,10 +3,10 @@ import StationCore
 import StationDesignKit
 
 public struct EventsBoard: Hashable, Sendable {
-    struct Input: Equatable {
-        let now: Date
+    struct CoreInput: Equatable {
         let uid: GameUID?
         let region: ServerRegion
+        let isLinked: Bool
         let canRedeemCodes: Bool
         let snapshot: PublicEventsFeedClient.Snapshot?
         let banners: [SignalBanner]?
@@ -14,13 +14,12 @@ public struct EventsBoard: Hashable, Sendable {
         let claims: EventClaimStore
         let redemptions: [CodeRedemption.Code: CodeRedemption]
         let endgame: EndgameArchive
-        let currentAssault: DeadlyAssaultCycleBrief?
-        let recentAssault: [DeadlyAssaultCycleBrief]
+        let assaultRevision: UInt64
 
         init(_ inputs: PublicInputs) {
-            now = inputs.now
             uid = inputs.uid
             region = inputs.region
+            isLinked = inputs.account.isLinked
             canRedeemCodes = inputs.canRedeemCodes
             snapshot = inputs.events?.content
             banners = inputs.banners?.content
@@ -28,9 +27,125 @@ public struct EventsBoard: Hashable, Sendable {
             claims = inputs.archive.claims
             redemptions = inputs.redemptions
             endgame = inputs.archive.endgame
-            currentAssault = inputs.companion.currentAssaultBrief
-            recentAssault = inputs.companion.recentAssaultBriefs
+            assaultRevision = inputs.companion.assaultRevision
         }
+    }
+
+    @MainActor final class Memo {
+        private var cached: (input: CoreInput, board: EventsBoard, validFrom: Date, validUntil: Date)?
+        private(set) var buildCount = 0
+
+        func value(for inputs: PublicInputs, build: () -> EventsBoard) -> EventsBoard {
+            let input = CoreInput(inputs)
+            let now = inputs.now
+            if let cached, cached.input == input,
+               now >= cached.validFrom, now < cached.validUntil {
+                return cached.board
+            }
+            let board = build()
+            let (validFrom, validUntil) = EventsBoard.validityWindow(for: inputs)
+            cached = (input, board, validFrom, validUntil)
+            buildCount += 1
+            return board
+        }
+    }
+
+    static func validityWindow(for inputs: PublicInputs) -> (validFrom: Date, validUntil: Date) {
+        let now = inputs.now
+        let region = inputs.region
+        var validFrom = Date.distantPast
+        var validUntil = Date.distantFuture
+        func bound(_ date: Date) {
+            if date <= now {
+                if date > validFrom { validFrom = date }
+            } else if date < validUntil {
+                validUntil = date
+            }
+        }
+        // Version window and daysLeft integer-day rollover.
+        if let snapshot = inputs.events?.content {
+            let window = snapshot.versionWindow.interval(on: region)
+            bound(window.start)
+            bound(window.end)
+            let remaining = window.end.timeIntervalSince(now)
+            if remaining > 0 {
+                let d = Int(remaining) / 86_400
+                // daysLeft == d holds on (window.end - (d+1)*86400, window.end - d*86400].
+                let lower = window.end.addingTimeInterval(-Double(d + 1) * 86_400)
+                let upper = window.end.addingTimeInterval(-Double(d) * 86_400)
+                if lower < now {
+                    let strictLower = Date(timeIntervalSinceReferenceDate: lower.timeIntervalSinceReferenceDate.nextUp)
+                    if strictLower <= now, strictLower > validFrom { validFrom = strictLower }
+                } else {
+                    validFrom = now
+                }
+                if upper > now {
+                    if upper < validUntil { validUntil = upper }
+                } else {
+                    // Exact rollover instant: do not extend past now.
+                    validUntil = now
+                }
+            }
+        }
+        // Feed events: status flips at start/end; isUrgent flips at end - urgentWindow (ends - now <= urgentWindow).
+        for event in inputs.feedEvents {
+            let interval = event.window.interval(on: region)
+            bound(interval.start)
+            bound(interval.end)
+            bound(interval.end.addingTimeInterval(-urgentWindow))
+        }
+        // Banners: status flips at start/end.
+        for banner in inputs.banners?.content ?? [] {
+            let interval = banner.window.interval(on: region)
+            bound(interval.start)
+            bound(interval.end)
+        }
+        // Codes: expires is strict (< expires).
+        for entry in inputs.catalog.codes where entry.regions.contains(region) {
+            if let expires = entry.expires { bound(expires) }
+        }
+        // Weekly reset boundary (forward and backward).
+        let nextReset = inputs.clock.nextWeeklyReset(after: now)
+        bound(nextReset)
+        bound(nextReset.addingTimeInterval(-7 * 86_400))
+        // Endgame deadlines: archive cycles, catalog windows/lineups, scheduled shiyu, and assault briefs.
+        if let uid = inputs.uid {
+            for listed in inputs.archive.endgame.shiyuCycles(of: uid) {
+                bound(listed.cycle.opens); bound(listed.cycle.closes)
+                bound(listed.cycle.closes.addingTimeInterval(-urgentWindow))
+            }
+            for listed in inputs.archive.endgame.assaultCycles(of: uid) {
+                bound(listed.cycle.opens); bound(listed.cycle.closes)
+                bound(listed.cycle.closes.addingTimeInterval(-urgentWindow))
+            }
+        }
+        let catalogEndgame = inputs.catalog.endgame
+        for window in catalogEndgame.shiyuWindows {
+            bound(window.opens); bound(window.closes)
+            bound(window.closes.addingTimeInterval(-urgentWindow))
+        }
+        let scheduled = CatalogEndgame.scheduledShiyuWindow(at: now, on: region)
+        bound(scheduled.opens)
+        bound(scheduled.closes)
+        bound(scheduled.closes.addingTimeInterval(1))
+        bound(scheduled.closes.addingTimeInterval(-urgentWindow))
+        for lineup in catalogEndgame.assaultLineups {
+            bound(lineup.opens); bound(lineup.closes)
+            bound(lineup.closes.addingTimeInterval(-urgentWindow))
+        }
+        for lineup in PublicCatalog.bundled.endgame.assaultLineups {
+            bound(lineup.opens); bound(lineup.closes)
+            bound(lineup.closes.addingTimeInterval(-urgentWindow))
+        }
+        if let brief = inputs.companion.currentAssaultBrief {
+            bound(brief.startsAt); bound(brief.endsAt)
+            bound(brief.endsAt.addingTimeInterval(-urgentWindow))
+        }
+        for brief in inputs.companion.recentAssaultBriefs {
+            bound(brief.startsAt); bound(brief.endsAt)
+            bound(brief.endsAt.addingTimeInterval(-urgentWindow))
+        }
+        return (validFrom, validUntil)
     }
 
     public struct Version: Hashable, Sendable {

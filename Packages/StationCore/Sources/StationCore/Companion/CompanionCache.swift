@@ -14,6 +14,8 @@ enum CompanionCacheLimits {
     static let mediaMaxDiskBytes = 64 * 1024 * 1024
     static let defaultNegativeCacheTTL: TimeInterval = 90
     static let defaultMaxConcurrentLoads = 6
+    static let diskPruneWriteInterval = 16
+    static let diskPruneTimeInterval: TimeInterval = 300
 
     static func defaultShouldNegativeCache(_ error: any Error) -> Bool {
         if error is CancellationError { return false }
@@ -285,6 +287,9 @@ actor CompanionCache<Value: Codable & Sendable> {
     private var lastAccessByFileName: [String: Date] = [:]
     private var negativeEntries: [String: NegativeEntry] = [:]
     private var refreshes: [String: CompanionCacheInFlight<Entry>] = [:]
+    private var diskWritesSincePrune = 0
+    private var diskBytesSincePrune = 0
+    private var lastDiskPruneAt: Date?
 
     init(directory: URL, namespace: String, freshFor: TimeInterval, revision: Int? = nil,
          maxMemoryEntries: Int = CompanionCacheLimits.defaultMaxMemoryEntries,
@@ -366,6 +371,7 @@ actor CompanionCache<Value: Codable & Sendable> {
     func purgeMemoryCache() {
         entries.removeAll()
         accessOrder.removeAll()
+        fileNameByKey.removeAll()
         pruneExpiredNegativeEntries(asOf: now())
     }
 
@@ -409,7 +415,11 @@ actor CompanionCache<Value: Codable & Sendable> {
         if maxDiskBytes > 0, let data = try? JSONEncoder().encode(entry), data.count <= maxDiskBytes,
            CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: entry.fetchedAt) {
             lastAccessByFileName[url.lastPathComponent] = entry.fetchedAt
-            pruneDiskIfNeeded(keeping: url)
+            diskWritesSincePrune &+= 1
+            diskBytesSincePrune &+= data.count
+            if shouldPruneDisk(at: entry.fetchedAt) {
+                pruneDiskIfNeeded(keeping: url, at: entry.fetchedAt)
+            }
         }
         return entry
     }
@@ -458,25 +468,44 @@ actor CompanionCache<Value: Codable & Sendable> {
         }
     }
 
-    private func pruneDiskIfNeeded(keeping protectedURL: URL) {
+    private func shouldPruneDisk(at timestamp: Date) -> Bool {
+        lastDiskPruneAt == nil
+            || diskBytesSincePrune > maxDiskBytes
+            || diskWritesSincePrune >= CompanionCacheLimits.diskPruneWriteInterval
+            || lastDiskPruneAt.map { timestamp.timeIntervalSince($0) >= CompanionCacheLimits.diskPruneTimeInterval } == true
+    }
+
+    private func pruneDiskIfNeeded(keeping protectedURL: URL, at timestamp: Date) {
+        diskWritesSincePrune = 0
+        lastDiskPruneAt = timestamp
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
-        ) else { return }
+        ) else {
+            diskBytesSincePrune = 0
+            return
+        }
 
         var items: [CompanionCacheDiskItem] = []
+        var survivingNames: Set<String> = []
         var totalBytes = 0
         for url in urls where url.pathExtension == "json" {
             guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
             let size = values.fileSize ?? 0
+            let name = url.lastPathComponent
             let diskMtime = values.contentModificationDate ?? .distantPast
-            let memAccess = lastAccessByFileName[url.lastPathComponent] ?? .distantPast
+            let memAccess = lastAccessByFileName[name] ?? .distantPast
             let modifiedAt = max(diskMtime, memAccess)
             items.append(CompanionCacheDiskItem(url: url, size: size, modifiedAt: modifiedAt))
+            survivingNames.insert(name)
             totalBytes += size
         }
 
-        guard totalBytes > maxDiskBytes else { return }
+        guard totalBytes > maxDiskBytes else {
+            lastAccessByFileName = lastAccessByFileName.filter { survivingNames.contains($0.key) }
+            diskBytesSincePrune = totalBytes
+            return
+        }
         let protectedPath = protectedURL.standardizedFileURL.path(percentEncoded: false)
         let candidates = items.sorted { lhs, rhs in
             if lhs.modifiedAt != rhs.modifiedAt { return lhs.modifiedAt < rhs.modifiedAt }
@@ -485,10 +514,12 @@ actor CompanionCache<Value: Codable & Sendable> {
         for item in candidates where totalBytes > maxDiskBytes {
             if item.url.standardizedFileURL.path(percentEncoded: false) == protectedPath { continue }
             if (try? FileManager.default.removeItem(at: item.url)) != nil {
-                lastAccessByFileName.removeValue(forKey: item.url.lastPathComponent)
+                survivingNames.remove(item.url.lastPathComponent)
                 totalBytes -= item.size
             }
         }
+        lastAccessByFileName = lastAccessByFileName.filter { survivingNames.contains($0.key) }
+        diskBytesSincePrune = totalBytes
     }
 
     private func read(from url: URL) -> Entry? {

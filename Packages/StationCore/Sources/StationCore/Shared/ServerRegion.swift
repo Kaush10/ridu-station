@@ -16,7 +16,17 @@ public enum ServerRegion: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    public var timeZone: TimeZone { TimeZone(secondsFromGMT: utcOffsetSeconds)! }
+    private static let americaZone = TimeZone(secondsFromGMT: -5 * 3600)!
+    private static let europeZone = TimeZone(secondsFromGMT: 1 * 3600)!
+    private static let asiaZone = TimeZone(secondsFromGMT: 8 * 3600)!
+
+    public var timeZone: TimeZone {
+        switch self {
+        case .america: Self.americaZone
+        case .europe: Self.europeZone
+        case .asia, .twHKMO: Self.asiaZone
+        }
+    }
 
     public var clock: GameClock { GameClock(utcOffsetSeconds: utcOffsetSeconds) }
 }

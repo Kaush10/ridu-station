@@ -2,26 +2,71 @@ import Foundation
 import StationCore
 
 struct EventsTimeline: Equatable {
-    struct MemoInput: Equatable {
+    struct StaticKey: Equatable {
         let timeline: EventsBoard.Timeline?
-        let now: Date
         let region: ServerRegion
         let catalog: PublicCatalog
     }
 
+    private struct StaticParts {
+        let domain: ClosedRange<Date>
+        let ticks: [PlayheadTick]
+        let ruler: [PlayheadTick]
+        let endgameLane: PlayheadLane?
+        let dropsLane: PlayheadLane?
+        let bannersLane: PlayheadLane?
+        let eventsLane: PlayheadLane?
+        let weeklyResets: [Date]
+        let validFrom: Date
+        let validUntil: Date
+    }
+
     @MainActor final class Memo {
-        private var memo = StationLiveMemo<MemoInput, EventsTimeline?>()
+        private var staticCache: (key: StaticKey, parts: StaticParts?)?
+        private var last: (key: StaticKey, now: Date, value: EventsTimeline?)?
 
         func value(for board: EventsBoard, inputs: PublicInputs, format: EventsFormat) -> EventsTimeline? {
-            let key = MemoInput(timeline: board.timeline, now: inputs.now, region: inputs.region,
-                                catalog: inputs.catalog)
-            return memo.value(for: key) {
-                board.timeline.map {
-                    EventsTimeline($0, now: inputs.now, format: format) { banner in
+            let key = StaticKey(timeline: board.timeline, region: inputs.region, catalog: inputs.catalog)
+            let now = inputs.now
+            if let last, last.key == key, last.now == now {
+                return last.value
+            }
+            let parts: StaticParts?
+            if let cached = staticCache, cached.key == key {
+                if let p = cached.parts, now >= p.validFrom, now < p.validUntil {
+                    parts = p
+                } else if cached.parts == nil, board.timeline == nil {
+                    parts = nil
+                } else {
+                    parts = board.timeline.map {
+                        EventsTimeline.buildStatic($0, now: now, format: format) { banner in
+                            banner.featured.first.flatMap { inputs.catalog.agent(named: $0)?.portrait }
+                        }
+                    }
+                    staticCache = (key, parts)
+                }
+            } else {
+                parts = board.timeline.map {
+                    EventsTimeline.buildStatic($0, now: now, format: format) { banner in
                         banner.featured.first.flatMap { inputs.catalog.agent(named: $0)?.portrait }
                     }
                 }
+                staticCache = (key, parts)
             }
+            let built: EventsTimeline? = parts.map { p in
+                var lanes: [PlayheadLane] = []
+                lanes.reserveCapacity(5)
+                if let endgame = p.endgameLane { lanes.append(endgame) }
+                if let weekly = EventsTimeline.weeklyRow(p.weeklyResets, now: now, until: p.domain.upperBound, format: format) {
+                    lanes.append(PlayheadLane(id: "weekly", kicker: "Weekly", rows: [weekly]))
+                }
+                if let drops = p.dropsLane { lanes.append(drops) }
+                if let banners = p.bannersLane { lanes.append(banners) }
+                if let events = p.eventsLane { lanes.append(events) }
+                return EventsTimeline(domain: p.domain, ticks: p.ticks, ruler: p.ruler, lanes: lanes)
+            }
+            last = (key, now, built)
+            return built
         }
     }
 
@@ -30,27 +75,59 @@ struct EventsTimeline: Equatable {
     let ruler: [PlayheadTick]
     let lanes: [PlayheadLane]
 
-    init(_ timeline: EventsBoard.Timeline, now: Date, format: EventsFormat, art: (EventsBoard.Banner) -> URL?) {
-        let domain = format.startOfDay(timeline.span.start)...max(format.startOfDay(timeline.span.start),
-                                                                    format.startOfDay(timeline.span.end))
+    private init(domain: ClosedRange<Date>, ticks: [PlayheadTick], ruler: [PlayheadTick], lanes: [PlayheadLane]) {
         self.domain = domain
-        let seams = timeline.weeklyResets.filter { domain.contains($0) }
-        ticks = Self.labels(seams, startMonth: nil, format: format)
-        ruler = [PlayheadTick(domain.lowerBound, format.day(domain.lowerBound))]
-            + Self.labels(seams, startMonth: format.month(domain.lowerBound), format: format)
+        self.ticks = ticks
+        self.ruler = ruler
+        self.lanes = lanes
+    }
 
+    init(_ timeline: EventsBoard.Timeline, now: Date, format: EventsFormat, art: (EventsBoard.Banner) -> URL?) {
+        let p = Self.buildStatic(timeline, now: now, format: format, art: art)
         var lanes: [PlayheadLane] = []
-        let endgame = timeline.endgame.map { Self.endgameRow($0, now: now, until: domain.upperBound, format: format) }
-        if !endgame.isEmpty { lanes.append(PlayheadLane(id: "endgame", kicker: "Endgame", rows: endgame)) }
-        if let weekly = Self.weeklyRow(timeline.weeklyResets, now: now, until: domain.upperBound, format: format) {
+        lanes.reserveCapacity(5)
+        if let endgame = p.endgameLane { lanes.append(endgame) }
+        if let weekly = Self.weeklyRow(p.weeklyResets, now: now, until: p.domain.upperBound, format: format) {
             lanes.append(PlayheadLane(id: "weekly", kicker: "Weekly", rows: [weekly]))
         }
+        if let drops = p.dropsLane { lanes.append(drops) }
+        if let banners = p.bannersLane { lanes.append(banners) }
+        if let events = p.eventsLane { lanes.append(events) }
+        self.init(domain: p.domain, ticks: p.ticks, ruler: p.ruler, lanes: lanes)
+    }
+
+    private static func buildStatic(_ timeline: EventsBoard.Timeline, now: Date, format: EventsFormat,
+                                    art: (EventsBoard.Banner) -> URL?) -> StaticParts {
+        var validFrom = Date.distantPast
+        var validUntil = Date.distantFuture
+        func bound(_ date: Date) {
+            if date <= now {
+                if date > validFrom { validFrom = date }
+            } else if date < validUntil {
+                validUntil = date
+            }
+        }
+        let domain = format.startOfDay(timeline.span.start)...max(format.startOfDay(timeline.span.start),
+                                                                    format.startOfDay(timeline.span.end))
+        let seams = timeline.weeklyResets.filter { domain.contains($0) }
+        let ticks = Self.labels(seams, startMonth: nil, format: format)
+        let ruler = [PlayheadTick(domain.lowerBound, format.day(domain.lowerBound))]
+            + Self.labels(seams, startMonth: format.month(domain.lowerBound), format: format)
+
+        for deadline in timeline.endgame {
+            bound(deadline.closes)
+            bound(deadline.closes.addingTimeInterval(-urgentWindow))
+        }
+        let endgameRows = timeline.endgame.map { Self.endgameRow($0, now: now, until: domain.upperBound, format: format) }
+        let endgameLane = endgameRows.isEmpty ? nil : PlayheadLane(id: "endgame", kicker: "Endgame", rows: endgameRows)
+
         let drops = timeline.doubleDrops.map { drop in
             PlayheadItem(id: drop.id, start: drop.window.start, end: drop.window.end,
                          kind: .boost(text: "2×", active: drop.isActive),
                          caption: PlayheadCaption(drop.name, upcoming: !drop.isActive))
         }
-        if !drops.isEmpty { lanes.append(.packed(id: "drops", kicker: "2× drops", items: drops)) }
+        let dropsLane = drops.isEmpty ? nil : PlayheadLane.packed(id: "drops", kicker: "2× drops", items: drops)
+
         let banners = timeline.banners.filter { $0.channel == .exclusive }
             .sorted { ($0.window.start, $0.name) < ($1.window.start, $1.name) }
             .map { banner in
@@ -58,10 +135,20 @@ struct EventsTimeline: Equatable {
                              kind: .banner(name: banner.featured.first ?? banner.name, art: art(banner), focus: .top,
                                            rarity: .s))
             }
-        if !banners.isEmpty { lanes.append(.packed(id: "banners", kicker: "Banners", items: banners)) }
+        let bannersLane = banners.isEmpty ? nil : PlayheadLane.packed(id: "banners", kicker: "Banners", items: banners)
+
+        for event in timeline.events {
+            bound(event.starts)
+            bound(event.ends)
+        }
         let events = Self.eventItems(timeline.events, now: now)
-        if !events.isEmpty { lanes.append(PlayheadLane(id: "events", kicker: "Events", rows: Self.rows(events))) }
-        self.lanes = lanes
+        let eventsLane = events.isEmpty ? nil : PlayheadLane(id: "events", kicker: "Events", rows: Self.rows(events))
+
+        return StaticParts(domain: domain, ticks: ticks, ruler: ruler,
+                           endgameLane: endgameLane, dropsLane: dropsLane,
+                           bannersLane: bannersLane, eventsLane: eventsLane,
+                           weeklyResets: timeline.weeklyResets,
+                           validFrom: validFrom, validUntil: validUntil)
     }
 
     private static func labels(_ seams: [Date], startMonth: Int?, format: EventsFormat) -> [PlayheadTick] {

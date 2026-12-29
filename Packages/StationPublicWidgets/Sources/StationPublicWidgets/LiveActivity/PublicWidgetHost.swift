@@ -9,6 +9,7 @@ public struct PublicWidgetHost: View {
     @AppStorage("station.live.battery") private var battery = true
     @AppStorage("station.live.endgame") private var endgame = true
     @AppStorage("station.live.bonus") private var bonus = true
+    @State private var clearedWhileOff = false
     private let liveActivity = PublicLiveActivityDriver()
 
     public init() {}
@@ -27,13 +28,15 @@ public struct PublicWidgetHost: View {
             .onChange(of: station.inputs.fallbackRegion) {
                 if station.inputs.uid == nil { PublicWidgetReloader.reload() }
             }
-            .task(id: Moment(snapshot: station.widgetSnapshot, minute: station.inputs.now, isOn: liveActivityOn,
-                             isActive: scenePhase == .active, isReading: station.inputs.isReading,
+            .task(id: Moment(snapshot: station.widgetSnapshot, minute: liveActivityOn ? station.inputs.now : .distantPast,
+                             isOn: liveActivityOn, isActive: scenePhase == .active, isReading: station.inputs.isReading,
                              switches: [battery, endgame, bonus])) {
                 guard scenePhase == .active, !station.inputs.isReading, let snapshot = station.widgetSnapshot else { return }
+                if !liveActivityOn && clearedWhileOff { return }
                 let now = station.now()
                 await liveActivity.sync(snapshot, at: now, isOn: liveActivityOn,
                                         battery: battery, endgame: endgame, bonus: bonus)
+                clearedWhileOff = !liveActivityOn
             }
     }
 

@@ -66,9 +66,12 @@ struct SidebarPageMotion: ViewModifier {
             }
             .offset(x: motion.position(for: width))
             .task(id: ScreenEdge(height: height, radius: radius)) {
-                shadow = StationPerf.withInterval("StationShell.edgeShadow") {
-                    SidebarPageShadow.render(height: height, radius: radius)
-                }
+                let targetHeight = height, targetRadius = radius
+                let rendered = await Task.detached(priority: .utility) {
+                    SidebarPageShadow.renderCGImage(height: targetHeight, radius: targetRadius)
+                }.value
+                guard !Task.isCancelled else { return }
+                shadow = rendered.map { UIImage(cgImage: $0, scale: 1, orientation: .up) }
             }
     }
 
@@ -247,33 +250,57 @@ nonisolated private struct SidebarLeadingEdge: Shape {
 }
 
 enum SidebarPageShadow {
-    static let margin: CGFloat = 160
+    nonisolated static let margin: CGFloat = 160
 
     static func render(height: CGFloat, radius: CGFloat) -> UIImage? {
+        renderCGImage(height: height, radius: radius).map { UIImage(cgImage: $0, scale: 1, orientation: .up) }
+    }
+
+    nonisolated static func renderCGImage(height: CGFloat, radius: CGFloat) -> CGImage? {
         guard height > 0 else { return nil }
-        let size = CGSize(width: margin + radius + 1, height: height)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).image { image in
-            let context = image.cgContext
-            let shape = UIBezierPath(
-                roundedRect: CGRect(x: margin, y: 0, width: 480, height: height),
-                byRoundingCorners: [.topLeft, .bottomLeft],
-                cornerRadii: CGSize(width: radius, height: radius)
-            )
-            context.addRect(CGRect(origin: .zero, size: size))
-            context.addPath(shape.cgPath)
-            context.clip(using: .evenOdd)
-            for (offset, blur, opacity) in [(CGFloat(-10), CGFloat(22), CGFloat(0.34)), (-2, 6, 0.22)] {
-                context.saveGState()
-                context.setShadow(offset: CGSize(width: offset, height: 0), blur: blur,
-                                  color: UIColor.black.withAlphaComponent(opacity).cgColor)
-                context.addPath(shape.cgPath)
-                context.setFillColor(UIColor.black.cgColor)
-                context.fillPath()
-                context.restoreGState()
-            }
+        let width = Int((margin + radius + 1).rounded(.up))
+        let pixelHeight = Int(height.rounded(.up))
+        guard width > 0, pixelHeight > 0,
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: pixelHeight, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        // Flip to top-left origin so the rounded-left-edge path matches UIKit coordinates identically.
+        context.translateBy(x: 0, y: CGFloat(pixelHeight))
+        context.scaleBy(x: 1, y: -1)
+        let r = min(max(0, radius), min(240, height / 2))
+        let rect = CGRect(x: margin, y: 0, width: 480, height: height)
+        let shape = CGMutablePath()
+        shape.move(to: CGPoint(x: rect.minX + r, y: rect.minY))
+        shape.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        shape.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        shape.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+        if r > 0 {
+            shape.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.maxY),
+                         tangent2End: CGPoint(x: rect.minX, y: rect.maxY - r), radius: r)
+            shape.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+            shape.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY),
+                         tangent2End: CGPoint(x: rect.minX + r, y: rect.minY), radius: r)
+        } else {
+            shape.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
         }
+        shape.closeSubpath()
+
+        context.addRect(CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(pixelHeight)))
+        context.addPath(shape)
+        context.clip(using: .evenOdd)
+        let black = CGColor(colorSpace: space, components: [0, 0, 0, 1])!
+        for (offset, blur, opacity) in [(CGFloat(-10), CGFloat(22), CGFloat(0.34)), (-2, 6, 0.22)] {
+            context.saveGState()
+            let shadowColor = CGColor(colorSpace: space, components: [0, 0, 0, opacity])!
+            context.setShadow(offset: CGSize(width: offset, height: 0), blur: blur, color: shadowColor)
+            context.addPath(shape)
+            context.setFillColor(black)
+            context.fillPath()
+            context.restoreGState()
+        }
+        return context.makeImage()
     }
 }
 #endif

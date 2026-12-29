@@ -52,31 +52,166 @@ struct PullsBoard: Hashable, Sendable {
     let simulation: Simulation
 
     @Observable final class Memo {
-        @ObservationIgnored private var presentation = StationLiveMemo<PullsContext.Input, PullsBoard>()
+        @ObservationIgnored private var cached: (
+            core: PullsContext.CoreInput,
+            reportsMatch: Simulation.Reports?,
+            board: PullsBoard,
+            validFrom: Date,
+            validUntil: Date
+        )?
         private var completed: (input: Simulation, reports: Simulation.Reports?)?
         private(set) var buildCount = 0
 
         func value(for inputs: PublicInputs, horizon: GameDay?) -> PullsBoard {
-            let input = PullsContext.Input(inputs, horizon: horizon)
+            let core = PullsContext.CoreInput(inputs, horizon: horizon)
+            let now = inputs.now
             let completed = completed
-            return presentation.value(for: input) {
-                let context = PullsContext(input, engine: GachaProbabilityEngine())
-                let budget = PullsForecast.Budget(context)
-                let simulation = Simulation(planner: context.planner, currentBudget: context.walletNow,
-                                            projectedBudget: budget.byHorizon)
-                return PullsBoard(context, budget: budget, simulation: simulation,
-                                  reports: completed?.input == simulation ? completed?.reports : nil)
+            if let cached, cached.core == core,
+               now >= cached.validFrom, now < cached.validUntil {
+                let wantReports = completed?.input == cached.board.simulation ? completed?.reports : nil
+                if (cached.reportsMatch == nil) == (wantReports == nil) {
+                    return cached.board
+                }
             }
+            let input = PullsContext.Input(core: core, now: now, inputs: inputs)
+            let context = PullsContext(input, engine: GachaProbabilityEngine())
+            let budget = PullsForecast.Budget(context)
+            let simulation = Simulation(planner: context.planner, currentBudget: context.walletNow,
+                                        projectedBudget: budget.byHorizon)
+            let reports = completed?.input == simulation ? completed?.reports : nil
+            let board = PullsBoard(context, budget: budget, simulation: simulation, reports: reports)
+            let (validFrom, validUntil) = PullsBoard.validityWindow(for: inputs, context: context, board: board)
+            cached = (core, reports, board, validFrom, validUntil)
+            return board
         }
 
         func prepare(_ input: Simulation, isCurrent: () -> Bool) async {
             guard (completed?.input != input || completed?.reports == nil), !input.planner.activeGoals.isEmpty else { return }
             let reports = await input.run()
             guard !Task.isCancelled, isCurrent(), completed?.input != input || completed?.reports == nil else { return }
-            presentation = StationLiveMemo()
+            cached = nil
             completed = (input, reports)
             buildCount += 1
         }
+    }
+
+    static func validityWindow(for inputs: PublicInputs, context: PullsContext, board: PullsBoard)
+        -> (validFrom: Date, validUntil: Date)
+    {
+        let now = context.now
+        let region = context.input.region
+        var validFrom = Date.distantPast
+        var validUntil = Date.distantFuture
+        func bound(_ date: Date) {
+            if date <= now {
+                if date > validFrom { validFrom = date }
+            } else if date < validUntil {
+                validUntil = date
+            }
+        }
+        func boundStrictlyAfter(_ date: Date) {
+            if date < now {
+                let after = Date(timeIntervalSinceReferenceDate: date.timeIntervalSinceReferenceDate.nextUp)
+                if after <= now, after > validFrom { validFrom = after }
+            } else {
+                validFrom = now
+            }
+        }
+        func boundSpanCountdown(until end: Date) {
+            bound(end)
+            let rem = end.timeIntervalSince(now)
+            if rem <= 0 { return }
+            if rem >= 3600 {
+                let h = Int(rem) / 3600
+                let lower = end.addingTimeInterval(-Double(h + 1) * 3600)
+                let upper = end.addingTimeInterval(-Double(h) * 3600)
+                boundStrictlyAfter(lower)
+                if upper > now { bound(upper) } else { validUntil = now }
+            } else {
+                let m = max(1, Int((rem / 60).rounded(.up)))
+                let lower = end.addingTimeInterval(-Double(m) * 60)
+                let upper = end.addingTimeInterval(-Double(m - 1) * 60)
+                boundStrictlyAfter(lower)
+                if upper > now { bound(upper) } else { validUntil = now }
+            }
+        }
+        func boundAge(since synced: Date) {
+            let elapsed = now.timeIntervalSince(synced)
+            if elapsed < 60 {
+                bound(synced)
+                bound(synced.addingTimeInterval(60))
+            } else if elapsed >= 3600 {
+                let h = Int(elapsed) / 3600
+                bound(synced.addingTimeInterval(Double(h) * 3600))
+                bound(synced.addingTimeInterval(Double(h + 1) * 3600))
+            } else {
+                let m = max(1, Int((elapsed / 60).rounded(.up)))
+                let lower = synced.addingTimeInterval(Double(max(1, m - 1)) * 60)
+                let upper = synced.addingTimeInterval(Double(m) * 60)
+                boundStrictlyAfter(lower)
+                if upper > now { bound(upper) } else { validUntil = now }
+            }
+        }
+
+        // Daily reset boundaries (today, alreadyInWallet, horizon).
+        let todayStart = context.clock.start(of: context.today)
+        bound(todayStart)
+        bound(context.clock.nextDailyReset(after: now))
+
+        // Banner windows & 48h closing window.
+        for banner in context.input.banners {
+            let interval = banner.window.interval(on: region)
+            bound(interval.start)
+            bound(interval.end)
+            bound(interval.end.addingTimeInterval(-Self.closingWindow))
+        }
+
+        // Endgame schedule boundaries used by PatchIncomeCalculator.Schedule & lastAssaultOpens.
+        let endgame = context.catalog.endgame
+        for window in endgame.shiyuWindows { bound(window.opens); bound(window.closes) }
+        let scheduled = CatalogEndgame.scheduledShiyuWindow(at: now, on: region)
+        bound(scheduled.opens); bound(scheduled.closes); bound(scheduled.closes.addingTimeInterval(1))
+        for lineup in endgame.assaultLineups { bound(lineup.opens); bound(lineup.closes) }
+        if let brief = inputs.companion.currentAssaultBrief { bound(brief.startsAt); bound(brief.endsAt) }
+        for brief in inputs.companion.recentAssaultBriefs { bound(brief.startsAt); bound(brief.endsAt) }
+        let lastShiyuOpens = endgame.shiyuWindows.map(\.opens).filter { $0 <= now }.max()
+            ?? endgame.shiyuWindow(at: now, on: region).opens
+        if let schedule = PatchIncomeCalculator.Schedule(
+            at: now, endgame: endgame, lastShiyuOpens: lastShiyuOpens,
+            lastAssaultOpens: context.input.lastAssaultOpens, banners: context.schedule
+        ) {
+            bound(schedule.nextShiyuDefenseReset)
+            bound(schedule.nextDeadlyAssaultReset)
+            bound(schedule.nextPatchStart)
+            let rates = PatchIncomeCalculator.Rates()
+            bound(schedule.nextPatchStart.addingTimeInterval(-Double(rates.livestreamLeadDays * 86_400)))
+            if let membership = schedule.nextMembershipPurchase {
+                bound(membership)
+            } else {
+                // Without a recorded purchase date, `.membershipMonochrome` anchors on `now` and drops by 1 purchase
+                // at `nextDailyReset - 1s` when `(horizon - today)` is a positive multiple of 30 days.
+                bound(context.clock.nextDailyReset(after: now).addingTimeInterval(-1))
+            }
+        }
+
+        // Synced pity age strings on Agent / W-Engine dials.
+        for channel in [SignalChannel.exclusive, .wEngine] {
+            if let entry = context.planner.pity[channel], entry.source == .signalSearch, let synced = entry.setAt {
+                boundAge(since: synced)
+            }
+        }
+
+        // Live target countdowns, urgent alert, and hard-pity note countdowns.
+        for target in board.targets {
+            if case .onNow(_, let ends) = target.banner {
+                boundSpanCountdown(until: ends)
+            }
+        }
+        if case .hard(let target, _, _) = board.pityNote,
+           let end = target?.banner.end ?? context.schedule.current?.interval.end {
+            boundSpanCountdown(until: end)
+        }
+        return (validFrom, validUntil)
     }
 
     init(_ inputs: PublicInputs, engine: GachaProbabilityEngine = GachaProbabilityEngine()) async {
@@ -240,6 +375,34 @@ struct PullsBoard: Hashable, Sendable {
 }
 
 struct PullsContext {
+    struct CoreInput: Equatable {
+        let region: ServerRegion
+        let catalog: PublicCatalog
+        let planner: PullPlanner
+        let history: PullHistory
+        let banners: [SignalBanner]
+        let remoteArt: Bool
+        let isLinked: Bool
+        let assaultRevision: UInt64
+        let todaySnapshot: TodaySnapshot?
+        let checkInSignedToday: Bool?
+        let horizon: GameDay?
+
+        init(_ inputs: PublicInputs, horizon: GameDay? = nil) {
+            region = inputs.region
+            catalog = inputs.catalog
+            planner = inputs.archive.plans.planner(of: inputs.uid)
+            history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
+            banners = inputs.banners?.content ?? []
+            remoteArt = inputs.remoteArt
+            isLinked = inputs.account.isLinked
+            assaultRevision = inputs.companion.assaultRevision
+            todaySnapshot = inputs.today
+            checkInSignedToday = inputs.checkIn?.signedToday
+            self.horizon = horizon
+        }
+    }
+
     struct Input: Equatable {
         let now: Date
         let region: ServerRegion
@@ -252,12 +415,12 @@ struct PullsContext {
         let lastAssaultOpens: Date?
         let claimed: Set<PatchIncomeCalculator.Source>
 
-        init(_ inputs: PublicInputs, horizon: GameDay? = nil) {
-            now = inputs.now
-            region = inputs.region
-            catalog = inputs.catalog
-            var planner = inputs.archive.plans.planner(of: inputs.uid)
-            if let horizon {
+        init(core: CoreInput, now: Date, inputs: PublicInputs) {
+            self.now = now
+            region = core.region
+            catalog = core.catalog
+            var planner = core.planner
+            if let horizon = core.horizon {
                 if let id = planner.activePlanID {
                     planner.setHorizonOverride(horizon, for: id, at: planner.activePlan?.updatedAt ?? now)
                 } else {
@@ -265,14 +428,18 @@ struct PullsContext {
                 }
             }
             self.planner = planner
-            history = inputs.uid.map { inputs.archive.pulls.history(of: $0) } ?? PullHistory()
-            banners = inputs.banners?.content ?? []
-            remoteArt = inputs.remoteArt
-            isLinked = inputs.account.isLinked
-            lastAssaultOpens = catalog.endgame.assaultLineups.lazy.map(\.opens).filter { $0 <= inputs.now }.max()
+            history = core.history
+            banners = core.banners
+            remoteArt = core.remoteArt
+            isLinked = core.isLinked
+            lastAssaultOpens = catalog.endgame.assaultLineups.lazy.map(\.opens).filter { $0 <= now }.max()
                 ?? inputs.activeAssaultBrief?.startsAt
-                ?? inputs.companion.recentAssaultBriefs.lazy.map(\.startsAt).filter { $0 <= inputs.now }.max()
+                ?? inputs.companion.recentAssaultBriefs.lazy.map(\.startsAt).filter { $0 <= now }.max()
             claimed = Self.alreadyInWallet(inputs, planner: planner)
+        }
+
+        init(_ inputs: PublicInputs, horizon: GameDay? = nil) {
+            self.init(core: CoreInput(inputs, horizon: horizon), now: inputs.now, inputs: inputs)
         }
 
         private static func alreadyInWallet(_ inputs: PublicInputs, planner: PullPlanner)

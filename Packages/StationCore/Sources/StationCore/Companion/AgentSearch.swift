@@ -51,6 +51,20 @@ public enum AgentSearchEngine {
     private struct AgentCacheKey: Hashable, Sendable {
         let agents: [CatalogAgent]
         let builtAgentIDs: Set<AgentID>
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.builtAgentIDs == rhs.builtAgentIDs && sameElements(lhs.agents, rhs.agents)
+        }
+    }
+
+    @inline(__always)
+    private static func sameElements<T: Equatable>(_ lhs: [T], _ rhs: [T]) -> Bool {
+        if lhs.count != rhs.count { return false }
+        if lhs.isEmpty { return true }
+        let sameBuffer = lhs.withUnsafeBufferPointer { l in
+            rhs.withUnsafeBufferPointer { r in l.baseAddress == r.baseAddress }
+        }
+        return sameBuffer || lhs == rhs
     }
 
     private typealias AgentDocument = SearchDocument<CatalogAgent, AgentSearchToken>
@@ -94,7 +108,7 @@ public enum AgentSearchEngine {
 
     private static func cachedBangbooDocuments(for bangboos: [CatalogBangboo]) -> [BangbooDocument] {
         if let hit = bangbooDocCache.withLock({ entries -> [BangbooDocument]? in
-            guard let index = entries.firstIndex(where: { $0.key == bangboos }) else { return nil }
+            guard let index = entries.firstIndex(where: { sameElements($0.key, bangboos) }) else { return nil }
             let entry = entries[index]
             if index != entries.count - 1 {
                 entries.remove(at: index)
@@ -111,7 +125,7 @@ public enum AgentSearchEngine {
             return SearchDocument(bangboo, name: bangboo.name, tokens: tokens)
         }
         bangbooDocCache.withLock { entries in
-            if let existing = entries.firstIndex(where: { $0.key == bangboos }) {
+            if let existing = entries.firstIndex(where: { sameElements($0.key, bangboos) }) {
                 entries.remove(at: existing)
             } else if entries.count >= cacheLimit {
                 entries.removeFirst()
