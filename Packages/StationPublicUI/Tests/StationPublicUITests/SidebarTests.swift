@@ -233,6 +233,35 @@ struct SidebarTests {
         #expect(crimson.timing.text(locale: locale, timeZone: .gmt) == "Full 52h")
     }
 
+    /// Green is the lit cell of the Agents build grades. The other states keep their own colors.
+    @Test(arguments: [
+        (SidebarBattery.State.green, 0x8DFF9E), (.amber, 0xFFD27A), (.cobalt, 0x9DB8FF), (.crimson, 0xFF9AA2),
+    ] as [(SidebarBattery.State, Int)])
+    func batteryBarsAndIconShareTheStateColor(state: SidebarBattery.State, hex: Int) throws {
+        let reading = SidebarBattery(state: state, current: 240, maximum: 240, timing: .text(""))
+        let renderer = ImageRenderer(content: SidebarBatteryView(battery: reading).frame(width: 252))
+        renderer.scale = 2
+        let image = try #require(renderer.cgImage)
+        let sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+            space: sRGB,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        func matches(_ x: Int, _ y: Int) -> Bool {
+            let offset = y * context.bytesPerRow + x * 4
+            return [16, 8, 0].enumerated().allSatisfy { channel, shift in
+                abs(Int(pixels[offset + channel]) - (hex >> shift & 0xFF)) <= 2
+            }
+        }
+        // Four 60-point bars with 4-point gaps, then the 16-point icon under them.
+        for x in [60, 188, 316, 444] { #expect(matches(x, 4)) }
+        let iconPixels = (22..<image.height).reduce(0) { total, y in total + (0..<32).count { matches($0, y) } }
+        #expect(iconPixels > 40)
+    }
+
     @Test func theFirstFullReadingShowsNoInventedElapsedTimeOrOverflow() {
         let now = Date(timeIntervalSince1970: 0)
         let reading = BatteryReading(current: 240, max: 240, fullAt: now, provenance: .live(readAt: now))
