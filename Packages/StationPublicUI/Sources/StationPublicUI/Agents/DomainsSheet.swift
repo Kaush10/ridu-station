@@ -13,7 +13,8 @@ struct DomainsSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let board = DomainsBoard(station.inputs, scope: scope ?? (AgentDrawerFixture.board == "04.13" ? .sixty : nil))
+        let board = DomainsBoard(station.inputs, roster: station.agentsBoard,
+                                 scope: scope ?? (AgentDrawerFixture.board == "04.13" ? .sixty : nil))
         StationDrawer(.workspace, spacing: 12) {
             AgentSheetKicker(text: "Area Patrol · 4pc by domain")
             HStack(spacing: 4) {

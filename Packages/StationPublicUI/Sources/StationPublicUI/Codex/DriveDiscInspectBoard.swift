@@ -90,7 +90,15 @@ struct DriveDiscDeck {
 
     init(_ inputs: PublicInputs, startingAt id: Int?) {
         let roster = inputs.roster ?? AgentRoster()
-        let counts = inputs.catalog.discSets.map { ($0, CodexInventory.discSetWearers(for: $0.id, in: roster).count) }
+        var wearers: [Int: Int] = [:]
+        for build in roster.preferredBuilds {
+            var pieces: [Int: Int] = [:]
+            for disc in build.discs {
+                pieces[disc.setID, default: 0] += 1
+                if pieces[disc.setID] == 2 { wearers[disc.setID, default: 0] += 1 }
+            }
+        }
+        let counts = inputs.catalog.discSets.map { ($0, wearers[$0.id, default: 0]) }
         let worn = counts.filter { $0.1 > 0 }
         wornOnly = worn.contains { $0.0.id == id }
         sets = (wornOnly ? worn : counts).sorted { a, b in

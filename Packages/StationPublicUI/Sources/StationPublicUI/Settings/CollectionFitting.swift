@@ -110,7 +110,7 @@ struct StoreCard: View {
     static func build(_ station: PublicStation, agentID: AgentID?) -> BuildBoard? {
         let agents = station.agentsBoard.agents
         let agent = agents.first { $0.id == agentID } ?? agents.first { $0.build?.value != nil } ?? agents.first
-        return agent.flatMap { BuildBoard(station.inputs, agent: $0.id) }
+        return agent.flatMap { BuildBoard(station.inputs, roster: station.agentsBoard, agent: $0.id) }
     }
 
     func export(using store: StationIconStore) -> RenderedSharePNG {

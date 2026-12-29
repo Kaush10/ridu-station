@@ -187,6 +187,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
     @State private var bottomSafeArea: CGFloat = 0
     @State private var heroReporter = StationHeroReporter()
     @State private var track: StationOverhang
+    @State private var appearance: Appearance
     @State private var screenHeight: CGFloat?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -215,7 +216,9 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         self._measuredHeight = State(initialValue: height)
         let detent = kind.preferredDetent(accessibility: false, measured: height, prefersFull: prefersFull)
         self._selectedLarge = State(initialValue: prefersFull)
-        self._track = State(initialValue: StationOverhang(presenting: detent == .large ? .large : .half))
+        let track = StationOverhang(presenting: detent == .large ? .large : .half)
+        self._track = State(initialValue: track)
+        self._appearance = State(initialValue: Appearance(track))
     }
 
 
@@ -230,12 +233,12 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     /// The ground: glass from the moment a drag leaves the large stop, solid again once the sheet lands back on it.
     private var activeSurface: StationSheetSurface {
-        reduceTransparency ? .solid : kind.surface(onLarge: tracksFrame && track.restsOnLarge, accessibility: accessibility)
+        reduceTransparency ? .solid : kind.surface(onLarge: tracksFrame && appearance.restsOnLarge, accessibility: accessibility)
     }
 
     /// The hero's inset changes only when the sheet lands, so a drag never moves the content under the finger.
     private var heroSurface: StationSheetSurface {
-        reduceTransparency ? .solid : kind.surface(onLarge: tracksFrame && track.onLarge, accessibility: accessibility)
+        reduceTransparency ? .solid : kind.surface(onLarge: tracksFrame && appearance.onLarge, accessibility: accessibility)
     }
 
     private var presentation: StationDrawerKind.Presentation {
@@ -251,7 +254,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
 
     private var landedLarge: Bool {
         switch kind {
-        case .heroPeek, .overhang: track.landedLarge
+        case .heroPeek, .overhang: appearance.landed == .large
         case .fitted: accessibility
         case .workspace: true
         }
@@ -309,7 +312,7 @@ public struct StationDrawer<Content: View, Footer: View>: View {
                 overhang?.wrappedValue = StationOverhang()
             }
             #if DEBUG
-            .modifier(StationDrawerTrace(selectedLarge: detent == .large, landed: track.landed, surface: activeSurface))
+            .modifier(StationDrawerTrace(selectedLarge: detent == .large, landed: appearance.landed, surface: activeSurface))
             #endif
     }
 
@@ -403,8 +406,22 @@ public struct StationDrawer<Content: View, Footer: View>: View {
         }
     }
 
+    // Hero drawers need the surface and landing changes, while only overhang art follows every frame.
+    private struct Appearance: Equatable {
+        let restsOnLarge: Bool
+        let onLarge: Bool
+        let landed: StationOverhang.Stop?
+
+        init(_ track: StationOverhang) {
+            restsOnLarge = track.restsOnLarge
+            onLarge = track.onLarge
+            landed = track.landed
+        }
+    }
+
     private func publish(_ next: StationOverhang) {
         track = next
+        appearance = Appearance(next)
         overhang?.wrappedValue = next
     }
 

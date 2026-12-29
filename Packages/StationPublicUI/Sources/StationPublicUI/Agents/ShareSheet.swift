@@ -16,7 +16,7 @@ struct ShareSheet: View {
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        let board = BuildBoard(station.inputs, agent: agent)
+        let board = BuildBoard(station.inputs, roster: station.agentsBoard, agent: agent)
         let reading = board?.build == nil && (station.inputs.readingRoster || station.inputs.readingBuild(agent))
         let key = reading ? nil : board.map { RenderKey(board: $0, footer: footer, slots: slots, scale: displayScale) }
         let result = rendered?.key == key ? rendered : nil

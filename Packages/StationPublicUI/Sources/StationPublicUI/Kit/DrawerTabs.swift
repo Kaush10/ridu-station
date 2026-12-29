@@ -31,7 +31,7 @@ struct DrawerTabs<Item: Hashable>: View {
     let symbol: (Item) -> String
     let detail: (Item) -> String
     let identifier: String
-    let progress: CGFloat
+    let progress: () -> CGFloat
     let scrub: (CGFloat) -> Void
     let select: (Item) -> Void
     @State private var width: CGFloat = 0
@@ -52,7 +52,7 @@ struct DrawerTabs<Item: Hashable>: View {
                         let step = DrawerTabTrack(width: box.size.width, count: items.count).step
                         AgentSheetStyle.satin(PublicRadius.iconWell)
                             .frame(width: step - DrawerTabTrack.spacing)
-                            .offset(x: step * progress)
+                            .offset(x: step * progress())
                     }
                 }
             }
@@ -67,10 +67,10 @@ struct DrawerTabs<Item: Hashable>: View {
                             }
                         }
                         .frame(width: box.size.width)
-                        .offset(x: -step * progress)
+                        .offset(x: -step * progress())
                         .frame(width: step - DrawerTabTrack.spacing, alignment: .leading)
                         .clipShape(.rect(cornerRadius: PublicRadius.iconWell))
-                        .offset(x: step * progress)
+                        .offset(x: step * progress())
                     }
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
