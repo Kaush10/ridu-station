@@ -561,11 +561,15 @@ private final class PublicHeadFootBevelCache {
     private var order: [Key] = []
     private static let limit = 8
 
-    func image(for surface: PublicSurface, size: CGSize, scale: CGFloat,
+    func image(for layer: PublicSlabBacking.RasterLayer, width: CGFloat, scale: CGFloat,
                colorScheme: ColorScheme, contrast: ColorSchemeContrast) -> CGImage? {
+        let surface = layer.surface
+        let size = CGSize(width: width, height: layer.size.height)
         let key = Key(shape: surface.shape, shadows: surface.shadows, size: size, scale: scale,
                       dark: colorScheme == .dark, increasedContrast: contrast == .increased)
         if let hit = entries[key] { return hit }
+        // The corner coverage of the inset rings depends on the canvas width. Rasterize at the
+        // drawer's width before removing the uniform middle columns.
         let fade = LinearGradient(colors: [PublicColor.black.opacity(0), PublicColor.black],
                                   startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.5))
         let renderer = ImageRenderer(content: surface.canvas
@@ -574,7 +578,8 @@ private final class PublicHeadFootBevelCache {
             .environment(\.colorScheme, colorScheme)
             .environment(\.displayScale, scale))
         renderer.scale = scale
-        guard let baked = renderer.cgImage else { return nil }
+        guard let image = renderer.cgImage,
+              let baked = compact(image, to: layer, scale: scale) else { return nil }
         if entries.count >= Self.limit, let oldest = order.first {
             order.removeFirst()
             entries.removeValue(forKey: oldest)
@@ -582,6 +587,23 @@ private final class PublicHeadFootBevelCache {
         entries[key] = baked
         order.append(key)
         return baked
+    }
+
+    private func compact(_ image: CGImage, to layer: PublicSlabBacking.RasterLayer, scale: CGFloat) -> CGImage? {
+        guard layer.caps.trailing > 0 else { return image }
+        let width = Int((layer.size.width * scale).rounded())
+        let trailing = Int((layer.caps.trailing * scale).rounded())
+        guard let space = image.colorSpace,
+              let context = CGContext(data: nil, width: width, height: image.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        // Keep the leading cap and stretch strip, then copy the trailing cap at its original pixel scale.
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        context.setBlendMode(.copy)
+        context.draw(image, in: bounds)
+        context.clip(to: CGRect(x: width - trailing, y: 0, width: trailing, height: image.height))
+        context.draw(image, in: bounds.offsetBy(dx: CGFloat(width - image.width), dy: 0))
+        return context.makeImage()
     }
 }
 
@@ -605,7 +627,7 @@ struct PublicHeadFootBevel: View, Equatable {
                     radius: PublicRadius.head
                 )
                 if let image = PublicHeadFootBevelCache.shared.image(
-                    for: layer.surface, size: layer.size, scale: scale,
+                    for: layer, width: box.size.width, scale: scale,
                     colorScheme: colorScheme, contrast: colorSchemeContrast
                 ) {
                     Image(decorative: image, scale: scale)

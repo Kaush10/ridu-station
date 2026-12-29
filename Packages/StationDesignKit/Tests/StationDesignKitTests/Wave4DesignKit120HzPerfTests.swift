@@ -286,7 +286,7 @@ struct Wave4DesignKit120HzPerfTests {
         }
     }
 
-    @Test(arguments: [CGFloat(2), 3])
+    @Test(arguments: [CGFloat(1), 2, 3])
     func publicHeadFootBevelBakedSliceMatchesLiveMaskPixels(scale: CGFloat) throws {
         let footBevel = PublicSurface(shape: PublicSurface.head.shape, paints: [],
                                       shadows: PublicSurface.head.shadows.filter(\.inset))
