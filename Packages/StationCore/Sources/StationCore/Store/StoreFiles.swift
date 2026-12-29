@@ -328,7 +328,9 @@ enum StoreFiles {
            let location = FastPullHistoriesParser.findEmptyHistoriesRange(in: baseData, nestedUnder: nil) {
             if let cachedHistories,
                cachedHistories.indent == location.indent,
-               cachedHistories.histories == histories {
+               // String equality folds canonical equivalents, but the archive preserves the original UTF-8.
+               cachedHistories.histories.count == histories.count,
+               histories.allSatisfy({ cachedHistories.histories[$0.key]?.sharesStorage(with: $0.value) == true }) {
                 let spliced = FastPullHistoriesEncoder.splice(encodedHistories: cachedHistories.bytes,
                                                               into: baseData, range: location.range)
                 return (spliced, cachedHistories)
@@ -1301,11 +1303,9 @@ private enum FastPullHistoriesEncoder {
 
     static func splice(histories: [GameUID: PullHistory], into baseData: Data, nestedUnder outerKey: StaticString?) -> Data? {
         guard !histories.isEmpty,
-              let location = FastPullHistoriesParser.findEmptyHistoriesRange(in: baseData, nestedUnder: outerKey),
-              let encoded = encodeHistories(histories, baseIndent: location.indent) else {
-            return nil
-        }
-        return splice(encodedHistories: encoded, into: baseData, range: location.range)
+              let location = FastPullHistoriesParser.findEmptyHistoriesRange(in: baseData, nestedUnder: outerKey)
+        else { return nil }
+        return encodeHistories(histories, baseIndent: location.indent, envelope: baseData, replacing: location.range)
     }
 
     static func splice(encodedHistories: Data, into baseData: Data, range: Range<Int>) -> Data {
@@ -1329,7 +1329,8 @@ private enum FastPullHistoriesEncoder {
         })
     }
 
-    static func encodeHistories(_ histories: [GameUID: PullHistory], baseIndent: Int) -> Data? {
+    static func encodeHistories(_ histories: [GameUID: PullHistory], baseIndent: Int,
+                                envelope: Data = Data(), replacing range: Range<Int> = 0..<0) -> Data? {
         guard !histories.isEmpty else { return nil }
         let sortedUIDs = histories.keys.sorted { $0.rawValue < $1.rawValue }
         var totalRecords = 0
@@ -1337,7 +1338,12 @@ private enum FastPullHistoriesEncoder {
             totalRecords &+= histories[uid]?.records.count ?? 0
         }
         let estimatedHistoriesBytes = totalRecords * 240 + sortedUIDs.count * 48 + 64
-        var writer = ByteBufferWriter(initialCapacity: estimatedHistoriesBytes)
+        var writer = ByteBufferWriter(initialCapacity: estimatedHistoriesBytes + envelope.count)
+        envelope.withUnsafeBytes { raw in
+            if let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) {
+                writer.writeBytes(base, count: range.lowerBound)
+            }
+        }
 
         let uidIndent = Array(repeating: UInt8(0x20), count: baseIndent + 2)
         let recIndent = Array(repeating: UInt8(0x20), count: baseIndent + 4)
@@ -1418,6 +1424,11 @@ private enum FastPullHistoriesEncoder {
         }
         writer.writeArray(closeIndent)
         writer.writeByte(0x7D)
+        envelope.withUnsafeBytes { raw in
+            if let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) {
+                writer.writeBytes(base + range.upperBound, count: raw.count - range.upperBound)
+            }
+        }
         return writer.finishAsData()
     }
 }

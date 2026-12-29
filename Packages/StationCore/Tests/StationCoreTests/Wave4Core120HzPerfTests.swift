@@ -347,16 +347,35 @@ struct Wave4Core120HzPerfTests {
         for i in 0..<120 {
             _ = try await cache.value(for: "seed-\(i)") { "payload-\(i)-" + String(repeating: "x", count: 256) }
         }
+        var batch = 0
         let (ccStats, ccCheck) = try await measureAsync(warmup: 1, runs: 5) {
+            batch += 1
             var acc = 0
             for i in 0..<40 {
-                let v = try await cache.value(for: "write-\(i)-\(acc)") { "fresh-\(i)" }
+                let v = try await cache.value(for: "write-\(batch)-\(i)") { "fresh-\(i)" }
                 acc &+= v.utf8.count
             }
             return acc
         }
         #expect(ccCheck > 0)
         print(ccStats.line("CompanionCache_40Writes_120Disk", work: "40 cache writes over 120+ disk files"))
+    }
+
+    @Test func replacedHistoriesKeepTheirOriginalUTF8() throws {
+        func archive(named name: String) -> PublicArchive {
+            var archive = PublicArchive()
+            let records = (1...32).map { id in
+                PullRecord(id: PullID(rawValue: UInt64(id)), channel: .exclusive, itemID: 1081,
+                           name: name, kind: .agent, rarity: .a, time: StoreFixtures.now)
+            }
+            archive.pulls.merge(records, for: StoreFixtures.uid)
+            return archive
+        }
+        let first = try StoreFiles.encodeArchive(archive(named: "é"), cachedHistories: nil)
+        let next = archive(named: "e\u{301}")
+        let replaced = try StoreFiles.encodeArchive(next, cachedHistories: first.historiesCache)
+        let fresh = try StoreFiles.encodeArchive(next)
+        #expect(replaced.data == fresh)
     }
 
     @Test func enkaStringAwareScannerAndOTASliceParity() throws {

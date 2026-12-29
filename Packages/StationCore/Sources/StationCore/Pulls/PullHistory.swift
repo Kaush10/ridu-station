@@ -43,6 +43,8 @@ public struct PullHistory: Hashable, Sendable {
         storage = records.isEmpty ? Self.emptyStorage : Storage(records: records)
     }
 
+    func sharesStorage(with other: PullHistory) -> Bool { storage === other.storage }
+
     public static func == (lhs: PullHistory, rhs: PullHistory) -> Bool {
         lhs.storage === rhs.storage || lhs.storage.records == rhs.storage.records
     }

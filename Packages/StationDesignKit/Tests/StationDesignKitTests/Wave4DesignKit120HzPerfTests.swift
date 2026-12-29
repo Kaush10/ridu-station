@@ -275,16 +275,19 @@ struct Wave4DesignKit120HzPerfTests {
 
     private static func rgbaBytes(_ image: CGImage) throws -> [UInt8] {
         let width = image.width, height = image.height
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        let ctx = try #require(CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8,
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let ctx = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                          bytesPerRow: width * 4, space: space,
                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return bytes
+        let data = try #require(ctx.data)
+        return withExtendedLifetime(ctx) {
+            Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: ctx.bytesPerRow * height))
+        }
     }
 
-    @Test func publicHeadFootBevelBakedSliceMatchesLiveMaskPixels() throws {
+    @Test(arguments: [CGFloat(2), 3])
+    func publicHeadFootBevelBakedSliceMatchesLiveMaskPixels(scale: CGFloat) throws {
         let footBevel = PublicSurface(shape: PublicSurface.head.shape, paints: [],
                                       shadows: PublicSurface.head.shadows.filter(\.inset))
         let width: CGFloat = 440
@@ -293,28 +296,32 @@ struct Wave4DesignKit120HzPerfTests {
             .frame(width: width, height: height)
             .mask(LinearGradient(colors: [PublicColor.black.opacity(0), PublicColor.black],
                                  startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.5)))
-            .environment(\.displayScale, 3)
+            .environment(\.displayScale, scale)
         let bakedView = PublicHeadFootBevel(surface: footBevel, height: height)
             .frame(width: width, height: height)
-            .environment(\.displayScale, 3)
+            .environment(\.displayScale, scale)
 
         let refRenderer = ImageRenderer(content: referenceView)
-        refRenderer.scale = 3
+        refRenderer.scale = scale
         let bakedRenderer = ImageRenderer(content: bakedView)
-        bakedRenderer.scale = 3
+        bakedRenderer.scale = scale
 
         let refImg = try #require(refRenderer.cgImage)
         let bakedImg = try #require(bakedRenderer.cgImage)
-        #expect(refImg.width == bakedImg.width)
-        #expect(refImg.height == bakedImg.height)
+        try #require(refImg.width == bakedImg.width)
+        try #require(refImg.height == bakedImg.height)
         let refBytes = try Self.rgbaBytes(refImg)
         let bakedBytes = try Self.rgbaBytes(bakedImg)
-        var maxDelta = 0
+        var maxDelta = 0, peak = 0
         for i in refBytes.indices {
             let delta = abs(Int(refBytes[i]) - Int(bakedBytes[i]))
-            if delta > maxDelta { maxDelta = delta }
+            if delta > maxDelta {
+                maxDelta = delta
+                peak = i
+            }
         }
-        #expect(maxDelta <= 2, "Foot bevel baked fade differed from live mask by max channel delta \(maxDelta)")
+        let x = peak / 4 % refImg.width, y = peak / 4 / refImg.width
+        #expect(maxDelta <= 2, "Bevel at (\(x), \(y)), channel \(peak % 4): live \(refBytes[peak]), baked \(bakedBytes[peak])")
     }
 
     @Test func zeroBlurGlassSurfacesBypassRasterCacheAndMatchCanvasPixels() throws {

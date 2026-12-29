@@ -217,7 +217,7 @@ extension EnkaTables {
                 while i < count {
                     let b = bytes[i]
                     if b == 0x22 {
-                        let key = String(decoding: UnsafeBufferPointer(start: bytes.baseAddress?.advanced(by: start), count: i - start), as: UTF8.self)
+                        let key = String(validating: bytes[start..<i], as: UTF8.self)
                         i &+= 1
                         return key
                     }
@@ -283,94 +283,37 @@ extension EnkaTables {
                 }
             }
 
-            func scanObjectEntries(at range: Range<Int>) -> [String: Range<Int>]? {
-                var j = range.lowerBound
-                let end = range.upperBound
-                guard j < end, bytes[j] == 0x7B else { return nil }
-                j &+= 1
+            func scanObjectEntries() -> [String: Range<Int>]? {
+                skipWS()
+                guard i < count, bytes[i] == 0x7B else { return nil }
+                i += 1
                 var entries: [String: Range<Int>] = [:]
                 while true {
-                    while j < end && (bytes[j] == 0x20 || bytes[j] == 0x09 || bytes[j] == 0x0A || bytes[j] == 0x0D) { j &+= 1 }
-                    guard j < end else { return nil }
-                    if bytes[j] == 0x7D { return entries }
-                    let saved = i
-                    i = j
-                    guard let key = readPlainKey() else { return nil }
                     skipWS()
-                    guard i < end, bytes[i] == 0x3A else { return nil }
-                    i &+= 1
-                    guard let valueRange = scanValue(), valueRange.upperBound <= end else { return nil }
-                    entries[key] = valueRange
+                    guard let key = readPlainKey(), entries[key] == nil else { return nil }
                     skipWS()
-                    j = i
-                    i = saved
-                    guard j < end else { return nil }
-                    if bytes[j] == 0x2C {
-                        j &+= 1
-                        continue
-                    } else if bytes[j] == 0x7D {
-                        return entries
-                    } else {
-                        return nil
-                    }
+                    guard i < count, bytes[i] == 0x3A else { return nil }
+                    i += 1
+                    guard let range = scanValue() else { return nil }
+                    entries[key] = range
+                    skipWS()
+                    guard i < count else { return nil }
+                    let delimiter = bytes[i]
+                    i += 1
+                    if delimiter == 0x7D { return entries }
+                    guard delimiter == 0x2C else { return nil }
                 }
             }
 
+            guard var envelope = scanObjectEntries() else { return nil }
             skipWS()
-            guard i < count, bytes[i] == 0x7B else { return nil }
-            i &+= 1
-            var schemaRange: Range<Int>?
-            var generatedAtRange: Range<Int>?
-            var tablesRange: Range<Int>?
-            var filesRange: Range<Int>?
-
-            while true {
-                skipWS()
-                guard i < count else { return nil }
-                if bytes[i] == 0x7D { i &+= 1; break }
-                guard let key = readPlainKey() else { return nil }
-                skipWS()
-                guard i < count, bytes[i] == 0x3A else { return nil }
-                i &+= 1
-                guard let valueRange = scanValue() else { return nil }
-                switch key {
-                case "schemaVersion": schemaRange = valueRange
-                case "generatedAt": generatedAtRange = valueRange
-                case "tables": tablesRange = valueRange
-                case "files": filesRange = valueRange
-                default: break
-                }
-                skipWS()
-                guard i < count else { return nil }
-                if bytes[i] == 0x2C {
-                    i &+= 1
-                } else if bytes[i] == 0x7D {
-                    i &+= 1
-                    break
-                } else {
-                    return nil
-                }
-            }
-            skipWS()
-            guard i == count else { return nil }
-
-            if let schemaRange {
-                let slice = UnsafeBufferPointer(start: bytes.baseAddress?.advanced(by: schemaRange.lowerBound),
-                                                count: schemaRange.count)
-                var value = 0
-                guard !slice.isEmpty else { return nil }
-                for b in slice {
-                    guard (b &- 0x30) <= 9 else { return nil }
-                    let (scaled, ov1) = value.multipliedReportingOverflow(by: 10)
-                    let (next, ov2) = scaled.addingReportingOverflow(Int(b &- 0x30))
-                    guard !ov1, !ov2 else { return nil }
-                    value = next
-                }
-                guard value == Self.schemaVersion else { return nil }
-            }
+            guard i == count, let mapRange = envelope.removeValue(forKey: "tables") ?? envelope.removeValue(forKey: "files")
+            else { return nil }
+            if let version = envelope.removeValue(forKey: "schemaVersion"),
+               !bytes[version].elementsEqual(String(Self.schemaVersion).utf8) { return nil }
 
             let generatedAt: Date?
-            if let generatedAtRange {
+            if let generatedAtRange = envelope.removeValue(forKey: "generatedAt") {
                 let first = bytes[generatedAtRange.lowerBound]
                 if generatedAtRange.count == 4 && first == 0x6E
                     && bytes[generatedAtRange.lowerBound + 1] == 0x75
@@ -389,8 +332,14 @@ extension EnkaTables {
                 generatedAt = nil
             }
 
-            guard let mapRange = tablesRange ?? filesRange,
-                  let rawEntries = scanObjectEntries(at: mapRange) else { return nil }
+            // The table decoders validate their slices. Validate unused metadata too before accepting the bundle.
+            for range in envelope.values {
+                let value = data[(base + range.lowerBound)..<(base + range.upperBound)]
+                guard (try? JSONSerialization.jsonObject(with: value, options: .fragmentsAllowed)) != nil else { return nil }
+            }
+            i = mapRange.lowerBound
+            guard let rawEntries = scanObjectEntries(), i == mapRange.upperBound,
+                  rawEntries.count == EnkaTableFile.allCases.count else { return nil }
 
             var files: [EnkaTableFile: Data] = [:]
             files.reserveCapacity(EnkaTableFile.allCases.count)

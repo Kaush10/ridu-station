@@ -533,7 +533,7 @@ public actor PublicImageCache {
     private var negativeCache: [URL: Date] = [:]
     private var diskWritesSincePrune = 0
     private var diskBytesSincePrune = 0
-    private var bytesWrittenDuringPrune = 0
+    private var latestWriteDuringPrune: URL?
     private var diskPruneInFlight = false
     private var lastDiskPruneAt: Date?
     private var startupPruneScheduled = false
@@ -1102,25 +1102,29 @@ public actor PublicImageCache {
         }
         diskWritesSincePrune += 1
         diskBytesSincePrune += data.count
-        if diskPruneInFlight { bytesWrittenDuringPrune += data.count }
+        if diskPruneInFlight { latestWriteDuringPrune = url }
         if shouldPruneDisk(at: timestamp) { await pruneDisk(at: timestamp, keeping: url) }
     }
 
     private func pruneDisk(at timestamp: Date, keeping url: URL?) async {
         guard !diskPruneInFlight else { return }
         diskPruneInFlight = true
-        bytesWrittenDuringPrune = 0
         defer { diskPruneInFlight = false }
-        diskWritesSincePrune = 0
-        lastDiskPruneAt = timestamp
-        let accessSnapshot = lastDiskAccessByFileName
-        let result = await Self.pruneDiskFilesAsync(in: directory, maxDiskBytes: maxDiskBytes,
-                                                    keeping: url, recentAccess: accessSnapshot)
-        diskBytesSincePrune = result.totalBytes + bytesWrittenDuringPrune
-        bytesWrittenDuringPrune = 0
-        lastDiskAccessByFileName = lastDiskAccessByFileName.filter { name, accessedAt in
-            accessedAt > timestamp || result.survivingNames.contains(name)
-        }
+        var protected = url
+        repeat {
+            latestWriteDuringPrune = nil
+            diskWritesSincePrune = 0
+            diskBytesSincePrune = 0
+            lastDiskPruneAt = timestamp
+            let result = await Self.pruneDiskFilesAsync(in: directory, maxDiskBytes: maxDiskBytes,
+                                                        keeping: protected, recentAccess: lastDiskAccessByFileName)
+            // Writes that finished during enumeration may be missing from its total.
+            diskBytesSincePrune += result.totalBytes
+            lastDiskAccessByFileName = lastDiskAccessByFileName.filter { name, accessedAt in
+                accessedAt > timestamp || result.survivingNames.contains(name)
+            }
+            protected = latestWriteDuringPrune
+        } while protected != nil && diskBytesSincePrune > maxDiskBytes
     }
 
     private func shouldPruneDisk(at timestamp: Date) -> Bool {
@@ -1179,18 +1183,19 @@ public actor PublicImageCache {
         var survivingNames: Set<String> = []
         var totalBytes = 0
         while let entry = readdir(dir) {
-            let namePtr = withUnsafePointer(to: &entry.pointee.d_name) {
-                UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self)
-            }
             let nameLen = Int(entry.pointee.d_namlen)
             guard nameLen > 4 else { continue }
-            let raw = UnsafeBufferPointer(start: namePtr, count: nameLen)
-            guard raw[nameLen - 4] == 0x2E, raw[nameLen - 3] == 0x69,
-                  raw[nameLen - 2] == 0x6D, raw[nameLen - 1] == 0x67 else { continue } // ".img"
             var info = stat()
-            guard fstatat(dirFD, namePtr, &info, AT_SYMLINK_NOFOLLOW) == 0,
-                  (info.st_mode & S_IFMT) == S_IFREG else { continue }
-            let name = String(cString: namePtr)
+            let name = withUnsafePointer(to: &entry.pointee.d_name) { pointer -> String? in
+                let namePtr = UnsafeRawPointer(pointer).assumingMemoryBound(to: CChar.self)
+                let raw = UnsafeBufferPointer(start: namePtr, count: nameLen)
+                guard raw[nameLen - 4] == 0x2E, raw[nameLen - 3] == 0x69,
+                      raw[nameLen - 2] == 0x6D, raw[nameLen - 1] == 0x67, // ".img"
+                      fstatat(dirFD, namePtr, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                      (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+                return String(validatingCString: namePtr)
+            }
+            guard let name else { continue }
             let size = Int(info.st_size)
             let diskMtime = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9
             let memMtime = recentAccess[name]?.timeIntervalSince1970 ?? -Double.infinity

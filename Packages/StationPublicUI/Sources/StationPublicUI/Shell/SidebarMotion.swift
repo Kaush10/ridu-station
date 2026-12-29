@@ -135,10 +135,9 @@ final class SidebarMotionModel: PublicHeadCover {
     }
 
     func externalOpenChanged(_ requested: Bool) {
-        guard requested != isOpen else { return }
         if isSettling {
-            if requested != targetOpen { pendingExternalOpen = requested }
-        } else if drag == nil {
+            pendingExternalOpen = requested == targetOpen ? nil : requested
+        } else if requested != isOpen, drag == nil {
             settle(open: requested)
         }
     }
@@ -199,7 +198,7 @@ final class SidebarMotionModel: PublicHeadCover {
             interval?.end()
             offset = open ? width : 0
             isOpen = open
-            if let externalIsOpen, externalIsOpen.wrappedValue != open {
+            if pendingExternalOpen == nil, let externalIsOpen, externalIsOpen.wrappedValue != open {
                 externalIsOpen.wrappedValue = open
             }
             isSettling = false

@@ -536,8 +536,14 @@ private struct PublicHeadFootShadow: View, Equatable {
     }
 }
 
-/// Horizontal nine-slice of the foot's inset bevel with its top-half vertical linear fade baked into the cached raster,
-/// eliminating a persistent live GPU `.mask(LinearGradient)` pass on every 120Hz frame of every root screen.
+private extension View {
+    func headFade(_ gradient: LinearGradient, height: CGFloat) -> some View {
+        self.mask(alignment: .top) { gradient.frame(height: height) }
+    }
+}
+
+/// Render the inset shadows and their fade together once, at the same scale as the live drawer.
+/// The moving foot only stretches the finished bitmap.
 @MainActor
 private final class PublicHeadFootBevelCache {
     static let shared = PublicHeadFootBevelCache()
@@ -545,9 +551,8 @@ private final class PublicHeadFootBevelCache {
     private struct Key: Hashable {
         let shape: PublicShape
         let shadows: [PublicShadow]
-        let widthPx: Int
-        let heightPx: Int
-        let scaleBits: UInt64
+        let size: CGSize
+        let scale: CGFloat
         let dark: Bool
         let increasedContrast: Bool
     }
@@ -558,38 +563,18 @@ private final class PublicHeadFootBevelCache {
 
     func image(for surface: PublicSurface, size: CGSize, scale: CGFloat,
                colorScheme: ColorScheme, contrast: ColorSchemeContrast) -> CGImage? {
-        let pxScale = max(scale, 1)
-        let widthPx = Int((size.width * pxScale).rounded())
-        let heightPx = Int((size.height * pxScale).rounded())
-        guard widthPx > 0, heightPx > 0 else { return nil }
-        let key = Key(shape: surface.shape, shadows: surface.shadows, widthPx: widthPx, heightPx: heightPx,
-                      scaleBits: UInt64(bitPattern: Int64(bitPattern: Double(pxScale).bitPattern)),
+        let key = Key(shape: surface.shape, shadows: surface.shadows, size: size, scale: scale,
                       dark: colorScheme == .dark, increasedContrast: contrast == .increased)
         if let hit = entries[key] { return hit }
-        guard let raw = PublicSurfaceRasterCache.shared.image(
-            for: surface, size: size, scale: pxScale,
-            colorScheme: colorScheme, contrast: contrast
-        ) else { return nil }
-        let w = raw.width, h = raw.height
-        guard w > 0, h > 0,
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
-        ctx.draw(raw, in: CGRect(x: 0, y: 0, width: w, height: h))
-        ctx.setBlendMode(.destinationIn)
-        let colors = [
-            CGColor(colorSpace: space, components: [0, 0, 0, 0])!,
-            CGColor(colorSpace: space, components: [0, 0, 0, 1])!,
-        ] as CFArray
-        let locations: [CGFloat] = [0, 1]
-        guard let gradient = CGGradient(colorsSpace: space, colors: colors, locations: locations) else { return nil }
-        // CGContext origin is bottom-left: y = h is top (alpha 0), y = h/2 is middle (alpha 1), bottom half stays 1.
-        ctx.drawLinearGradient(gradient,
-                               start: CGPoint(x: 0, y: CGFloat(h)),
-                               end: CGPoint(x: 0, y: CGFloat(h) * 0.5),
-                               options: [.drawsAfterEndLocation])
-        guard let baked = ctx.makeImage() else { return nil }
+        let fade = LinearGradient(colors: [PublicColor.black.opacity(0), PublicColor.black],
+                                  startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.5))
+        let renderer = ImageRenderer(content: surface.canvas
+            .frame(width: size.width, height: size.height)
+            .headFade(fade, height: size.height)
+            .environment(\.colorScheme, colorScheme)
+            .environment(\.displayScale, scale))
+        renderer.scale = scale
+        guard let baked = renderer.cgImage else { return nil }
         if entries.count >= Self.limit, let oldest = order.first {
             order.removeFirst()
             entries.removeValue(forKey: oldest)
@@ -865,11 +850,9 @@ private struct HeadWindowMask: ViewModifier {
 
     func body(content: Content) -> some View {
         let open = geometry.window(depth)
-        content.mask(alignment: .top) {
-            let frost = geometry.frost(at: depth, scrollRise: scrollModel?.scrollRise ?? 0)
-            LinearGradient(stops: frost.maskStops(open: open, foot: foot), startPoint: .top, endPoint: .bottom)
-                .frame(height: open)
-        }
+        let frost = geometry.frost(at: depth, scrollRise: scrollModel?.scrollRise ?? 0)
+        let gradient = LinearGradient(stops: frost.maskStops(open: open, foot: foot), startPoint: .top, endPoint: .bottom)
+        content.headFade(gradient, height: open)
     }
 }
 

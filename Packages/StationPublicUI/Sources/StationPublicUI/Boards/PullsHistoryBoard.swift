@@ -166,9 +166,9 @@ struct PullsHistoryBoard: Hashable, Sendable {
     {
         let day = PullsFormat.serverDay(now, region: region)
         let dayStart = Date(timeIntervalSince1970: Double(day) * 86_400 - Double(region.utcOffsetSeconds))
-        let dayEnd = dayStart.addingTimeInterval(86_400)
         let sinceStart = SignalSearchImporter.keptSince(dayStart, on: region)
-        let sinceEnd = SignalSearchImporter.keptSince(dayEnd, on: region)
+        // Subtracting months can clamp consecutive dates to the same month end.
+        let sinceEnd = sinceStart.addingTimeInterval(86_400)
         var intersectsDay = false
         for record in history.records where record.channel == channel && record.rarity == .s {
             if record.time >= sinceStart && record.time < sinceEnd {

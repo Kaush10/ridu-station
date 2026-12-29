@@ -203,6 +203,22 @@ struct EnkaTablesTests {
         ])
     }
 
+    @Test(arguments: [#""sources":garbage"#, #""schemaVersion":01"#])
+    func malformedOTAEnvelopeCannotReplaceTheCache(field: String) async throws {
+        let cache = EnkaFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let bundle = String(decoding: try Self.otaBundle(), as: UTF8.self)
+        let payload = Data(bundle.replacing(#""schemaVersion":1"#, with: field).utf8)
+        let server = StubServer { request in
+            if request.url == EnkaTables.defaultOTAURL { return .json(200, payload) }
+            return .failure(.notConnectedToInternet)
+        }
+        let tables = await EnkaTables.refreshed(session: server.session, cacheDirectory: cache,
+                                                now: { CatalogSample.fixtureNow })
+        #expect(tables.agentName(AgentID(9991)) == nil)
+        #expect(!FileManager.default.fileExists(atPath: EnkaTables.storeDirectory(in: cache).path))
+    }
+
     @Test func lateOTAResponseKeepsTheNewerTablesAndValidator() async throws {
         let cache = EnkaFixtures.temporaryDirectory()
         let staging = EnkaFixtures.temporaryDirectory()

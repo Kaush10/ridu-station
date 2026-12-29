@@ -180,17 +180,20 @@ struct PullsBoard: Hashable, Sendable {
             at: now, endgame: endgame, lastShiyuOpens: lastShiyuOpens,
             lastAssaultOpens: context.input.lastAssaultOpens, banners: context.schedule
         ) {
-            bound(schedule.nextShiyuDefenseReset)
-            bound(schedule.nextDeadlyAssaultReset)
-            bound(schedule.nextPatchStart)
             let rates = PatchIncomeCalculator.Rates()
+            // A rewind can cross a projected cycle after the last published opening.
+            for reset in [schedule.nextShiyuDefenseReset, schedule.nextDeadlyAssaultReset] {
+                bound(reset)
+                bound(reset.addingTimeInterval(-Double(rates.endgameCycleDays * 86_400)))
+            }
+            bound(schedule.nextPatchStart)
             bound(schedule.nextPatchStart.addingTimeInterval(-Double(rates.livestreamLeadDays * 86_400)))
             if let membership = schedule.nextMembershipPurchase {
                 bound(membership)
             } else {
-                // Without a recorded purchase date, `.membershipMonochrome` anchors on `now` and drops by 1 purchase
-                // at `nextDailyReset - 1s` when `(horizon - today)` is a positive multiple of 30 days.
-                bound(context.clock.nextDailyReset(after: now).addingTimeInterval(-1))
+                // Purchases anchored on now count through the inclusive last second of the horizon.
+                let cutoff = context.clock.nextDailyReset(after: now).addingTimeInterval(-1)
+                bound(Date(timeIntervalSinceReferenceDate: cutoff.timeIntervalSinceReferenceDate.nextUp))
             }
         }
 

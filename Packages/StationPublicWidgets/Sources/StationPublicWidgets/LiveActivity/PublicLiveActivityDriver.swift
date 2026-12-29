@@ -38,25 +38,25 @@ extension PublicLiveActivity: ActivityAttributes {}
         let decision = PublicLiveActivitySync.decide(
             due: PublicLiveActivityPlan.due(snapshot, at: now, batteryOn: battery, endgameOn: endgame, bonusOn: bonus),
             running: running, memory: previousMemory, isOn: enabled)
-        var remembered = decision.memory
-        for step in decision.steps {
+        let remembered = await decision.apply { step in
             switch step {
             case .end(let id):
                 await Self.end(id)
             case .update(let id, let state):
                 await Self.update(id, state)
             case .start(let state):
-                guard allowStart else { remembered.started = nil; continue }
+                guard allowStart else { return false }
                 do {
                     _ = try Activity.request(attributes: PublicLiveActivity(kind: state.content.kind),
                                              content: ActivityContent(state: state, staleDate: state.content.staleDate),
                                              pushType: nil)
                 } catch {
-                    remembered.started = nil
+                    return false
                 }
             }
+            return true
         }
-        if remembered != previousMemory {
+        if let remembered, remembered != previousMemory {
             memory = remembered
         }
     }
@@ -95,3 +95,15 @@ extension PublicLiveActivity: ActivityAttributes {}
     }
 }
 #endif
+
+extension PublicLiveActivitySync {
+    /// The host can cancel a transition while ActivityKit is ending the old activity.
+    @MainActor func apply(_ perform: (Step) async -> Bool) async -> Memory? {
+        var result = memory
+        for step in steps {
+            guard !Task.isCancelled else { return nil }
+            if await !perform(step) { result.started = nil }
+        }
+        return Task.isCancelled ? nil : result
+    }
+}

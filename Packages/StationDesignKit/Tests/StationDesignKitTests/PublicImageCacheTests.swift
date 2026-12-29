@@ -247,6 +247,24 @@ struct PublicImageCacheTests {
         #expect(cache.cachedImage(for: c, maxPixelSize: 128) == nil)
     }
 
+    @Test func concurrentWritesFinishWithinTheDiskBudget() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 32, height: 32)
+        let session = StubImageProtocol.session { _ in png }
+        defer { session.invalidateAndCancel() }
+        let cache = PublicImageCache(directory: dir, session: session, maxDiskBytes: 2 * png.count)
+        await withTaskGroup(of: Bool.self) { group in
+            for index in 0..<12 {
+                let url = URL(string: "https://images.example.invalid/burst-\(index).png")!
+                group.addTask { await cache.image(for: url, maxPixelSize: 32) != nil }
+            }
+            for await loaded in group { #expect(loaded) }
+        }
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        #expect(files.filter { $0.pathExtension == "img" }.count == 2)
+    }
+
     @Test func concurrentRequestsDeduplicateInFlightFetchAndRoundTripThroughDisk() async throws {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }

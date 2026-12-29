@@ -8,6 +8,44 @@ private struct CompanionCacheDiskItem {
     let modifiedAt: Date
 }
 
+/// An atomic replacement changes the directory mtime. A change between our writes means another
+/// cache handle has written here, so our running byte estimate no longer bounds the disk usage.
+struct CompanionDiskBudget {
+    private var directoryChange: timespec?
+    private var lastPrune: Date?
+    private var writes = 0
+    private var bytes = 0
+
+    mutating func write(_ data: Data, to url: URL, in directory: URL, at date: Date) -> Bool {
+        let before = Self.change(in: directory)
+        guard CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: date) else { return false }
+        if before == nil || before?.tv_sec != directoryChange?.tv_sec || before?.tv_nsec != directoryChange?.tv_nsec {
+            lastPrune = nil
+        }
+        directoryChange = Self.change(in: directory)
+        writes += 1
+        bytes += data.count
+        return true
+    }
+
+    func needsPrune(at date: Date, limit: Int) -> Bool {
+        guard let lastPrune else { return true }
+        return bytes > limit || writes >= CompanionCacheLimits.diskPruneWriteInterval
+            || date.timeIntervalSince(lastPrune) >= CompanionCacheLimits.diskPruneTimeInterval
+    }
+
+    mutating func reconciled(bytes: Int, at date: Date) {
+        self.bytes = bytes
+        writes = 0
+        lastPrune = date
+    }
+
+    private static func change(in directory: URL) -> timespec? {
+        var info = stat()
+        return stat(directory.path(percentEncoded: false), &info) == 0 ? info.st_mtimespec : nil
+    }
+}
+
 enum CompanionCacheLimits {
     static let defaultMaxMemoryEntries = 64
     static let defaultMaxDiskBytes = 8 * 1024 * 1024
@@ -287,9 +325,7 @@ actor CompanionCache<Value: Codable & Sendable> {
     private var lastAccessByFileName: [String: Date] = [:]
     private var negativeEntries: [String: NegativeEntry] = [:]
     private var refreshes: [String: CompanionCacheInFlight<Entry>] = [:]
-    private var diskWritesSincePrune = 0
-    private var diskBytesSincePrune = 0
-    private var lastDiskPruneAt: Date?
+    private var diskBudget = CompanionDiskBudget()
 
     init(directory: URL, namespace: String, freshFor: TimeInterval, revision: Int? = nil,
          maxMemoryEntries: Int = CompanionCacheLimits.defaultMaxMemoryEntries,
@@ -413,11 +449,9 @@ actor CompanionCache<Value: Codable & Sendable> {
         let entry = Entry(value: value, fetchedAt: now(), revision: revision)
         recordInMemory(key, entry: entry)
         if maxDiskBytes > 0, let data = try? JSONEncoder().encode(entry), data.count <= maxDiskBytes,
-           CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: entry.fetchedAt) {
+           diskBudget.write(data, to: url, in: directory, at: entry.fetchedAt) {
             lastAccessByFileName[url.lastPathComponent] = entry.fetchedAt
-            diskWritesSincePrune &+= 1
-            diskBytesSincePrune &+= data.count
-            if shouldPruneDisk(at: entry.fetchedAt) {
+            if diskBudget.needsPrune(at: entry.fetchedAt, limit: maxDiskBytes) {
                 pruneDiskIfNeeded(keeping: url, at: entry.fetchedAt)
             }
         }
@@ -468,21 +502,11 @@ actor CompanionCache<Value: Codable & Sendable> {
         }
     }
 
-    private func shouldPruneDisk(at timestamp: Date) -> Bool {
-        lastDiskPruneAt == nil
-            || diskBytesSincePrune > maxDiskBytes
-            || diskWritesSincePrune >= CompanionCacheLimits.diskPruneWriteInterval
-            || lastDiskPruneAt.map { timestamp.timeIntervalSince($0) >= CompanionCacheLimits.diskPruneTimeInterval } == true
-    }
-
     private func pruneDiskIfNeeded(keeping protectedURL: URL, at timestamp: Date) {
-        diskWritesSincePrune = 0
-        lastDiskPruneAt = timestamp
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
         ) else {
-            diskBytesSincePrune = 0
             return
         }
 
@@ -503,7 +527,7 @@ actor CompanionCache<Value: Codable & Sendable> {
 
         guard totalBytes > maxDiskBytes else {
             lastAccessByFileName = lastAccessByFileName.filter { survivingNames.contains($0.key) }
-            diskBytesSincePrune = totalBytes
+            diskBudget.reconciled(bytes: totalBytes, at: timestamp)
             return
         }
         let protectedPath = protectedURL.standardizedFileURL.path(percentEncoded: false)
@@ -519,7 +543,7 @@ actor CompanionCache<Value: Codable & Sendable> {
             }
         }
         lastAccessByFileName = lastAccessByFileName.filter { survivingNames.contains($0.key) }
-        diskBytesSincePrune = totalBytes
+        diskBudget.reconciled(bytes: totalBytes, at: timestamp)
     }
 
     private func read(from url: URL) -> Entry? {

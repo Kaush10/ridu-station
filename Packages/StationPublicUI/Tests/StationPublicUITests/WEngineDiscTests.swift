@@ -24,6 +24,20 @@ struct WEngineDiscTests {
         #expect(iconOnly.source != otherIcon.source)
     }
 
+    @Test func fallbackRetainsOnlyTheMatchingIconOnRetry() throws {
+        let a = try #require(PublicCatalog.bundled.wEngine(14137)?.icon)
+        let b = try #require(PublicCatalog.bundled.wEngine(13019)?.icon)
+        let source = try #require(CGImageSourceCreateWithData(try twoFrameGIF() as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        var frame = WEngineDiscArt.Frame.icon(a, image)
+        frame.received(nil, for: a)
+        guard case .icon(_, let retained) = frame.displayed(for: a) else { Issue.record("Lost icon"); return }
+        #expect(retained === image)
+        guard case .loading = frame.displayed(for: b) else { Issue.record("Stale icon"); return }
+        frame.received(nil, for: b)
+        guard case .initials = frame.displayed(for: b) else { Issue.record("Expected initials"); return }
+    }
+
     @Test(arguments: [true, false])
     func centersTheRimWithAsymmetricPadding(transparent: Bool) throws {
         let context = try #require(CGContext(data: nil, width: 120, height: 114, bitsPerComponent: 8, bytesPerRow: 0,

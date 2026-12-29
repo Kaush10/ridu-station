@@ -127,6 +127,23 @@ struct LiveActivityTests {
         #expect(newRun.memory == .init(started: spent.episode))
     }
 
+    @Test func cancellationWhileEndingSkipsTheReplacementAndMemoryWrite() async {
+        let change = Sync.decide(due: [endgame], running: [.init(id: "a1", kind: .battery)],
+                                 memory: .init(), isOn: true)
+        var performed: [Sync.Step] = []
+        let task = Task.immediate { @MainActor in
+            await change.apply { step in
+                performed.append(step)
+                await Task.yield()
+                return true
+            }
+        }
+        task.cancel()
+        let result = await task.value
+        #expect(performed == [.end(id: "a1")])
+        #expect(result == nil)
+    }
+
     @Test func theSwitchOffEndsEverythingAndOnStartsAfresh() {
         let off = Sync.decide(due: [battery(value: 214)], running: [.init(id: "a1", kind: .battery)],
                               memory: .init(started: battery(value: 214).episode, dismissed: [endgame.episode]), isOn: false)
