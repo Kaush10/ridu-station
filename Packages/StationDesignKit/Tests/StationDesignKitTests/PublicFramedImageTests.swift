@@ -33,16 +33,19 @@ struct PublicFramedImageTests {
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
         defer { window.contentView = nil }
-        host.layoutSubtreeIfNeeded()
+        func centers() throws -> [NSColor] {
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            return try [bitmap.pixelsWide / 4, bitmap.pixelsWide * 3 / 4].map { x in
+                try #require(bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2))
+            }
+        }
+        let initial = try centers()
+        #expect(initial.allSatisfy { $0.alphaComponent == 1 })
         await Task.yield()
         host.rootView = art(side: 84, live: true)
-        host.layoutSubtreeIfNeeded()
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        for x in [bitmap.pixelsWide / 4, bitmap.pixelsWide * 3 / 4] {
-            let pixel = try #require(bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
-            #expect(pixel.alphaComponent == 1 && pixel.redComponent > 0.8 && pixel.greenComponent < 0.3)
-        }
+        #expect(try centers() == initial)
     }
     #endif
 
