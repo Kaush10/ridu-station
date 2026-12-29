@@ -7,16 +7,13 @@ struct EventsScreen: View {
     @Environment(PublicNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var landing = EventsClaimLanding()
+    @State private var timelineMemo = EventsTimeline.Memo()
 
     var body: some View {
         let inputs = station.inputs
         let board = station.eventsBoard
         let format = EventsFormat(region: inputs.region)
-        let timeline = board.timeline.map {
-            EventsTimeline($0, now: inputs.now, format: format) { banner in
-                banner.featured.first.flatMap { inputs.catalog.agent(named: $0)?.portrait }
-            }
-        }
+        let timeline = timelineMemo.value(for: board, inputs: inputs, format: format)
         let versionArt = EventsArt.version(board)
         let wordmark = BrushWordmark.Name.events
         PublicHead(detent: navigation.detentBinding(for: .events), lip: board.lip, readout: format.readout(board, now: inputs.now), title: wordmark.title) {

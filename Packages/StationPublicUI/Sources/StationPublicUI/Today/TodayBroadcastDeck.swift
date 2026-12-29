@@ -471,7 +471,7 @@ struct TodayBroadcastDeck: View {
         PublicColor.artGround
             .overlay { TodayBroadcastArt(channel: channel, preview: false) }
             .overlay { channelFlicker }
-            .crtGlass(radius: 10, depth: .hero)
+            .crtGlass(radius: 10, depth: .hero, cached: !deck.switching)
             .overlay {
                 if channel.id == .version {
                     crtText(channel)

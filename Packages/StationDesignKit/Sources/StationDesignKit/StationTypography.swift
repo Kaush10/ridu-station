@@ -1,5 +1,6 @@
 import CoreText
 import SwiftUI
+import Synchronization
 
 /// SF Pro's variable axes for instrument figures between the named weights and widths.
 nonisolated public struct StationFontAxes: Hashable, Sendable {
@@ -55,24 +56,57 @@ nonisolated public struct StationFontSpec: Hashable, Sendable {
 }
 
 nonisolated public struct SystemTypography: StationTypography {
+    private struct AxisKey: Hashable, Sendable {
+        let size: CGFloat
+        let width: CGFloat
+        let weight: CGFloat
+    }
+
+    private struct CachedCTFont: @unchecked Sendable {
+        let font: CTFont
+    }
+
+    private static let maxAxisCacheEntries = 64
+    private static let axisFontCache = Mutex<[AxisKey: CachedCTFont]>([:])
+
     public init() {}
 
     public func font(_ spec: StationFontSpec) -> Font {
-        var font = spec.role == .lcd
-            ? Font.system(size: spec.size, weight: spec.weight, design: .monospaced)
-            : Font.system(size: spec.size, weight: spec.weight)
-        if let axes = spec.axes, let base = CTFontCreateUIFontForLanguage(.system, spec.size, nil) {
-            let variations = [0x7764_7468: axes.width, 0x7767_6874: axes.weight]
-            let descriptor = CTFontDescriptorCreateCopyWithAttributes(
-                CTFontCopyFontDescriptor(base), [kCTFontVariationAttribute: variations] as CFDictionary
-            )
-            font = Font(CTFontCreateWithFontDescriptor(descriptor, spec.size, nil))
-        } else if spec.expanded {
-            font = font.width(.expanded)
+        var font: Font
+        if let axes = spec.axes, let ctFont = Self.variableFont(size: spec.size, axes: axes) {
+            font = Font(ctFont)
+        } else {
+            font = spec.role == .lcd
+                ? Font.system(size: spec.size, weight: spec.weight, design: .monospaced)
+                : Font.system(size: spec.size, weight: spec.weight)
+            if spec.expanded {
+                font = font.width(.expanded)
+            }
         }
         if spec.tabular { font = font.monospacedDigit() }
         if spec.italic { font = font.italic() }
         return font
+    }
+
+    private static func variableFont(size: CGFloat, axes: StationFontAxes) -> CTFont? {
+        guard size.isFinite, axes.width.isFinite, axes.weight.isFinite else { return nil }
+        let key = AxisKey(size: size, width: axes.width, weight: axes.weight)
+        if let cached = axisFontCache.withLock({ $0[key] }) {
+            return cached.font
+        }
+        guard let base = CTFontCreateUIFontForLanguage(.system, size, nil) else { return nil }
+        let variations = [0x7764_7468: axes.width, 0x7767_6874: axes.weight]
+        let descriptor = CTFontDescriptorCreateCopyWithAttributes(
+            CTFontCopyFontDescriptor(base), [kCTFontVariationAttribute: variations] as CFDictionary
+        )
+        let created = CTFontCreateWithFontDescriptor(descriptor, size, nil)
+        axisFontCache.withLock { cache in
+            if cache.count >= maxAxisCacheEntries {
+                cache.removeAll(keepingCapacity: true)
+            }
+            cache[key] = CachedCTFont(font: created)
+        }
+        return created
     }
 }
 

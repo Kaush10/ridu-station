@@ -121,7 +121,7 @@ struct EventsLamp: View {
         Circle()
             .fill(PublicColor.up)
             .frame(width: 6, height: 6)
-            .background { Circle().fill(Color(rgba: 0x39D3538C)).frame(width: 6, height: 6).blur(radius: 3) }
+            .publicCastShadow(Color(rgba: 0x39D3538C), radius: 3, shape: .capsule)
             .accessibilityHidden(true)
     }
 }

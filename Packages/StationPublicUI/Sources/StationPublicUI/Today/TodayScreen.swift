@@ -8,6 +8,12 @@ struct TodayScreen: View {
     private var deckChoice: TodayDeckChoice { navigation.todayDeck }
     @State private var claim = TodayClaimStage()
 
+    #if DEBUG || TESTFLIGHT
+    private static let enablePendingTracking: Void = {
+        PublicRemoteImagePending.isTracking = true
+    }()
+    #endif
+
     var body: some View {
         let inputs = station.inputs
         let board = station.todayBoard
@@ -21,6 +27,7 @@ struct TodayScreen: View {
         }
         let headReadout = TodayFormat().headReadout(board, mode: .battery, in: inputs, instrument: instrument)
         #if DEBUG || TESTFLIGHT
+        let _ = Self.enablePendingTracking
         // Read in the same pass as the board: readiness and the inputs it vouches for change together.
         let firstScreen = TodayFirstScreen(board: board, cards: cards, channels: channels, codes: codes,
                                            inputs: inputs, ready: station.launchReadiness.isReady)

@@ -170,13 +170,19 @@ struct TodayLCDText: View {
     }
 
     var body: some View {
-        Text(text)
+        let label = Text(text)
             .fixedPublicFont(.lcd(size, weight))
             .tracking(size * tracking)
             .foregroundStyle(ink)
-            .publicGlow(glow ?? .clear, radius: 3)
-            .lineLimit(1)
-            .fixedSize()
+        Group {
+            if let glow {
+                label.publicGlow(glow, radius: 3)
+            } else {
+                label
+            }
+        }
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 

@@ -261,7 +261,9 @@ public struct PublicSurface: View, Equatable {
     public var glassRole: PublicGlassRole?
 
     #if os(iOS)
-    @Environment(\.self) private var environment
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     #endif
 
     public init(shape: PublicShape, paints: [PublicPaint], shadows: [PublicShadow] = [],
@@ -288,9 +290,9 @@ public struct PublicSurface: View, Equatable {
     @ViewBuilder private var drawing: some View {
         #if os(iOS)
         GeometryReader { box in
-            let scale = environment.displayScale
+            let scale = displayScale
             if let image = PublicSurfaceRasterCache.shared.image(for: self, size: box.size, scale: scale,
-                                                                environment: environment) {
+                                                                colorScheme: colorScheme, contrast: colorSchemeContrast) {
                 Image(decorative: image, scale: scale)
                     .resizable()
                     .frame(width: box.size.width, height: box.size.height)
@@ -328,8 +330,8 @@ public struct PublicSurface: View, Equatable {
     }
 }
 
-/// A surface behind a view at the view's size. A new size is a new canvas (`id`), because a canvas that is only
-/// resized can keep showing its old picture on a busy phone.
+/// A surface behind a view at the view's size. On iOS, cached rasters render in a single geometry pass without
+/// tearing down view identity on resize; canvas fallbacks keep a per-size identity so resized canvases redraw cleanly.
 public struct PublicSurfaceGround: ViewModifier {
     let surface: PublicSurface
     @Environment(\.stationSheetSurface) private var sheetSurface
@@ -338,16 +340,62 @@ public struct PublicSurfaceGround: ViewModifier {
         let resolved = surface.resolved(for: sheetSurface)
         content.background {
             GeometryReader { box in
+                #if os(iOS)
+                SizedPublicSurface(surface: resolved, contentSize: box.size, sheetSurface: sheetSurface).equatable()
+                #else
                 resolved.equatable().id(SurfaceKey(size: box.size, sheetSurface: sheetSurface)).transition(.identity)
+                #endif
             }
         }
     }
 
+    #if !os(iOS)
     private struct SurfaceKey: Hashable {
         let size: CGSize
         let sheetSurface: StationSheetSurface
     }
+    #endif
 }
+
+#if os(iOS)
+private struct SizedPublicSurface: View, Equatable {
+    let surface: PublicSurface
+    let contentSize: CGSize
+    let sheetSurface: StationSheetSurface
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.surface == rhs.surface && lhs.contentSize == rhs.contentSize && lhs.sheetSurface == rhs.sheetSurface
+    }
+
+    private struct CanvasKey: Hashable {
+        let size: CGSize
+        let sheetSurface: StationSheetSurface
+    }
+
+    var body: some View {
+        let outset = surface.outset
+        let rasterSize = CGSize(width: contentSize.width + 2 * outset, height: contentSize.height + 2 * outset)
+        Group {
+            if let image = PublicSurfaceRasterCache.shared.image(for: surface, size: rasterSize, scale: displayScale,
+                                                                 colorScheme: colorScheme, contrast: colorSchemeContrast) {
+                Image(decorative: image, scale: displayScale)
+                    .resizable()
+                    .frame(width: rasterSize.width, height: rasterSize.height)
+            } else {
+                surface.canvas
+                    .id(CanvasKey(size: contentSize, sheetSurface: sheetSurface))
+                    .transition(.identity)
+            }
+        }
+        .padding(-outset)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+#endif
 
 public extension View {
     func publicSurface(_ surface: PublicSurface) -> ModifiedContent<Self, PublicSurfaceGround> {

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import Synchronization
 
 /// An alpha ramp over art's visible rect, x and y running 0…1 across it: smoothstep in from the top and both sides,
 /// and smoothstep out from `bottomFrom` to the foot.
@@ -24,6 +25,32 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
 
     static let maxMaskPixels = 16 * 1_024 * 1_024
 
+    private struct MaskKey: Hashable, Sendable {
+        let fade: PublicEdgeFade
+        let width: Int
+        let height: Int
+        let minX: CGFloat
+        let minY: CGFloat
+        let areaWidth: CGFloat
+        let areaHeight: CGFloat
+    }
+
+    private struct CachedMask: Sendable {
+        let image: CGImage
+        let bytes: Int
+        var lastUse: UInt64
+    }
+
+    private struct MaskCacheState: Sendable {
+        var entries: [MaskKey: CachedMask] = [:]
+        var totalBytes = 0
+        var clock: UInt64 = 0
+    }
+
+    private static let maxMaskCacheEntries = 16
+    private static let maxMaskCacheBytes = 8 * 1_024 * 1_024
+    private static let maskCache = Mutex(MaskCacheState())
+
     func clipMask(width: Int, height: Int, visible: CGRect) -> CGImage? {
         guard width > 0, height > 0 else { return nil }
         let (pixelCount, overflow) = width.multipliedReportingOverflow(by: height)
@@ -36,23 +63,126 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
               area.width.isFinite, area.height.isFinite,
               area.width > 0, area.height > 0
         else { return nil }
-        let columns = (0..<width).map { pixel in
-            let x = (CGFloat(pixel) + 0.5 - area.minX) / area.width
-            return (0...1).contains(x) ? horizontal(x) : 0
+
+        let key = MaskKey(fade: self, width: width, height: height,
+                          minX: area.minX, minY: area.minY, areaWidth: area.width, areaHeight: area.height)
+        if let cached = Self.maskCache.withLock({ state -> CGImage? in
+            guard var entry = state.entries[key] else { return nil }
+            state.clock &+= 1
+            entry.lastUse = state.clock
+            state.entries[key] = entry
+            return entry.image
+        }) {
+            return cached
         }
-        let rows = (0..<height).map { pixel in
-            let y = (CGFloat(pixel) + 0.5 - area.minY) / area.height
-            return (0...1).contains(y) ? vertical(y) : 0
+
+        guard let mask = renderClipMask(width: width, height: height, pixelCount: pixelCount, area: area) else {
+            return nil
         }
-        var bytes = [UInt8](repeating: 0, count: pixelCount)
-        for (row, rowAlpha) in rows.enumerated() where rowAlpha > 0 {
-            for (column, columnAlpha) in columns.enumerated() where columnAlpha > 0 {
-                let raw = rowAlpha * columnAlpha
-                let clamped = raw.isFinite ? min(1, max(0, raw)) : 0
-                bytes[row * width + column] = UInt8((clamped * 255).rounded())
+
+        if pixelCount <= Self.maxMaskCacheBytes {
+            Self.maskCache.withLock { state in
+                if let prev = state.entries.removeValue(forKey: key) {
+                    state.totalBytes -= prev.bytes
+                }
+                while state.entries.count >= Self.maxMaskCacheEntries
+                    || state.totalBytes + pixelCount > Self.maxMaskCacheBytes {
+                    guard let oldest = state.entries.min(by: { $0.value.lastUse < $1.value.lastUse }) else { break }
+                    state.entries.removeValue(forKey: oldest.key)
+                    state.totalBytes -= oldest.value.bytes
+                }
+                state.clock &+= 1
+                state.entries[key] = CachedMask(image: mask, bytes: pixelCount, lastUse: state.clock)
+                state.totalBytes += pixelCount
             }
         }
-        guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        return mask
+    }
+
+    func renderClipMask(width: Int, height: Int, pixelCount: Int, area: CGRect) -> CGImage? {
+        let invWidth = 1.0 / area.width
+        let invHeight = 1.0 / area.height
+
+        var columns = [CGFloat](repeating: 0, count: width)
+        var fullRowBytes = [UInt8](repeating: 0, count: width)
+        var firstActiveCol = width
+        var lastActiveCol = -1
+        var firstOpaqueCol = width
+        var lastOpaqueCol = -1
+
+        for pixel in 0..<width {
+            let x = (CGFloat(pixel) + 0.5 - area.minX) * invWidth
+            guard x >= 0, x <= 1 else { continue }
+            let h = horizontal(x)
+            let clamped = h.isFinite ? min(1, max(0, h)) : 0
+            if clamped > 0 {
+                columns[pixel] = clamped
+                fullRowBytes[pixel] = UInt8((clamped * 255).rounded())
+                if pixel < firstActiveCol { firstActiveCol = pixel }
+                lastActiveCol = pixel
+                if clamped == 1 {
+                    if pixel < firstOpaqueCol { firstOpaqueCol = pixel }
+                    lastOpaqueCol = pixel
+                }
+            }
+        }
+
+        var rows = [CGFloat](repeating: 0, count: height)
+        for pixel in 0..<height {
+            let y = (CGFloat(pixel) + 0.5 - area.minY) * invHeight
+            guard y >= 0, y <= 1 else { continue }
+            let v = vertical(y)
+            let clamped = v.isFinite ? min(1, max(0, v)) : 0
+            rows[pixel] = clamped
+        }
+
+        var data = Data(count: pixelCount)
+        if firstActiveCol <= lastActiveCol {
+            let hasOpaqueSpan = firstOpaqueCol <= lastOpaqueCol && firstOpaqueCol >= firstActiveCol && lastOpaqueCol <= lastActiveCol
+            data.withUnsafeMutableBytes { rawBuffer in
+                guard let dst = rawBuffer.bindMemory(to: UInt8.self).baseAddress else { return }
+                columns.withUnsafeBufferPointer { colBuf in
+                    guard let colPtr = colBuf.baseAddress else { return }
+                    fullRowBytes.withUnsafeBufferPointer { fullBuf in
+                        guard let fullPtr = fullBuf.baseAddress else { return }
+                        for row in 0..<height {
+                            let rowAlpha = rows[row]
+                            guard rowAlpha > 0 else { continue }
+                            let rowPtr = dst + row * width
+                            if rowAlpha == 1 {
+                                memcpy(rowPtr + firstActiveCol, fullPtr + firstActiveCol, lastActiveCol - firstActiveCol + 1)
+                            } else if hasOpaqueSpan {
+                                let rowScale = rowAlpha * 255
+                                let rowByte = UInt8(rowScale.rounded())
+                                var c = firstActiveCol
+                                while c < firstOpaqueCol {
+                                    let ca = colPtr[c]
+                                    if ca > 0 { rowPtr[c] = UInt8((ca * rowScale).rounded()) }
+                                    c &+= 1
+                                }
+                                memset(rowPtr + firstOpaqueCol, Int32(rowByte), lastOpaqueCol - firstOpaqueCol + 1)
+                                c = lastOpaqueCol &+ 1
+                                while c <= lastActiveCol {
+                                    let ca = colPtr[c]
+                                    if ca > 0 { rowPtr[c] = UInt8((ca * rowScale).rounded()) }
+                                    c &+= 1
+                                }
+                            } else {
+                                let rowScale = rowAlpha * 255
+                                var c = firstActiveCol
+                                while c <= lastActiveCol {
+                                    let ca = colPtr[c]
+                                    if ca > 0 { rowPtr[c] = UInt8((ca * rowScale).rounded()) }
+                                    c &+= 1
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
                        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
                        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)

@@ -1,6 +1,13 @@
 import StationDesignKit
 import SwiftUI
 
+/// Holds resting title frames outside SwiftUI `@State` so entering cells during gallery or ledger scroll never trigger
+/// a redundant second body and layout pass while `travels == false`.
+@MainActor final class DeckCardNameFrames {
+    var tile = CGRect.zero
+    var row = CGRect.zero
+}
+
 struct DeckCardView: View {
     let card: DeckCard
     let kind: DeckKind
@@ -11,17 +18,21 @@ struct DeckCardView: View {
 
     @Environment(\.deckProgress) private var progress
     @Environment(\.deckCell) private var cell
-    @State private var tileName = CGRect.zero
-    @State private var rowName = CGRect.zero
+    @State private var nameFrames = DeckCardNameFrames()
+    @State private var morphNameRevision = 0
 
     var body: some View {
         let p = progress
         let travels = p > 0 && p < 1
+        let _ = travels ? morphNameRevision : 0
         let geometry = DeckCardGeometry(column: column, top: top, rowHeight: kind.rowHeight, cellBox: cell)
-        DeckCardLayout(progress: p, geometry: geometry, tileName: tileName, rowName: rowName) {
+        DeckCardLayout(progress: p, geometry: geometry, tileName: nameFrames.tile, rowName: nameFrames.row) {
             if p > 0 {
-                DeckRow(card: card, kind: kind, isSelected: isSelected, showsArt: false, showsName: !travels) {
-                    rowName = $0
+                DeckRow(card: card, kind: kind, isSelected: isSelected, showsArt: false, showsName: !travels) { rect in
+                    if nameFrames.row != rect {
+                        nameFrames.row = rect
+                        if travels { morphNameRevision &+= 1 }
+                    }
                 }
                 .opacity(DeckMorph.shown(p, arriving: toLedger))
                 .layoutValue(key: DeckPieceKey.self, value: .row)
@@ -31,7 +42,12 @@ struct DeckCardView: View {
             if p < 1 {
                 // A container of its own: glass inside a shared one ignores the opacity set on it.
                 GlassEffectContainer {
-                    DeckTile(card: card, isSelected: isSelected, showsArt: false, showsName: !travels) { tileName = $0 }
+                    DeckTile(card: card, isSelected: isSelected, showsArt: false, showsName: !travels) { rect in
+                        if nameFrames.tile != rect {
+                            nameFrames.tile = rect
+                            if travels { morphNameRevision &+= 1 }
+                        }
+                    }
                 }
                 .opacity(DeckMorph.shown(1 - p, arriving: !toLedger))
                 .layoutValue(key: DeckPieceKey.self, value: .tile)

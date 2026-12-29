@@ -2,6 +2,29 @@ import Foundation
 import StationCore
 
 struct EventsTimeline: Equatable {
+    struct MemoInput: Equatable {
+        let timeline: EventsBoard.Timeline?
+        let now: Date
+        let region: ServerRegion
+        let catalogStamp: Date
+    }
+
+    @MainActor final class Memo {
+        private var memo = StationLiveMemo<MemoInput, EventsTimeline?>()
+
+        func value(for board: EventsBoard, inputs: PublicInputs, format: EventsFormat) -> EventsTimeline? {
+            let key = MemoInput(timeline: board.timeline, now: inputs.now, region: inputs.region,
+                                catalogStamp: inputs.catalog.generatedAt)
+            return memo.value(for: key) {
+                board.timeline.map {
+                    EventsTimeline($0, now: inputs.now, format: format) { banner in
+                        banner.featured.first.flatMap { inputs.catalog.agent(named: $0)?.portrait }
+                    }
+                }
+            }
+        }
+    }
+
     let domain: ClosedRange<Date>
     let ticks: [PlayheadTick]
     let ruler: [PlayheadTick]

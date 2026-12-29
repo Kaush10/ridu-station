@@ -429,7 +429,7 @@ struct PullsLog: Sendable {
         }
     }
 
-    struct Filter: Equatable {
+    struct Filter: Equatable, Hashable {
         var query = ""
         var ranks: Set<Rarity> = [.s, .a]
         var kind: PullItemKind?
@@ -460,12 +460,27 @@ struct PullsLog: Sendable {
     let days: [Day]
     let counts: [Rarity: Int]
     let kinds: Set<PullItemKind>
+    private let uniqueNames: [String]
 
     @MainActor final class Memo {
         private var memo = StationLiveMemo<Input, PullsLog>()
+        private var lastFiltered: (input: Input, filter: Filter, days: [Day], shown: Int)?
 
         func value(for inputs: PublicInputs, channel: SignalChannel) -> PullsLog {
             memo.value(for: Input(inputs, channel: channel)) { PullsLog(inputs, channel: channel) }
+        }
+
+        func filtered(for inputs: PublicInputs, channel: SignalChannel,
+                      filter: Filter) -> (log: PullsLog, days: [Day], shown: Int) {
+            let input = Input(inputs, channel: channel)
+            let log = memo.value(for: input) { PullsLog(inputs, channel: channel) }
+            if let cached = lastFiltered, cached.input == input, cached.filter == filter {
+                return (log, cached.days, cached.shown)
+            }
+            let days = log.days(matching: filter)
+            let shown = days.reduce(0) { $0 + $1.entries.count }
+            lastFiltered = (input, filter, days, shown)
+            return (log, days, shown)
         }
     }
 
@@ -519,18 +534,55 @@ struct PullsLog: Sendable {
         self.days = days
         self.counts = counts
         self.kinds = kinds
+        var names: Set<String> = []
+        names.reserveCapacity(faces.count)
+        for face in faces.values { names.insert(face.name) }
+        self.uniqueNames = Array(names)
     }
 
     /// A day keeps its full pull count, whatever the filter hides.
     func days(matching filter: Filter) -> [Day] {
         let query = filter.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return days.compactMap { day in
-            let entries = day.entries.filter { entry in
-                filter.ranks.contains(entry.rarity) && (filter.kind == nil || entry.face.kind == filter.kind)
-                    && (query.isEmpty || entry.face.name.localizedStandardContains(query))
-            }
-            return entries.isEmpty ? nil : Day(id: day.id, title: day.title, pulls: day.pulls, entries: entries)
+        if filter.ranks.isEmpty { return [] }
+        let includesAllRanks = filter.ranks.contains(.s) && filter.ranks.contains(.a) && filter.ranks.contains(.b)
+        if query.isEmpty && filter.kind == nil && includesAllRanks {
+            return days
         }
+        let matchingNames: Set<String>?
+        if query.isEmpty {
+            matchingNames = nil
+        } else {
+            var matched: Set<String> = []
+            for name in uniqueNames where name.localizedStandardContains(query) {
+                matched.insert(name)
+            }
+            if matched.isEmpty { return [] }
+            matchingNames = matched
+        }
+        let rankMask: UInt8 = (filter.ranks.contains(.s) ? 1 : 0)
+            | (filter.ranks.contains(.a) ? 2 : 0)
+            | (filter.ranks.contains(.b) ? 4 : 0)
+        let targetKind = filter.kind
+        var result: [Day] = []
+        result.reserveCapacity(days.count)
+        for day in days {
+            var entries: [Entry] = []
+            for entry in day.entries {
+                let bit: UInt8 = switch entry.rarity {
+                case .s: 1
+                case .a: 2
+                case .b, .unknown: 4
+                }
+                guard (rankMask & bit) != 0 else { continue }
+                if let targetKind, entry.face.kind != targetKind { continue }
+                if let matchingNames, !matchingNames.contains(entry.face.name) { continue }
+                entries.append(entry)
+            }
+            if !entries.isEmpty {
+                result.append(Day(id: day.id, title: day.title, pulls: day.pulls, entries: entries))
+            }
+        }
+        return result
     }
 
     private static func rank(_ rarity: Rarity) -> Rarity { rarity == .unknown ? .b : rarity }

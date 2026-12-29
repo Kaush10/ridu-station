@@ -120,6 +120,7 @@ struct FramedArtwork<Placeholder: View>: View {
     let framing: String
     var progress: Double = 0
     var fade: PublicEdgeFade?
+    var knownSize: CGSize? = nil
     let place: PublicFramedImage<Placeholder>.Place
     @ViewBuilder let placeholder: () -> Placeholder
     #if DEBUG
@@ -136,7 +137,7 @@ struct FramedArtwork<Placeholder: View>: View {
         let live = progress > 0 && progress < 1
         #endif
         let key = live || crop == ArtworkCrop() ? framing : "\(framing):\(crop.scale),\(crop.x),\(crop.y)"
-        PublicFramedImage(url, framing: key, live: live, fade: fade) { [place] image, frame in
+        PublicFramedImage(url, framing: key, live: live, fade: fade, knownSize: knownSize) { [place] image, frame in
             place(image, frame).map { crop.place($0, in: frame) }
         } placeholder: {
             placeholder()

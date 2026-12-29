@@ -47,7 +47,7 @@ struct AgentsPortrait: View {
             }
         }
         .clipShape(.rect(cornerRadius: radius))
-        .crtGlass(radius: radius, depth: depth)
+        .crtGlass(radius: radius, depth: depth, cached: !(framing?.isMorphing ?? false))
         .background(PublicColor.artGround, in: .rect(cornerRadius: radius))
         .accessibilityHidden(true)
     }

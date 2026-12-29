@@ -194,8 +194,44 @@ struct DeckSection: Identifiable, Hashable, Sendable {
     let icon: DeckSectionIcon?
     let cards: [DeckCard]
     var note: String?
-    var form = DeckSectionForm.grid(columns: 3)
+    var form: DeckSectionForm {
+        didSet {
+            if form != oldValue {
+                bands = DeckBandCards.build(sectionID: id, cards: cards, form: form)
+            }
+        }
+    }
     var trailing: DeckSectionTrailing?
+    private(set) var bands: [DeckBandCards]
+
+    init(id: String, title: String, count: String, icon: DeckSectionIcon?, cards: [DeckCard],
+         note: String? = nil, form: DeckSectionForm = .grid(columns: 3), trailing: DeckSectionTrailing? = nil) {
+        self.id = id
+        self.title = title
+        self.count = count
+        self.icon = icon
+        self.cards = cards
+        self.note = note
+        self.form = form
+        self.trailing = trailing
+        self.bands = DeckBandCards.build(sectionID: id, cards: cards, form: form)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.title == rhs.title && lhs.count == rhs.count && lhs.icon == rhs.icon
+            && lhs.cards == rhs.cards && lhs.note == rhs.note && lhs.form == rhs.form && lhs.trailing == rhs.trailing
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(title)
+        hasher.combine(count)
+        hasher.combine(icon)
+        hasher.combine(cards)
+        hasher.combine(note)
+        hasher.combine(form)
+        hasher.combine(trailing)
+    }
 }
 
 struct DeckLane: Hashable, Sendable {

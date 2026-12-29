@@ -29,10 +29,12 @@ nonisolated public enum CRTDepth: Hashable, Sendable {
 public struct CRTGlass: View, Equatable {
     private let radius: CGFloat
     private let depth: CRTDepth
+    let cached: Bool
 
-    public init(radius: CGFloat, depth: CRTDepth = .tile) {
+    public init(radius: CGFloat, depth: CRTDepth = .tile, cached: Bool = true) {
         self.radius = radius
         self.depth = depth
+        self.cached = cached
     }
 
     var surface: PublicSurface {
@@ -48,8 +50,8 @@ public struct CRTGlass: View, Equatable {
     }
 
     public var body: some View {
-        // Fixed card screens share a raster. Morphing screens draw at their current extent.
-        if depth == .card {
+        // Fixed screens share a cached raster. Morphing screens opt out (`cached: false`) to draw at their current extent.
+        if cached {
             surface
         } else {
             surface.canvas.allowsHitTesting(false).accessibilityHidden(true)
@@ -58,10 +60,9 @@ public struct CRTGlass: View, Equatable {
 }
 
 public extension View {
-    func crtGlass(radius: CGFloat, depth: CRTDepth = .tile) -> some View {
+    func crtGlass(radius: CGFloat, depth: CRTDepth = .tile, cached: Bool = true) -> some View {
         overlay {
-            let glass = CRTGlass(radius: radius, depth: depth)
-            if depth == .strip { glass.surface.equatable() } else { glass.equatable() }
+            CRTGlass(radius: radius, depth: depth, cached: cached).equatable()
         }
     }
 }
@@ -96,6 +97,15 @@ public extension EnvironmentValues {
 /// How many remote images in a subtree are still loading. A failed load is not pending: its placeholder is final.
 public struct PublicRemoteImagePending: PreferenceKey {
     public static let defaultValue = 0
+    /// Enabled when launch-hatch readiness tracking is active so production scroll views do not propagate per-cell
+    /// preference updates when no observer is attached.
+    @MainActor public static var isTracking: Bool = {
+        #if DEBUG
+        true
+        #else
+        false
+        #endif
+    }()
     public static func reduce(value: inout Int, nextValue: () -> Int) { value += nextValue() }
 }
 
@@ -108,6 +118,7 @@ public struct PublicRemoteImage<Placeholder: View>: View {
     let url: URL?
     let focus: UnitPoint
     let fit: Bool
+    let knownSize: CGSize?
     private let placeholder: Placeholder
     @Environment(\.displayScale) private var displayScale
     @Environment(\.publicLaunchCovered) private var launchCovered
@@ -115,89 +126,122 @@ public struct PublicRemoteImage<Placeholder: View>: View {
     @State private var loaded: (url: URL, image: CGImage)?
     @State private var failed: URL?
 
-    public init(_ url: URL?, focus: UnitPoint = .center, fit: Bool = false,
+    public init(_ url: URL?, focus: UnitPoint = .center, fit: Bool = false, knownSize: CGSize? = nil,
                 @ViewBuilder placeholder: () -> Placeholder) {
         self.url = url
         self.focus = focus
         self.fit = fit
+        self.knownSize = knownSize
         self.placeholder = placeholder()
     }
 
     public var body: some View {
-        GeometryReader { box in
-            let measured = box.size.width > 0 && box.size.height > 0
-                ? PublicImageCache.bucketedPixelSize(box.size, scale: displayScale)
-                : 0
-            let targetPixels = max(pixelSize, measured)
-            let cached = url.flatMap {
-                targetPixels > 0 ? PublicImageCache.shared.cachedImage(for: $0, maxPixelSize: targetPixels) : nil
-            }
+        if let knownSize, knownSize.width > 0, knownSize.height > 0 {
+            let targetPixels = PublicImageCache.bucketedPixelSize(knownSize, scale: displayScale)
+            let cached = url.flatMap { PublicImageCache.shared.cachedImage(for: $0, maxPixelSize: targetPixels) }
             let currentImage: CGImage? = cached ?? (loaded?.url == url ? loaded?.image : nil)
-            if let currentImage {
-                let image = Image(decorative: currentImage, scale: displayScale)
-                Group {
-                    if fit {
-                        image.resizable().scaledToFit()
-                            .frame(width: box.size.width, height: box.size.height)
-                    } else {
-                        image.resizable().scaledToFill()
-                            .frame(width: box.size.width, height: box.size.height,
-                                   alignment: Alignment(horizontal: focus.horizontalAlignment,
-                                                        vertical: focus.verticalAlignment))
-                    }
+            let pending = url != nil && currentImage == nil && failed != url
+            let loadPixels = currentImage != nil ? 0 : targetPixels
+            rendered(image: currentImage, size: knownSize, pending: pending)
+                .frame(width: knownSize.width, height: knownSize.height)
+                .task(id: LoadKey(url: url, pixelSize: loadPixels)) {
+                    await fetch(targetPixels: loadPixels)
                 }
-                .transition(PublicReveal())
-            } else if isPending && Placeholder.self == EmptyView.self {
-                PublicArtworkSkeleton().transition(.identity)
-            } else {
-                placeholder
-                    .frame(width: box.size.width, height: box.size.height)
-                    .transition(.identity)
-            }
-        }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-            guard size.width > 0, size.height > 0 else { return }
-            let next = PublicImageCache.bucketedPixelSize(size, scale: displayScale)
-            if next > pixelSize { pixelSize = next }
-        }
-        .task(id: LoadKey(url: url, pixelSize: pixelSize)) {
-            guard let url else {
-                loaded = nil
-                return
-            }
-            guard pixelSize > 0 else { return }
-            if let cached = PublicImageCache.shared.cachedImage(for: url, maxPixelSize: pixelSize) {
-                if loaded?.url != url || loaded?.image !== cached {
-                    loaded = (url, cached)
+                .clipped()
+                .accessibilityHidden(true)
+                .modifier(RemoteImagePendingPreference(pending: pending))
+        } else {
+            GeometryReader { box in
+                let measured = box.size.width > 0 && box.size.height > 0
+                    ? PublicImageCache.bucketedPixelSize(box.size, scale: displayScale)
+                    : 0
+                let targetPixels = max(pixelSize, measured)
+                let cached = url.flatMap {
+                    targetPixels > 0 ? PublicImageCache.shared.cachedImage(for: $0, maxPixelSize: targetPixels) : nil
                 }
-                return
+                let currentImage: CGImage? = cached ?? (loaded?.url == url ? loaded?.image : nil)
+                let pending = url != nil && currentImage == nil && failed != url
+                rendered(image: currentImage, size: box.size, pending: pending)
+                    .modifier(RemoteImagePendingPreference(pending: pending))
             }
-            if loaded?.url != url { loaded = nil }
-            let fetched = await PublicImageCache.shared.image(for: url, maxPixelSize: pixelSize)
-            guard !Task.isCancelled else { return }
-            guard let fetched else {
-                failed = url
-                return
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                guard size.width > 0, size.height > 0 else { return }
+                let next = PublicImageCache.bucketedPixelSize(size, scale: displayScale)
+                if next > pixelSize { pixelSize = next }
             }
-            // Under the launch cover the art lands drawn; the unfold is for art arriving in view.
-            withAnimation(launchCovered ? nil : PublicMotion.unfold) {
-                loaded = (url, fetched)
+            .task(id: LoadKey(url: url, pixelSize: pixelSize)) {
+                await fetch(targetPixels: pixelSize)
             }
+            .clipped()
+            .accessibilityHidden(true)
         }
-        .clipped()
-        .accessibilityHidden(true)
-        .preference(key: PublicRemoteImagePending.self, value: isPending ? 1 : 0)
     }
 
-    private var isPending: Bool {
-        guard let url else { return false }
-        return loaded?.url != url && failed != url
+    @ViewBuilder private func rendered(image currentImage: CGImage?, size: CGSize, pending: Bool) -> some View {
+        if let currentImage {
+            let image = Image(decorative: currentImage, scale: displayScale)
+            Group {
+                if fit {
+                    image.resizable().scaledToFit()
+                        .frame(width: size.width, height: size.height)
+                } else {
+                    image.resizable().scaledToFill()
+                        .frame(width: size.width, height: size.height,
+                               alignment: Alignment(horizontal: focus.horizontalAlignment,
+                                                    vertical: focus.verticalAlignment))
+                }
+            }
+            .transition(PublicReveal())
+        } else if pending && Placeholder.self == EmptyView.self {
+            PublicArtworkSkeleton().transition(.identity)
+        } else {
+            placeholder
+                .frame(width: size.width, height: size.height)
+                .transition(.identity)
+        }
+    }
+
+    private func fetch(targetPixels: Int) async {
+        guard let url else {
+            loaded = nil
+            return
+        }
+        guard targetPixels > 0 else { return }
+        if let cached = PublicImageCache.shared.cachedImage(for: url, maxPixelSize: targetPixels) {
+            if loaded?.url != url || loaded?.image !== cached {
+                loaded = (url, cached)
+            }
+            return
+        }
+        if loaded?.url != url { loaded = nil }
+        let fetched = await PublicImageCache.shared.image(for: url, maxPixelSize: targetPixels)
+        guard !Task.isCancelled else { return }
+        guard let fetched else {
+            failed = url
+            return
+        }
+        // Under the launch cover the art lands drawn; the unfold is for art arriving in view.
+        withAnimation(launchCovered ? nil : PublicMotion.unfold) {
+            loaded = (url, fetched)
+        }
+    }
+}
+
+private struct RemoteImagePendingPreference: ViewModifier {
+    let pending: Bool
+
+    func body(content: Content) -> some View {
+        if PublicRemoteImagePending.isTracking {
+            content.preference(key: PublicRemoteImagePending.self, value: pending ? 1 : 0)
+        } else {
+            content
+        }
     }
 }
 
 public extension PublicRemoteImage where Placeholder == EmptyView {
-    init(_ url: URL?, focus: UnitPoint = .center, fit: Bool = false) {
-        self.init(url, focus: focus, fit: fit) { EmptyView() }
+    init(_ url: URL?, focus: UnitPoint = .center, fit: Bool = false, knownSize: CGSize? = nil) {
+        self.init(url, focus: focus, fit: fit, knownSize: knownSize) { EmptyView() }
     }
 }
 
@@ -206,8 +250,8 @@ public actor PublicImageCache {
     public static let defaultDirectory = URL.cachesDirectory.appending(path: "StationDesignKit/Images",
                                                                       directoryHint: .isDirectory)
 
-    public static let defaultMaxMemoryEntries = 128
-    public static let defaultMaxMemoryBytes = 32 * 1024 * 1024
+    public static let defaultMaxMemoryEntries = 256
+    public static let defaultMaxMemoryBytes = 48 * 1024 * 1024
     public static let defaultMaxDiskBytes = 128 * 1024 * 1024
     public static let defaultMaxDownloadBytes = 16 * 1024 * 1024
     public static let defaultMaxConcurrentDownloads = 6
@@ -557,8 +601,36 @@ public actor PublicImageCache {
 
     public func image(for url: URL, maxPixelSize: Int) async -> CGImage? {
         let limit = max(1, maxPixelSize)
-        return await image(for: MemoryKey(url: url, maxPixelSize: limit)) { bytes in
-            await Self.decode(bytes, maxPixelSize: limit)
+        return await image(
+            for: MemoryKey(url: url, maxPixelSize: limit),
+            renderFromDisk: { fileURL in
+                Self.downsample(at: fileURL, maxPixelSize: limit)
+            },
+            renderFromData: { bytes in
+                Self.downsample(bytes, maxPixelSize: limit)
+            }
+        )
+    }
+
+    /// Pre-decodes a bounded batch of URLs into memory off the main actor. Stops immediately when cancelled.
+    public func preheat(urls: [URL], maxPixelSize: Int, maxConcurrency: Int = 3) async {
+        let limit = max(1, maxPixelSize)
+        let missing = urls.filter { cachedImage(for: $0, maxPixelSize: limit) == nil }
+        guard !missing.isEmpty else { return }
+        let width = max(1, min(maxConcurrency, missing.count))
+        await withTaskGroup(of: Void.self) { group in
+            var index = 0
+            for _ in 0..<width {
+                let url = missing[index]
+                index += 1
+                group.addTask { _ = await self.image(for: url, maxPixelSize: limit) }
+            }
+            for await _ in group {
+                guard !Task.isCancelled, index < missing.count else { continue }
+                let url = missing[index]
+                index += 1
+                group.addTask { _ = await self.image(for: url, maxPixelSize: limit) }
+            }
         }
     }
 
@@ -568,19 +640,27 @@ public actor PublicImageCache {
     /// `fade` multiplies the crop's alpha over the visible art, the placed rect cut to the canvas, as it is drawn.
     public func framedImage(for url: URL, canvas: PublicPixelSize, framing: String, fade: PublicEdgeFade? = nil,
                             place: @escaping @Sendable (CGSize) -> CGRect?) async -> CGImage? {
-        await image(for: MemoryKey(url: url, maxPixelSize: canvas.longEdge,
-                                   framing: canvas.key(framing, fade: fade))) { bytes in
-            await Self.frame(bytes, canvas: canvas, fade: fade, place: place)
-        }
+        await image(
+            for: MemoryKey(url: url, maxPixelSize: canvas.longEdge,
+                           framing: canvas.key(framing, fade: fade)),
+            renderFromDisk: { fileURL in
+                Self.frame(at: fileURL, canvas: canvas, fade: fade, place: place)
+            },
+            renderFromData: { bytes in
+                Self.frame(bytes, canvas: canvas, fade: fade, place: place)
+            }
+        )
     }
 
-    private func image(for key: MemoryKey, render: @escaping @Sendable (Data) async -> CGImage?) async -> CGImage? {
+    private func image(for key: MemoryKey,
+                       renderFromDisk: @escaping @Sendable (URL) -> CGImage?,
+                       renderFromData: @escaping @Sendable (Data) -> CGImage?) async -> CGImage? {
         if let cached = memory.withLock({ $0.image(for: key) }) { return cached }
         if let running = inFlight[key] {
             return await running.value
         }
         let task = Task<CGImage?, Never> {
-            await self.loadAndStore(key: key, render: render)
+            await self.loadAndStore(key: key, renderFromDisk: renderFromDisk, renderFromData: renderFromData)
         }
         inFlight[key] = task
         let result = await task.value
@@ -588,21 +668,20 @@ public actor PublicImageCache {
         return result
     }
 
-    private func loadAndStore(key: MemoryKey, render: @Sendable (Data) async -> CGImage?) async -> CGImage? {
+    private func loadAndStore(key: MemoryKey,
+                              renderFromDisk: @escaping @Sendable (URL) -> CGImage?,
+                              renderFromData: @escaping @Sendable (Data) -> CGImage?) async -> CGImage? {
         if lastDiskPruneAt == nil { await pruneDisk(at: now(), keeping: nil) }
         let fileURL = diskURL(for: key.url)
-        if let cached = await Self.readDiskFileAsync(at: fileURL, timestamp: now()) {
-            if let image = await render(cached) {
-                guard !Task.isCancelled else { return nil }
-                storeInMemory(image, for: key)
-                return image
-            }
-            await Self.removeIfUnchangedAsync(at: fileURL, matching: cached)
+        if let image = await Self.decodeDiskFileAsync(at: fileURL, timestamp: now(), decode: renderFromDisk) {
+            guard !Task.isCancelled else { return nil }
+            storeInMemory(image, for: key)
+            return image
         }
         guard !Task.isCancelled else { return nil }
         let outcome = await fetchRemoteCoalesced(url: key.url)
         guard case .data(let bytes) = outcome, !Task.isCancelled else { return nil }
-        guard let decoded = await render(bytes), !Task.isCancelled else {
+        guard let decoded = await Self.decodeDataAsync(bytes, decode: renderFromData), !Task.isCancelled else {
             recordNegativeCache(for: key.url)
             return nil
         }
@@ -611,19 +690,49 @@ public actor PublicImageCache {
         return decoded
     }
 
-    @concurrent private static func decode(_ bytes: Data, maxPixelSize: Int) async -> CGImage? {
-        Self.downsample(bytes, maxPixelSize: maxPixelSize)
+    @concurrent private static func decodeDataAsync(_ bytes: Data, decode: @Sendable (Data) -> CGImage?) async -> CGImage? {
+        decode(bytes)
+    }
+
+    @concurrent private static func decodeDiskFileAsync(at url: URL, timestamp: Date,
+                                                        decode: @Sendable (URL) -> CGImage?) async -> CGImage? {
+        guard FileManager.default.fileExists(atPath: url.path()) else { return nil }
+        if let image = decode(url) {
+            var mutableURL = url
+            var values = URLResourceValues()
+            values.contentModificationDate = timestamp
+            try? mutableURL.setResourceValues(values)
+            return image
+        }
+        // Corrupt on-disk payload: verify the file did not get replaced concurrently before removing it.
+        if let corrupt = try? Data(contentsOf: url), (try? Data(contentsOf: url)) == corrupt {
+            try? FileManager.default.removeItem(at: url)
+        }
+        return nil
     }
 
     @concurrent private static func validateImagePayloadAsync(_ bytes: Data, maxBytes: Int) async -> Bool {
         Self.isValidImagePayload(bytes, maxBytes: maxBytes)
     }
 
-    @concurrent private static func frame(_ bytes: Data, canvas: PublicPixelSize, fade: PublicEdgeFade?,
-                                          place: @Sendable (CGSize) -> CGRect?) async -> CGImage? {
+    nonisolated private static func frame(at url: URL, canvas: PublicPixelSize, fade: PublicEdgeFade?,
+                                          place: @Sendable (CGSize) -> CGRect?) -> CGImage? {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithData(bytes as CFData, options),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, options) else { return nil }
+        return frame(source: source, canvas: canvas, fade: fade, place: place)
+    }
+
+    nonisolated private static func frame(_ bytes: Data, canvas: PublicPixelSize, fade: PublicEdgeFade?,
+                                          place: @Sendable (CGSize) -> CGRect?) -> CGImage? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, options) else { return nil }
+        return frame(source: source, canvas: canvas, fade: fade, place: place)
+    }
+
+    nonisolated private static func frame(source: CGImageSource, canvas: PublicPixelSize, fade: PublicEdgeFade?,
+                                          place: @Sendable (CGSize) -> CGRect?) -> CGImage? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int,
               let rect = place(CGSize(width: width, height: height))
@@ -863,18 +972,6 @@ public actor PublicImageCache {
         diskWritesSincePrune >= Self.defaultDiskPruneWriteInterval
             || diskBytesSincePrune > maxDiskBytes
             || lastDiskPruneAt.map { timestamp.timeIntervalSince($0) >= Self.defaultDiskPruneTimeInterval } == true
-    }
-
-    @concurrent private static func readDiskFileAsync(at url: URL, timestamp: Date) async -> Data? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        try? FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: url.path())
-        return data
-    }
-
-    @concurrent private static func removeIfUnchangedAsync(at url: URL, matching expected: Data) async {
-        if (try? Data(contentsOf: url)) == expected {
-            try? FileManager.default.removeItem(at: url)
-        }
     }
 
     @concurrent private static func writeDiskFileAsync(_ data: Data, to url: URL, in directory: URL, timestamp: Date) async -> Bool {
