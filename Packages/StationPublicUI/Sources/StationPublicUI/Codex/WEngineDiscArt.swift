@@ -87,7 +87,7 @@ private struct WEnginePlayback: View {
         .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
         .task(id: Playback(pixels: pixels, animated: animated, active: active)) {
             guard active, pixels > 0, !Task.isCancelled else { return }
-            if engine != nil && !frame.isDisc { frame = .loading }
+            if engine != nil, case .initials = frame { frame = .loading }
             if let engine, let asset = try? await Self.artwork.wEngineDisc(for: engine), !Task.isCancelled {
                 await PublicAnimatedFrames.play(bytes: asset.bytes, maxPixels: pixels, animated: animated,
                                                 firstFrameCrop: WEngineDiscCrop.rect) { image in
