@@ -70,6 +70,8 @@ struct TodayStage: ViewModifier {
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
             .accessibilityHidden(!shown)
+            // Both Agents faces stay mounted during a switch, even when the grade is behind the other face.
+            .transformEnvironment(\.gradeLightVisible) { $0 = $0 && shown }
             .animation(reduceMotion ? TodayMotion.pace(PublicMotion.wellReduced) : shown ? enter.paced : exit.paced,
                        value: shown)
     }

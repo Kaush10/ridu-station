@@ -151,11 +151,58 @@ struct PullsDial: View {
     }
 }
 
+final class PullsDialTicks {
+    struct Scale: Equatable {
+        let hard: Int
+        let soft: Int
+
+        func mark(at value: Double) -> Path {
+            let last = Double(max(1, hard - 2))
+            let radians = (225 + 270 * min(value, last) / last) * .pi / 180
+            func point(_ radius: CGFloat) -> CGPoint {
+                CGPoint(x: 74 + radius * sin(radians), y: 74 - radius * cos(radians))
+            }
+            return Path { path in
+                path.move(to: point(value >= Double(soft) ? 46 : 49))
+                path.addLine(to: point(58))
+            }
+        }
+    }
+
+    struct Paths {
+        var unlit = Path()
+        var soft = Path()
+        var lit = Path()
+    }
+
+    private(set) var segments = StationLiveMemo<Scale, [Path]>()
+    private var last: (scale: Scale, lit: Int, paths: Paths)?
+
+    func paths(on scale: Scale, pity: Double) -> Paths {
+        // The needle moves continuously, but a tick lights only after the needle passes it.
+        let lit = Int((pity / 2).rounded(.up))
+        if let last, last.scale == scale, last.lit == lit { return last.paths }
+        let marks = segments.value(for: scale) {
+            (0..<(scale.hard / 2)).map { scale.mark(at: Double($0 * 2)) }
+        }
+        var paths = Paths()
+        for (index, mark) in marks.enumerated() {
+            if index < lit { paths.lit.addPath(mark) }
+            else if index * 2 >= scale.soft { paths.soft.addPath(mark) }
+            else { paths.unlit.addPath(mark) }
+        }
+        last = (scale, lit, paths)
+        return paths
+    }
+}
+
 private struct PullsDialFace: View, Animatable {
     var pity: Double
     let hardPity: Int
     let softPityStart: Int
     let warm: Bool
+
+    @State private var ticks = PullsDialTicks()
 
     nonisolated var animatableData: Double {
         get { pity }
@@ -163,41 +210,21 @@ private struct PullsDialFace: View, Animatable {
     }
 
     var body: some View {
-        let pity = pity, hard = hardPity, soft = softPityStart, warm = warm
+        let dial = PullsDialTicks.Scale(hard: hardPity, soft: softPityStart)
+        let paths = ticks.paths(on: dial, pity: pity)
+        let needle = pity > 0 ? dial.mark(at: pity) : nil
+        let warm = warm
         Canvas { context, size in
             let scale = min(size.width, size.height) / 148
             context.scaleBy(x: scale, y: scale)
-            let center = CGPoint(x: 74, y: 74)
-            let ticks = hard / 2, last = Double(max(1, hard - 2))
-            func point(_ degrees: Double, _ radius: CGFloat) -> CGPoint {
-                let radians = degrees * .pi / 180
-                return CGPoint(x: center.x + radius * sin(radians), y: center.y - radius * cos(radians))
-            }
-            func angle(_ value: Double) -> Double { 225 + 270 * min(value, last) / last }
             let lit = warm ? PullsStyle.amber : PublicColor.lampGreen
-            var unlitPath = Path(), softPath = Path(), litPath = Path()
-            for index in 0..<ticks {
-                let value = Double(index * 2)
-                let inSoft = index * 2 >= soft
-                let degrees = angle(value)
-                let segment = Path { path in
-                    path.move(to: point(degrees, inSoft ? 46 : 49))
-                    path.addLine(to: point(degrees, 58))
-                }
-                if value < pity { litPath.addPath(segment) } else if inSoft { softPath.addPath(segment) }
-                else { unlitPath.addPath(segment) }
-            }
             let style = StrokeStyle(lineWidth: 2.4, lineCap: .round)
-            context.stroke(unlitPath, with: .color(Color(rgba: 0xFFFFFF1F)), style: style)
-            context.stroke(softPath, with: .color(Color(rgba: 0xFFB54747)), style: style)
+            context.stroke(paths.unlit, with: .color(Color(rgba: 0xFFFFFF1F)), style: style)
+            context.stroke(paths.soft, with: .color(Color(rgba: 0xFFB54747)), style: style)
             var glow = context
             glow.addFilter(.shadow(color: lit.opacity(0.5), radius: 3))
-            glow.stroke(litPath, with: .color(lit), style: style)
-            guard pity > 0 else { return }
-            let needle = Path { path in
-                path.move(to: point(angle(pity), Int(pity) >= soft ? 46 : 49))
-                path.addLine(to: point(angle(pity), 58))
-            }
+            glow.stroke(paths.lit, with: .color(lit), style: style)
+            guard let needle else { return }
             glow.stroke(needle, with: .color(warm ? PullsStyle.dialAmber : PublicColor.lcdInk),
                         style: StrokeStyle(lineWidth: 3, lineCap: .round))
         }

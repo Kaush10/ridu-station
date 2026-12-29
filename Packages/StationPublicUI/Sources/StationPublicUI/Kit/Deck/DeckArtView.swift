@@ -78,13 +78,14 @@ struct DeckArtView: View {
                     if let base { Rectangle().fill(base).frame(height: DeckStyle.base).opacity(late) }
                 }
                 .background(PublicColor.recess)
-                .clipShape(shape)
                 .overlay {
                     CRTGlass(radius: DeckMorph.radius(p), depth: p < 0.5 ? .tile : .strip,
                              cached: p == 0 || p == 1, knownSize: box.size)
                         .equatable()
-                        .clipShape(shape)
                 }
+                // The ledger cuts through the art, base and glass together. Keep its edge stroke outside the clip.
+                .compositingGroup()
+                .clipShape(shape)
                 .overlay(alignment: .topTrailing) {
                     let cut = DeckMorph.cut * late
                     Path { path in

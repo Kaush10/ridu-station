@@ -13,9 +13,10 @@ struct CodexBrowseTests {
     private func deck(_ category: CodexCategory, text: String = "", tokens: [CodexSearchToken] = [],
                       sort: String? = nil, _ inputs: PublicInputs) -> CodexDeck {
         let board = CodexBoard(inputs)
+        let surface = CodexSearchSurface(engine: CodexSearchEngine(inputs))
         let query = CodexSearchQuery(category: category.searchCategory, text: text, tokens: tokens)
         return CodexDeck.make(board, query: query,
-                              matches: CodexDeck.matches(query, engine: CodexSearchEngine(inputs), board: board),
+                              matches: CodexDeck.matches(query, surface: surface, board: board),
                               sort: sort ?? CodexDeck.defaultSort(category), group: nil, equippedOnly: false,
                               now: inputs.now)
     }

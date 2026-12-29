@@ -124,7 +124,7 @@ struct StationPerfGuardTests {
             #expect(station.codexBoardMemo.buildCount == builds, change)
             #expect(station.codexBoard == codex.board, change)
             #expect(codex.board == CodexBoard(station.inputs), change)
-            #expect(results(codex.engine) == results(CodexSearchEngine(station.inputs)), change)
+            #expect(results(codex.surface.engine) == results(CodexSearchEngine(station.inputs)), change)
         }
 
         expectCodex(rebuilt: false, "a second read")

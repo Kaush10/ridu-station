@@ -117,10 +117,7 @@ promotion_ceilings = {
         # The Actions menu sits in the toolbar, outside the scrolling page.
         public_ui + "Today/TodayScreen.swift": 1,
     },
-    "no-view-layer-shadow": {
-        # These shadows follow the transparent artwork's silhouette.
-        public_ui + "Endgame/EndgameParts.swift": 1,
-    },
+    "no-view-layer-shadow": {},
 }
 swift_noncode = re.compile(
     r'//[^\n]*|(?P<block>/\*)|(?P<hashes>#+)(?P<quote>"""|").*?(?P=quote)(?P=hashes)'

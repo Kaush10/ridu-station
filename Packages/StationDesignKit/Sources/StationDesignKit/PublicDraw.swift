@@ -71,6 +71,8 @@ nonisolated public struct PublicShadow: Hashable, Sendable {
     public var blur: CGFloat
     public var spread: CGFloat
     public var color: Color
+    /// A moving screen clips its cached blur at the exact animated radius when it draws the bitmap.
+    var clipsToShape = true
 
     /// `inset x y blur spread #RRGGBBAA`.
     public static func inset(_ x: CGFloat, _ y: CGFloat, _ blur: CGFloat, _ spread: CGFloat, _ rgba: UInt32) -> PublicShadow {
@@ -109,15 +111,10 @@ nonisolated public enum PublicDraw {
             }
         }
         for paint in paints { fill(&context, outline, in: rect, with: paint) }
-        insetShadows(&context, in: rect, shape: shape, shadows: shadows)
-    }
-
-    static func insetShadows(_ context: inout GraphicsContext, in rect: CGRect, shape: PublicShape, shadows: [PublicShadow]) {
-        let outline = shape.path(in: rect)
         for shadow in shadows.reversed() where shadow.inset {
             guard shadow.x.isFinite, shadow.y.isFinite, shadow.spread.isFinite, shadow.blur.isFinite else { continue }
             var layer = context
-            layer.clip(to: outline)
+            if shadow.clipsToShape { layer.clip(to: outline) }
             if shadow.blur > 0 { layer.addFilter(.blur(radius: shadow.blur / 2)) }
             layer.fill(insetShadowRing(in: rect, shape: shape, shadow: shadow),
                        with: .color(shadow.color), style: FillStyle(eoFill: true))

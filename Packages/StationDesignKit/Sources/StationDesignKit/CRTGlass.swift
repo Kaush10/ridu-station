@@ -101,13 +101,23 @@ private struct MorphCRTGlass: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .circular)
-        let shadowSurface = PublicSurface(shape: .rounded(radius), paints: [], shadows: depth.shadows)
+        let deckArt = depth == .tile || depth == .strip
+        let scale = max(1, displayScale)
+        let shadowRadius = deckArt ? (radius * scale).rounded() / scale : radius
+        let shadows = depth.shadows
+        // The deck changes radius every frame. Share the blur within a display pixel, keeping
+        // the one-point bevel and the final clip at the exact radius to avoid a stepping edge.
+        let rasterShadows = deckArt ? shadows.filter { $0.blur > 0 }.map { shadow in
+            var shadow = shadow
+            shadow.clipsToShape = false
+            return shadow
+        } : shadows
+        let shadowSurface = PublicSurface(shape: .rounded(shadowRadius), paints: [], shadows: rasterShadows)
         let sheenStops: [Gradient.Stop] = [
             .init(color: Color(rgba: depth.sheen), location: 0),
             .init(color: .clear, location: depth.sheenEnd),
         ]
         GeometryReader { box in
-            let scale = displayScale
             let size = box.size
             let rect = CGRect(origin: .zero, size: size)
             let line = PublicDraw.gradientLine(angle: 160, in: rect)
@@ -115,18 +125,20 @@ private struct MorphCRTGlass: View {
                                        y: size.height > 0 ? line.start.y / size.height : 0.5)
             let endPoint = UnitPoint(x: size.width > 0 ? line.end.x / size.width : 0.5,
                                      y: size.height > 0 ? line.end.y / size.height : 0.5)
-            // Always use the same square raster. A short hero can compress its almost transparent
-            // centre while leaving each corner and at least 2.5 standard deviations of blur untouched.
+            // Compress the transparent centre only if each corner and at least three standard
+            // deviations of the blur fit on either side (2.5 for short heroes).
             let reach = shadowSurface.shadows.map {
                 max(abs($0.x), abs($0.y)) + max(0, $0.spread) + 1.5 * $0.blur
             }.max() ?? 0
-            let cap = ceil(max(0, radius) + reach)
+            let cap = ceil(max(0, shadowRadius) + reach)
             let sampleEdge = 2 * cap + 1
+            let horizontal = min(cap, floor((size.width - 1) / 2))
             let vertical = min(cap, floor((size.height - 1) / 2))
             let shortHero = depth == .hero && vertical >= max(radius, 1.25 * CRTDepth.heroBlur)
-            let canNineSlice = size.width > sampleEdge && (size.height > sampleEdge || shortHero)
+            let smallCard = deckArt && min(horizontal, vertical) >= max(shadowRadius, reach)
+            let canNineSlice = smallCard || size.width > sampleEdge && (size.height > sampleEdge || shortHero)
             let sliceSize = CGSize(width: sampleEdge, height: sampleEdge)
-            let sliceCaps = EdgeInsets(top: vertical, leading: cap, bottom: vertical, trailing: cap)
+            let sliceCaps = EdgeInsets(top: vertical, leading: horizontal, bottom: vertical, trailing: horizontal)
             ZStack {
                 if scale == scale.rounded(), let tile = Self.scanlineTile(scale: scale) {
                     Image(decorative: tile, scale: scale)
@@ -142,10 +154,15 @@ private struct MorphCRTGlass: View {
                        for: shadowSurface, size: sliceSize, scale: scale,
                        colorScheme: colorScheme, contrast: colorSchemeContrast
                    ) {
-                    Image(decorative: shadowImage, scale: scale)
-                        .resizable(capInsets: sliceCaps)
+                    let image = Image(decorative: shadowImage, scale: scale).resizable(capInsets: sliceCaps)
+                    if deckArt {
+                        PublicSurface(shape: .rounded(radius), paints: [], shadows: shadows.filter { $0.blur == 0 }).canvas
+                        image.clipShape(shape)
+                    } else {
+                        image
+                    }
                 } else {
-                    shadowSurface.canvas
+                    PublicSurface(shape: .rounded(radius), paints: [], shadows: shadows).canvas
                 }
             }
         }

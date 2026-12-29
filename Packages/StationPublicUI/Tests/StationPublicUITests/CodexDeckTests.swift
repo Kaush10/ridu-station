@@ -47,8 +47,9 @@ struct CodexDeckTests {
                       inputs: PublicInputs? = nil) async throws -> CodexDeck {
         let inputs = if let inputs { inputs } else { try await self.inputs() }
         let board = CodexBoard(inputs)
+        let surface = CodexSearchSurface(engine: CodexSearchEngine(inputs))
         let query = CodexSearchQuery(category: category.searchCategory, text: text, tokens: tokens)
-        let matches = CodexDeck.matches(query, engine: CodexSearchEngine(inputs), board: board)
+        let matches = CodexDeck.matches(query, surface: surface, board: board)
         return CodexDeck.make(board, query: query, matches: matches, sort: sort ?? CodexDeck.defaultSort(category),
                               group: group, equippedOnly: equippedOnly, now: now)
     }

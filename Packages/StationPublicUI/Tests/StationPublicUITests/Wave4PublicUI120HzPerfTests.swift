@@ -181,7 +181,7 @@ struct Wave4PublicUI120HzPerfTests {
         let codexBoard = CodexBoard(codexStation.inputs)
         let bQuery = CodexSearchQuery(category: .bangboos)
         let deck = CodexDeck.make(codexBoard, query: bQuery,
-                                  matches: CodexDeck.matches(bQuery, engine: CodexSearchEngine(codexStation.inputs), board: codexBoard),
+                                  matches: CodexDeck.matches(bQuery, surface: codexStation.codex.surface, board: codexBoard),
                                   sort: CodexDeck.defaultSort(.bangboos), group: nil, equippedOnly: false,
                                   now: codexStation.inputs.now)
         let route = CodexSheetRoute.bangboo(name: bangboo.name)

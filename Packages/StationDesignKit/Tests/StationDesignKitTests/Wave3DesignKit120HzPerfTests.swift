@@ -156,10 +156,13 @@ struct Wave3DesignKit120HzPerfTests {
         }
     }
 
-    @Test func shortHeroFramesKeepTheCanvasShadow() throws {
-        let glass = CRTGlass(radius: 12, depth: .hero, cached: false)
-        let samples: [(CGFloat, CGFloat)] = [(104, 1), (104, 2), (104, 3), (117, 3), (140, 3), (145, 3), (148, 3)]
-        for (height, scale) in samples {
+    @Test func heroFramesKeepTheCanvasShadow() throws {
+        let samples: [(CGFloat, CGFloat, CGFloat)] = [
+            (12, 104, 1), (12, 104, 2), (12, 104, 3), (12, 117, 3), (12, 140, 3), (12, 145, 3), (12, 148, 3),
+            (28, 210, 2), (28, 232, 3)
+        ]
+        for (radius, height, scale) in samples {
+            let glass = CRTGlass(radius: radius, depth: .hero, cached: false)
             func pixels(_ view: some View) throws -> [UInt8] {
                 let renderer = ImageRenderer(content: view.frame(width: 353, height: height)
                     .environment(\.displayScale, scale))
@@ -172,6 +175,34 @@ struct Wave3DesignKit120HzPerfTests {
             let delta = Self.maxDelta(fixed, moving)
             #expect(delta <= 5, "At height \(height) and \(scale)x, shadow channel delta was \(delta)")
         }
+    }
+
+    @Test(arguments: [CGFloat(2), 3])
+    func shrinkingDeckGlassReusesShadowsThroughTheLastFrame(scale: CGFloat) throws {
+        let cache = PublicSurfaceRasterCache.shared
+        let before = cache.counts
+        for step in 1..<120 {
+            let p = CGFloat(step) / 120
+            let glass = CRTGlass(radius: 18 - 8 * p, depth: p < 0.5 ? .tile : .strip, cached: false)
+            func image(_ view: some View) throws -> CGImage {
+                let renderer = ImageRenderer(content: view.frame(width: (118 - 74 * p).rounded(),
+                                                                height: (178 - 134 * p).rounded())
+                    .environment(\.displayScale, scale))
+                renderer.scale = scale
+                return try #require(renderer.cgImage)
+            }
+            let moving = try image(glass)
+            if [2, 58, 62, 112, 118].contains(step) {
+                let fixed = try Self.rgbaBytes(image(glass.surface.canvas))
+                let delta = try Self.maxDelta(fixed, Self.rgbaBytes(moving))
+                #expect(delta <= 5, "Step \(step) differed by \(delta)")
+            }
+        }
+        let misses = cache.counts.misses - before.misses
+        let hits = cache.counts.hits - before.hits
+        #expect(hits + misses >= 119)
+        // One key per display pixel of radius, with both depths present at the midpoint.
+        #expect(misses <= 8 * Int(scale) + 2)
     }
 
     @Test func shortHeroMorphFrames() throws {
