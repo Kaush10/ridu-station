@@ -1,5 +1,4 @@
 import SwiftUI
-import Synchronization
 
 public struct BrushWordmark: View {
     nonisolated public enum Name: String, CaseIterable, Hashable, Sendable {
@@ -51,27 +50,27 @@ public struct BrushWordmark: View {
         let verticalBleed: CGFloat
     }
 
-    nonisolated final class LazyImageCache<Value: Sendable>: Sendable {
-        private let storage = Mutex<[Name: Value]>([:])
-        private let loader: @Sendable (Name) -> Value?
+    @MainActor final class LazyImageCache<Value> {
+        private var storage: [Name: Value] = [:]
+        private let loader: (Name) -> Value?
 
-        init(loader: @escaping @Sendable (Name) -> Value?) {
+        init(loader: @escaping (Name) -> Value?) {
             self.loader = loader
         }
 
         subscript(_ name: Name) -> Value? {
-            if let cached = storage.withLock({ $0[name] }) { return cached }
+            if let cached = storage[name] { return cached }
             guard let built = loader(name) else { return nil }
-            storage.withLock { $0[name] = built }
+            storage[name] = built
             return built
         }
     }
 
-    nonisolated static let images = LazyImageCache<CGImage> { name in
+    static let images = LazyImageCache<CGImage> { name in
         decodeSourceImage(name)
     }
 
-    nonisolated static let bakedImages = LazyImageCache<BakedImage> { name in
+    static let bakedImages = LazyImageCache<BakedImage> { name in
         guard let source = images[name] else { return nil }
         return bakeEngravedWordmark(source)
     }
@@ -80,7 +79,7 @@ public struct BrushWordmark: View {
         bakedImages[name]
     }
 
-    nonisolated private static func decodeSourceImage(_ name: Name) -> CGImage? {
+    private static func decodeSourceImage(_ name: Name) -> CGImage? {
         guard let url = Bundle.module.url(forResource: name.rawValue, withExtension: "png", subdirectory: "Bundled/Wordmarks"),
               let provider = CGDataProvider(url: url as CFURL)
         else { return nil }
