@@ -80,6 +80,12 @@ struct RGBAPixels {
         let index = (y * width + x) * 4
         return 0.2126 * Double(bytes[index]) + 0.7152 * Double(bytes[index + 1]) + 0.0722 * Double(bytes[index + 2])
     }
+
+    func flipped() -> RGBAPixels {
+        let row = width * 4
+        let starts = stride(from: bytes.count - row, through: 0, by: -row)
+        return RGBAPixels(width: width, bytes: starts.flatMap { bytes[$0..<$0 + row] })
+    }
 }
 
 func rgbaPixels(of image: CGImage) throws -> RGBAPixels {

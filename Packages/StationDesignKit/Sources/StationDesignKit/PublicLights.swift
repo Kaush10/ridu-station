@@ -525,7 +525,20 @@ struct PublicLCD: View {
     }
 }
 
-private struct PublicLCDPixelGlyph: View {
+/// How far the widest LCD mark glow reaches.
+nonisolated private let lcdMarkBleed: CGFloat = 6
+
+private extension View {
+    /// A canvas can't draw outside its own layer, so an LCD mark's layer reaches past its frame on every side to hold
+    /// the glow. Start the drawing at `lcdMarkBleed`.
+    func lcdMarkFrame(_ size: CGSize) -> some View {
+        frame(width: size.width + lcdMarkBleed * 2, height: size.height + lcdMarkBleed * 2)
+            .padding(-lcdMarkBleed)
+            .accessibilityHidden(true)
+    }
+}
+
+struct PublicLCDPixelGlyph: View {
     enum Kind { case ticket, reticle, silhouette }
 
     let kind: Kind
@@ -581,6 +594,7 @@ private struct PublicLCDPixelGlyph: View {
     var body: some View {
         let runs = runs
         Canvas { context, _ in
+            context.translateBy(x: lcdMarkBleed, y: lcdMarkBleed)
             var path = Path()
             for run in runs {
                 path.addRect(CGRect(x: CGFloat(run.x), y: CGFloat(run.y), width: CGFloat(run.w), height: 1))
@@ -589,12 +603,11 @@ private struct PublicLCDPixelGlyph: View {
             glow.addFilter(.shadow(color: PublicColor.lcdGlow, radius: 2))
             glow.fill(path, with: .color(PublicColor.lcdInk))
         }
-        .frame(width: size.width, height: size.height)
-        .accessibilityHidden(true)
+        .lcdMarkFrame(size)
     }
 }
 
-private struct PublicEventsTapeCanvas: View, Equatable {
+struct PublicEventsTapeCanvas: View, Equatable {
     let lit: Int
     let total: Int
 
@@ -605,6 +618,7 @@ private struct PublicEventsTapeCanvas: View, Equatable {
         let lit = lit, total = total
         let width = CGFloat(total) * Self.cell + CGFloat(max(0, total - 1)) * Self.gap
         Canvas { context, _ in
+            context.translateBy(x: lcdMarkBleed, y: lcdMarkBleed)
             for index in 0..<total {
                 let rect = CGRect(x: CGFloat(index) * (Self.cell + Self.gap), y: 0, width: Self.cell, height: Self.cell)
                 if index < lit {
@@ -618,12 +632,11 @@ private struct PublicEventsTapeCanvas: View, Equatable {
                 }
             }
         }
-        .frame(width: width, height: Self.cell)
-        .accessibilityHidden(true)
+        .lcdMarkFrame(CGSize(width: width, height: Self.cell))
     }
 }
 
-private struct PublicEndgameStarRackCanvas: View, Equatable {
+struct PublicEndgameStarRackCanvas: View, Equatable {
     let bossStars: [Int]
 
     nonisolated private static let starSize: CGFloat = 7
@@ -653,6 +666,7 @@ private struct PublicEndgameStarRackCanvas: View, Equatable {
         let groupWidth = CGFloat(Self.starsPerBoss) * Self.starSize + CGFloat(Self.starsPerBoss - 1) * Self.starGap
         let width = CGFloat(groups.count) * groupWidth + CGFloat(max(0, groups.count - 1)) * Self.groupGap
         Canvas { context, _ in
+            context.translateBy(x: lcdMarkBleed, y: lcdMarkBleed)
             var lit = Path()
             var dim = Path()
             for (groupIndex, stars) in groups.enumerated() {
@@ -674,12 +688,11 @@ private struct PublicEndgameStarRackCanvas: View, Equatable {
                 glow.fill(lit, with: .color(PublicColor.lcdInk))
             }
         }
-        .frame(width: width, height: Self.starSize)
-        .accessibilityHidden(true)
+        .lcdMarkFrame(CGSize(width: width, height: Self.starSize))
     }
 }
 
-private struct PublicEndgameShiyuRackCanvas: View, Equatable {
+struct PublicEndgameShiyuRackCanvas: View, Equatable {
     let cleared: Int
     let total: Int
 
@@ -691,6 +704,7 @@ private struct PublicEndgameShiyuRackCanvas: View, Equatable {
         let cleared = cleared, total = max(1, total)
         let width = CGFloat(total) * Self.cellWidth + CGFloat(max(0, total - 1)) * Self.gap
         Canvas { context, _ in
+            context.translateBy(x: lcdMarkBleed, y: lcdMarkBleed)
             for index in 0..<total {
                 let rect = CGRect(x: CGFloat(index) * (Self.cellWidth + Self.gap), y: 0,
                                   width: Self.cellWidth, height: Self.cellHeight)
@@ -704,8 +718,7 @@ private struct PublicEndgameShiyuRackCanvas: View, Equatable {
                 }
             }
         }
-        .frame(width: width, height: Self.cellHeight)
-        .accessibilityHidden(true)
+        .lcdMarkFrame(CGSize(width: width, height: Self.cellHeight))
     }
 }
 

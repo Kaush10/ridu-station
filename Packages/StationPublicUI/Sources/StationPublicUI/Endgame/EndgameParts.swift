@@ -276,11 +276,20 @@ struct EndgameBossStage: View {
                     .frame(width: size.width, height: size.height, alignment: .bottom)
             }
         case .thumbnail:
+            let zoom: CGFloat = 1.85, anchor = UnitPoint(x: 0.45, y: 0.22)
             ZStack {
                 Text(EndgameArt.initials(of: name))
                     .publicText(EndgameStyle.faceInitialsSmall, color: palette.horizon.opacity(0.65))
-                artLayer(focus: UnitPoint(x: 0.45, y: 0.20), knownSize: size)
-                    .scaleEffect(1.85, anchor: UnitPoint(x: 0.45, y: 0.22))
+                if let image {
+                    image.resizable().scaledToFill().scaleEffect(zoom, anchor: anchor)
+                } else {
+                    // Lay remote art out at its zoomed size, so it decodes at the size it shows instead of being enlarged.
+                    let zoomed = CGSize(width: size.width * zoom, height: size.height * zoom)
+                    PublicRemoteImage(url, focus: UnitPoint(x: 0.45, y: 0.20), knownSize: zoomed)
+                        .frame(width: size.width, height: size.height)
+                        .offset(x: (0.5 - anchor.x) * (zoomed.width - size.width),
+                                y: (0.5 - anchor.y) * (zoomed.height - size.height))
+                }
             }
         case .trophyHero:
             ZStack {
