@@ -28,15 +28,14 @@ struct CodexScreen: View {
         let board = codex.board
         let query = navigation.codexSearch
         let category = CodexCategory(query.category)
-        let engine = codex.engine
+        let surface = codex.surface
         let projected = deckMemo.value(
-            board: board, engine: engine, query: query, sort: preferences.sort(category).wrappedValue,
+            codex: codex, query: query, sort: preferences.sort(category).wrappedValue,
             group: preferences.group(category)?.wrappedValue,
             equippedOnly: preferences.equippedOnly.wrappedValue, now: inputs.now
         )
         let matches = projected.matches
         let deck = projected.deck
-        let surface = CodexSearchSurface(engine: engine, remoteArt: inputs.remoteArt)
         let searched = matches != nil
         let loading = loadingSubject(category, board: board)
         let layout = preferences.layout(category)

@@ -1,9 +1,16 @@
 import StationCore
 import SwiftUI
 
-struct CodexSearchSurface: StationSearchSurface {
+final class CodexSearchSurface: StationSearchSurface {
     let engine: CodexSearchEngine
-    var remoteArt = true
+    let remoteArt: Bool
+    // The deck, suggestions and recovery card share the current query for this board snapshot.
+    private(set) var results = StationLiveMemo<CodexSearchQuery, SearchResults<CodexSearchItem, CodexSearchToken>>()
+
+    init(engine: CodexSearchEngine, remoteArt: Bool = true) {
+        self.engine = engine
+        self.remoteArt = remoteArt
+    }
 
     var prompt: String { "Search the Codex" }
     var owner: String { "the" }
@@ -24,7 +31,7 @@ struct CodexSearchSurface: StationSearchSurface {
     }
 
     func search(_ query: CodexSearchQuery) -> SearchResults<CodexSearchItem, CodexSearchToken> {
-        engine.search(query)
+        results.value(for: query) { engine.search(query) }
     }
 
     func row(_ item: CodexSearchItem, focus: CodexSearchToken?) -> SearchRowFacts {

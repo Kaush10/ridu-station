@@ -136,6 +136,23 @@ struct SearchSuggestionsTests {
         #expect(surface.icon(of: .specialty(.anomaly)) == .art(CodexArtwork.icon(for: .anomaly)))
     }
 
+    @Test func theDeckAndSuggestionsSearchOncePerKeystroke() async throws {
+        let station = try await openScene(.codex)
+        let codex = station.codex
+        let memo = CodexDeck.Memo()
+        let field = StationSearchFace(codex.surface)
+        for (index, text) in ["mi", "miy", "miyabi"].enumerated() {
+            let query = CodexSearchQuery(category: .agents, text: text)
+            let page = memo.value(codex: codex, query: query, sort: "level",
+                                  group: nil, equippedOnly: false, now: station.inputs.now)
+            #expect(codex.surface.results.buildCount == index + 1)
+            let suggestions = try #require(field.offeredSuggestions(query))
+            #expect(page.matches?.count == suggestions.matches.rows.count)
+            #expect(suggestions.matches.rows.contains { $0.row.name.contains("Miyabi") })
+            #expect(codex.surface.results.buildCount == index + 1)
+        }
+    }
+
     @Test func codexBossesIcOffersOneIceTokenAndOnlyTheBossesItKeeps() async throws {
         let station = try await openScene(.agents)
         let surface = CodexSearchSurface(engine: CodexSearchEngine(station.inputs), remoteArt: false)

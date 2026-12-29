@@ -51,10 +51,32 @@ struct Wave3PublicUI120HzPerfTests {
         return (Stats(samplesMs: times), check)
     }
 
+    @Test func dialTicksReuseGeometryAcrossFractionalStepsAndChangeWithTheChannel() {
+        let ticks = PullsDialTicks()
+        let agent = PullsDialTicks.Scale(hard: 90, soft: 74)
+        let before = ticks.paths(on: agent, pity: 74)
+        let after = ticks.paths(on: agent, pity: 74.1)
+        #expect(before.unlit.isEmpty)
+        var lit = before.lit
+        lit.addPath(agent.mark(at: 74))
+        #expect(after.lit == lit)
+        #expect(ticks.paths(on: agent, pity: 76).lit == after.lit)
+        #expect(ticks.paths(on: agent, pity: 89).soft.isEmpty)
+        #expect(ticks.segments.buildCount == 1)
+
+        let weapon = PullsDialTicks.Scale(hard: 80, soft: 65)
+        let start = ticks.paths(on: weapon, pity: 0)
+        #expect(start.lit.isEmpty)
+        #expect(!start.unlit.isEmpty)
+        #expect(!start.soft.isEmpty)
+        #expect(weapon.mark(at: 79) == weapon.mark(at: 78))
+        #expect(ticks.segments.buildCount == 2)
+    }
+
     @Test func codexSearchSuggestionsKeystrokeCascade() async throws {
         let station = try await openScene(.codex)
         let codex = station.codex
-        let surface = CodexSearchSurface(engine: codex.engine, remoteArt: false)
+        let surface = CodexSearchSurface(engine: codex.surface.engine, remoteArt: false)
         let queries: [CodexSearchQuery] = [
             CodexSearchQuery(category: .bosses, text: "i"),
             CodexSearchQuery(category: .bosses, text: "ic"),
@@ -250,7 +272,7 @@ struct Wave3PublicUI120HzPerfTests {
 
     @Test func singlePassSearchSuggestionsMatchesExhaustiveReference() async throws {
         let station = try await openScene(.codex)
-        let surface = CodexSearchSurface(engine: station.codex.engine, remoteArt: false)
+        let surface = CodexSearchSurface(engine: station.codex.surface.engine, remoteArt: false)
         let queries: [CodexSearchQuery] = [
             CodexSearchQuery(category: .bosses, text: "i"),
             CodexSearchQuery(category: .bosses, text: "ic"),

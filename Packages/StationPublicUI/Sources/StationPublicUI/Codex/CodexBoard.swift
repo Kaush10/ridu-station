@@ -181,10 +181,10 @@ public struct CodexBoard: Hashable, Sendable {
         hasher.combine(coming)
     }
 
-    /// Codex's board and its search engine, built together from one snapshot.
+    /// The board and its shared search results belong to the same snapshot.
     struct Projection {
         let board: CodexBoard
-        let engine: CodexSearchEngine
+        let surface: CodexSearchSurface
     }
 
     struct Input: Equatable {

@@ -499,17 +499,26 @@ struct EndgameRiduSticker: View {
     var shadowRadius: CGFloat = 9
 
     var body: some View {
-        Group {
-            if let image {
-                image
-                    .resizable()
-                    .scaledToFit()
-            } else if let url {
-                PublicRemoteImage(url, fit: true, knownSize: CGSize(width: size, height: size))
+        // Draw the silhouette and its shadow together before the celebration scales and rotates the sticker.
+        let bleed = shadowRadius * 3 + abs(shadowY)
+        Canvas { context, bounds in
+            if let sticker = context.resolveSymbol(id: 0) {
+                context.addFilter(.shadow(color: PublicColor.black.opacity(0.70), radius: shadowRadius, y: shadowY))
+                context.draw(sticker, at: CGPoint(x: bounds.width / 2, y: bounds.height / 2))
             }
+        } symbols: {
+            Group {
+                if let image {
+                    image.resizable().scaledToFit()
+                } else if let url {
+                    PublicRemoteImage(url, fit: true, knownSize: CGSize(width: size, height: size))
+                }
+            }
+            .frame(width: size, height: size)
+            .tag(0)
         }
+        .padding(-bleed)
         .frame(width: size, height: size)
-        .shadow(color: PublicColor.black.opacity(0.70), radius: shadowRadius, y: shadowY)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

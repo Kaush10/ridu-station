@@ -72,7 +72,7 @@ struct DeckLabData {
 
     private func codexSections(_ category: CodexCategory, _ options: Options) -> [DeckSection] {
         let query = CodexSearchQuery(category: category.searchCategory, text: options.text, tokens: options.codexTokens)
-        let matches = CodexDeck.matches(query, engine: CodexSearchEngine(inputs), board: codex)
+        let matches = CodexDeck.matches(query, surface: codexSurface, board: codex)
         return CodexDeck.make(codex, query: query, matches: matches,
                               sort: options.sort.isEmpty ? CodexDeck.defaultSort(category) : options.sort,
                               group: options.group.isEmpty ? nil : options.group, equippedOnly: options.equippedOnly,

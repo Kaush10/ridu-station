@@ -41,9 +41,10 @@ struct CodexDeck: Hashable {
         private var memo = StationLiveMemo<MemoInput, MemoResult>()
 
         func value(
-            board: CodexBoard, engine: CodexSearchEngine, query: CodexSearchQuery,
+            codex: CodexBoard.Projection, query: CodexSearchQuery,
             sort: String, group: String?, equippedOnly: Bool, now: Date
         ) -> MemoResult {
+            let board = codex.board
             let category = CodexCategory(query.category)
             let countdown = category == .bosses ? board.cycle?.brief.countdown(at: now, region: board.region) : nil
             let input = MemoInput(
@@ -51,7 +52,7 @@ struct CodexDeck: Hashable {
                 equippedOnly: equippedOnly, bossesCountdown: countdown
             )
             return memo.value(for: input) {
-                let matches = CodexDeck.matches(query, engine: engine, board: board)
+                let matches = CodexDeck.matches(query, surface: codex.surface, board: board)
                 let deck = CodexDeck.make(board, query: query, matches: matches, sort: sort, group: group,
                                           equippedOnly: equippedOnly, now: now)
                 return MemoResult(matches: matches, deck: deck)
@@ -95,11 +96,11 @@ struct CodexDeck: Hashable {
                          targets: built.targets, cover: built.cover, readout: readout)
     }
 
-    static func matches(_ query: CodexSearchQuery, engine: CodexSearchEngine, board: CodexBoard) -> Set<String>? {
+    static func matches(_ query: CodexSearchQuery, surface: CodexSearchSurface, board: CodexBoard) -> Set<String>? {
         guard !query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !query.tokens.isEmpty else {
             return nil
         }
-        return board.rowIDs(engine.search(query).matches)
+        return board.rowIDs(surface.search(query).matches)
     }
 
     static func defaultSort(_ category: CodexCategory) -> String {

@@ -288,7 +288,7 @@ struct BossDossierScreen: View {
             .accessibilityElement(children: .contain)
             .accessibilityValue(board.cycleIndex.map { "\($0 + 1) of \(board.cycleBossNames.count)" } ?? "")
             .deckPager(enabled: !large && canPage, page: onPage)
-            Color.clear.crtGlass(radius: radius, depth: .hero).allowsHitTesting(false)
+            Color.clear.crtGlass(radius: radius, depth: .hero, cached: !large).allowsHitTesting(false)
         }
         .frame(height: height)
         .clipShape(.rect(cornerRadius: radius))

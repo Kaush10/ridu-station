@@ -5,6 +5,28 @@ import Testing
 @testable import StationPublicUI
 
 struct AgentsOnDeckTests {
+    @Test func hiddenDeckControlsPauseGradeLightAndRespectTheParent() {
+        struct Probe: View {
+            @Environment(\.gradeLightVisible) var visible
+            let read: (Bool) -> Void
+            var body: some View {
+                let _ = read(visible)
+                Color.clear.frame(width: 1, height: 1)
+            }
+        }
+        func gradeVisible(shown: Bool, parent: Bool) -> Bool? {
+            var visible: Bool?
+            let row = Probe { visible = $0 }
+                .todayStage(shown, away: TodayDeckCues.bayAway, enter: TodayDeckCues.bayIn, exit: TodayDeckCues.bayOut)
+                .environment(\.gradeLightVisible, parent)
+            _ = ImageRenderer(content: row).cgImage
+            return visible
+        }
+        #expect(gradeVisible(shown: true, parent: true) == true)
+        #expect(gradeVisible(shown: false, parent: true) == false)
+        #expect(gradeVisible(shown: true, parent: false) == false)
+    }
+
     private func inputs(_ scene: PublicFixtureScene = .agents, remoteArt: Bool = false) async throws -> PublicInputs {
         let station = try await openScene(scene)
         await station.readAgents()

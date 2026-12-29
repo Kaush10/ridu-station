@@ -186,7 +186,8 @@ public final class PublicStation {
         let input = CodexBoard.Input(inputs)
         return codexBoardMemo.value(for: input) {
             let board = StationPerf.boardBuild.withIntervalSignpost("CodexBoard") { CodexBoard(input, inputs: inputs) }
-            return CodexBoard.Projection(board: board, engine: CodexSearchEngine(inputs))
+            let surface = CodexSearchSurface(engine: CodexSearchEngine(inputs), remoteArt: inputs.remoteArt)
+            return CodexBoard.Projection(board: board, surface: surface)
         }
     }
 

@@ -101,7 +101,7 @@ struct RuntimeUIPerfBenchmarkTests {
         #expect(ranked == reference.map { $0.0.id })
         print(deck.line("DriveDiscDeck", work: "rank equipped sets"))
 
-        let face = StationSearchFace(CodexSearchSurface(engine: station.codex.engine))
+        let face = StationSearchFace(station.codex.surface)
         let empty = CodexSearchQuery(category: .wEngines)
         let (focus, offers) = measure { face.offeredSuggestions(empty) == nil ? 0 : 1 }
         #expect(offers == 0)
@@ -192,13 +192,13 @@ struct RuntimeUIPerfBenchmarkTests {
         print(codexBuildStats.line("CodexBoard_Build_x10", work: "10 full CodexBoard builds"))
 
         let codexBoard = codexStation.codexBoard
-        let codexEngine = codexStation.codex.engine
+        let codexSurface = codexStation.codex.surface
         let (codexDeckStats, codexDeckCheck) = measure(warmup: 2, runs: 9) {
             var acc = 0
             for _ in 0..<10 {
                 for category in CodexCategory.allCases {
                     let query = CodexSearchQuery(category: category.searchCategory, text: "")
-                    let matches = CodexDeck.matches(query, engine: codexEngine, board: codexBoard)
+                    let matches = CodexDeck.matches(query, surface: codexSurface, board: codexBoard)
                     let deck = CodexDeck.make(
                         codexBoard, query: query, matches: matches,
                         sort: CodexDeck.defaultSort(category),
@@ -461,20 +461,20 @@ struct RuntimeUIPerfBenchmarkTests {
         let codexMemo = CodexDeck.Memo()
         let agentsQuery = CodexSearchQuery(category: .agents, text: "")
         let first = codexMemo.value(
-            board: codexStation.codex.board, engine: codexStation.codex.engine,
+            codex: codexStation.codex,
             query: agentsQuery, sort: CodexDeck.defaultSort(.agents),
             group: CodexDeck.defaultGroup(.agents), equippedOnly: false,
             now: codexStation.inputs.now
         )
         let afterTick = codexMemo.value(
-            board: codexStation.codex.board, engine: codexStation.codex.engine,
+            codex: codexStation.codex,
             query: agentsQuery, sort: CodexDeck.defaultSort(.agents),
             group: CodexDeck.defaultGroup(.agents), equippedOnly: false,
             now: codexStation.inputs.now.addingTimeInterval(600)
         )
         #expect(first.deck == afterTick.deck)
         let filtered = codexMemo.value(
-            board: codexStation.codex.board, engine: codexStation.codex.engine,
+            codex: codexStation.codex,
             query: CodexSearchQuery(category: .agents, text: "miyabi"),
             sort: CodexDeck.defaultSort(.agents),
             group: CodexDeck.defaultGroup(.agents), equippedOnly: false,
@@ -488,7 +488,7 @@ struct RuntimeUIPerfBenchmarkTests {
             var acc = 0
             for _ in 0..<1000 {
                 let res = codexMemo.value(
-                    board: codex.board, engine: codex.engine,
+                    codex: codex,
                     query: agentsQuery, sort: CodexDeck.defaultSort(.agents),
                     group: CodexDeck.defaultGroup(.agents), equippedOnly: false,
                     now: now
