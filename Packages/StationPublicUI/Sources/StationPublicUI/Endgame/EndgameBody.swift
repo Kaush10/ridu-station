@@ -758,7 +758,9 @@ struct EndgameBossCardView: View {
                 .padding(16)
             }
             .frame(height: 212)
-            .clipped()
+            // Clipped as a group, the art takes one corner clip instead of a mask on each of its layers.
+            .compositingGroup()
+            .clipShape(.rect(topLeadingRadius: PublicRadius.slab, topTrailingRadius: PublicRadius.slab))
 
             VStack(alignment: .leading, spacing: 12) {
                 outcome
@@ -769,7 +771,6 @@ struct EndgameBossCardView: View {
             }
             .padding(14)
         }
-        .clipShape(.rect(cornerRadius: PublicRadius.slab))
         .publicSurface(.slab())
         .contentShape(.rect(cornerRadius: PublicRadius.slab))
         .onTapGesture {

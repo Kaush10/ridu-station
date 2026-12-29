@@ -1,8 +1,8 @@
 import StationDesignKit
 import SwiftUI
 
-/// The Endgame clock and Pulls instruments share a 5 × 7 display. A glowing line bleeds sideways
-/// past its frame so neither end of the glow is cut off.
+/// The Endgame clock and Pulls instruments share a 5 × 7 display. A glowing line bleeds past its frame on every side
+/// so no edge of the glow is cut off.
 struct StationDotMatrix: View, Equatable {
     struct Metrics: Hashable {
         /// The side of one dot.
@@ -66,8 +66,8 @@ struct StationDotMatrix: View, Equatable {
             if let glow { lit.addFilter(.shadow(color: glow, radius: glowRadius)) }
             lit.fill(path, with: .color(ink))
         }
-        .frame(width: max(minWidth, width) + bleed * 2, height: height ?? metrics.step * 7)
-        .padding(.horizontal, -bleed)
+        .frame(width: max(minWidth, width) + bleed * 2, height: (height ?? metrics.step * 7) + bleed * 2)
+        .padding(-bleed)
         .accessibilityHidden(true)
     }
 

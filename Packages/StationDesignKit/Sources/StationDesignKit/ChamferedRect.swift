@@ -48,6 +48,8 @@ nonisolated public struct ChamferedRect: Shape {
         let limit = min(rect.width, rect.height) / 2
         guard limit.isFinite, limit > 0 else { return Path() }
         let r = min(safeRadius, limit)
+        // SwiftUI clips to a system rounded rect with the layer's corner radius. Any other path costs a mask layer.
+        if safeCut == 0 { return Path(roundedRect: rect, cornerRadius: r, style: .circular) }
         let corner = min(max(r, safeCut), limit)
         let t = straightness
         let quarterArcHandle: CGFloat = 0.5523

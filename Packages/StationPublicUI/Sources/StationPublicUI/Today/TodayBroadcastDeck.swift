@@ -601,6 +601,7 @@ struct TodayBroadcastDeck: View {
                 .overlay(alignment: .bottomTrailing) { deadlinePill(ends: channel.ends) }
                 .frame(maxWidth: .infinity)
                 .frame(height: TodayDeckLayout.railHeight)
+                .compositingGroup()
                 .clipShape(.rect(cornerRadius: 10))
                 .crtGlass(radius: 10, depth: .strip)
                 .publicSurface(Self.channelFrame)

@@ -110,9 +110,11 @@ public struct PublicFramedImage<Placeholder: View>: View {
                     .frame(width: rect.width, height: rect.height)
                     .offset(x: rect.minX, y: rect.minY)
             }
-        } else if let rest = rest ?? previousCrop(for: request) {
-            Image(decorative: rest, scale: displayScale).resizable()
-                .frame(width: frame.width, height: frame.height)
+        } else if let crop = rest ?? previousCrop(for: request) {
+            let drawn = rest == nil && fade == nil ? Self.fill(crop, frame) : frame
+            Image(decorative: crop, scale: displayScale).resizable()
+                .frame(width: drawn.width, height: drawn.height)
+                .frame(width: frame.width, height: frame.height, alignment: .top)
                 .transition(PublicReveal())
         } else if url != nil && failed != request {
             interim(frame: frame) { PublicArtworkSkeleton() }.transition(.identity)
@@ -132,6 +134,13 @@ public struct PublicFramedImage<Placeholder: View>: View {
         } else {
             content()
         }
+    }
+
+    /// A crop made for another frame covers this one without stretching. A faded crop keeps its baked edges instead.
+    private static func fill(_ crop: CGImage, _ frame: CGSize) -> CGSize {
+        let width = CGFloat(crop.width), height = CGFloat(crop.height)
+        let scale = max(frame.width / width, frame.height / height)
+        return CGSize(width: width * scale, height: height * scale)
     }
 
     private func previousCrop(for request: LoadKey) -> CGImage? {
