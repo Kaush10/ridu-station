@@ -388,10 +388,21 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     }
 }
 
+/// Something that can cover a whole page, such as the open sidebar.
+@MainActor
+public protocol PublicHeadCover: AnyObject {
+    var coversPage: Bool { get }
+}
+
 public extension EnvironmentValues {
     /// True while the surrounding Top Drawer window is open or being dragged so heavy instrument animations stay idle
     /// while tucked in compact state.
     @Entry var publicHeadDrawerOpen = false
+
+    /// A head that arrives covered and closed builds its expanded instrument once the cover lifts, so that hidden work
+    /// never holds up the cover's own motion. This is the cover itself and not a flag, since a flag that flips would
+    /// send every view on the page an update just as the cover starts to move.
+    @Entry var publicHeadCover: (any PublicHeadCover)?
 }
 
 private struct PublicHeadHaptics: View {
@@ -429,6 +440,7 @@ private struct PublicHeadWindows<Medium: View, Expanded: View, Drag: Gesture>: V
     let expanded: Expanded
     let drag: Drag
     @Binding var expandedScroll: ScrollPosition
+    @Environment(\.publicHeadCover) private var cover
 
     var body: some View {
         let isDragging = model.isDragging
@@ -445,7 +457,7 @@ private struct PublicHeadWindows<Medium: View, Expanded: View, Drag: Gesture>: V
                 .gesture(drag)
                 .allowsHitTesting(mediumOpen)
                 .accessibilityHidden(!mediumOpen)
-            if hasExpanded {
+            if hasExpanded, expandedOpen || model.expandedHeight > 0 || cover?.coversPage != true {
                 let geometry = model.geometry
                 let fits = model.expandedHeight <= geometry.expandedShown + 1
                 ScrollView {
@@ -789,8 +801,9 @@ struct PublicHeadSlide: ViewModifier, Animatable {
         case .veil:
             veiled(content, at: level)
         case let .bottomBar(height):
-            if progress >= 1, height > 0 {
-                // A native Menu can stay in the accessibility tree at zero opacity. Keep just its inset.
+            if progress > 0.99, height > 0 {
+                // A native Menu can stay in the accessibility tree at zero opacity. Keep just its inset. The spring
+                // dips just under 1 as it settles, so the cut sits below that or the bar is rebuilt unseen.
                 Color.clear.frame(height: height).allowsHitTesting(false)
             } else {
                 veiled(content, at: stillDepth == nil ? level : 0)
@@ -1183,12 +1196,16 @@ struct PublicHeadDrumFace: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         let radians = still ? 0 : (face == .readout ? turn : turn - 1) * .pi / 2
-        let shown = face == .readout ? 1 - turn : turn
-        let opacity = still ? shown : pow(max(0, cos(radians)), 1.5)
+        let opacity = Self.opacity(of: face, turn: turn)
         content
             .blur(radius: opacity > 0 ? Self.blur * pow(sin(radians), 2) : 0)
             .opacity(opacity)
             .modifier(PublicHeadDrumProjection(radians: radians, depth: PublicHeadGeometry.strip / 2))
+    }
+
+    /// One face is gone before the other appears, so the readout and the wordmark never show through each other.
+    static func opacity(of face: Face, turn: Double) -> Double {
+        max(0, cos((face == .readout ? turn : 1 - turn) * .pi))
     }
 }
 

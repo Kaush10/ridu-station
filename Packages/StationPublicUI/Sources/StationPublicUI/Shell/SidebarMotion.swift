@@ -79,7 +79,7 @@ final class SidebarDrag {
 #if os(iOS)
 @MainActor
 @Observable
-final class SidebarMotionModel {
+final class SidebarMotionModel: PublicHeadCover {
     private(set) var offset: CGFloat?
     private(set) var isOpen: Bool
     private(set) var isSettling = false
@@ -97,6 +97,7 @@ final class SidebarMotionModel {
     private let selection = UISelectionFeedbackGenerator()
 
     var presentsSidebar: Bool { isOpen || isSettling || drag != nil }
+    var coversPage: Bool { presentsSidebar }
     var canInteractWithSidebar: Bool { isOpen && !isSettling && drag == nil }
 
     @ObservationIgnored private(set) lazy var actions = StationShellActions(

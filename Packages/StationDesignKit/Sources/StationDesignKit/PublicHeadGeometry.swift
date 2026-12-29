@@ -23,6 +23,9 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
     static var threshold: CGFloat { HeadTune.live.threshold }
     static var flick: CGFloat { HeadTune.live.flick }
     static let deepestShare: CGFloat = 0.92
+    /// How much of the foot's travel the medium instrument makes. Its header starts close enough to its rest to show by
+    /// mid-open, and its lower rows never pass under the compact readout.
+    static let ride: CGFloat = 0.35
     static var stretchLimit: CGFloat { HeadTune.live.stretch }
     static var dim: Double { HeadTune.live.dim }
     static var expandedDim: Double { HeadTune.live.expandedDim }
@@ -108,8 +111,11 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
         Self.dim * progress(depth) + (Self.expandedDim - Self.dim) * expandProgress(depth)
     }
 
+    /// A small radius barely softens the page, so a linear fall reads as sharp while the drawer still hangs open.
+    /// Easing it out keeps the page soft until the foot is nearly home.
     func veilBlur(_ depth: CGFloat) -> CGFloat {
-        Self.blur * progress(depth) + (Self.expandedBlur - Self.blur) * expandProgress(depth)
+        let open = progress(depth)
+        return Self.blur * open * (2 - open) + (Self.expandedBlur - Self.blur) * expandProgress(depth)
     }
 
     func recedeScale(at depth: CGFloat, amount: CGFloat) -> CGFloat {
@@ -127,7 +133,7 @@ nonisolated struct PublicHeadGeometry: Hashable, Sendable {
 
     func window(_ depth: CGFloat) -> CGFloat { min(tallest, max(0, depth - Self.lipRow)) }
 
-    func slide(_ depth: CGFloat) -> CGFloat { min(0, window(depth) - mediumShown) }
+    func slide(_ depth: CGFloat) -> CGFloat { min(0, window(depth) - mediumShown) * Self.ride }
 
     static func frostScrollRise(offset: CGFloat, topInset: CGFloat) -> CGFloat {
         let rise = offset + topInset
