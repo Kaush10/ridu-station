@@ -80,7 +80,6 @@ struct EventsRunningNowSection: View {
             .padding(EdgeInsets(top: 10, leading: 14, bottom: 13, trailing: 14))
         }
         .frame(width: 268)
-        .clipShape(.rect(cornerRadius: 22, style: .continuous))
         .publicSurface(EventsStyle.railPosterCard)
     }
 
@@ -161,7 +160,6 @@ struct EventsBannersSection: View {
             .padding(EdgeInsets(top: 10, leading: 14, bottom: 12, trailing: 14))
         }
         .frame(width: 244)
-        .clipShape(.rect(cornerRadius: 20, style: .continuous))
         .publicSurface(EventsStyle.railBannerCard)
         .accessibilityElement(children: .combine)
     }
@@ -254,7 +252,6 @@ struct EventsComingCardsSection: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, minHeight: 176, maxHeight: .infinity, alignment: .topLeading)
-        .clipShape(.rect(cornerRadius: 20, style: .continuous))
         .publicSurface(EventsStyle.railBannerCard)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the upcoming event")
