@@ -198,7 +198,7 @@ struct SearchSuggestionsList<Token: SearchToken>: View {
             }
             SearchSuggestionSection(title: suggestions.matches.title, count: suggestions.matches.count) {
                 ForEach(suggestions.matches.rows) { match in
-                    Button { open(match.id) } label: {
+                    Button { open(match.row.id) } label: {
                         SearchRowLabel(row: match.row, matched: match.matched)
                             .searchRow(minHeight: match.row.avatar.rowHeight,
                                        divider: match.id != suggestions.matches.rows.first?.id,
@@ -210,7 +210,7 @@ struct SearchSuggestionsList<Token: SearchToken>: View {
             if let miss = suggestions.outside {
                 SearchSuggestionSection(title: "Outside these filters") {
                     HStack(spacing: 12) {
-                        Button { open(miss.match.id) } label: {
+                        Button { open(miss.match.row.id) } label: {
                             SearchRowLabel(row: miss.match.row, matched: miss.match.matched, detail: miss.reason)
                                 .contentShape(.rect)
                         }

@@ -404,8 +404,7 @@ public struct PublicSurfaceGround: ViewModifier {
     #endif
 }
 
-#if os(iOS)
-private struct SizedPublicSurface: View, Equatable {
+struct SizedPublicSurface: View, Equatable {
     let surface: PublicSurface
     let contentSize: CGSize
     let sheetSurface: StationSheetSurface
@@ -431,6 +430,11 @@ private struct SizedPublicSurface: View, Equatable {
                 Image(decorative: image, scale: displayScale)
                     .resizable()
                     .frame(width: rasterSize.width, height: rasterSize.height)
+            } else if sheetSurface == .solid, surface == .slab() {
+                // Tall cards can exceed the single-image budget. The backing provides its own shadow margins.
+                PublicSlabBacking(cornerRadius: PublicRadius.slab)
+                    .raster(in: contentSize, scale: displayScale, colorScheme: colorScheme, contrast: colorSchemeContrast)
+                    .padding(outset)
             } else {
                 surface.canvas
                     .id(CanvasKey(size: contentSize, sheetSurface: sheetSurface))
@@ -442,7 +446,6 @@ private struct SizedPublicSurface: View, Equatable {
         .accessibilityHidden(true)
     }
 }
-#endif
 
 public extension View {
     func publicSurface(_ surface: PublicSurface) -> ModifiedContent<Self, PublicSurfaceGround> {

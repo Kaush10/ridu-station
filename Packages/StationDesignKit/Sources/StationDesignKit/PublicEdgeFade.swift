@@ -16,6 +16,13 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
     public let leading: CGFloat
     public let bottomFrom: CGFloat
     public let linear: Bool
+    private(set) var mirrored = false
+
+    func resolved(rightToLeft: Bool) -> Self {
+        var fade = self
+        fade.mirrored = rightToLeft && leading > 0
+        return fade
+    }
 
     public init(top: CGFloat, sides: CGFloat, leading: CGFloat = 0, bottomFrom: CGFloat, linear: Bool = false) {
         self.top = top
@@ -33,7 +40,7 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
         if leading == 0 && !linear {
             return "fade:\(top),\(sides),\(bottomFrom)"
         }
-        return "fade:\(top),\(sides),\(leading),\(bottomFrom),\(linear ? 1 : 0)"
+        return "fade:\(top),\(sides),\(leading),\(bottomFrom),\(linear ? 1 : 0)\(mirrored ? "-rtl" : "")"
     }
 
     static let maxMaskPixels = 16 * 1_024 * 1_024
@@ -44,6 +51,7 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
         let leading: UInt
         let bottomFrom: UInt
         let linear: Bool
+        let mirrored: Bool
         let width: Int
         let height: Int
         let minX: CGFloat
@@ -82,7 +90,7 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
         else { return nil }
 
         let key = MaskKey(top: top.bitPattern, sides: sides.bitPattern, leading: leading.bitPattern,
-                          bottomFrom: bottomFrom.bitPattern, linear: linear,
+                          bottomFrom: bottomFrom.bitPattern, linear: linear, mirrored: mirrored,
                           width: width, height: height,
                           minX: area.minX, minY: area.minY, areaWidth: area.width, areaHeight: area.height)
         if let cached = Self.maskCache.withLock({ state -> CGImage? in
@@ -208,7 +216,7 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
             a *= ramp(x / sides) * ramp((1 - x) / sides)
         }
         if leading.isFinite, leading > 0 {
-            a *= ramp(x / leading)
+            a *= ramp((mirrored ? 1 - x : x) / leading)
         }
         return a
     }

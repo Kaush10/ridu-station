@@ -97,6 +97,43 @@ struct StationPublicStoreTests {
                                    "widget-snapshot.json"])
     }
 
+    @Test func aSameSizeRestoreWithPreservedModificationTimeSurvivesTheNextEdit() async throws {
+        let folder = TemporaryFolder()
+        try StoreFiles.createFolder(folder.url)
+        let file = folder.file(StationPublicStore.archiveFileName)
+        let attributes: [FileAttributeKey: Any] = [.modificationDate: StoreFixtures.now]
+        var archive = StoreFixtures.archiveWithProfile()
+        archive.roster.setStarred(true, agent: AgentID(1091), for: uid)
+        try StoreFiles.encodeArchive(archive).write(to: file)
+        try FileManager.default.setAttributes(attributes, ofItemAtPath: file.path)
+        let store = try StationPublicStore(folder: folder.url, now: now)
+
+        archive.roster.setStarred(false, agent: AgentID(1091), for: uid)
+        archive.roster.setStarred(true, agent: AgentID(1371), for: uid)
+        try StoreFiles.encodeArchive(archive).write(to: file)
+        try FileManager.default.setAttributes(attributes, ofItemAtPath: file.path)
+        try await store.update { $0.roster.setStarred(true, agent: AgentID(1011), for: StoreFixtures.uid) }
+        #expect(await store.archive.roster[uid].starred == [AgentID(1371), AgentID(1011)])
+    }
+
+    @Test func failedWidgetRefreshKeepsTheFeedReadFromAnotherHandle() async throws {
+        let folder = TemporaryFolder()
+        let store = try StationPublicStore(folder: folder.url, now: now)
+        let other = try StationPublicStore(folder: folder.url, now: now)
+        let patrol = StoreFixtures.event("Area Patrol", kind: .doubleDrop(.areaPatrol), start: "2026-12-02T11:00:00-05:00",
+                                        end: "2027-02-24T05:59:59-05:00")
+        try await other.setWidgetFacts(.init(feed: [patrol], checkIn: nil, gate: .open))
+        do {
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.url.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.url.path) }
+            await #expect(throws: StationPublicStoreError.self) {
+                try await store.setWidgetFacts(.init(feed: [], checkIn: nil, gate: .open))
+            }
+        }
+        try await store.setWidgetFacts(.init(feed: nil, checkIn: nil, gate: .open))
+        #expect(await store.widget?.doubleDrops?.map(\.kind) == [.areaPatrol])
+    }
+
     @Test func aWidgetWriteFailureDoesNotRejectACommittedArchive() async throws {
         let folder = TemporaryFolder()
         let store = try StationPublicStore(folder: folder.url, now: now)

@@ -153,6 +153,17 @@ struct WikiContentTests {
         #expect(server.requests.count == requestCountBeforeEmpty)
     }
 
+    @Test func skillScalingRespectsWordAndGraphemeBoundariesAcrossSpans() {
+        let mechanic = StructuredMechanic(paragraphs: [.init(spans: [
+            .init(text: "ATK:X% · 攻撃力X", style: .plain),
+            .init(text: "% + ", style: .highlighted),
+            .init(text: "X%\u{FE0F} / X%", style: .plain),
+        ])])
+        let resolved = mechanic.resolvingPercentages(level: 1, values: [1: "DMG: 15%"])
+        #expect(resolved.text == "ATK:X% · 攻撃力15% + X%\u{FE0F} / 15%")
+        #expect(resolved.spans.map(\.kind) == [.plain, .variable, .keyword, .plain, .variable])
+    }
+
     @Test func skillScalingRejectsNonFiniteNumbersAndPreservesFinitePercentages() {
         let mechanic = WikiTemplateParser.structured("Deals X% Ether DMG.")
 

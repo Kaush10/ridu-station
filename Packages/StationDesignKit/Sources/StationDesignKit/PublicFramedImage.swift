@@ -43,6 +43,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
     let knownSize: CGSize?
     let place: Place
     private let placeholder: Placeholder
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.displayScale) private var displayScale
     @State private var size = CGSize.zero
     @State private var failed: LoadKey?
@@ -62,6 +63,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
     }
 
     public var body: some View {
+        let fade = fade?.resolved(rightToLeft: layoutDirection == .rightToLeft)
         if let knownSize {
             let drawable = knownSize.isDrawableSize && displayScale.isFinite && displayScale > 0
             let canvas = drawable ? FramedImageGeometry.canvas(knownSize, scale: displayScale) : nil
@@ -103,15 +105,17 @@ public struct PublicFramedImage<Placeholder: View>: View {
             placeholder
         } else if let liveSource,
                   let rect = FramedImageGeometry.placement(place(CGSize(width: liveSource.width, height: liveSource.height), frame)) {
-            Image(decorative: liveSource, scale: displayScale).resizable()
-                .frame(width: rect.width, height: rect.height)
-                .offset(x: rect.minX, y: rect.minY)
-        } else if let rest = rest ?? (framed?.request.url == url ? framed?.image : nil) {
+            interim(frame: frame) {
+                Image(decorative: liveSource, scale: displayScale).resizable()
+                    .frame(width: rect.width, height: rect.height)
+                    .offset(x: rect.minX, y: rect.minY)
+            }
+        } else if let rest = rest ?? previousCrop(for: request) {
             Image(decorative: rest, scale: displayScale).resizable()
                 .frame(width: frame.width, height: frame.height)
                 .transition(PublicReveal())
         } else if url != nil && failed != request {
-            PublicArtworkSkeleton().transition(.identity)
+            interim(frame: frame) { PublicArtworkSkeleton() }.transition(.identity)
         } else {
             placeholder
                 .frame(width: frame.width, height: frame.height)
@@ -119,11 +123,27 @@ public struct PublicFramedImage<Placeholder: View>: View {
         }
     }
 
+    /// Boss art fills the frame, so the temporary mask must use the cropped frame's edges.
+    @ViewBuilder private func interim(frame: CGSize, @ViewBuilder content: () -> some View) -> some View {
+        if !live, let fade, fade == .endgameCard || fade == .endgameCeremony {
+            content()
+                .frame(width: frame.width, height: frame.height, alignment: .topLeading)
+                .endgameArtFade(fade)
+        } else {
+            content()
+        }
+    }
+
+    private func previousCrop(for request: LoadKey) -> CGImage? {
+        guard let framed, framed.request.url == url, live || framed.request.fade == request.fade else { return nil }
+        return framed.image
+    }
+
     private func restImage(_ request: LoadKey) -> CGImage? {
         guard let url else { return nil }
         if framed?.request == request { return framed?.image }
         guard let canvas = request.canvas else { return nil }
-        return PublicImageCache.shared.cachedFramedImage(for: url, canvas: canvas, framing: framing, fade: fade)
+        return PublicImageCache.shared.cachedFramedImage(for: url, canvas: canvas, framing: framing, fade: request.fade)
     }
 
     private var liveImage: CGImage? {
@@ -151,7 +171,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
             return
         }
         guard framed?.request != request, let canvas = request.canvas else { return }
-        if let cached = PublicImageCache.shared.cachedFramedImage(for: url, canvas: canvas, framing: framing, fade: fade) {
+        if let cached = PublicImageCache.shared.cachedFramedImage(for: url, canvas: canvas, framing: framing, fade: request.fade) {
             framed = (request, cached)
             return
         }
@@ -160,7 +180,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
         let scale = displayScale
         let place = place
         let image = await PublicImageCache.shared.framedImage(for: url, canvas: canvas, framing: framing,
-                                                              fade: fade) { pixels in
+                                                              fade: request.fade) { pixels in
             FramedImageGeometry.placement(place(pixels, frame), scale: scale)
         }
         guard !Task.isCancelled else { return }
@@ -169,6 +189,23 @@ public struct PublicFramedImage<Placeholder: View>: View {
             framed = (request, image)
         } else {
             withAnimation(PublicMotion.unfold) { framed = (request, image) }
+        }
+    }
+}
+
+public extension View {
+    /// The uncropped source and supplied artwork use the same horizontal ramp as the cached boss crop.
+    @ViewBuilder func endgameArtFade(_ fade: PublicEdgeFade) -> some View {
+        if fade == .endgameCard || fade == .endgameCeremony {
+            self.mask {
+                LinearGradient(stops: fade == .endgameCard
+                    ? [.init(color: .clear, location: 0), .init(color: .black, location: fade.leading)]
+                    : [.init(color: .clear, location: 0), .init(color: .black, location: fade.sides),
+                       .init(color: .black, location: 1 - fade.sides), .init(color: .clear, location: 1)],
+                    startPoint: .leading, endPoint: .trailing)
+            }
+        } else {
+            self
         }
     }
 }

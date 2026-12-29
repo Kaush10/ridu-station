@@ -105,17 +105,54 @@ struct PublicFramedImageTests {
         #expect(drawn == [230, 40, 30, 255])
     }
 
-    private func render(_ view: some View) throws -> [UInt8] {
+    @Test func endgameFadeMatchesTheOriginalMaskBeforeAndAfterTheCropArrives() async throws {
+        let size = CGSize(width: 40, height: 40)
+        let canvas = try #require(PublicPixelSize(size, scale: 1))
+        for fade in [PublicEdgeFade.endgameCard, .endgameCeremony] {
+            let mask = LinearGradient(stops: fade == .endgameCard
+                ? [.init(color: .clear, location: 0), .init(color: .black, location: 0.38)]
+                : [.init(color: .clear, location: 0), .init(color: .black, location: 0.22),
+                   .init(color: .black, location: 0.78), .init(color: .clear, location: 1)],
+                startPoint: .leading, endPoint: .trailing)
+            for cached in [false, true] {
+                let url = try writePNG()
+                defer { try? FileManager.default.removeItem(at: url) }
+                let cache = PublicImageCache.shared
+                let art = PublicFramedImage(url, framing: "boss", fade: fade, knownSize: size) { _, _ in
+                    CGRect(x: -20, y: 0, width: 80, height: 40)
+                } placeholder: { EmptyView() }
+                if !cached { _ = try #require(await cache.image(for: url, maxPixelSize: 1536)) }
+                for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+                    if cached {
+                        let resolved = fade.resolved(rightToLeft: direction == .rightToLeft)
+                        _ = try #require(await cache.framedImage(for: url, canvas: canvas, framing: "boss", fade: resolved) { _ in
+                            CGRect(x: -20, y: 0, width: 80, height: 40)
+                        })
+                        #expect(cache.cachedImage(for: url, maxPixelSize: 1536) == nil)
+                    }
+                    for x: CGFloat in [4, 35] {
+                        let reference = try render(mask.environment(\.layoutDirection, direction), x: x)[3]
+                        let actual = try render(art.environment(\.layoutDirection, direction), x: x)[3]
+                        #expect(abs(Int(actual) - Int(reference)) <= 2, "\(direction) x=\(x), cached=\(cached), \(actual) vs \(reference)")
+                    }
+                }
+            }
+        }
+    }
+
+    private func render(_ view: some View, x: CGFloat = 20) throws -> [UInt8] {
         let renderer = ImageRenderer(content: view.frame(width: 40, height: 40).environment(\.displayScale, 1))
         renderer.scale = 1
         let image = try #require(renderer.cgImage)
-        var pixel = [UInt8](repeating: 0, count: 4)
-        let context = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        let context = try #require(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(image, in: CGRect(x: -20, y: -CGFloat(image.height - 1 - 20), width: CGFloat(image.width),
+        context.draw(image, in: CGRect(x: -x, y: -CGFloat(image.height - 1 - 20), width: CGFloat(image.width),
                                        height: CGFloat(image.height)))
-        return pixel
+        let pixel = try #require(context.data)
+        return withExtendedLifetime(context) {
+            Array(UnsafeBufferPointer(start: pixel.assumingMemoryBound(to: UInt8.self), count: 4))
+        }
     }
 
     private func writePNG() throws -> URL {

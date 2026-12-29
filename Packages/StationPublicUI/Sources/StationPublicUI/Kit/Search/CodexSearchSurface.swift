@@ -36,6 +36,7 @@ struct CodexSearchSurface: StationSearchSurface {
                                      icons: [],
                                      detail: boss.stageSubtitle ?? (boss.weaknesses.isEmpty ? "No intel yet"
                                          : "Weak · " + boss.weaknesses.map(\.rawValue).joined(separator: ", ")))
+            row.sharesID = boss.name.contains("???")
             row.figure = Self.resistance(of: boss, to: focus)
             return row
         case let .wEngine(engine):

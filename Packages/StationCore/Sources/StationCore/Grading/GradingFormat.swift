@@ -8,7 +8,8 @@ public enum GradingFormat {
         guard scaled.isFinite else { return String(format: "%.1f", value) }
         let tenths = scaled.rounded(.toNearestOrAwayFromZero)
         if tenths == 0 { return "0.0" }
-        if tenths < Double(Int64.max) {
+        // At 2^49 the spacing between Doubles exceeds a tenth. Preserve the rounded Double's printed value there.
+        if tenths < 0x1p49 * 10 {
             let total = Int64(tenths)
             let whole = total / 10
             let frac = total % 10

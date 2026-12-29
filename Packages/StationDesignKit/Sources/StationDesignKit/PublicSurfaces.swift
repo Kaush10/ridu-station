@@ -333,13 +333,7 @@ public struct PublicSlabBacking: View, Equatable {
     public var body: some View {
         #if os(iOS)
         GeometryReader { box in
-            let layers = rasterLayers(in: box.size, scale: displayScale)
-            ZStack {
-                shadow(layers.outer, in: box.size)
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .fill(LinearGradient(stops: PublicSurface.slabStops, startPoint: .top, endPoint: .bottom))
-                shadow(layers.inner, in: box.size)
-            }
+            raster(in: box.size, scale: displayScale, colorScheme: colorScheme, contrast: colorSchemeContrast)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -414,21 +408,27 @@ public struct PublicSlabBacking: View, Equatable {
                 RasterLayer(surface: inner, size: size, radius: cornerRadius, scale: scale))
     }
 
-    #if os(iOS)
-    @ViewBuilder private func shadow(_ layer: RasterLayer, in size: CGSize) -> some View {
-        let scale = displayScale
-        if let image = PublicSurfaceRasterCache.shared.image(for: layer.surface, size: layer.size, scale: scale,
-                                                             colorScheme: colorScheme, contrast: colorSchemeContrast) {
-            let margin = 2 * layer.surface.outset
-            Image(decorative: image, scale: scale)
-                .resizable(capInsets: layer.caps)
-                .frame(width: size.width + margin, height: size.height + margin)
-                .frame(width: size.width, height: size.height)
-        } else {
-            layer.surface.canvas.padding(-layer.surface.outset)
+    func raster(in size: CGSize, scale: CGFloat, colorScheme: ColorScheme, contrast: ColorSchemeContrast) -> some View {
+        @ViewBuilder func shadow(_ layer: RasterLayer) -> some View {
+            if let image = PublicSurfaceRasterCache.shared.image(for: layer.surface, size: layer.size, scale: scale,
+                                                                 colorScheme: colorScheme, contrast: contrast) {
+                let margin = 2 * layer.surface.outset
+                Image(decorative: image, scale: scale)
+                    .resizable(capInsets: layer.caps)
+                    .frame(width: size.width + margin, height: size.height + margin)
+                    .frame(width: size.width, height: size.height)
+            } else {
+                layer.surface.canvas.padding(-layer.surface.outset)
+            }
+        }
+        let layers = rasterLayers(in: size, scale: scale)
+        return ZStack {
+            shadow(layers.outer)
+            RoundedRectangle(cornerRadius: cornerRadius)
+                .fill(LinearGradient(stops: PublicSurface.slabStops, startPoint: .top, endPoint: .bottom))
+            shadow(layers.inner)
         }
     }
-    #endif
 }
 
 @MainActor

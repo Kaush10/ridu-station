@@ -165,12 +165,16 @@ struct AgentsDeckTests {
     }
 
     @Test func theHeadReadoutCountsTheSearchAndNamesItsTokens() async throws {
-        let (board, _) = try await scene()
+        let (board, inputs) = try await scene()
         let query = AgentsDeck.query(AgentSearchQuery(tokens: [.attribute(.fire), .specialty(.anomaly)]),
                                      sort: "level", starredFirst: true)
 
         #expect(AgentsFormat.readout(board, query: query, list: .agents, selected: nil, linked: true, reading: false)
             == "0 OF 36 · FIRE · ANOMALY")
+        let deck = AgentsDeck.agents(board, query: query, catalog: inputs.catalog)
+        #expect(deck.kind == .codexAgents && !deck.isEmpty)
+        #expect(AgentsFormat.readout(board, query: query, list: .agents, selected: nil, linked: true, reading: false,
+                                     shownCount: deck.shownCount) == "0 OF 36 · FIRE · ANOMALY")
     }
 
     @Test func bangbooFiltersAgreeWithTheSearchSuggestions() async throws {

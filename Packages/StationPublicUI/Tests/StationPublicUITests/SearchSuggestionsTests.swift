@@ -164,6 +164,38 @@ struct SearchSuggestionsTests {
         #expect(weakToIce.rows.map(\.row.name).contains("Dead End Butcher"))
     }
 
+    @Test func maskedStagesSharingAnOfferedRowIDMatchTheNarrowedSearch() throws {
+        func stage(weak: Bool) throws -> DeadlyAssaultStageBrief {
+            let json = """
+            {"mode":"trial","bossName":"???","enemyLevel":70,"targetScores":[],
+             "weaknesses":\(weak ? "[\"Ice\"]" : "[]"),"resistances":\(weak ? "[]" : "[\"Ice\"]"),
+             "stageMechanic":{"paragraphs":[]},"performanceRule":{"paragraphs":[]}}
+            """
+            return try JSONDecoder().decode(DeadlyAssaultStageBrief.self, from: Data(json.utf8))
+        }
+        let engine = try CodexSearchEngine(catalog: .bundled, bossStages: [stage(weak: true), stage(weak: false)])
+        let surface = CodexSearchSurface(engine: engine, remoteArt: false)
+        let suggestions = surface.suggestions(for: CodexSearchQuery(category: .bosses, text: "ic"))
+        #expect(suggestions.matches.rows.map(\.row.name) == ["???", "???"])
+        #expect(Set(suggestions.matches.rows.map(\.id)).count == 2)
+        #expect(suggestions.matches.rows.map(\.row.id) == ["boss-???", "boss-???"])
+
+        // Contextual ranking hides the catalog boss for "ic", but both share a key in the empty-text filters.
+        let catalog = try PublicCatalog(generatedAt: .distantPast, agents: [], wEngines: [], bangboos: [],
+                                        discSets: [], coming: [], codes: [],
+                                        endgame: .init(bosses: [.init(name: "???", weaknesses: [.ice])],
+                                                       assaultLineups: [], shiyuWindows: []))
+        let ranked = try CodexSearchEngine(catalog: catalog, bossStages: [stage(weak: false)])
+        let contextual = CodexSearchSurface(engine: ranked, remoteArt: false)
+        let rows = contextual.suggestions(for: CodexSearchQuery(category: .bosses, text: "ic")).matches.rows
+        #expect(rows.map(\.row.detail) == ["Trial 1 · Lv 70"])
+
+        let conflict = CodexSearchQuery(category: .bosses, text: "ice w", tokens: [.resists(.ice)])
+        let fixes = try #require(contextual.suggestions(for: conflict).recovery?.fixes)
+        #expect(fixes.map(\.row.id) == ["boss-???", "boss-???"])
+        #expect(Set(fixes.map(\.id)).count == 2)
+    }
+
     @Test func anAliasStillOffersItsToken() async throws {
         let surface = try await roster()
         #expect(surface.suggestions(for: AgentSearchQuery(text: "fro")).filters.map(\.token) == [.attribute(.ice)])

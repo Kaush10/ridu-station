@@ -105,8 +105,8 @@ promotion_ceilings = {
         station_design + "PublicHead.swift": 4,
         # Only the narrow material strip under a pinned deck heading, never the scrolling cards.
         public_ui + "Kit/Deck/DeckRow.swift": 1,
-        # Boss art fades into the stage without covering the monogram below it.
-        public_ui + "Endgame/EndgameParts.swift": 2,
+        # One shared fade for supplied and loading boss art. Settled remote art bakes it into the crop.
+        station_design + "PublicFramedImage.swift": 1,
         public_ui + "Events/EventsCodes.swift": 1,
         # Today deck parts soften only while hidden or leaving; at rest the radius is 0 and nothing is blurred.
         public_ui + "Today/TodayMotion.swift": 1,

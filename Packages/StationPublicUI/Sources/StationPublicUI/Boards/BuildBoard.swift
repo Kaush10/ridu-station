@@ -54,7 +54,7 @@ public struct BuildBoard: Hashable, Sendable {
         public let isOffStep: Bool
 
         public static func == (lhs: Slot, rhs: Slot) -> Bool {
-            lhs.slot == rhs.slot && lhs.setID == rhs.setID && lhs.setName == rhs.setName
+            lhs.slot == rhs.slot && lhs.setID == rhs.setID && lhs.setName == rhs.setName && lhs.setCatalog == rhs.setCatalog
                 && lhs.rarity == rhs.rarity && lhs.level == rhs.level && lhs.main == rhs.main
                 && lhs.lines == rhs.lines && lhs.grade == rhs.grade && lhs.isOffStep == rhs.isOffStep
         }
@@ -63,6 +63,7 @@ public struct BuildBoard: Hashable, Sendable {
             hasher.combine(slot)
             hasher.combine(setID)
             hasher.combine(setName)
+            hasher.combine(setCatalog)
             hasher.combine(rarity)
             hasher.combine(level)
             hasher.combine(main)

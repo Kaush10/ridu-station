@@ -41,6 +41,8 @@ public actor StationPublicStore {
         let ino: ino_t
         let mtimeSec: Int
         let mtimeNsec: Int
+        let ctimeSec: Int
+        let ctimeNsec: Int
         let size: off_t
 
         static func of(_ url: URL) -> FileStamp? {
@@ -48,6 +50,7 @@ public actor StationPublicStore {
             guard stat(url.path, &info) == 0 else { return nil }
             return FileStamp(dev: info.st_dev, ino: info.st_ino,
                              mtimeSec: info.st_mtimespec.tv_sec, mtimeNsec: info.st_mtimespec.tv_nsec,
+                             ctimeSec: info.st_ctimespec.tv_sec, ctimeNsec: info.st_ctimespec.tv_nsec,
                              size: info.st_size)
         }
     }
@@ -68,23 +71,25 @@ public actor StationPublicStore {
         let (archive, data, archiveStamp, opening, widget, widgetStamp) = try Self.withArchiveLock(in: folder) { () throws(StationPublicStoreError) in
             try PublicStoreMigration.run(from: legacyFolders, into: folder)
             let nowInstant = now()
+            let archiveStamp = FileStamp.of(folder.appending(path: Self.archiveFileName))
             let (archive, data, opening) = try Self.load(from: folder, now: nowInstant)
-            let archiveStamp = data != nil ? FileStamp.of(folder.appending(path: Self.archiveFileName)) : nil
             let widgetURL = folder.appending(path: PublicWidgetSnapshot.fileName)
+            var widgetStamp = FileStamp.of(widgetURL)
             let existing = Self.readOrQuarantineWidget(at: widgetURL, now: nowInstant)
             let facts = existing?.facts(for: archive.profiles.selectedUID) ?? .none
             let widget = PublicWidgetSnapshot(archive: archive, facts: facts)
             if widget != existing {
                 do {
                     try Self.write(widget, in: folder)
+                    widgetStamp = FileStamp.of(widgetURL)
                 } catch {
                     StationLog.record(.store(.widgetSnapshotWriteFailed))
-                    return (archive, data, archiveStamp, opening, existing, FileStamp.of(widgetURL))
+                    return (archive, data, archiveStamp, opening, existing, widgetStamp)
                 }
             } else {
                 StoreFiles.setExcludedFromBackup(true, at: widgetURL)
             }
-            return (archive, data, archiveStamp, opening, widget, FileStamp.of(widgetURL))
+            return (archive, data, archiveStamp, opening, widget, widgetStamp)
         }
         self.folder = folder
         self.opening = opening
@@ -236,7 +241,7 @@ public actor StationPublicStore {
 
     private func loadForUpdate() throws(StationPublicStoreError) -> PublicArchive {
         try reloadArchive(from: folder.appending(path: Self.archiveFileName))
-        widget = readWidgetIfChanged() ?? widget
+        _ = readWidgetIfChanged()
         return archive
     }
 
@@ -246,8 +251,12 @@ public actor StationPublicStore {
         if let widget, let widgetStamp, currentStamp == widgetStamp {
             return widget
         }
-        let read = PublicWidgetSnapshot.read(from: folder)
-        widgetStamp = read != nil ? currentStamp : nil
+        guard let read = PublicWidgetSnapshot.read(from: folder) else {
+            widgetStamp = nil
+            return nil
+        }
+        widget = read
+        widgetStamp = currentStamp
         return read
     }
 
@@ -297,23 +306,20 @@ public actor StationPublicStore {
         if saved != nil, let archiveStamp, let beforeStamp, beforeStamp == archiveStamp {
             return
         }
-        var restored = false
         let data = try Self.fileStep { () throws(StoreFileError) -> Data? in
             if let data = try StoreFiles.read(url) { return data }
             guard let saved else { return nil }
             StationLog.record(.store(.fileReadFailed))
-            restored = true
             return try StoreFiles.restoreIfMissing(saved, to: url)
         }
-        let currentStamp = restored ? FileStamp.of(url) : (data != nil ? beforeStamp : nil)
         guard let data, data != saved else {
-            archiveStamp = currentStamp
+            archiveStamp = beforeStamp
             return
         }
         guard var current = try StoreFiles.decodeArchive(data) else { throw .unreadableArchive(url) }
         current.absorbGuestScratchpad()
         archiveData = data
-        archiveStamp = currentStamp
+        archiveStamp = beforeStamp
         guard current != archive else { return }
         archive = current
         notifyChangeSubscribers()

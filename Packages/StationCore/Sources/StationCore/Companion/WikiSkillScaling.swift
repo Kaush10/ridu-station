@@ -67,86 +67,36 @@ extension StructuredMechanic {
         })
     }
 
-    /// Matches `\b([XYZ]|A%\s*\/\s*B%\s*\/\s*C%\s*\/\s*D%\s*\/\s*E%\s*\/\s*F)(?:%)` without Regex engine overhead.
     private static func findPlaceholders(in source: String) -> [(range: Range<String.Index>, slot: String)] {
         let utf8 = source.utf8
         guard utf8.contains(0x25) else { return [] } // '%'
-        let scalars = source.unicodeScalars
         var results: [(range: Range<String.Index>, slot: String)] = []
-        var i = utf8.startIndex
-        var prevIsWord = false
-        while i < utf8.endIndex {
-            let b = utf8[i]
-            if b < 0x80 {
-                let isWord = (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A)
-                    || (b >= 0x61 && b <= 0x7A) || b == 0x5F
-                if !prevIsWord {
-                    if b == 0x58 || b == 0x59 || b == 0x5A { // X, Y, Z
-                        let next = utf8.index(after: i)
-                        if next < utf8.endIndex, utf8[next] == 0x25 { // '%'
-                            let end = utf8.index(after: next)
-                            let slot = b == 0x58 ? "X" : (b == 0x59 ? "Y" : "Z")
-                            results.append((i..<end, slot))
-                            i = end
-                            prevIsWord = false
-                            continue
-                        }
-                    } else if b == 0x41 { // A -> check A%\s*/\s*B%.../F%
-                        if let (slotEnd, end) = matchABCDEF(in: source, from: i) {
-                            results.append((i..<end, String(source[i..<slotEnd])))
-                            i = end
-                            prevIsWord = false
-                            continue
-                        }
-                    }
-                }
-                prevIsWord = isWord
-                i = utf8.index(after: i)
-            } else if let scalarIndex = i.samePosition(in: scalars) {
-                let props = scalars[scalarIndex].properties
-                let category = props.generalCategory
-                prevIsWord = props.isAlphabetic || props.numericType != nil
-                    || category == .connectorPunctuation
-                    || category == .nonspacingMark || category == .spacingMark || category == .enclosingMark
-                i = scalars.index(after: scalarIndex)
-            } else {
-                i = utf8.index(after: i)
+        for i in utf8.indices {
+            let byte = utf8[i]
+            guard byte == 0x41 || (0x58...0x5A).contains(byte) else { continue }
+            let percent = utf8.index(after: i)
+            guard percent < utf8.endIndex, utf8[percent] == 0x25 else { continue }
+            let end = utf8.index(after: percent)
+            // Simple X/Y/Z slots dominate. Let Swift handle contextual word breaks, extended graphemes
+            // and the compound A…F slot, including whitespace between its parts.
+            if byte == 0x41 || (end < utf8.endIndex && utf8[end] >= 0x80) {
+                return unicodePlaceholders(in: source)
             }
+            if i != utf8.startIndex {
+                switch utf8[utf8.index(before: i)] {
+                case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x5F: continue
+                case 0x20, 0x09...0x0D, 0x25, 0x28, 0x2B, 0x2D, 0x2F: break
+                default: return unicodePlaceholders(in: source)
+                }
+            }
+            results.append((i..<end, byte == 0x58 ? "X" : (byte == 0x59 ? "Y" : "Z")))
         }
         return results
     }
 
-    private static func matchABCDEF(in source: String, from start: String.Index) -> (slotEnd: String.Index, end: String.Index)? {
-        let utf8 = source.utf8
-        let letters: [UInt8] = [0x41, 0x42, 0x43, 0x44, 0x45, 0x46] // A..F
-        var idx = start
-        for step in 0..<6 {
-            guard idx < utf8.endIndex, utf8[idx] == letters[step] else { return nil }
-            idx = utf8.index(after: idx)
-            if step < 5 {
-                guard idx < utf8.endIndex, utf8[idx] == 0x25 else { return nil } // '%'
-                idx = utf8.index(after: idx)
-                while idx < utf8.endIndex, isASCIIOrUnicodeWhitespace(source, at: idx) {
-                    idx = source.index(after: idx)
-                }
-                guard idx < utf8.endIndex, utf8[idx] == 0x2F else { return nil } // '/'
-                idx = utf8.index(after: idx)
-                while idx < utf8.endIndex, isASCIIOrUnicodeWhitespace(source, at: idx) {
-                    idx = source.index(after: idx)
-                }
-            }
-        }
-        let slotEnd = idx
-        guard idx < utf8.endIndex, utf8[idx] == 0x25 else { return nil } // trailing '%'
-        return (slotEnd, utf8.index(after: idx))
-    }
-
-    private static func isASCIIOrUnicodeWhitespace(_ source: String, at index: String.Index) -> Bool {
-        let b = source.utf8[index]
-        if b < 0x80 {
-            return b == 0x20 || (b >= 0x09 && b <= 0x0D)
-        }
-        return source[index].isWhitespace
+    private static func unicodePlaceholders(in source: String) -> [(range: Range<String.Index>, slot: String)] {
+        let pattern = /\b([XYZ]|A%\s*\/\s*B%\s*\/\s*C%\s*\/\s*D%\s*\/\s*E%\s*\/\s*F)%/
+        return source.matches(of: pattern).map { ($0.range, String($0.1)) }
     }
 
     private static func percentages(in column: String, core: Bool) -> [Double] {

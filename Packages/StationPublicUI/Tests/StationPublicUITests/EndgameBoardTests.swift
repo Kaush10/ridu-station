@@ -4,6 +4,31 @@ import Testing
 @testable import StationPublicUI
 
 struct EndgameBoardTests {
+    @Test func bossArtKeepsTopCenterAlignmentWhenCropped() {
+        let frame = CGSize(width: 252, height: 212)
+        let place = EndgameBossStage.topCenteredFill
+        #expect(place(CGSize(width: 252, height: 504), frame) == CGRect(x: 0, y: 0, width: 252, height: 504))
+        #expect(place(CGSize(width: 424, height: 212), frame) == CGRect(x: -86, y: 0, width: 424, height: 212))
+    }
+
+    @Test func guestMemoTracksExplicitWindowsAndTheLastSecondOfTheScheduledCycle() throws {
+        let opens = america(12, 4, 4, 0)
+        let closes = america(12, 6, 4, 0)
+        let endgame = CatalogEndgame(bosses: [], assaultLineups: [], shiyuWindows: [.init(opens: opens, closes: closes)])
+        let catalog = try PublicCatalog(generatedAt: opens, agents: [], wEngines: [], bangboos: [], discSets: [],
+                                        coming: [], codes: [], endgame: endgame)
+        var inputs = PublicInputs(now: opens.addingTimeInterval(-1), catalog: catalog)
+        let reset = america(12, 11, 4, 0)
+        for jump in [[inputs.now, opens], [closes, closes.addingTimeInterval(-1)], [reset.addingTimeInterval(-1), reset]] {
+            let memo = EndgameBoard.CoreMemo()
+            for time in jump {
+                inputs.now = time
+                let board = EndgameBoard(inputs, coreMemo: memo)
+                #expect(board.shiyu == EndgameBoard(inputs).shiyu)
+            }
+        }
+    }
+
     @Test func rootMatchesPaper() async throws {
         let board = EndgameBoard(try await openScene(.endgame).inputs)
 

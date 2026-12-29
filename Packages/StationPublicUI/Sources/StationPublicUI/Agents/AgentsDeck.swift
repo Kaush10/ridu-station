@@ -80,6 +80,9 @@ struct AgentsDeck: Hashable {
     }
 
     var isEmpty: Bool { sections.allSatisfy(\.cards.isEmpty) }
+    var shownCount: Int {
+        kind == .codexAgents ? 0 : sections.reduce(0) { $0 + $1.cards.count }
+    }
 
     static let codexSectionID = "agents-codex"
 
@@ -124,7 +127,7 @@ struct AgentsDeck: Hashable {
         }
         var deck = AgentsDeck(kind: .agents, sections: sections, targets: targets)
         guard !board.agents.isEmpty, !query.text.isEmpty || query.isFiltered else { return deck }
-        let owned = sections.reduce(0) { $0 + $1.cards.count }
+        let owned = deck.shownCount
         let named = query.text.isEmpty ? "" : " · “\(query.text)”"
         deck.summary = Summary(filters: filterWords(query).joined(separator: " · "),
                                count: "\(owned) of \(board.searchable) yours\(named)")

@@ -72,4 +72,5 @@ struct SearchRowFacts: Hashable, Identifiable, Sendable {
     let detail: String
     var figure: SearchFigure?
     var pronoun: CatalogAgent.Pronoun?
+    var sharesID = false
 }
