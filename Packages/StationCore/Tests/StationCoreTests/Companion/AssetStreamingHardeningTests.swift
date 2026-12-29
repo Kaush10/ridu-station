@@ -79,7 +79,9 @@ struct AssetStreamingHardeningTests {
         #expect(await cache.diskUsageBytes() == 0)
         _ = try await cache.value(for: "first") { payload + "-1" }
         clock.withLock { $0 = $0.addingTimeInterval(10) }
-        _ = try await cache.value(for: "second") { payload + "-2" }
+        let other = CompanionCache<String>(directory: directory, namespace: "disk-lru", freshFor: 3_600,
+                                           maxDiskBytes: 1_050, now: { clock.withLock { $0 } })
+        _ = try await other.value(for: "second") { payload + "-2" }
 
         // Promote "first" so "second" becomes the least recently used entry on disk.
         clock.withLock { $0 = $0.addingTimeInterval(10) }

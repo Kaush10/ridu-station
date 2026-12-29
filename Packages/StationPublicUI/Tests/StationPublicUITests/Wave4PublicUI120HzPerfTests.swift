@@ -350,10 +350,18 @@ struct Wave4PublicUI120HzPerfTests {
         let trialB = PublicWidgetSnapshot.Trial(AssaultCycle.Run(boss: "Notorious - Pompey", stars: 3, score: 21_000))
 
         try library.cachePortrait(try makeSolid(1, 0, 0, size: 64), for: trialA)
+        let file = dir.appending(path: "live-assault.json")
+        let timestamp = Date(timeIntervalSince1970: 1_800_000_000)
+        try FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: file.path)
         let first = try #require(library.livePortrait(for: trialA))
         let second = try #require(library.livePortrait(for: trialA))
         #expect(first === second)
         #expect(library.livePortrait(for: trialB) == nil)
+
+        let original = try String(contentsOf: file, encoding: .utf8)
+        try Data(original.replacing("Dead End Butcher", with: "Dead End ButcheX").utf8).write(to: file)
+        try FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: file.path)
+        #expect(library.livePortrait(for: trialA) == nil)
 
         // Overwrite with a different boss (simulating cross-process update): stamp changes and cache must invalidate.
         try library.cachePortrait(try makeSolid(0, 1, 0, size: 80), for: trialB)
@@ -426,13 +434,38 @@ struct Wave4PublicUI120HzPerfTests {
         #expect(memo.buildCount == 2)
     }
 
+    @Test func forecastRewindsThroughAnExtrapolatedAssaultReset() async throws {
+        let station = try await openScene(.pulls)
+        let memo = PullsBoard.Memo()
+        station.inputs.account = .none
+        station.inputs.fallbackRegion = .europe
+        let horizon = day("2026-12-24")
+        for now in [america(12, 21, 4, 1), america(12, 21, 3, 59)] {
+            station.inputs.now = now
+            let fresh = PullsContext(PullsContext.Input(station.inputs, horizon: horizon), engine: GachaProbabilityEngine())
+            #expect(memo.value(for: station.inputs, horizon: horizon).farming == PullsForecast.Budget(fresh))
+        }
+    }
+
+    @Test func membershipPurchaseCountsThroughTheHorizonSecond() async throws {
+        let station = try await openScene(.pulls)
+        let memo = PullsBoard.Memo()
+        let clock = station.inputs.clock
+        let horizon = clock.day(containing: station.inputs.now).adding(days: 30)
+        let cutoff = clock.nextDailyReset(after: station.inputs.now).addingTimeInterval(-1)
+        for delta in [0.0, 0.5, 0] {
+            station.inputs.now = cutoff.addingTimeInterval(delta)
+            let fresh = PullsContext(PullsContext.Input(station.inputs, horizon: horizon), engine: GachaProbabilityEngine())
+            #expect(memo.value(for: station.inputs, horizon: horizon).farming == PullsForecast.Budget(fresh))
+        }
+    }
+
     @Test func pullsHistoryMemoInvalidatesAcrossExactSixMonthRetentionBoundary() async throws {
         let station = try await openScene(.pulls)
         let uid = try #require(station.inputs.uid)
         let region = station.inputs.region
-        let baseNow = station.inputs.now
-        let laterSameDay = baseNow.addingTimeInterval(900)
-        #expect(PullsFormat.serverDay(baseNow, region: region) == PullsFormat.serverDay(laterSameDay, region: region))
+        // Both August 28 and August 29 map to February 28 when subtracting six calendar months.
+        let baseNow = america(8, 28, 12, 0)
         let sixMonthsAgo = SignalSearchImporter.keptSince(baseNow, on: region)
         let nextID = (station.inputs.archive.pulls.history(of: uid).records.map(\.id.rawValue).max() ?? 0) + 100
         let targetID = PullID(rawValue: nextID)
@@ -442,15 +475,15 @@ struct Wave4PublicUI120HzPerfTests {
         ], for: uid)
 
         let memo = PullsHistoryBoard.Memo()
-        station.inputs.now = baseNow
-        let before = memo.value(for: station.inputs, channel: .exclusive)
-        #expect(before == PullsHistoryBoard(station.inputs, channel: .exclusive))
-        #expect(before.sRanks.first { $0.id == targetID }?.firstBeyondHoYo == false)
-
-        // Advance 15 minutes past the exact 6-month retention rollover (same calendar day!).
-        station.inputs.now = laterSameDay
-        let after = memo.value(for: station.inputs, channel: .exclusive)
-        #expect(after == PullsHistoryBoard(station.inputs, channel: .exclusive))
-        #expect(after.sRanks.first { $0.id == targetID }?.firstBeyondHoYo == true)
+        let log = PullsLog.Memo()
+        let filter = PullsLog.Filter(ranks: [.s])
+        for delta in [600.0, 601, 600] {
+            station.inputs.now = baseNow.addingTimeInterval(delta)
+            let board = memo.value(for: station.inputs, channel: .exclusive)
+            let filtered = log.filtered(for: station.inputs, channel: .exclusive, filter: filter)
+            #expect(board.sRanks.first { $0.id == targetID }?.firstBeyondHoYo == (delta > 600))
+            #expect(filtered.log.board == board)
+            #expect(filtered.days == PullsLog(station.inputs, channel: .exclusive).days(matching: filter))
+        }
     }
 }

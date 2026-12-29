@@ -14,6 +14,32 @@ struct WEngineDiscArt: View {
         case disc(Int), icon(URL?)
     }
 
+    enum Frame {
+        case loading, disc(CGImage), icon(URL, CGImage), initials(URL?)
+
+        var isDisc: Bool {
+            if case .disc = self { true } else { false }
+        }
+
+        func displayed(for url: URL?) -> Self {
+            switch self {
+            case .icon(let loaded, _) where loaded != url: .loading
+            case .initials(let failed) where failed != url: .loading
+            default: self
+            }
+        }
+
+        mutating func received(_ image: CGImage?, for url: URL) {
+            if let image {
+                self = .icon(url, image)
+            } else if case .icon(let loaded, _) = self, loaded == url {
+                return
+            } else {
+                self = .initials(url)
+            }
+        }
+    }
+
     var source: Source { engine.map { .disc($0.id) } ?? .icon(fallback) }
     var itemIcon: URL? { fallback ?? engine?.icon }
 
@@ -49,16 +75,21 @@ private struct WEnginePlayback: View {
     @Environment(\.accessibilityPlayAnimatedImages) private var playAnimatedImages
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
-    @State private var frame = Frame.loading
+    @State private var frame = WEngineDiscArt.Frame.loading
     @State private var visible = true
 
     private static let artwork = CodexArtwork()
 
-    private enum Frame {
-        case loading, disc(CGImage), icon(CGImage), initials
+    private struct IconRequest: Equatable {
+        let url: URL
+        let pixels: Int
+    }
 
-        var isDisc: Bool {
-            if case .disc = self { true } else { false }
+    private func iconRequest(active: Bool, pixels: Int) -> IconRequest? {
+        guard active, pixels > 0, let fallback else { return nil }
+        switch frame {
+        case .icon, .initials: return IconRequest(url: fallback, pixels: pixels)
+        case .loading, .disc: return nil
         }
     }
 
@@ -66,9 +97,10 @@ private struct WEnginePlayback: View {
         let animated = !reduceMotion && playAnimatedImages
         let active = visible && scenePhase == .active
         let pixels = PublicImageCache.bucketedPixelSize(CGSize(width: artSize, height: artSize), scale: displayScale)
+        let request = iconRequest(active: active, pixels: pixels)
         ZStack {
-            switch engine == nil && fallback == nil ? .initials : frame {
-            case .disc(let image), .icon(let image):
+            switch engine == nil && fallback == nil ? .initials(nil) : frame.displayed(for: fallback) {
+            case .disc(let image), .icon(_, let image):
                 Image(decorative: image, scale: displayScale)
                     .resizable().interpolation(.high).scaledToFill()
                     .scaleEffect(frame.isDisc ? 1 : 1.04)
@@ -94,18 +126,13 @@ private struct WEnginePlayback: View {
                     if !Task.isCancelled { frame = .disc(image) }
                 }
             }
+            if !Task.isCancelled, case .loading = frame { frame = .initials(nil) }
+        }
+        .task(id: request) {
+            guard let request else { return }
+            let icon = await PublicImageCache.shared.image(for: request.url, maxPixelSize: request.pixels)
             guard !Task.isCancelled, !frame.isDisc else { return }
-            if let fallback {
-                let size = CGSize(width: artSize, height: artSize)
-                let limit = PublicImageCache.bucketedPixelSize(size, scale: displayScale)
-                let icon = await PublicImageCache.shared.image(for: fallback, maxPixelSize: limit)
-                guard !Task.isCancelled else { return }
-                if let icon {
-                    frame = .icon(icon)
-                    return
-                }
-            }
-            frame = .initials
+            frame.received(icon, for: request.url)
         }
     }
 

@@ -11,6 +11,7 @@ extension PublicLiveActivity: ActivityAttributes {}
 
     public static var systemAllows: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
+    private static let queue = LiveActivitySyncQueue()
     private let defaults: UserDefaults
     private var cachedMemory: (data: Data?, value: PublicLiveActivitySync.Memory)?
 
@@ -29,6 +30,14 @@ extension PublicLiveActivity: ActivityAttributes {}
 
     public func sync(_ snapshot: PublicWidgetSnapshot, at now: Date, isOn: Bool, battery: Bool, endgame: Bool, bonus: Bool,
                      allowStart: Bool = true) async {
+        await Self.queue.run {
+            await reconcile(snapshot, at: now, isOn: isOn, battery: battery, endgame: endgame, bonus: bonus,
+                            allowStart: allowStart)
+        }
+    }
+
+    private func reconcile(_ snapshot: PublicWidgetSnapshot, at now: Date, isOn: Bool, battery: Bool,
+                           endgame: Bool, bonus: Bool, allowStart: Bool) async {
         let enabled = isOn && Self.systemAllows
         let running = Self.running()
         let previousMemory = memory
@@ -38,26 +47,23 @@ extension PublicLiveActivity: ActivityAttributes {}
         let decision = PublicLiveActivitySync.decide(
             due: PublicLiveActivityPlan.due(snapshot, at: now, batteryOn: battery, endgameOn: endgame, bonusOn: bonus),
             running: running, memory: previousMemory, isOn: enabled)
-        var remembered = decision.memory
-        for step in decision.steps {
+        await decision.apply(previous: previousMemory, save: { self.memory = $0 }) { step in
             switch step {
             case .end(let id):
                 await Self.end(id)
             case .update(let id, let state):
                 await Self.update(id, state)
             case .start(let state):
-                guard allowStart else { remembered.started = nil; continue }
+                guard allowStart else { return false }
                 do {
                     _ = try Activity.request(attributes: PublicLiveActivity(kind: state.content.kind),
                                              content: ActivityContent(state: state, staleDate: state.content.staleDate),
                                              pushType: nil)
                 } catch {
-                    remembered.started = nil
+                    return false
                 }
             }
-        }
-        if remembered != previousMemory {
-            memory = remembered
+            return true
         }
     }
 
@@ -95,3 +101,42 @@ extension PublicLiveActivity: ActivityAttributes {}
     }
 }
 #endif
+
+/// The host and background refresh share ActivityKit. Read running activities only after the
+/// preceding update or end finishes, even when its caller was cancelled.
+@MainActor final class LiveActivitySyncQueue {
+    private var running = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func run(_ work: @MainActor () async -> Void) async {
+        if running {
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        running = true
+        if !Task.isCancelled { await work() }
+        if waiting.isEmpty {
+            running = false
+        } else {
+            waiting.removeFirst().resume()
+        }
+    }
+}
+
+extension PublicLiveActivitySync {
+    @MainActor func apply(previous: Memory, save: (Memory) -> Void, perform: (Step) async -> Bool) async {
+        var saved = previous
+        var result = memory
+        for step in steps {
+            guard !Task.isCancelled else { return }
+            // Record an app-initiated end before suspension. A superseding sync must not mistake it
+            // for a swipe or assume the replacement has already started.
+            if case .end = step, let started = saved.started, started.kind != result.started?.kind {
+                saved = Memory(dismissed: result.dismissed)
+                save(saved)
+            }
+            if await !perform(step) { result.started = nil }
+        }
+        // A completed update can change the episode even if its caller was cancelled while awaiting it.
+        if result != saved { save(result) }
+    }
+}

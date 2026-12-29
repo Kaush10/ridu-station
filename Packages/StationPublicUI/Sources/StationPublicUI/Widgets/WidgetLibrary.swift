@@ -12,6 +12,8 @@ nonisolated public struct WidgetLibrary: Sendable {
         let ino: ino_t
         let mtimeSec: Int
         let mtimeNsec: Int
+        let ctimeSec: Int
+        let ctimeNsec: Int
         let size: off_t
 
         static func of(_ url: URL) -> Self? {
@@ -19,6 +21,7 @@ nonisolated public struct WidgetLibrary: Sendable {
             guard stat(url.path, &info) == 0 else { return nil }
             return Self(dev: info.st_dev, ino: info.st_ino,
                         mtimeSec: info.st_mtimespec.tv_sec, mtimeNsec: info.st_mtimespec.tv_nsec,
+                        ctimeSec: info.st_ctimespec.tv_sec, ctimeNsec: info.st_ctimespec.tv_nsec,
                         size: info.st_size)
         }
     }

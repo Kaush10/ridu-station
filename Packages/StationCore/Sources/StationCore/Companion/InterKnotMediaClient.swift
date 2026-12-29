@@ -435,8 +435,6 @@ actor InterKnotTicketCutoutCache {
     static let maxDiskBytes = 16 * 1024 * 1024
 
     private static let maxMemoryEntries = 24
-    private static let diskPruneWriteInterval = 16
-    private static let diskPruneTimeInterval: TimeInterval = 300
 
     private let directory: URL
     private let maxDiskBytes: Int
@@ -448,9 +446,7 @@ actor InterKnotTicketCutoutCache {
     private var lastAccessByStem: [String: Date] = [:]
     private var pending: [String: InFlightCutoutLoad] = [:]
     private var negativeFailures: [String: Date] = [:]
-    private var diskWritesSincePrune = 0
-    private var diskBytesSincePrune = 0
-    private var lastDiskPruneAt: Date?
+    private var diskBudget = CompanionDiskBudget()
 
     init(directory: URL,
          maxDiskBytes: Int = InterKnotTicketCutoutCache.maxDiskBytes,
@@ -541,10 +537,8 @@ actor InterKnotTicketCutoutCache {
             let timestamp = now()
             lastAccessByStem[stem] = timestamp
             if maxDiskBytes > 0,
-               CompanionDiskFiles.writeAtomically(data, to: url, in: directory, modifiedAt: timestamp) {
-                diskWritesSincePrune &+= 1
-                diskBytesSincePrune &+= data.count
-                if shouldPruneDisk(at: timestamp) {
+               diskBudget.write(data, to: url, in: directory, at: timestamp) {
+                if diskBudget.needsPrune(at: timestamp, limit: maxDiskBytes) {
                     pruneDiskIfNeeded(keeping: url, at: timestamp)
                 }
             }
@@ -601,13 +595,6 @@ actor InterKnotTicketCutoutCache {
         }
     }
 
-    private func shouldPruneDisk(at timestamp: Date) -> Bool {
-        lastDiskPruneAt == nil
-            || diskBytesSincePrune > maxDiskBytes
-            || diskWritesSincePrune >= Self.diskPruneWriteInterval
-            || lastDiskPruneAt.map { timestamp.timeIntervalSince($0) >= Self.diskPruneTimeInterval } == true
-    }
-
     func diskUsageBytes() -> Int {
         let keys: [URLResourceKey] = [.fileSizeKey, .isRegularFileKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(
@@ -636,13 +623,10 @@ actor InterKnotTicketCutoutCache {
     }
 
     private func pruneDiskIfNeeded(keeping protectedURL: URL, at timestamp: Date) {
-        diskWritesSincePrune = 0
-        lastDiskPruneAt = timestamp
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
         ) else {
-            diskBytesSincePrune = 0
             return
         }
 
@@ -662,7 +646,7 @@ actor InterKnotTicketCutoutCache {
 
         guard totalBytes > maxDiskBytes else {
             lastAccessByStem = lastAccessByStem.filter { survivingStems.contains($0.key) }
-            diskBytesSincePrune = totalBytes
+            diskBudget.reconciled(bytes: totalBytes, at: timestamp)
             return
         }
         let protectedPath = protectedURL.standardizedFileURL.path(percentEncoded: false)
@@ -688,6 +672,6 @@ actor InterKnotTicketCutoutCache {
             }
         }
         lastAccessByStem = lastAccessByStem.filter { survivingStems.contains($0.key) }
-        diskBytesSincePrune = totalBytes
+        diskBudget.reconciled(bytes: totalBytes, at: timestamp)
     }
 }

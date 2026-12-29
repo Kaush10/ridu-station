@@ -399,6 +399,24 @@ struct SidebarTests {
         #expect(root == .codex)
     }
 
+    @Test(arguments: [true, false], [true, false])
+    func reversingTheExternalBindingDuringSettleKeepsTheLatestRequest(open: Bool, reduced: Bool) async throws {
+        var requested = open
+        var writes: [Bool] = []
+        let motion = SidebarMotionModel(isOpen: open)
+        let binding = Binding(get: { requested }, set: { writes.append($0); requested = $0 })
+        motion.layout(width: 300, reduceMotion: reduced, externalIsOpen: binding)
+        requested.toggle()
+        motion.externalOpenChanged(requested)
+        requested.toggle()
+        motion.externalOpenChanged(requested)
+        for _ in 0..<200 where motion.isSettling { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!motion.isSettling)
+        #expect(motion.isOpen == open)
+        #expect(motion.coversPage == open)
+        #expect(writes.isEmpty)
+    }
+
     @Test func draggingKeepsShellActionsStableAndOnlyInvalidatesMotionReaders() {
         let motion = SidebarMotionModel(isOpen: false)
         motion.layout(width: 300, reduceMotion: false, externalIsOpen: nil)

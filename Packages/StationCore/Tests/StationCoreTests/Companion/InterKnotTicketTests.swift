@@ -205,14 +205,19 @@ struct InterKnotTicketTests {
             return .json(200, original)
         }
         let time = Mutex(december)
-        let client = InterKnotMediaClient(
-            cacheDirectory: folder.url, session: server.session, apiURL: MediaWikiClient.apiURL,
-            preprocessedCutoutBaseURL: nil, retryPolicy: .none, maxDiskBytes: sizes[1] + sizes[2], negativeCacheTTL: 90,
-            maxConcurrentLoads: 4, now: { time.withLock { $0 } }
-        )
-        for day in days {
-            time.withLock { $0 += 86_400 }
-            #expect(await client.cutout(on: day) != nil)
+        let budget = sizes.prefix(3).sorted().suffix(2).reduce(0, +)
+        func makeClient() -> InterKnotMediaClient {
+            InterKnotMediaClient(
+                cacheDirectory: folder.url, session: server.session, apiURL: MediaWikiClient.apiURL,
+                preprocessedCutoutBaseURL: nil, retryPolicy: .none, maxDiskBytes: budget, negativeCacheTTL: 90,
+                maxConcurrentLoads: 4, now: { time.withLock { $0 } }
+            )
+        }
+        let client = makeClient(), other = makeClient()
+        for (index, day) in days.enumerated() {
+            time.withLock { $0 += 10 }
+            let writer = index == 1 ? other : client
+            #expect(await writer.cutout(on: day) != nil)
         }
         #expect(await client.diskUsageBytes() == sizes[1] + sizes[2])
         #expect(await client.cutout(on: days[2]) != nil)

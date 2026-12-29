@@ -33,10 +33,11 @@ public struct PublicWidgetHost: View {
                              switches: [battery, endgame, bonus])) {
                 guard scenePhase == .active, !station.inputs.isReading, let snapshot = station.widgetSnapshot else { return }
                 if !liveActivityOn && clearedWhileOff { return }
+                if liveActivityOn { clearedWhileOff = false }
                 let now = station.now()
                 await liveActivity.sync(snapshot, at: now, isOn: liveActivityOn,
                                         battery: battery, endgame: endgame, bonus: bonus)
-                clearedWhileOff = !liveActivityOn
+                if !Task.isCancelled && !liveActivityOn { clearedWhileOff = true }
             }
     }
 
