@@ -221,7 +221,8 @@ nonisolated struct ActivityGridDayAction: Sendable {
         let year = Int(d0) * 1000 + Int(d1) * 100 + Int(d2) * 10 + Int(d3)
         let month = Int(m0) * 10 + Int(m1)
         let day = Int(day0) * 10 + Int(day1)
-        guard year >= 1, (1...12).contains(month), day >= 1 else { return nil }
+        // Leave the Gregorian cutover and earlier dates to Foundation.
+        guard year > 1582, (1...12).contains(month), day >= 1 else { return nil }
         let leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
         let maxDay: Int
         switch month {

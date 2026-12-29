@@ -545,12 +545,11 @@ struct GameDrawerGround: View, Equatable {
         lhs.tint == rhs.tint
     }
 
-    @MainActor private static var tileCache: [Int: CGImage] = [:]
+    @MainActor private static var tileCache: [CGFloat: CGImage] = [:]
 
     @MainActor static func scanlineTile(scale: CGFloat) -> CGImage? {
         let safeScale = scale.isFinite && scale > 0 ? scale : 1
-        let key = Int((safeScale * 100).rounded())
-        if let cached = tileCache[key] { return cached }
+        if let cached = tileCache[safeScale] { return cached }
         let tileSize = CGSize(width: 64, height: 32)
         let tile = Canvas { context, size in
             var lines = Path()
@@ -563,7 +562,8 @@ struct GameDrawerGround: View, Equatable {
         let renderer = ImageRenderer(content: tile)
         renderer.scale = safeScale
         guard let image = renderer.cgImage else { return nil }
-        tileCache[key] = image
+        if tileCache.count >= 4 { tileCache.removeAll(keepingCapacity: true) }
+        tileCache[safeScale] = image
         return image
     }
 

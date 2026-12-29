@@ -26,7 +26,9 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
     static let maxMaskPixels = 16 * 1_024 * 1_024
 
     private struct MaskKey: Hashable, Sendable {
-        let fade: PublicEdgeFade
+        let top: UInt
+        let sides: UInt
+        let bottomFrom: UInt
         let width: Int
         let height: Int
         let minX: CGFloat
@@ -64,7 +66,8 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
               area.width > 0, area.height > 0
         else { return nil }
 
-        let key = MaskKey(fade: self, width: width, height: height,
+        let key = MaskKey(top: top.bitPattern, sides: sides.bitPattern, bottomFrom: bottomFrom.bitPattern,
+                          width: width, height: height,
                           minX: area.minX, minY: area.minY, areaWidth: area.width, areaHeight: area.height)
         if let cached = Self.maskCache.withLock({ state -> CGImage? in
             guard var entry = state.entries[key] else { return nil }
@@ -100,9 +103,6 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
     }
 
     func renderClipMask(width: Int, height: Int, pixelCount: Int, area: CGRect) -> CGImage? {
-        let invWidth = 1.0 / area.width
-        let invHeight = 1.0 / area.height
-
         var columns = [CGFloat](repeating: 0, count: width)
         var fullRowBytes = [UInt8](repeating: 0, count: width)
         var firstActiveCol = width
@@ -111,7 +111,7 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
         var lastOpaqueCol = -1
 
         for pixel in 0..<width {
-            let x = (CGFloat(pixel) + 0.5 - area.minX) * invWidth
+            let x = (CGFloat(pixel) + 0.5 - area.minX) / area.width
             guard x >= 0, x <= 1 else { continue }
             let h = horizontal(x)
             let clamped = h.isFinite ? min(1, max(0, h)) : 0
@@ -129,7 +129,7 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
 
         var rows = [CGFloat](repeating: 0, count: height)
         for pixel in 0..<height {
-            let y = (CGFloat(pixel) + 0.5 - area.minY) * invHeight
+            let y = (CGFloat(pixel) + 0.5 - area.minY) / area.height
             guard y >= 0, y <= 1 else { continue }
             let v = vertical(y)
             let clamped = v.isFinite ? min(1, max(0, v)) : 0

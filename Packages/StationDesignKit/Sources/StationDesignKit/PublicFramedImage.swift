@@ -46,7 +46,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
     @Environment(\.displayScale) private var displayScale
     @State private var size = CGSize.zero
     @State private var failed: LoadKey?
-    @State private var framed: (url: URL, framing: String, image: CGImage)?
+    @State private var framed: (request: LoadKey, image: CGImage)?
     @State private var source: (url: URL, image: CGImage)?
 
     /// `framing` names the placement rule. Two rules at one frame size must use different names.
@@ -65,14 +65,12 @@ public struct PublicFramedImage<Placeholder: View>: View {
         if let knownSize {
             let drawable = knownSize.isDrawableSize && displayScale.isFinite && displayScale > 0
             let canvas = drawable ? FramedImageGeometry.canvas(knownSize, scale: displayScale) : nil
-            let rest = drawable && !live ? restImage(knownSize) : nil
+            let request = LoadKey(url: url, canvas: live ? nil : canvas, framing: live ? "" : framing,
+                                  fade: live ? nil : fade, live: live)
+            let rest = drawable && !live ? restImage(request) : nil
             let liveSource = drawable && rest == nil ? liveImage : nil
-            let needsLoad = url != nil && drawable && (live ? (liveSource == nil) : (rest == nil))
-            let request = needsLoad
-                ? LoadKey(url: url, canvas: canvas, framing: framing, fade: fade, live: live)
-                : LoadKey(url: nil, canvas: nil, framing: "", fade: nil, live: false)
             rendered(frame: knownSize, drawable: drawable, rest: rest, liveSource: liveSource, request: request)
-                .frame(width: knownSize.width, height: knownSize.height)
+                .frame(width: knownSize.width, height: knownSize.height, alignment: .topLeading)
                 .task(id: request) {
                     await load(request, frameSize: knownSize)
                 }
@@ -84,7 +82,9 @@ public struct PublicFramedImage<Placeholder: View>: View {
             GeometryReader { proxy in
                 let frame = proxy.size
                 let drawable = frame.isDrawableSize && displayScale.isFinite && displayScale > 0
-                let rest = drawable && !live ? restImage(frame) : nil
+                let target = LoadKey(url: url, canvas: FramedImageGeometry.canvas(frame, scale: displayScale),
+                                     framing: framing, fade: fade, live: live)
+                let rest = drawable && !live ? restImage(target) : nil
                 let liveSource = drawable && rest == nil ? liveImage : nil
                 rendered(frame: frame, drawable: drawable, rest: rest, liveSource: liveSource, request: request)
             }
@@ -106,7 +106,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
             Image(decorative: liveSource, scale: displayScale).resizable()
                 .frame(width: rect.width, height: rect.height)
                 .offset(x: rect.minX, y: rect.minY)
-        } else if let rest = rest ?? (framed?.url == url ? framed?.image : nil) {
+        } else if let rest = rest ?? (framed?.request.url == url ? framed?.image : nil) {
             Image(decorative: rest, scale: displayScale).resizable()
                 .frame(width: frame.width, height: frame.height)
                 .transition(PublicReveal())
@@ -119,14 +119,11 @@ public struct PublicFramedImage<Placeholder: View>: View {
         }
     }
 
-    private func restImage(_ frame: CGSize) -> CGImage? {
+    private func restImage(_ request: LoadKey) -> CGImage? {
         guard let url else { return nil }
-        let canvas = FramedImageGeometry.canvas(frame, scale: displayScale)
-        if let canvas, let cached = PublicImageCache.shared.cachedFramedImage(for: url, canvas: canvas, framing: framing,
-                                                                              fade: fade) {
-            return cached
-        }
-        return framed?.url == url && framed?.framing == framing ? framed?.image : nil
+        if framed?.request == request { return framed?.image }
+        guard let canvas = request.canvas else { return nil }
+        return PublicImageCache.shared.cachedFramedImage(for: url, canvas: canvas, framing: framing, fade: fade)
     }
 
     private var liveImage: CGImage? {
@@ -137,26 +134,28 @@ public struct PublicFramedImage<Placeholder: View>: View {
 
     private func load(_ request: LoadKey, frameSize: CGSize) async {
         guard let url = request.url else {
-            if self.url == nil {
-                framed = nil
-                source = nil
-            }
+            framed = nil
+            source = nil
             return
         }
         if request.live {
             guard source?.url != url else { return }
+            if let liveImage {
+                source = (url, liveImage)
+                return
+            }
             let image = await PublicImageCache.shared.image(for: url, maxPixelSize: Self.liveMaxPixelSize)
             guard !Task.isCancelled else { return }
             guard let image else { failed = request; return }
             source = (url, image)
             return
         }
-        guard let canvas = request.canvas, displayScale.isFinite, displayScale > 0 else { return }
+        guard framed?.request != request, let canvas = request.canvas else { return }
         if let cached = PublicImageCache.shared.cachedFramedImage(for: url, canvas: canvas, framing: framing, fade: fade) {
-            if framed?.image !== cached { framed = (url, framing, cached) }
+            framed = (request, cached)
             return
         }
-        if framed?.url != url { framed = nil }
+        if framed?.request.url != url { framed = nil }
         let frame = frameSize
         let scale = displayScale
         let place = place
@@ -166,10 +165,10 @@ public struct PublicFramedImage<Placeholder: View>: View {
         }
         guard !Task.isCancelled else { return }
         guard let image else { failed = request; return }
-        if framed?.url == url {
-            framed = (url, framing, image)
+        if framed?.request.url == url {
+            framed = (request, image)
         } else {
-            withAnimation(PublicMotion.unfold) { framed = (url, framing, image) }
+            withAnimation(PublicMotion.unfold) { framed = (request, image) }
         }
     }
 }
