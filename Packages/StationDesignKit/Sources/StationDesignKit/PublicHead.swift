@@ -45,7 +45,13 @@ private struct PublicHeadPreference: PreferenceKey {
 
     var detent = HeadDetent.compact { didSet { turnDrum() } }
     var depth = PublicHeadGeometry.lipRow
-    var held: CGFloat? { didSet { turnDrum() } }
+    var held: CGFloat? {
+        didSet {
+            let dragging = held != nil
+            if dragging != isDragging { isDragging = dragging }
+            turnDrum()
+        }
+    }
     var armed = false
     /// While the drawer settles up into medium, what shows past medium holds at medium, so the spring's overshoot
     /// never starts the swap to the expanded instrument.
@@ -54,8 +60,9 @@ private struct PublicHeadPreference: PreferenceKey {
     private(set) var landed = 0
     private(set) var crossed = 0
     var flashes = 0
-    /// Stored, not derived from `held`, so the bar redraws when the drum turns instead of on every frame of a drag.
+    /// Stored, not derived from `held`, so the bar and windows redraw on drag start/end instead of every drag frame.
     private(set) var showsTitle = false
+    private(set) var isDragging = false
     @ObservationIgnored var flights: [PublicHeadFlight] = []
     @ObservationIgnored var landingTask: Task<Void, Never>?
     @ObservationIgnored var dragStart: CGFloat?
@@ -202,10 +209,9 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             .preference(key: PublicHeadPreference.self, value: model)
             .onPreferenceChange(PublicHeadReadoutPreference.self) { readoutStatus = $0 }
             .onDisappear { model.landingTask?.cancel() }
-            .onChange(of: model.geometry, initial: true) { _, geometry in
-                guard model.held == nil else { return }
-                let depth = geometry.depth(model.detent)
-                if model.depth != depth { model.depth = depth }
+            .background {
+                PublicHeadGeometrySync(model: model)
+                PublicHeadHaptics(model: model)
             }
             .onChange(of: detent, initial: true) { old, new in
                 guard new != model.detent else { return }
@@ -219,9 +225,6 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             #if DEBUG && os(iOS)
             .overlay(alignment: .bottom) { HeadTunerPanel() }
             #endif
-            .sensoryFeedback(PublicHaptics.detent, trigger: model.landed)
-            .sensoryFeedback(PublicHaptics.detentCrossed, trigger: model.crossed)
-            .sensoryFeedback(PublicHaptics.drawerArmed, trigger: model.armed) { _, armed in armed }
             .toolbarTitleDisplayMode(.inline)
             #if os(iOS)
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
@@ -301,53 +304,8 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
     /// Both instruments in one layer below the bar. The swap adds their light instead of stacking them, so whatever
     /// the two share holds still at full strength while only what differs dissolves.
     private var windows: some View {
-        ZStack(alignment: .top) {
-            mediumWindow
-            if hasExpanded { expandedWindow.blendMode(.plusLighter) }
-        }
-        .compositingGroup()
-    }
-
-    private var mediumWindow: some View {
-        let open = model.detent == .medium || (model.detent == .expanded && !hasExpanded)
-        return medium
-            .padding(.bottom, PublicHeadGeometry.openLipGap)
-            .frame(maxWidth: .infinity)
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.mediumHeight = $0 }
-            .modifier(PublicHeadTrack(model: model, part: .medium))
-            .gesture(drag)
-            .allowsHitTesting(open)
-            .accessibilityHidden(!open)
-    }
-
-    private var expandedWindow: some View {
-        let geometry = model.geometry, open = model.detent == .expanded
-        let fits = model.expandedHeight <= geometry.expandedShown + 1
-        return ScrollView {
-            expanded
-                .padding(.bottom, PublicHeadGeometry.openLipGap)
-                .frame(maxWidth: .infinity)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.expandedHeight = $0 }
-        }
-        .scrollIndicators(.hidden)
-        // A root's `.scrollPosition` on the head reaches every scroll view under it. The instrument keeps its own, so
-        // the page's restored band never scrolls it to its end or pins it against a drag.
-        .scrollPosition($expandedScroll)
-        .onScrollGeometryChange(for: CGFloat.self) {
-            PublicHeadGeometry.frostScrollRise(offset: $0.contentOffset.y, topInset: $0.contentInsets.top)
-        } action: { _, rise in
-            model.scrollRise = rise
-        }
-        .scrollDisabled(fits)
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollEdgeEffectHidden(true, for: .all)
-        .scrollClipDisabled()
-        .frame(height: geometry.expandedShown)
-        .modifier(PublicHeadTrack(model: model, part: .expanded))
-        .gesture(drag, isEnabled: fits)
-        .allowsHitTesting(open)
-        .accessibilityHidden(!open)
+        PublicHeadWindows(model: model, hasExpanded: hasExpanded, medium: medium, expanded: expanded,
+                          drag: drag, expandedScroll: $expandedScroll)
     }
 
     private var drag: some Gesture {
@@ -404,6 +362,137 @@ public struct PublicHead<Title: View, Medium: View, Expanded: View, Content: Vie
             let delay = settle.landingDelay(from: presentedFrom, to: to)
             model.scheduleLanding(after: delay, reduceMotion: reduceMotion)
         }
+    }
+}
+
+public extension EnvironmentValues {
+    /// True while the surrounding Top Drawer window is open or being dragged so heavy instrument animations stay idle
+    /// while tucked in compact state.
+    @Entry var publicHeadDrawerOpen = false
+}
+
+private struct PublicHeadHaptics: View {
+    let model: PublicHeadModel
+
+    var body: some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .sensoryFeedback(PublicHaptics.detent, trigger: model.landed)
+            .sensoryFeedback(PublicHaptics.detentCrossed, trigger: model.crossed)
+            .sensoryFeedback(PublicHaptics.drawerArmed, trigger: model.armed) { _, armed in armed }
+    }
+}
+
+private struct PublicHeadGeometrySync: View {
+    let model: PublicHeadModel
+
+    var body: some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: model.geometry, initial: true) { _, geometry in
+                guard model.held == nil else { return }
+                let depth = geometry.depth(model.detent)
+                if model.depth != depth { model.depth = depth }
+            }
+    }
+}
+
+private struct PublicHeadWindows<Medium: View, Expanded: View, Drag: Gesture>: View {
+    let model: PublicHeadModel
+    let hasExpanded: Bool
+    let medium: Medium
+    let expanded: Expanded
+    let drag: Drag
+    @Binding var expandedScroll: ScrollPosition
+
+    var body: some View {
+        let isDragging = model.isDragging
+        let mediumOpen = model.detent == .medium || (model.detent == .expanded && !hasExpanded)
+        let expandedOpen = model.detent == .expanded
+        ZStack(alignment: .top) {
+            medium
+                .environment(\.publicHeadDrawerOpen, mediumOpen || isDragging)
+                .padding(.bottom, PublicHeadGeometry.openLipGap)
+                .frame(maxWidth: .infinity)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.mediumHeight = $0 }
+                .modifier(PublicHeadTrack(model: model, part: .medium))
+                .gesture(drag)
+                .allowsHitTesting(mediumOpen)
+                .accessibilityHidden(!mediumOpen)
+            if hasExpanded {
+                let geometry = model.geometry
+                let fits = model.expandedHeight <= geometry.expandedShown + 1
+                ScrollView {
+                    expanded
+                        .environment(\.publicHeadDrawerOpen, expandedOpen || isDragging)
+                        .padding(.bottom, PublicHeadGeometry.openLipGap)
+                        .frame(maxWidth: .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.expandedHeight = $0 }
+                }
+                .scrollIndicators(.hidden)
+                // A root's `.scrollPosition` on the head reaches every scroll view under it. The instrument keeps its
+                // own, so the page's restored band never scrolls it to its end or pins it against a drag.
+                .scrollPosition($expandedScroll)
+                .onScrollGeometryChange(for: CGFloat.self) {
+                    PublicHeadGeometry.frostScrollRise(offset: $0.contentOffset.y, topInset: $0.contentInsets.top)
+                } action: { _, rise in
+                    model.scrollRise = rise
+                }
+                .scrollDisabled(fits)
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollEdgeEffectHidden(true, for: .all)
+                .scrollClipDisabled()
+                .frame(height: geometry.expandedShown)
+                .modifier(PublicHeadTrack(model: model, part: .expanded))
+                .gesture(drag, isEnabled: fits)
+                .allowsHitTesting(expandedOpen)
+                .accessibilityHidden(!expandedOpen)
+                .blendMode(.plusLighter)
+            }
+        }
+        .compositingGroup()
+    }
+}
+
+private struct PublicHeadFootShadow: View, Equatable {
+    let surface: PublicSurface
+    let height: CGFloat
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.surface == rhs.surface && lhs.height == rhs.height
+    }
+
+    var body: some View {
+        GeometryReader { box in
+            if box.size.width > 0 {
+                let scale = displayScale
+                let layer = PublicSlabBacking.RasterLayer.horizontalSlice(
+                    surface: surface, size: CGSize(width: box.size.width, height: height),
+                    radius: PublicRadius.head
+                )
+                if let image = PublicSurfaceRasterCache.shared.image(
+                    for: layer.surface, size: layer.size, scale: scale,
+                    colorScheme: colorScheme, contrast: colorSchemeContrast
+                ) {
+                    let margin = 2 * layer.surface.outset
+                    Image(decorative: image, scale: scale)
+                        .resizable(capInsets: layer.caps)
+                        .frame(width: box.size.width + margin, height: height + margin)
+                        .frame(width: box.size.width, height: height)
+                } else {
+                    surface.canvas.padding(-surface.outset)
+                }
+            }
+        }
+        .frame(height: height)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -732,7 +821,7 @@ struct PublicHeadStretchSlab: View {
     var body: some View {
         let geometry = model.geometry
         ZStack(alignment: .bottom) {
-            Self.footShadow.equatable().frame(height: Self.foot)
+            PublicHeadFootShadow(surface: Self.footShadow, height: Self.foot).equatable()
             Self.shape.fill(Self.paint)
             Self.footBevel.equatable()
                 .frame(height: Self.foot)

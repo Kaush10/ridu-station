@@ -144,6 +144,7 @@ public struct StationHairline: View {
 public struct PublicSlab<Content: View>: View {
     private let padding: EdgeInsets
     private let content: Content
+    @Environment(\.stationSheetSurface) private var sheetSurface
 
     public init(padding: EdgeInsets = EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16),
                 @ViewBuilder content: () -> Content) {
@@ -152,10 +153,14 @@ public struct PublicSlab<Content: View>: View {
     }
 
     public var body: some View {
-        content
+        let padded = content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .publicSurface(.slab())
+        if sheetSurface == .glass {
+            padded.publicSurface(.slab())
+        } else {
+            padded.background { PublicSlabBacking(cornerRadius: PublicRadius.slab).equatable() }
+        }
     }
 }
 
@@ -371,6 +376,33 @@ public struct PublicSlabBacking: View, Equatable {
             self.size = CGSize(width: finalWidth.isFinite ? finalWidth : 0,
                                height: finalHeight.isFinite ? finalHeight : 0)
             caps = EdgeInsets(top: vertical, leading: horizontal, bottom: vertical, trailing: horizontal)
+        }
+
+        /// Horizontal-only nine-slice for fixed-height full-width surfaces (such as the Top Drawer foot shadow).
+        /// Uses true horizontal blur reach (`abs(x)`) and circular corner radius so 3× wide screens stay under the
+        /// raster cache image limit with pixel-exact corners and blur falloff.
+        static func horizontalSlice(surface: PublicSurface, size: CGSize, radius: CGFloat) -> RasterLayer {
+            let outset = surface.outset
+            // 1.85 * blur (= 3.7 sigma) pushes the Gaussian tail below 1/255 while keeping 3x wide slabs under 4 MB.
+            let reachX = surface.shadows.map {
+                abs($0.x) + max(0, $0.spread) + 1.85 * $0.blur
+            }.max() ?? 0
+            let cap = ceil(max(0, radius) + outset + reachX)
+            let sampleWidth = 2 * cap + 1
+            let width = max(0, size.width) + 2 * outset
+            let height = max(0, size.height) + 2 * outset
+            let horizontal = width > sampleWidth ? cap : 0
+            return RasterLayer(
+                surface: surface,
+                size: CGSize(width: min(width, sampleWidth), height: height),
+                caps: EdgeInsets(top: 0, leading: horizontal, bottom: 0, trailing: horizontal)
+            )
+        }
+
+        private init(surface: PublicSurface, size: CGSize, caps: EdgeInsets) {
+            self.surface = surface
+            self.size = size
+            self.caps = caps
         }
     }
 

@@ -310,6 +310,53 @@ public struct PublicSurface: View, Equatable {
         Face(surface: self).equatable()
     }
 
+    /// Renders this surface at an already-known size without wrapping it in a `GeometryReader`.
+    public func sized(_ size: CGSize) -> some View {
+        FixedSizedSurface(surface: self, contentSize: size).equatable()
+    }
+
+    private struct FixedSizedSurface: View, Equatable {
+        let surface: PublicSurface
+        let contentSize: CGSize
+        #if os(iOS)
+        @Environment(\.displayScale) private var displayScale
+        @Environment(\.colorScheme) private var colorScheme
+        @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+        #endif
+
+        nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.surface == rhs.surface && lhs.contentSize == rhs.contentSize
+        }
+
+        var body: some View {
+            #if os(iOS)
+            let outset = surface.outset
+            let rasterSize = CGSize(width: contentSize.width + 2 * outset, height: contentSize.height + 2 * outset)
+            Group {
+                if let image = PublicSurfaceRasterCache.shared.image(
+                    for: surface, size: rasterSize, scale: displayScale,
+                    colorScheme: colorScheme, contrast: colorSchemeContrast
+                ) {
+                    Image(decorative: image, scale: displayScale)
+                        .resizable()
+                        .frame(width: rasterSize.width, height: rasterSize.height)
+                } else {
+                    surface.canvas.frame(width: rasterSize.width, height: rasterSize.height)
+                }
+            }
+            .frame(width: contentSize.width, height: contentSize.height)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            #else
+            surface.canvas
+                .padding(-surface.outset)
+                .frame(width: contentSize.width, height: contentSize.height)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            #endif
+        }
+    }
+
     private struct Face: View, Equatable {
         let surface: PublicSurface
 
