@@ -158,6 +158,39 @@ struct ClipLayerTests {
         #expect(corner > ground + 28)
     }
 
+    /// The playhead stands 3 points past its track's layout at the top and bottom.
+    @Test func eventPlayheadKeepsItsFullHeight() async throws {
+        let track = TodayEventTrack(elapsed: 0.5).frame(width: 200)
+        #expect(UIHostingController(rootView: track).view.intrinsicContentSize.height == 12)
+        let pixels = try await composited(track)
+        let center = Int(page.height / 2)
+        let lit = (center - 20..<center + 20).filter { pixels.luminance(atX: Int(page.width / 2), y: $0) > 150 }
+        #expect(lit.count >= 17)
+    }
+
+    /// The lip shows against the page along the whole track, not only where its rounded ends leave room.
+    @Test func pityMeterKeepsItsLowerLip() async throws {
+        let meter = PullsMeter(fraction: 0, tone: .text).frame(width: 200)
+        #expect(UIHostingController(rootView: meter).view.intrinsicContentSize.height == 6)
+        let pixels = try await composited(meter)
+        #expect(pixels.luminance(atX: Int(page.width / 2), y: Int(page.height / 2) + 3) > 10)
+    }
+
+    /// The lit room key is the brightest thing above the agents. Its glow has to reach past the row that holds it.
+    @Test func litRoomKeyGlowsPastItsRow() async throws {
+        let station = try await openScene(.endgame)
+        let inputs = station.inputs, board = station.endgameBoard
+        let pixels = try await composited(EndgameSquadCustomSheet(
+            availableBosses: EndgameSquadScanPlanner.availableBosses(inputs: inputs, board: board),
+            ownedAgents: EndgameSquadScanPlanner.ownedAgents(context: .init(inputs: inputs, board: board)),
+            initialBosses: EndgameSquadScanPlanner.defaultBosses(inputs: inputs, board: board), initialPins: [:]
+        ) { _, _ in })
+        let top = try #require((0..<Int(page.height)).first { y in
+            (45..<75).allSatisfy { pixels.luminance(atX: $0, y: y) > 220 }
+        })
+        #expect(pixels.luminance(atX: 60, y: top - 3) > pixels.luminance(atX: 300, y: top - 3) + 4)
+    }
+
     /// Boss thumbnails zoom in on the face. Stripes finer than a decode at the frame's own size can hold must still show.
     @Test func bossThumbnailStaysSharpAtItsZoom() async throws {
         let url = URL.temporaryDirectory.appending(path: UUID().uuidString + ".png")
