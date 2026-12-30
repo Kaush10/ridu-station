@@ -46,7 +46,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.displayScale) private var displayScale
     @State private var size = CGSize.zero
-    @State private var failed: LoadKey?
+    @State private var failed: URL?
     @State private var framed: (request: LoadKey, image: CGImage)?
     @State private var source: (url: URL, image: CGImage)?
 
@@ -116,7 +116,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
                 .frame(width: drawn.width, height: drawn.height)
                 .frame(width: frame.width, height: frame.height, alignment: .top)
                 .transition(PublicReveal())
-        } else if url != nil && failed != request {
+        } else if url != nil && failed != url {
             interim(frame: frame) { PublicArtworkSkeleton() }.transition(.identity)
         } else {
             placeholder
@@ -162,7 +162,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
     }
 
     private func load(_ request: LoadKey, frameSize: CGSize) async {
-        if failed != nil, failed != request { failed = nil }
+        if failed != nil, failed != request.url { failed = nil }
         guard let url = request.url else {
             framed = nil
             source = nil
@@ -177,7 +177,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
             let image = await PublicArtRecovery.shared.load(url) {
                 await PublicImageCache.shared.image(for: url, maxPixelSize: Self.liveMaxPixelSize)
             } onFailure: {
-                failed = request
+                failed = url
             }
             if let image { source = (url, image) }
             return
@@ -196,7 +196,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
                 FramedImageGeometry.placement(place(pixels, frame), scale: scale)
             }
         } onFailure: {
-            failed = request
+            failed = url
         }
         guard let image else { return }
         if framed?.request.url == url {

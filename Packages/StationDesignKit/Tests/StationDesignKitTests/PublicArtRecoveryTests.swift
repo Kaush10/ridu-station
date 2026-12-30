@@ -221,6 +221,27 @@ struct ArtOnScreenRecoveryTests {
         #expect(try await screen.settles { try screen.red(at: [20, 60, 101, 141]) == [true, true, true, true] })
     }
 
+    @Test func missingArtKeepsItsPlaceholderWhenItsFrameStartsToMove() async throws {
+        let answers = Mutex(true)
+        let url = ArtHostStub.url {
+            answers.withLock { $0 } ? .failure(URLError(.notConnectedToInternet)) : nil
+        }
+        let size = CGSize(width: 40, height: 40)
+        func art(live: Bool) -> some View {
+            PublicFramedImage(url, framing: "card", live: live, knownSize: size) { _, frame in
+                CGRect(origin: .zero, size: frame)
+            } placeholder: { Color(red: 230 / 255, green: 40 / 255, blue: 30 / 255) }
+        }
+        let screen = Screen(art(live: false), size: size)
+        defer { screen.close() }
+        #expect(try await screen.settles { try screen.red(at: [20]) == [true] })
+        answers.withLock { $0 = false }
+        let tries = ArtHostStub.attempts(url)
+        screen.show(art(live: true))
+        #expect(try await screen.settles { ArtHostStub.attempts(url) > tries })
+        #expect(try screen.red(at: [20]) == [true])
+    }
+
     @Test func goingBackToArtThatFailedShowsItLoadingAgain() async throws {
         let png = try solidPNG()
         let answers = Mutex(false)
