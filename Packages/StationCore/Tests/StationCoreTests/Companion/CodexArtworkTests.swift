@@ -1,8 +1,72 @@
 import Foundation
 import StationCore
+import Synchronization
 import Testing
 
 struct CodexArtworkTests {
+    @Test func cancelledDiscDoesNotStartAnIconRequest() async throws {
+        let folder = TemporaryFolder()
+        let engine = try #require(PublicCatalog.bundled.wEngine(14137))
+        let server = StubServer { _ in .failure(.cancelled) }
+        let artwork = CodexArtwork(cacheDirectory: folder.url, session: server.session)
+        await #expect(throws: CancellationError.self) { try await artwork.wEngineArt(for: engine, animated: true) }
+        #expect(!CodexArtwork.canStillLoad(after: CancellationError()))
+        #expect(server.requests.count == 1)
+    }
+
+    @Test func anInterruptedTransferCanRecoverOnTheNextLoad() async throws {
+        let folder = TemporaryFolder()
+        let url = try #require(URL(string: "https://enka.network/art.png"))
+        let bytes = Data("RIFF0000WEBPVP8X".utf8)
+        let interrupted = Mutex(true)
+        let server = StubServer { _ in
+            .json(200, interrupted.withLock { $0 } ? bytes.prefix(8) : bytes, headers: ["Content-Length": "\(bytes.count)"])
+        }
+        let artwork = CodexArtwork(cacheDirectory: folder.url, session: server.session)
+        let error = await #expect(throws: CompanionAssetError.self) { try await artwork.load(url) }
+        #expect(CodexArtwork.canStillLoad(after: try #require(error)))
+        interrupted.withLock { $0 = false }
+        #expect(try await artwork.load(url).bytes == bytes)
+    }
+
+    @Test func aMissingFallbackDoesNotHideAnOfflinePrimary() async throws {
+        let folder = TemporaryFolder()
+        let primary = try #require(URL(string: "https://enka.network/primary.png"))
+        let fallback = try #require(URL(string: "https://enka.network/fallback.png"))
+        let server = StubServer { request in
+            request.url == primary ? .failure(.notConnectedToInternet) : .json("missing", status: 404)
+        }
+        let artwork = CodexArtwork(cacheDirectory: folder.url, session: server.session)
+        let error = await #expect(throws: (any Error).self) { try await artwork.load(candidates: [primary, fallback]) }
+        #expect(CodexArtwork.canStillLoad(after: try #require(error)))
+        #expect(server.requests.map(\.url) == [primary, fallback])
+    }
+
+    @Test func discLookupUsesTheConfiguredNegativeCacheLifetime() async throws {
+        let folder = TemporaryFolder()
+        let engine = try #require(PublicCatalog.bundled.wEngine(14137))
+        let server = StubServer { _ in .json("missing", status: 404) }
+        let artwork = CodexArtwork(cacheDirectory: folder.url, session: server.session, manifest: nil, negativeCacheTTL: 0)
+        for _ in 0..<2 {
+            await #expect(throws: CompanionAssetError.httpStatus(404)) { try await artwork.wEngineDiscURL(for: engine) }
+        }
+        #expect(server.requests.count == 2)
+    }
+
+    @Test(arguments: ["http://sg-wiki-api-static.hoyolab.com/list", "https://other.example.test/list"])
+    func discLookupRejectsRedirectsAwayFromTheWikiAPI(target: String) async throws {
+        let folder = TemporaryFolder()
+        let engine = try #require(PublicCatalog.bundled.wEngine(14137))
+        let server = StubServer { request in
+            request.url.lastPathComponent == "get_entry_page_list" ? .redirect(to: target)
+                : .json(#"{"retcode":0,"data":{"total":1,"list":[{"entry_page_id":"1","name":"Other"}]}}"#)
+        }
+        let artwork = CodexArtwork(cacheDirectory: folder.url, session: server.session)
+        await #expect(throws: URLError(.unsupportedURL)) { try await artwork.wEngineDiscURL(for: engine) }
+        #expect(server.requests.count == 1)
+        #expect(await artwork.diskUsageBytes() == 0)
+    }
+
     @Test func shippedArtLocationsOnlyContainSourceURLs() throws {
         let catalog = PublicCatalog.bundled
         let yixuan = try #require(catalog.agent(AgentID(1371)))
@@ -58,13 +122,18 @@ struct CodexArtworkTests {
         let saved = try await next.wEngineArt(for: engine, animated: true)
         #expect(saved.url.absoluteString == disc)
         #expect(saved.bytes == bytes)
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await next.wEngineDiscURL(for: engine)
+        }
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
     }
 
     @Test(arguments: [("984", 13019, "ja-jp", "装備画面"), ("3", 13101, "ko-kr", "클로즈업 시연 2"),
                       ("964", 14148, "ja-jp", "装備画面"), ("936", 13144, "ja-jp", "装備画面")])
     func findsTheEquipmentDiscWhenEnglishOnlyHasATurntable(id: String, engineID: Int, language: String, label: String) async throws {
         let engine = try #require(PublicCatalog.bundled.wEngine(engineID))
-        let disc = "https://act-webstatic.hoyoverse.com/disc.gif"
+        let disc = "https://Act-Webstatic.HoYoverse.com/disc.gif"
         func page(_ items: [[String: String]]) throws -> Data {
             let gallery = try JSONEncoder().encode(["list": items])
             return try JSONSerialization.data(withJSONObject: [

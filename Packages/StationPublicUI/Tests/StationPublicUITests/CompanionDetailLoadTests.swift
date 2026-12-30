@@ -6,6 +6,21 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct CompanionDetailLoadTests {
+    @Test func cancellingOneStickerReaderKeepsTheOtherLoading() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        var pending = fixture.requests.makeAsyncIterator()
+        let first = Task.immediate { await fixture.station.loadRiduStroll() }
+        let request = try #require(await pending.next(isolation: #isolation))
+        let second = Task.immediate { await fixture.station.loadRiduStroll() }
+        second.cancel()
+        await second.value
+        #expect(fixture.station.inputs.companion.isLoadingRiduStroll)
+        request.failOffline()
+        await first.value
+        #expect(!fixture.station.inputs.companion.isLoadingRiduStroll)
+    }
+
     @Test(arguments: [Resource.engine, .disc, .boss])
     func aReplacementReaderWaitsForDetailsAfterTheFirstReaderIsCancelled(_ resource: Resource) async throws {
         let fixture = try Fixture()
@@ -192,7 +207,8 @@ private nonisolated final class HeldCompanionRequest: URLProtocol, @unchecked Se
     static let listeners = Mutex<[String: AsyncStream<Reply>.Continuation]>([:])
 
     override class func canInit(with request: URLRequest) -> Bool {
-        request.value(forHTTPHeaderField: header) != nil && request.url?.query()?.contains("prop=revisions") == true
+        request.value(forHTTPHeaderField: header) != nil
+            && (request.url?.query()?.contains("prop=revisions") == true || request.url?.path() == RiduStrollClient.catalogURL.path())
     }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }

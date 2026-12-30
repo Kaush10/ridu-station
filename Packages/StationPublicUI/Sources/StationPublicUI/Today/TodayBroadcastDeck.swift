@@ -112,7 +112,7 @@ struct TodayBroadcastDeck: View {
             }
             // Initial too: the deck can come on screen after its state was made, with a remembered pass mode to show.
             .onChange(of: shown, initial: true) { _, shown in
-                guard !deck.inFlight(at: .now), deck.boxes != shown || deck.content != shown else { return }
+                guard pass == nil || !deck.inFlight(at: .now), deck.boxes != shown || deck.content != shown else { return }
                 // A widget visit can arrive over a live Pass. Tuck without changing the saved face or
                 // playing a tap haptic. A cold launch still starts directly on the requested face.
                 if lit, !launchCovered, pass != nil, choice.visiting == .battery, shown == .battery,

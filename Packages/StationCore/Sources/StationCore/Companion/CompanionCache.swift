@@ -66,7 +66,9 @@ enum CompanionCacheLimits {
             switch assetError {
             case .httpStatus(let code):
                 return code == 404 || code == 410
-            case .invalidPayload, .payloadTooLarge, .invalidContentType, .truncatedPayload, .unsupportedURL:
+            case .truncatedPayload:
+                return false
+            case .invalidPayload, .payloadTooLarge, .invalidContentType, .unsupportedURL:
                 return true
             }
         }
@@ -76,6 +78,8 @@ enum CompanionCacheLimits {
                 return code == 404 || code == 410
             case .malformed:
                 return true
+            case .transport(let code):
+                return defaultShouldNegativeCache(URLError(code))
             default:
                 return false
             }
@@ -91,7 +95,8 @@ enum CompanionCacheLimits {
         if let urlError = error as? URLError {
             switch urlError.code {
             case .cannotDecodeContentData, .cannotDecodeRawData, .fileDoesNotExist,
-                 .resourceUnavailable, .zeroByteResource, .unsupportedURL:
+                 .resourceUnavailable, .zeroByteResource, .unsupportedURL, .httpTooManyRedirects,
+                 .redirectToNonExistentLocation:
                 return true
             default:
                 return false

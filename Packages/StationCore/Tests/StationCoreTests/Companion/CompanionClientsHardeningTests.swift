@@ -287,6 +287,30 @@ struct CompanionClientsHardeningTests {
         #expect(resolved?.absoluteString == goodURL)
     }
 
+    @Test func aMalformedGalleryDoesNotCacheAMissingDiscForAWeek() async throws {
+        let folder = TemporaryFolder()
+        let repaired = Mutex(false)
+        let image = "https://act-upload.hoyoverse.com/disc.gif"
+        let gallery = #"{"list":[{"key":"Interface Animation","img":"\#(image)"}]}"#
+        func page(_ data: String) throws -> Data {
+            let components = [["component_id": "gallery_character", "data": data]]
+            return try JSONSerialization.data(withJSONObject: [
+                "retcode": 0, "data": ["page": ["modules": [["components": components]]]],
+            ])
+        }
+        let broken = try page("{"), valid = try page(gallery)
+        let server = StubServer { request in
+            if request.url.lastPathComponent == "get_entry_page_list" {
+                return .json(#"{"retcode":0,"data":{"total":1,"list":[{"entry_page_id":"782","name":"Test Engine"}]}}"#)
+            }
+            return .json(200, repaired.withLock { $0 } ? valid : broken)
+        }
+        let wiki = HoYoWikiArtwork(session: server.session, directory: folder.url, negativeCacheTTL: 0)
+        await #expect(throws: CompanionAssetError.invalidPayload) { try await wiki.interfaceAnimation(named: "Test Engine") }
+        repaired.withLock { $0 = true }
+        #expect(try await wiki.interfaceAnimation(named: "Test Engine")?.absoluteString == image)
+    }
+
     @Test func hoyoWikiRejectsEmptyEngineListWithoutCachingEmptyDictionary() async throws {
         let directory = EnkaFixtures.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

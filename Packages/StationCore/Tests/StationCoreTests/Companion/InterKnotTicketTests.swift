@@ -257,6 +257,68 @@ struct InterKnotTicketTests {
         #expect(await client.canStillLoad(on: day) == canStillLoad)
     }
 
+    @Test func cancellingTheWikiFallbackDoesNotCacheAMissingTicket() async {
+        let folder = TemporaryFolder()
+        let server = StubServer { request in
+            request.query("prop") == "imageinfo" ? .failure(.cancelled) : .json("missing", status: 404)
+        }
+        let client = InterKnotMediaClient(cacheDirectory: folder.url, session: server.session)
+        let day = clock.day(containing: december)
+        #expect(await client.cutout(on: day) == nil)
+        #expect(await client.canStillLoad(on: day))
+    }
+
+    @Test(arguments: [URLError.Code.unsupportedURL, .cannotDecodeContentData, .resourceUnavailable,
+                      .httpTooManyRedirects, .redirectToNonExistentLocation])
+    func aPermanentTicketErrorStopsRecovery(code: URLError.Code) async {
+        let folder = TemporaryFolder()
+        let server = StubServer { _ in .failure(code) }
+        let client = InterKnotMediaClient(cacheDirectory: folder.url, session: server.session)
+        let day = clock.day(containing: december)
+        #expect(await client.cutout(on: day) == nil)
+        #expect(await !client.canStillLoad(on: day))
+        #expect(await client.cutout(on: day) == nil)
+        #expect(server.requests.count == 2)
+    }
+
+    @Test func ticketLookupRejectsWikiMetadataRedirectedToHTTP() async throws {
+        let folder = TemporaryFolder()
+        let server = StubServer { request in
+            request.url.scheme == "https" ? .redirect(to: "http://wiki.example.test/final")
+                : .json(#"{"query":{"pages":[{"title":"File:Ticket","imageinfo":[{"url":"https://art.example/ticket.png"}]}]}}"#)
+        }
+        let client = InterKnotMediaClient(cacheDirectory: folder.url, session: server.session)
+        await #expect(throws: CatalogError.transport(.unsupportedURL)) { try await client.ticket(at: december) }
+        #expect(server.requests.count == 1)
+        #expect(await client.diskUsageBytes() == 0)
+    }
+
+    @Test func ticketLookupPreservesAStatusWithoutARedirectTarget() async throws {
+        let folder = TemporaryFolder()
+        let server = StubServer { _ in .json("", status: 304) }
+        let client = InterKnotMediaClient(cacheDirectory: folder.url, session: server.session)
+        await #expect(throws: CatalogError.httpStatus(304)) { try await client.ticket(at: december) }
+    }
+
+    @Test(arguments: [404, 429, 503])
+    func aWikiFallbackToTheSameOriginalDoesNotRestartTheRetryBudget(status: Int) async {
+        let folder = TemporaryFolder()
+        let day = clock.day(containing: december)
+        let source = InterKnotTicketCatalog.ticket(for: day).sourceImage
+        let server = StubServer { request in
+            if request.query("prop") == "imageinfo" {
+                return .json(#"{"query":{"pages":[{"title":"File:Ticket","imageinfo":[{"url":"\#(source.absoluteString)"}]}]}}"#)
+            }
+            return .json("unavailable", status: status)
+        }
+        let client = InterKnotMediaClient(cacheDirectory: folder.url, session: server.session, apiURL: MediaWikiClient.apiURL,
+                                         preprocessedCutoutBaseURL: nil, retryPolicy: .none, maxDiskBytes: 0,
+                                         negativeCacheTTL: 90, maxConcurrentLoads: 1, now: { Date() })
+        #expect(await client.cutout(on: day) == nil)
+        #expect(server.requests.count == 2)
+        #expect(await client.canStillLoad(on: day) == (status == 503))
+    }
+
     @Test func fallsThroughInvalidOverrideAndDirectSourceToTheExactWikiFile() async throws {
         let folder = TemporaryFolder()
         let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)
