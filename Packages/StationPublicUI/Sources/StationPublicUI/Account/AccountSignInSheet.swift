@@ -31,6 +31,7 @@ struct AccountSignInSheet: View {
                                       onLoaded: { station.advanceSignIn(.pageLoaded($0)) },
                                       onNavigating: { station.signInNavigationStarted(attempt: $0) },
                                       onNavigate: { station.signInNavigated(to: $1, attempt: $0) },
+                                      onEmailRequired: { station.advanceSignIn(.noSession($0)) },
                                       onFailed: { station.advanceSignIn(.pageFailed($0, offline: $1)) },
                                       onCookies: { station.signInCookies($1, attempt: $0) },
                                       onChecked: { id, header in

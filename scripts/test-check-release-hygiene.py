@@ -29,6 +29,15 @@ VALID_PRIVACY_MANIFEST = plistlib.dumps({
 
 
 class ReleaseHygieneTests(unittest.TestCase):
+    def test_embedded_sign_in_keeps_webkits_user_agent(self):
+        path = Path("PublicWebView.swift")
+        for property_name in ("applicationNameForUserAgent", "customUserAgent"):
+            with self.subTest(property_name=property_name):
+                source = f'configuration.{property_name} = "Safari/604.1"'
+                self.assertEqual(list(GUARD["swift_problems"](path, source)), [
+                    "PublicWebView.swift:1: embedded sign-in must use WebKit's default user agent",
+                ])
+
     def test_paid_surfaces_require_a_positive_compilation_gate(self):
         check = GUARD["swift_problems"]
         path = Path("Settings.swift")
@@ -203,6 +212,15 @@ logger.error("\\(token)")
         with patch("subprocess.check_output", side_effect=[b"Production", dependencies]):
             self.assertEqual(list(GUARD["binary_problems"]("App", "App")), ["App: StoreKit linked in Release"])
 
+    def test_rejects_product_ids_even_without_storekit(self):
+        for product in ("craft", "icons.supporter", "widgets.frames", "share.finishes", "watch.finishes"):
+            with self.subTest(product=product):
+                strings = f"com.kaush.ridustation.{product}".encode()
+                with patch("subprocess.check_output", side_effect=[strings, b""]):
+                    self.assertEqual(list(GUARD["binary_problems"]("App", "App")), [
+                        "App: paid product identifier in the binary",
+                    ])
+
     def test_allows_the_primary_but_rejects_private_catalog_contents(self):
         check = GUARD["catalog_problems"]
         primary = [{"Name": "Station01", "RenditionName": "01-light.png"}]
@@ -232,6 +250,19 @@ logger.error("\\(token)")
             (app / "THIRD_PARTY_NOTICES.md").touch()
             check = GUARD["archive_problems"]
             self.assertEqual(list(check(archive)), [])
+
+            resources = app / "StationPublicUI_StationPublicUI.bundle"
+            resources.mkdir()
+            art = resources / "art.json"
+            art.write_text('{"image":"https://app.paper.design/file-assets/preview.png"}')
+            library = resources / "default.metallib"
+            library.write_bytes(b"MTLB\0visorFragment\0")
+            self.assertEqual(list(check(archive)), [
+                f"{art.relative_to(app)}: app.paper.design URL in Release resource",
+                f"{library.relative_to(app)}: Lab shader in Release",
+            ])
+            art.write_text("{}")
+            library.write_bytes(b"MTLB\0otherFragment\0")
 
             host = app / "Info.plist"
             original = host.read_bytes()
@@ -344,6 +375,18 @@ logger.error("\\(token)")
             problems = list(GUARD["archive_problems"](archive))
             self.assertEqual(len(problems), 1)
             self.assertIn("invalid property list", problems[0])
+
+            (app / "PrivacyInfo.xcprivacy").write_bytes(VALID_PRIVACY_MANIFEST)
+            for target, (_, relative) in GUARD["TARGETS"].items():
+                with self.subTest(target=target):
+                    path = app / relative / "PrivacyInfo.xcprivacy"
+                    manifest = plistlib.loads(VALID_PRIVACY_MANIFEST)
+                    manifest["NSPrivacyAccessedAPITypes"][0]["NSPrivacyAccessedAPITypeReasons"].remove("1C8F.1")
+                    path.write_bytes(plistlib.dumps(manifest))
+                    self.assertEqual(list(GUARD["archive_problems"](archive)), [
+                        f"{path}: required reasons differ from {target} source manifest",
+                    ])
+                    path.write_bytes(VALID_PRIVACY_MANIFEST)
 
     def test_handles_unmatched_conditional_directives_and_missing_executable_key(self):
         self.assertEqual(list(GUARD["swift_problems"](Path("Orphan.swift"), "#else\n#endif\nlet ok = 1\n")), [])

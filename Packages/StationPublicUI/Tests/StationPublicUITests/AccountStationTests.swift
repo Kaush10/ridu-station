@@ -546,6 +546,15 @@ struct AccountStationTests {
         #expect(station.settingsBoard.notify.batteryBeforeCap)
     }
 
+    @Test func embeddedSignInIdentifiesGoogleAccountsByHost() {
+        #expect(PublicWebPage.isGoogleSignIn(URL(string: "https://accounts.google.com/o/oauth2/v2/auth")))
+        #expect(PublicWebPage.isGoogleSignIn(URL(string: "https://ACCOUNTS.GOOGLE.COM./signin")))
+        #expect(!PublicWebPage.isGoogleSignIn(PublicWebPages.signInURL))
+        #expect(!PublicWebPage.isGoogleSignIn(PublicWebPages.battleChronicleURL))
+        #expect(!PublicWebPage.isGoogleSignIn(URL(string: "https://account.hoyolab.com/?next=accounts.google.com")))
+        #expect(!PublicWebPage.isGoogleSignIn(URL(string: "about:blank")))
+    }
+
     @Test func theLiveSignInPageAsksHoYoLABForTheChronicleSession() throws {
         let page = PublicWebPages.hoyolab.signIn
         guard case .remote(let url) = page.source else { throw PublicSignInPageError.notRemote }

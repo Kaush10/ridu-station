@@ -101,7 +101,7 @@ class GenerateProjectTests(unittest.TestCase):
                 self.assertIn('MARKETING_VERSION = 1.0.0;', config)
 
     @unittest.skipUnless(HAS_PLUTIL, "requires macOS plutil")
-    def test_testflight_uses_release_settings_with_the_ceremony_lab_flag(self):
+    def test_testflight_uses_release_settings_with_the_lab_flag_and_shader(self):
         directory, root, _ = self.generate_in_temp()
         with directory:
             project_file = root / 'RiduStation.xcodeproj/project.pbxproj'
@@ -119,7 +119,12 @@ class GenerateProjectTests(unittest.TestCase):
                     self.assertEqual(expected['SWIFT_COMPILATION_MODE'], 'wholemodule')
                     expected['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = '$(inherited) TESTFLIGHT'
                 if owner.get('name') == 'RiduStation':
-                    self.assertEqual(expected['EXCLUDED_SOURCE_FILE_NAMES'], '$(inherited) Fixture')
+                    self.assertEqual(expected['EXCLUDED_SOURCE_FILE_NAMES'], '$(inherited) Fixture VisorHatch.metal')
+                    expected['EXCLUDED_SOURCE_FILE_NAMES'] = '$(inherited) Fixture'
+                    sources = next(objects[key] for key in owner['buildPhases']
+                                   if objects[key]['isa'] == 'PBXSourcesBuildPhase')
+                    self.assertIn('Packages/StationPublicUI/Sources/StationPublicUI/Lab/VisorHatch.metal',
+                                  [objects[objects[key]['fileRef']]['path'] for key in sources['files']])
                 self.assertIn('TestFlight', configurations, owner.get('name', 'project'))
                 self.assertEqual(configurations['TestFlight'], expected)
 

@@ -13,6 +13,7 @@ struct PublicWebView: View {
     var onLoaded: (UUID) -> Void = { _ in }
     var onNavigating: (UUID) -> Void = { _ in }
     var onNavigate: (UUID, URL?) -> Void = { _, _ in }
+    var onEmailRequired: (UUID) -> Void = { _ in }
     var onFailed: (UUID, Bool) -> Void = { _, _ in }
     var onCookies: (UUID, String) -> Void = { _, _ in }
     var onChecked: (UUID, String) -> Void = { _, _ in }
@@ -51,7 +52,8 @@ struct PublicWebView: View {
             PublicWebViewRepresentable(page: page, attempt: attempt, checks: checks,
                                        popupBackTrigger: popupBackTrigger, popupCloseTrigger: popupCloseTrigger,
                                        onLoaded: onLoaded, onNavigating: onNavigating, onNavigate: onNavigate,
-                                       onFailed: onFailed, onCookies: onCookies, onChecked: onChecked,
+                                       onEmailRequired: onEmailRequired, onFailed: onFailed,
+                                       onCookies: onCookies, onChecked: onChecked,
                                        onPopupState: { hasPopup = $0 }, onLoading: { loading = $0 })
                 .overlay(alignment: .topTrailing) {
                     if loading {
@@ -80,21 +82,18 @@ private struct PublicWebViewRepresentable: UIViewRepresentable {
     let onLoaded: (UUID) -> Void
     let onNavigating: (UUID) -> Void
     let onNavigate: (UUID, URL?) -> Void
+    let onEmailRequired: (UUID) -> Void
     let onFailed: (UUID, Bool) -> Void
     let onCookies: (UUID, String) -> Void
     let onChecked: (UUID, String) -> Void
     let onPopupState: (Bool) -> Void
     let onLoading: (Bool) -> Void
 
-    /// Safari's name, so Google and Apple sign-in treat the page as Safari, not an embedded web view.
-    static let safariName = "Version/\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion).0 Mobile/15E148 Safari/604.1"
-
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        configuration.applicationNameForUserAgent = Self.safariName
         let view = WKWebView(frame: .zero, configuration: configuration)
         // Clear until the page draws, so the sheet's ground shows instead of a flash while WebKit starts.
         view.isOpaque = false
@@ -276,10 +275,28 @@ private struct PublicWebViewRepresentable: UIViewRepresentable {
             }
         }
 
-        /// Google, Apple, Facebook and X sign-in open a window; it opens over the page, on the same cookie store.
+        private func requiresEmail(_ url: URL?, in view: WKWebView, isMainFrame: Bool) -> Bool {
+            guard PublicWebPage.isGoogleSignIn(url) else { return false }
+            if isMainFrame {
+                if view !== mainWebView { closePopup(view) }
+                parent.onEmailRequired(parent.attempt)
+            }
+            return true
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            requiresEmail(action.request.url, in: webView, isMainFrame: action.targetFrame?.isMainFrame ?? true)
+                ? .cancel : .allow
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+            requiresEmail(response.response.url, in: webView, isMainFrame: response.isForMainFrame) ? .cancel : .allow
+        }
+
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            guard let mainWebView else { return nil }
+            guard let mainWebView, !requiresEmail(navigationAction.request.url, in: webView, isMainFrame: true)
+            else { return nil }
             let popup = WKWebView(frame: mainWebView.bounds, configuration: configuration)
             popup.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             popup.navigationDelegate = self

@@ -63,7 +63,7 @@ struct WidgetLibraryTests {
         #expect(library.resolve(id: preset.id, uid: uid, kind: .station) == preset)
         #else
         let grants = library.folder.appending(path: "station-collections.json")
-        try JSONEncoder().encode([StationCraft.pass]).write(to: grants)
+        try JSONEncoder().encode(["com.kaush.ridustation.craft"]).write(to: grants)
         #expect(library.resolve(id: preset.id, uid: uid, kind: .station)?.frame == .bleed)
         #endif
         var copy = preset

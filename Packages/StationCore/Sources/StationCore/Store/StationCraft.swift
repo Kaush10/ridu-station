@@ -1,5 +1,6 @@
 import Foundation
 
+#if RIDU_PAID_PASS || DEBUG
 public enum StationCollection: String, CaseIterable, Codable, Sendable {
     case icons = "App Icons"
     case frames = "Widget Frames"
@@ -47,6 +48,7 @@ public struct StationCraft: Equatable, Sendable {
         return bundle
     }
 }
+#endif
 
 public enum WatchFinish: String, CaseIterable, Codable, Sendable {
     case stock = "Stock OLED"
@@ -121,11 +123,16 @@ public struct StationPreset: Codable, Identifiable, Hashable, Sendable {
         self.name = name
     }
 
+    #if RIDU_PAID_PASS || DEBUG
     public func resolved(for access: StationCraft) -> Self {
+        access.collections.contains(.frames) ? self : withFreeFrame
+    }
+    #endif
+
+    public var withFreeFrame: Self {
+        guard frame.paid else { return self }
         var copy = self
-        if frame.paid && !access.collections.contains(.frames) {
-            copy.frame = art == .hardware ? .stock : .bleed
-        }
+        copy.frame = art == .hardware ? .stock : .bleed
         return copy
     }
 }

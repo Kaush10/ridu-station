@@ -67,12 +67,15 @@ PAID_CODE = re.compile(
     r"\b(?:AppStore\s*\.\s*sync|Transaction\s*\.\s*updates|Product\s*\.\s*products)\b|\.\s*restore\s*\(\s*\)"
 )
 PAID_COPY = re.compile(r"craft\s*pass|ridu store|restore purchases|unlock widget frames|choose finish", re.I)
+PAID_PRODUCT = re.compile(r"com\.kaush\.ridustation\.(?:craft|icons|widgets\.frames|share\.finishes|watch\.finishes)")
 TOP_UP = re.compile(r"(?:hoyoverse\.com/(?:payment|top[-_]?up)|top[-_]?up\.hoyoverse\.com)", re.I)
 PAID_ASSET = re.compile(r"^(?:StationIcons|IconState|Station\d+(?:Tile|Strip|Preview)|Station(?!01)\d+)")
 RAW_OUTPUT = re.compile(r"\b(?:print|debugPrint|dump|NSLog|NSLogv|os_log(?:_with_type)?|"
                         r"fputs|fprintf|puts|standardOutput|standardError)\b")
 TICKET = re.compile(r"ticket|inter[-_ ]?knot[-_ ]?membership", re.IGNORECASE)
 PAPER_URL = re.compile(r"app\.paper\.design", re.IGNORECASE)
+LAB_SHADER = re.compile(rb"visor(?:Vertex|Fragment|BakePlate|Composite)")
+USER_AGENT_OVERRIDE = re.compile(r"\.(?:applicationNameForUserAgent|customUserAgent)\s*=(?!=)")
 TEMP_MEDIA = re.compile(r"(?:^|[-_])temp\.[^/]+$", re.IGNORECASE)
 
 
@@ -229,6 +232,8 @@ def swift_problems(path, source):
             yield f"{path}:{line}: paid UI or purchase entry point requires #if {PAID_FLAG}"
         if any(debug_only for debug_only, _, _ in gates):
             continue
+        if USER_AGENT_OVERRIDE.search(cleaned):
+            yield f"{path}:{line}: embedded sign-in must use WebKit's default user agent"
         if PAPER_URL.search(raw):
             yield f"{path}:{line}: app.paper.design URL is reachable in Release"
         other_debug = OTHER_DEBUG_SYMBOL.search(cleaned) or OTHER_DEBUG_LITERAL.search(raw)
@@ -351,6 +356,8 @@ def binary_problems(executable, label):
             yield f"{label}: Debug fixture or Lab symbol in the binary"
         if re.search(PAID_TYPES, symbols) or PAID_COPY.search(symbols) or TOP_UP.search(symbols):
             yield f"{label}: paid UI or top-up link in the binary"
+        if PAID_PRODUCT.search(symbols):
+            yield f"{label}: paid product identifier in the binary"
         if PAPER_URL.search(symbols):
             yield f"{label}: app.paper.design URL in the binary"
     try:
@@ -386,7 +393,7 @@ def archive_problems(path):
     if not (app / NOTICE).is_file():
         yield f"{app}: missing {NOTICE}"
     host_build = None
-    for _, relative in TARGETS.values():
+    for name, (directory, relative) in TARGETS.items():
         bundle = app / relative
         info_path = bundle / "Info.plist"
         if not info_path.is_file():
@@ -420,8 +427,11 @@ def archive_problems(path):
         if not manifest_path.is_file():
             yield f"{bundle}: missing {MANIFEST}"
         else:
-            _, manifest_errors = PRIVACY["validate_manifest_file"](manifest_path, label=f"{bundle}/{MANIFEST}")
+            declared, manifest_errors = PRIVACY["validate_manifest_file"](manifest_path)
             yield from manifest_errors
+            expected, _ = PRIVACY["validate_manifest_file"](ROOT / directory / MANIFEST)
+            if not manifest_errors and declared != expected:
+                yield f"{manifest_path}: required reasons differ from {name} source manifest"
         executable_name = info.get("CFBundleExecutable")
         if not isinstance(executable_name, str) or not executable_name:
             yield f"{bundle}: missing CFBundleExecutable in Info.plist"
@@ -440,8 +450,14 @@ def archive_problems(path):
             yield f"{relative}: bundled StoreKit test configuration"
         if resource.suffix.lower() == ".png" and TICKET.search(str(relative)):
             yield f"{relative}: bundled Inter-Knot ticket PNG (Q13)"
-        if resource.is_file() and TEMP_MEDIA.search(resource.name):
-            yield f"{relative}: leftover temp media in Release bundle"
+        if resource.is_file():
+            if TEMP_MEDIA.search(resource.name):
+                yield f"{relative}: leftover temp media in Release bundle"
+            if resource.suffix == ".metallib" and LAB_SHADER.search(resource.read_bytes()):
+                yield f"{relative}: Lab shader in Release"
+            if resource.suffix.lower() in (".json", ".strings", ".stringsdict", ".xcstrings", ".plist"):
+                if PAPER_URL.search(resource.read_bytes().replace(b"\0", b"").decode(errors="replace")):
+                    yield f"{relative}: app.paper.design URL in Release resource"
         if resource.suffix in (".dylib", ".framework"):
             binary = resource / resource.stem if resource.suffix == ".framework" else resource
             if binary.is_file():
