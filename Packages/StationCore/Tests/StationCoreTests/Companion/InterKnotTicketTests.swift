@@ -245,6 +245,18 @@ struct InterKnotTicketTests {
         #expect(await reopened.cutout(at: december, clock: clock) == recovered)
     }
 
+    @Test(arguments: [(StubReply.failure(.notConnectedToInternet), true), (.json("busy", status: 503), true),
+                      (.json("slow down", status: 429), false), (.json("no", status: 403), false),
+                      (.json("missing", status: 404), false)])
+    func aTicketCanStillLoadUnlessTheWikiRefusedIt(reply: StubReply, canStillLoad: Bool) async {
+        let folder = TemporaryFolder()
+        let server = StubServer { _ in reply }
+        let client = InterKnotMediaClient(cacheDirectory: folder.url, session: server.session)
+        let day = clock.day(containing: december)
+        #expect(await client.cutout(on: day) == nil)
+        #expect(await client.canStillLoad(on: day) == canStillLoad)
+    }
+
     @Test func fallsThroughInvalidOverrideAndDirectSourceToTheExactWikiFile() async throws {
         let folder = TemporaryFolder()
         let ticket = InterKnotTicketCatalog.ticket(at: december, clock: clock)

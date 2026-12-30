@@ -110,4 +110,15 @@ struct CodexArtworkTests {
         #expect(fallback.format == .png)
         #expect(fallback.bytes == pngSignature)
     }
+
+    @Test(arguments: [(StubReply.failure(.notConnectedToInternet), true), (.json("busy", status: 503), true),
+                      (.json("slow down", status: 429), false), (.json("no", status: 403), false),
+                      (.json("missing", status: 404), false), (.json("<html>"), false)])
+    func aDiscCanStillLoadUnlessTheWikiRefusedIt(reply: StubReply, canStillLoad: Bool) async throws {
+        let engine = try #require(PublicCatalog.bundled.wEngine(14137))
+        let server = StubServer { _ in reply }
+        let artwork = CodexArtwork(cacheDirectory: EnkaFixtures.temporaryDirectory(), session: server.session)
+        let error = await #expect(throws: (any Error).self) { try await artwork.wEngineDisc(for: engine) }
+        #expect(CodexArtwork.canStillLoad(after: try #require(error)) == canStillLoad)
+    }
 }

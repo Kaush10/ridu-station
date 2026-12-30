@@ -181,12 +181,10 @@ struct HoYoWikiArtwork: Sendable {
         request.setValue("https://wiki.hoyolab.com", forHTTPHeaderField: "Referer")
         let (data, response) = try await CompanionHTTP.data(for: request, session: session, retryPolicy: retryPolicy)
         try Task.checkCancellation()
-        if response.statusCode == 404 || response.statusCode == 410 {
+        guard (200..<300).contains(response.statusCode) else {
             throw CompanionAssetError.httpStatus(response.statusCode)
         }
-        guard (200..<300).contains(response.statusCode), response.url?.host() == Self.api.host() else {
-            throw URLError(.badServerResponse)
-        }
+        guard response.url?.host() == Self.api.host() else { throw URLError(.badServerResponse) }
         guard !CompanionMediaValidator.isHTMLContentType(response) else {
             throw CompanionAssetError.invalidContentType(CompanionMediaValidator.mediaType(of: response) ?? "text/html")
         }

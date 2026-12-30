@@ -8,6 +8,15 @@ import Network
 /// view waits for a reason to expect better: the network changed, the app came forward, or the player refreshed.
 /// Art the server refused, or that isn't an image, is final.
 public final class PublicArtRecovery {
+    /// What one try at loading art came to.
+    public enum Attempt<Art> {
+        case loaded(Art)
+        /// The art can still arrive. `hold` is how long to leave its server alone.
+        case failed(hold: Duration = .zero)
+        /// Asking again can't help.
+        case refused
+    }
+
     public static let shared: PublicArtRecovery = {
         let recovery = PublicArtRecovery(cache: .shared)
         Task { await recovery.watch(NWPathMonitor().map(\.status)) }
@@ -30,17 +39,25 @@ public final class PublicArtRecovery {
         for waiter in waiting.values { waiter.finish() }
     }
 
-    /// Runs `fetch`, a read of `url` through the image cache, until it returns art. Nil once the failure is final or the
-    /// calling task is cancelled. `onFailure` runs after every failed try, so the view can show its placeholder meanwhile.
+    /// Runs `fetch`, a read of `url` through the image cache, as `load(_:onFailure:)` runs an attempt.
     public func load(_ url: URL, fetch: () async -> CGImage?, onFailure: () -> Void) async -> CGImage? {
+        await load({
+            if let image = await fetch() { return .loaded(image) }
+            return await cache.retryHold(for: url).map { .failed(hold: $0) } ?? .refused
+        }, onFailure: onFailure)
+    }
+
+    /// Runs `attempt` until it returns art. Nil once the art is refused or the calling task is cancelled. `onFailure`
+    /// runs after every failed try, so the view can show its placeholder meanwhile.
+    public func load<Art>(_ attempt: () async -> Attempt<Art>, onFailure: () -> Void) async -> Art? {
         var delays = backoff[...]
         while true {
             let asked = generation
-            let image = await fetch()
+            let result = await attempt()
             guard !Task.isCancelled else { return nil }
-            if let image { return image }
+            if case .loaded(let art) = result { return art }
             onFailure()
-            guard let hold = await cache.retryHold(for: url) else { return nil }
+            guard case .failed(let hold) = result else { return nil }
             await wait(since: asked, atMost: delays.popFirst().map { max($0, hold) })
             guard !Task.isCancelled else { return nil }
             if generation != asked { delays = backoff[...] }

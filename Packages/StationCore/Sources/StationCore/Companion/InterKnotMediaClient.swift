@@ -18,6 +18,8 @@ public struct InterKnotMediaClient: Sendable {
     private enum DownloadOutcome: Sendable {
         case data(Data)
         case negativeFailure
+        /// The server won't hand the file over now, though the file may be fine.
+        case refused
         case transientFailure
     }
 
@@ -87,7 +89,17 @@ public struct InterKnotMediaClient: Sendable {
     /// The day's turn among the catalog's tickets and the uploads `prepare(after:)` has found, or nil when no usable
     /// art is available.
     public func cutout(on day: GameDay) async -> InterKnotPassCutout? {
-        await cutout(for: InterKnotTicketCatalog.ticket(for: day, discovered: await discovered(in: day.month)))
+        await cutout(for: await turn(on: day))
+    }
+
+    /// Whether a day's cutout that failed to load can still arrive. False once its art was found missing or unusable, or a
+    /// server refused it.
+    public func canStillLoad(on day: GameDay) async -> Bool {
+        await !cutouts.isNegativelyCached(turn(on: day).stem)
+    }
+
+    private func turn(on day: GameDay) async -> InterKnotTicketCatalog.Ticket {
+        InterKnotTicketCatalog.ticket(for: day, discovered: await discovered(in: day.month))
     }
 
     /// One ticket's cutout whatever the day, or nil when no usable art is available.
@@ -146,7 +158,7 @@ public struct InterKnotMediaClient: Sendable {
             return ticket
         case .negativeFailure:
             return nil
-        case .transientFailure:
+        case .refused, .transientFailure:
             throw CatalogError.offline
         }
     }
@@ -161,7 +173,7 @@ public struct InterKnotMediaClient: Sendable {
                         return .success(data)
                     }
                     StationLog.record(.media(.ticketCutoutInvalid))
-                case .negativeFailure:
+                case .negativeFailure, .refused:
                     break
                 case .transientFailure:
                     sawTransientFailure = true
@@ -171,7 +183,7 @@ public struct InterKnotMediaClient: Sendable {
             switch await downloadOriginal(ticket.sourceImage, for: ticket) {
             case .data(let processed):
                 return .success(processed)
-            case .negativeFailure:
+            case .negativeFailure, .refused:
                 break
             case .transientFailure:
                 sawTransientFailure = true
@@ -183,7 +195,7 @@ public struct InterKnotMediaClient: Sendable {
                 fallback = try await wiki.imageURL(file)
             } catch {
                 if !Task.isCancelled { StationLog.record(.media(.ticketLookupFailed)) }
-                if error is CancellationError || !CompanionCacheLimits.defaultShouldNegativeCache(error) {
+                if CodexArtwork.canStillLoad(after: error) {
                     sawTransientFailure = true
                 }
                 return sawTransientFailure ? .transientFailure : .negativeFailure
@@ -196,7 +208,7 @@ public struct InterKnotMediaClient: Sendable {
             switch await downloadOriginal(fallback, for: ticket) {
             case .data(let processed):
                 return .success(processed)
-            case .negativeFailure:
+            case .negativeFailure, .refused:
                 return sawTransientFailure ? .transientFailure : .negativeFailure
             case .transientFailure:
                 return .transientFailure
@@ -247,10 +259,8 @@ public struct InterKnotMediaClient: Sendable {
                 return .negativeFailure
             }
             return .data(cutout)
-        case .negativeFailure:
-            return .negativeFailure
-        case .transientFailure:
-            return .transientFailure
+        case let failure:
+            return failure
         }
     }
 
@@ -290,7 +300,8 @@ public struct InterKnotMediaClient: Sendable {
             if !Task.isCancelled {
                 StationLog.record(.media(.ticketDownloadFailed))
             }
-            return CompanionCacheLimits.defaultShouldNegativeCache(error) ? .negativeFailure : .transientFailure
+            if CompanionCacheLimits.defaultShouldNegativeCache(error) { return .negativeFailure }
+            return CodexArtwork.canStillLoad(after: error) ? .transientFailure : .refused
         } catch {
             if !Task.isCancelled {
                 StationLog.record(.media(.ticketDownloadFailed))
@@ -608,7 +619,7 @@ actor InterKnotTicketCutoutCache {
         return total
     }
 
-    private func isNegativelyCached(_ stem: String) -> Bool {
+    func isNegativelyCached(_ stem: String) -> Bool {
         guard negativeCacheTTL > 0, let failedAt = negativeFailures[stem] else { return false }
         if (0..<negativeCacheTTL).contains(now().timeIntervalSince(failedAt)) {
             return true

@@ -524,6 +524,17 @@ public struct CodexArtwork: Sendable {
         return asset.format == .gif || asset.format == .webP ? asset : nil
     }
 
+    /// Whether art that failed with `error` is worth asking for again. False once a server refused it, limited the
+    /// requests or sent something else.
+    public static func canStillLoad(after error: any Error) -> Bool {
+        switch error {
+        case CompanionAssetError.httpStatus(let status), CatalogError.httpStatus(let status):
+            status != 429 && CompanionHTTP.isRetryableStatus(status)
+        case is DecodingError: false
+        default: !CompanionCacheLimits.defaultShouldNegativeCache(error)
+        }
+    }
+
     public func wEngineArt(for engine: CatalogWEngine, animated: Bool) async throws -> Asset {
         if animated, let asset = try? await wEngineDisc(for: engine) { return asset }
         try Task.checkCancellation()

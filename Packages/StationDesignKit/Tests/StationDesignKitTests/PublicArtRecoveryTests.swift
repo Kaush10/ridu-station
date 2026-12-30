@@ -83,6 +83,29 @@ struct PublicArtRecoveryTests {
         task.cancel()
     }
 
+    @Test func artFromElsewhereIsAskedAgainOnlyWhileItCanStillArrive() async {
+        let recovery = PublicArtRecovery(cache: PublicImageCache(), backoff: [.zero, .zero])
+        var answers: [PublicArtRecovery.Attempt<String>] = [.failed(), .loaded("art"), .loaded("later")]
+        var failures = 0
+        #expect(await recovery.load({ answers.removeFirst() }, onFailure: { failures += 1 }) == "art")
+        #expect(failures == 1)
+        #expect(answers.count == 1)
+
+        answers = [.failed(), .refused, .loaded("later")]
+        #expect(await recovery.load({ answers.removeFirst() }, onFailure: { failures += 1 }) == nil)
+        #expect(failures == 3)
+        #expect(answers.count == 1)
+    }
+
+    @Test func aFailedTryLeavesTheServerAloneForItsHold() async {
+        let recovery = PublicArtRecovery(cache: PublicImageCache(), backoff: [.zero])
+        var answers: [PublicArtRecovery.Attempt<String>] = [.failed(hold: .milliseconds(300)), .loaded("art")]
+        let waited = await ContinuousClock().measure {
+            #expect(await recovery.load({ answers.removeFirst() }, onFailure: {}) == "art")
+        }
+        #expect(waited >= .milliseconds(300))
+    }
+
     /// Fails the test unless `condition` turns true, and holds, within a few seconds.
     private func settles(_ condition: () -> Bool) async throws {
         for _ in 0..<300 where !condition() { try await Task.sleep(for: .milliseconds(10)) }

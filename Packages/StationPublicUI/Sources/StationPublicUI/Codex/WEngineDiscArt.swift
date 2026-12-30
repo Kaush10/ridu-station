@@ -8,6 +8,8 @@ struct WEngineDiscArt: View {
     let name: String
 
     var ringSize: CGFloat = 176
+    var artwork = Self.artwork
+    private static let artwork = CodexArtwork()
     private var artSize: CGFloat { ringSize * 10 / 11 }
 
     enum Source: Hashable {
@@ -54,7 +56,7 @@ struct WEngineDiscArt: View {
             PublicSurface(shape: .capsule, paints: [.solid(PublicColor.sidebarChamber)],
                           shadows: [.outer(0, 10, 24, -6, 0x000000E6), .outer(0, 0, 28, -4, 0xFFB40040)])
                 .frame(width: artSize, height: artSize)
-            WEnginePlayback(engine: engine, fallback: itemIcon, name: name, artSize: artSize)
+            WEnginePlayback(engine: engine, fallback: itemIcon, name: name, artSize: artSize, artwork: artwork)
                 .id(source)
                 .transition(.identity)
                 .frame(width: artSize, height: artSize)
@@ -70,6 +72,7 @@ private struct WEnginePlayback: View {
     let fallback: URL?
     let name: String
     let artSize: CGFloat
+    let artwork: CodexArtwork
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityPlayAnimatedImages) private var playAnimatedImages
@@ -77,8 +80,6 @@ private struct WEnginePlayback: View {
     @Environment(\.displayScale) private var displayScale
     @State private var frame = WEngineDiscArt.Frame.loading
     @State private var visible = true
-
-    private static let artwork = CodexArtwork()
 
     private struct IconRequest: Equatable {
         let url: URL
@@ -120,7 +121,7 @@ private struct WEnginePlayback: View {
         .task(id: Playback(pixels: pixels, animated: animated, active: active)) {
             guard active, pixels > 0, !Task.isCancelled else { return }
             if engine != nil, case .initials = frame { frame = .loading }
-            if let engine, let asset = try? await Self.artwork.wEngineDisc(for: engine), !Task.isCancelled {
+            if let engine, let asset = await disc(of: engine), !Task.isCancelled {
                 await PublicAnimatedFrames.play(bytes: asset.bytes, maxPixels: pixels, animated: animated,
                                                 firstFrameCrop: WEngineDiscCrop.rect) { image in
                     if !Task.isCancelled { frame = .disc(image) }
@@ -136,6 +137,19 @@ private struct WEnginePlayback: View {
                 if !frame.isDisc { frame.received(nil, for: request.url) }
             }
             if let icon, !frame.isDisc { frame.received(icon, for: request.url) }
+        }
+    }
+
+    /// Nil when the engine has no animated disc. The item icon stands in while a failed one is asked for again.
+    private func disc(of engine: CatalogWEngine) async -> CodexArtwork.Asset? {
+        await PublicArtRecovery.shared.load {
+            do {
+                return try await artwork.wEngineDisc(for: engine).map { .loaded($0) } ?? .refused
+            } catch {
+                return CodexArtwork.canStillLoad(after: error) ? .failed() : .refused
+            }
+        } onFailure: {
+            if case .loading = frame { frame = .initials(nil) }
         }
     }
 
