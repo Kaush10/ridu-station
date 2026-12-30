@@ -130,9 +130,12 @@ private struct WEnginePlayback: View {
         }
         .task(id: request) {
             guard let request else { return }
-            let icon = await PublicImageCache.shared.image(for: request.url, maxPixelSize: request.pixels)
-            guard !Task.isCancelled, !frame.isDisc else { return }
-            frame.received(icon, for: request.url)
+            let icon = await PublicArtRecovery.shared.load(request.url) {
+                await PublicImageCache.shared.image(for: request.url, maxPixelSize: request.pixels)
+            } onFailure: {
+                if !frame.isDisc { frame.received(nil, for: request.url) }
+            }
+            if let icon, !frame.isDisc { frame.received(icon, for: request.url) }
         }
     }
 

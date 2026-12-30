@@ -230,8 +230,8 @@ extension StationInvariantTests {
         let attempts = Mutex(0)
         let session = PublicFixtureProtocol.session { req in
             switch req.url?.lastPathComponent {
-            case "month_info": return .data(Data(#"{"retcode":0,"data":{"data_month":"202612"}}"#.utf8))
-            case "month_detail": return .data(Data(#"{"retcode":0,"data":{"data_month":"202612","list":[{"time":"2026-12-02T10:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
+            case "month_info": return .data(Data(#"{"retcode":0,"data":{"data_month":"202611"}}"#.utf8))
+            case "month_detail": return .data(Data(#"{"retcode":0,"data":{"data_month":"202611","list":[{"time":"2026-11-22T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
             case "award":
                 attempts.withLock { $0 += 1 }
                 return limited ? .status(429) : .data(Data(#"{"retcode":-100}"#.utf8))
@@ -241,7 +241,8 @@ extension StationInvariantTests {
         defer { session.invalidateAndCancel() }
         let station = PublicStation(services: services(base, session))
         await station.start()
-        let day = try #require(GameDay("2026-12-02"))
+        // The archive starts without this day, so it only completes once the whole history read has ended.
+        let day = try #require(GameDay("2026-11-22"))
         for _ in 0..<400 where station.inputs.archive.activity.state(of: fixtureRole.uid, on: day) != .dailiesComplete {
             try await Task.sleep(for: .milliseconds(5))
         }

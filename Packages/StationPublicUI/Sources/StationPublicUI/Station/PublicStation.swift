@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import StationCore
+import StationDesignKit
 
 /// How far the first launch has come. The launch hatch opens only onto a first screen that is complete, so it never
 /// rearranges under the user: at once from the launch cache when that holds everything Today's first screen shows,
@@ -465,6 +466,7 @@ public final class PublicStation {
     }
 
     public func refresh() async {
+        PublicArtRecovery.shared.retryNow()
         await openArchiveIfNeeded()
         recoverSession()
         tick()
@@ -485,6 +487,7 @@ public final class PublicStation {
     }
 
     public func resumed() async {
+        PublicArtRecovery.shared.retryNow()
         async let permissions: Void = refreshSystemPermissions()
         let recovered = recoverSession()
         tick()
@@ -505,6 +508,7 @@ public final class PublicStation {
 
     /// The player asked to read again after a pause (verify, sign in again, private chronicle).
     public func retryReads() async {
+        PublicArtRecovery.shared.retryNow()
         await openArchiveIfNeeded()
         recoverSession()
         StationLog.record(.refresh(.readsRetried))

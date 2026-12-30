@@ -7,10 +7,8 @@ struct ShareSheet: View {
     let agent: AgentID
     @State private var slots = true
     @State private var region = true
-    @State private var portraitArt: (url: URL, image: CGImage)?
-    @State private var engineArt: (url: URL, image: CGImage)?
-    @State private var attributeArt: (url: URL, image: CGImage)?
-    @State private var rendered: (key: RenderKey, image: CGImage?)?
+    @State private var art: [URL: CGImage] = [:]
+    @State private var rendered: (key: RenderKey, image: CGImage?, missing: [URL])?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PublicStation.self) private var station
     @Environment(\.displayScale) private var displayScale
@@ -72,6 +70,16 @@ struct ShareSheet: View {
             guard let key, result == nil else { return }
             await render(key)
         }
+        // Art can arrive after the image was drawn without it. Draw again, so the preview and what is shared both have it.
+        .task(id: result?.missing) {
+            guard let key, let missing = result?.missing else { return }
+            for (url, pixels) in artSizes(key) where missing.contains(url) {
+                let image = await PublicArtRecovery.shared.load(url) {
+                    await PublicImageCache.shared.image(for: url, maxPixelSize: pixels)
+                } onFailure: {}
+                if image != nil { await render(key) }
+            }
+        }
     }
 
     private func shareOption(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
@@ -111,29 +119,25 @@ struct ShareSheet: View {
         let scale: CGFloat
     }
 
+    /// The card's pictures and the pixel size each is drawn at.
+    private func artSizes(_ key: RenderKey) -> [(url: URL, pixels: Int)] {
+        [(key.board.agent.art, CGSize(width: ShareStyle.width, height: 248)),
+         (key.board.engine?.art, CGSize(width: 22, height: 22)),
+         (attributeURL(key.board), CGSize(width: 14, height: 14))].compactMap { url, size in
+            url.map { ($0, PublicImageCache.bucketedPixelSize(size, scale: key.scale)) }
+        }
+    }
+
     private func render(_ key: RenderKey) async {
-        let board = key.board
-        if let url = board.agent.art, url != portraitArt?.url {
-            let pixels = PublicImageCache.bucketedPixelSize(CGSize(width: ShareStyle.width, height: 248), scale: key.scale)
+        let sizes = artSizes(key)
+        for (url, pixels) in sizes where art[url] == nil {
             let image = await PublicImageCache.shared.image(for: url, maxPixelSize: pixels)
             guard !Task.isCancelled else { return }
-            portraitArt = image.map { (url, $0) }
-        }
-        if let url = board.engine?.art, url != engineArt?.url {
-            let pixels = PublicImageCache.bucketedPixelSize(CGSize(width: 22, height: 22), scale: key.scale)
-            let image = await PublicImageCache.shared.image(for: url, maxPixelSize: pixels)
-            guard !Task.isCancelled else { return }
-            engineArt = image.map { (url, $0) }
-        }
-        if let url = attributeURL(board), url != attributeArt?.url {
-            let pixels = PublicImageCache.bucketedPixelSize(CGSize(width: 14, height: 14), scale: key.scale)
-            let image = await PublicImageCache.shared.image(for: url, maxPixelSize: pixels)
-            guard !Task.isCancelled else { return }
-            attributeArt = image.map { (url, $0) }
+            art[url] = image
         }
         guard !Task.isCancelled else { return }
         let image = RenderedSharePNG.renderCard(card(key).frame(width: ShareStyle.width), scale: max(key.scale, 1))
-        rendered = (key, image)
+        rendered = (key, image, sizes.map(\.url).filter { art[$0] == nil })
     }
 
     private func attributeURL(_ board: BuildBoard) -> URL? {
@@ -142,9 +146,9 @@ struct ShareSheet: View {
 
     private func card(_ key: RenderKey) -> ShareCard {
         ShareCard(board: key.board, footer: key.footer, slots: key.slots,
-                  portrait: portraitArt.flatMap { $0.url == key.board.agent.art ? $0.image : nil },
-                  engineImage: engineArt.flatMap { $0.url == key.board.engine?.art ? $0.image : nil },
-                  attributeImage: attributeArt.flatMap { $0.url == attributeURL(key.board) ? $0.image : nil })
+                  portrait: key.board.agent.art.flatMap { art[$0] },
+                  engineImage: key.board.engine?.art.flatMap { art[$0] },
+                  attributeImage: attributeURL(key.board).flatMap { art[$0] })
     }
 
     private var footer: String {

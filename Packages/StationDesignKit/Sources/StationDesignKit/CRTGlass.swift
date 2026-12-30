@@ -206,7 +206,8 @@ public extension EnvironmentValues {
     @Entry var publicLaunchCovered = false
 }
 
-/// How many remote images in a subtree are still loading. A failed load is not pending: its placeholder is final.
+/// How many remote images in a subtree are still loading. A failed load is not pending: its placeholder stands in while
+/// `PublicArtRecovery` asks again.
 public struct PublicRemoteImagePending: PreferenceKey {
     public static let defaultValue = 0
     /// Enabled when launch-hatch readiness tracking is active so production scroll views do not propagate per-cell
@@ -265,6 +266,7 @@ public struct PublicRemoteImage<Placeholder: View>: View {
             rendered(image: currentImage, size: knownSize, pending: pending)
                 .frame(width: knownSize.width, height: knownSize.height)
                 .task(id: LoadKey(url: url, pixelSize: targetPixels)) {
+                    if failed != nil, failed != url { failed = nil }
                     if let url, let cached {
                         if loaded?.url != url || loaded?.image !== cached {
                             loaded = (url, targetPixels, cached)
@@ -296,6 +298,7 @@ public struct PublicRemoteImage<Placeholder: View>: View {
                 if next > pixelSize { pixelSize = next }
             }
             .task(id: LoadKey(url: url, pixelSize: pixelSize)) {
+                if failed != nil, failed != url { failed = nil }
                 await fetch(targetPixels: pixelSize)
             }
             .clipped()
@@ -340,14 +343,15 @@ public struct PublicRemoteImage<Placeholder: View>: View {
             return
         }
         if loaded?.url != url { loaded = nil }
-        let fetched = await PublicImageCache.shared.image(for: url, maxPixelSize: targetPixels)
-        guard !Task.isCancelled else { return }
-        guard let fetched else {
+        let fetched = await PublicArtRecovery.shared.load(url) {
+            await PublicImageCache.shared.image(for: url, maxPixelSize: targetPixels)
+        } onFailure: {
             failed = url
-            return
         }
-        // Under the launch cover the art lands drawn; the unfold is for art arriving in view.
-        withAnimation(launchCovered ? nil : PublicMotion.unfold) {
+        guard let fetched else { return }
+        // Under the launch cover the art lands drawn; the unfold is for art arriving in view. Art that failed first
+        // arrives in view: this task began under the cover but can outlast it.
+        withAnimation(launchCovered && failed == nil ? nil : PublicMotion.unfold) {
             loaded = (url, targetPixels, fetched)
         }
     }
@@ -418,7 +422,7 @@ public actor PublicImageCache {
     private enum DownloadOutcome: Sendable {
         case data(Data)
         case cacheableFailure
-        case transientFailure
+        case transientFailure(retryAfter: TimeInterval? = nil)
     }
 
     private actor ConcurrencyLimiter {
@@ -547,7 +551,8 @@ public actor PublicImageCache {
     nonisolated private let memoryWarningObserver = MemoryWarningObserver()
     private var inFlight: [MemoryKey: Task<CGImage?, Never>] = [:]
     private var inFlightDownloads: [URL: Task<DownloadOutcome, Never>] = [:]
-    private var negativeCache: [URL: Date] = [:]
+    /// Failures answered without the network until they expire: final ones, and servers that named a time to come back.
+    private var negativeCache: [URL: (expiresAt: Date, isFinal: Bool)] = [:]
     private var diskWritesSincePrune = 0
     private var diskBytesSincePrune = 0
     private var directoryChange: DispatchWallTime?
@@ -913,9 +918,9 @@ public actor PublicImageCache {
     }
 
     private func fetchRemoteCoalesced(url: URL) async -> DownloadOutcome {
-        if let expiresAt = negativeCache[url] {
-            if now() < expiresAt {
-                return .cacheableFailure
+        if let failure = negativeCache[url] {
+            if now() < failure.expiresAt {
+                return failure.isFinal ? .cacheableFailure : .transientFailure()
             }
             negativeCache.removeValue(forKey: url)
         }
@@ -942,23 +947,33 @@ public actor PublicImageCache {
         inFlightDownloads[url] = task
         let outcome = await task.value
         inFlightDownloads[url] = nil
-        if case .cacheableFailure = outcome {
-            recordNegativeCache(for: url)
+        switch outcome {
+        case .cacheableFailure: recordNegativeCache(for: url)
+        case .transientFailure(let retryAfter?): recordNegativeCache(for: url, retryAfter: retryAfter)
+        case .data, .transientFailure: break
         }
         return outcome
     }
 
-    private func recordNegativeCache(for url: URL) {
+    /// How long to leave `url` alone after a failed load. Nil once it was refused or answered with something that isn't art.
+    func retryHold(for url: URL) -> Duration? {
+        guard let failure = negativeCache[url] else { return .zero }
+        return failure.isFinal ? nil : .seconds(max(0, failure.expiresAt.timeIntervalSince(now())))
+    }
+
+    private func recordNegativeCache(for url: URL, retryAfter: TimeInterval? = nil) {
         guard negativeCacheTTL > 0 else { return }
         let timestamp = now()
         if negativeCache.count >= Self.maxNegativeCacheEntries {
-            negativeCache = negativeCache.filter { $0.value > timestamp }
+            negativeCache = negativeCache.filter { $0.value.expiresAt > timestamp }
             if negativeCache.count >= Self.maxNegativeCacheEntries,
-               let oldest = negativeCache.min(by: { $0.value < $1.value })?.key {
+               let oldest = negativeCache.min(by: { $0.value.expiresAt < $1.value.expiresAt })?.key {
                 negativeCache.removeValue(forKey: oldest)
             }
         }
-        negativeCache[url] = timestamp.addingTimeInterval(negativeCacheTTL)
+        // A server can ask for hours. Held that long, art would stay blank even for a new visit.
+        let lifetime = min(retryAfter ?? negativeCacheTTL, negativeCacheTTL)
+        negativeCache[url] = (timestamp.addingTimeInterval(lifetime), isFinal: retryAfter == nil)
     }
 
     nonisolated private static let retryAfterFormatters: Mutex<[DateFormatter]> = {
@@ -1009,8 +1024,8 @@ public actor PublicImageCache {
         now: @Sendable () -> Date
     ) async -> DownloadOutcome {
         for attempt in 0...maxRetryAttempts {
-            guard !Task.isCancelled else { return .transientFailure }
-            guard await limiter.acquire() else { return .transientFailure }
+            guard !Task.isCancelled else { return .transientFailure() }
+            guard await limiter.acquire() else { return .transientFailure() }
             let result = await Self.fetchSingleAttempt(url: url, session: session,
                                                        maxDownloadBytes: maxDownloadBytes, now: now)
             await limiter.release()
@@ -1023,10 +1038,10 @@ public actor PublicImageCache {
             case .permanentFailure:
                 return .cacheableFailure
             case .nonRetryableNetworkError:
-                return .transientFailure
+                return .transientFailure()
             case .retryable(let retryAfter):
-                if attempt == maxRetryAttempts {
-                    return .transientFailure
+                if attempt == maxRetryAttempts || (retryAfter ?? 0) > Self.maxRetryDelaySeconds {
+                    return .transientFailure(retryAfter: retryAfter)
                 }
                 let backoff = retryBaseDelay * Double(1 << min(attempt, 4))
                 let delay = min(max(backoff, retryAfter ?? 0), Self.maxRetryDelaySeconds)
@@ -1035,7 +1050,7 @@ public actor PublicImageCache {
                 }
             }
         }
-        return .transientFailure
+        return .transientFailure()
     }
 
     @concurrent private static func fetchSingleAttempt(

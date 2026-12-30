@@ -162,6 +162,7 @@ public struct PublicFramedImage<Placeholder: View>: View {
     }
 
     private func load(_ request: LoadKey, frameSize: CGSize) async {
+        if failed != nil, failed != request { failed = nil }
         guard let url = request.url else {
             framed = nil
             source = nil
@@ -173,10 +174,12 @@ public struct PublicFramedImage<Placeholder: View>: View {
                 source = (url, liveImage)
                 return
             }
-            let image = await PublicImageCache.shared.image(for: url, maxPixelSize: Self.liveMaxPixelSize)
-            guard !Task.isCancelled else { return }
-            guard let image else { failed = request; return }
-            source = (url, image)
+            let image = await PublicArtRecovery.shared.load(url) {
+                await PublicImageCache.shared.image(for: url, maxPixelSize: Self.liveMaxPixelSize)
+            } onFailure: {
+                failed = request
+            }
+            if let image { source = (url, image) }
             return
         }
         guard framed?.request != request, let canvas = request.canvas else { return }
@@ -188,12 +191,14 @@ public struct PublicFramedImage<Placeholder: View>: View {
         let frame = frameSize
         let scale = displayScale
         let place = place
-        let image = await PublicImageCache.shared.framedImage(for: url, canvas: canvas, framing: framing,
-                                                              fade: request.fade) { pixels in
-            FramedImageGeometry.placement(place(pixels, frame), scale: scale)
+        let image = await PublicArtRecovery.shared.load(url) {
+            await PublicImageCache.shared.framedImage(for: url, canvas: canvas, framing: framing, fade: request.fade) { pixels in
+                FramedImageGeometry.placement(place(pixels, frame), scale: scale)
+            }
+        } onFailure: {
+            failed = request
         }
-        guard !Task.isCancelled else { return }
-        guard let image else { failed = request; return }
+        guard let image else { return }
         if framed?.request.url == url {
             framed = (request, image)
         } else {

@@ -668,6 +668,37 @@ struct PublicImageCacheTests {
         #expect(state.withLock { $0.attempts } == 2)
     }
 
+    @Test(arguments: [("30", 30), ("3600", 60)])
+    func aServerThatNamesALongWaitIsLeftAloneForUpToAMinute(retryAfter: String, hold: Int) async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = try makePNG(width: 128, height: 128)
+        let attempts = Mutex(0)
+        let session = StubImageProtocol.customSession { _ in
+            let attempt = attempts.withLock { count -> Int in
+                count += 1
+                return count
+            }
+            return attempt == 1 ? .http(status: 503, headers: ["Retry-After": retryAfter], data: Data())
+                : .http(status: 200, headers: ["Content-Type": "image/png"], data: png)
+        }
+        defer { session.invalidateAndCancel() }
+        let clock = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
+        let cache = PublicImageCache(directory: dir, session: session, retryBaseDelay: 0.001,
+                                     now: { clock.withLock { $0 } })
+        let url = URL(string: "https://images.example.invalid/busy-503.png")!
+
+        #expect(await cache.image(for: url, maxPixelSize: 128) == nil)
+        #expect(await cache.retryHold(for: url) == .seconds(hold))
+        clock.withLock { $0 = $0.addingTimeInterval(TimeInterval(hold - 1)) }
+        #expect(await cache.image(for: url, maxPixelSize: 128) == nil)
+        #expect(attempts.withLock { $0 } == 1)
+
+        clock.withLock { $0 = $0.addingTimeInterval(1) }
+        #expect(await cache.image(for: url, maxPixelSize: 128) != nil)
+        #expect(attempts.withLock { $0 } == 2)
+    }
+
     @Test func rejectsHTMLNonImageAndOversizePayloadsBeforeWritingToDisk() async throws {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -892,12 +923,12 @@ struct PublicImageCacheTests {
     }
 }
 
-nonisolated private enum StubResponse: Sendable {
+nonisolated enum StubResponse: Sendable {
     case http(status: Int, headers: [String: String], data: Data)
     case error(URLError)
 }
 
-nonisolated private final class StubImageProtocol: URLProtocol, @unchecked Sendable {
+nonisolated final class StubImageProtocol: URLProtocol, @unchecked Sendable {
     private static let handlers = Mutex<[String: @Sendable (URL) -> StubResponse]>([:])
     private static let tokenHeader = "X-StubImage-Token"
     private let stopped = Mutex(false)
