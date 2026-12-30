@@ -13,6 +13,33 @@ struct ProfileContinuityTests {
     private let savedClaim = "Special Visitor@2026-12-02T11:00:00"
     private let guestClaim = "All-New Program@2026-12-02T15:00:00"
 
+    @Test(arguments: [PublicBackupCodec.ImportMode.merge, .replace])
+    func guestBackupRestoresPlansAndClaimsWithoutAProfile(mode: PublicBackupCodec.ImportMode) async throws {
+        let folder = TemporaryFolder()
+        var guest = guestArchive()
+        guest.plans.update(for: nil) {
+            $0.setPity(GachaPity(pulls: 79, guaranteed: true), on: .wEngine, at: StoreFixtures.now)
+        }
+        let file = try PublicBackupCodec.export(guest, exportedAt: StoreFixtures.now, timeZone: .gmt)
+        let backup = try PublicBackupCodec.decode(file.data)
+        let store = try StationPublicStore(folder: folder.url)
+        try await store.update { $0 = PublicBackupCodec.applying(backup, to: $0, mode: mode) }
+        let restored = try await StationPublicStore(folder: folder.url).archive
+        #expect(restored.profiles.selectedUID == nil)
+        #expect(restored.plans == guest.plans)
+        #expect(restored.claims.claimedEventIDs(of: nil) == [guestClaim])
+    }
+
+    @Test(arguments: [Int.min, -1, 80])
+    func guestBackupRejectsPityOutsideTheChannelRange(pulls: Int) throws {
+        var guest = guestArchive()
+        guest.plans.update(for: nil) {
+            $0.setPity(GachaPity(pulls: pulls, guaranteed: false), on: .wEngine, at: StoreFixtures.now)
+        }
+        let file = try PublicBackupCodec.export(guest, exportedAt: StoreFixtures.now, timeZone: .gmt)
+        #expect(throws: PublicBackupError.unreadable) { try PublicBackupCodec.decode(file.data) }
+    }
+
     @Test func guestFillsOnlyMissingBalancesAndChannels() throws {
         var plans = PullPlanStore()
         let wallet = try #require(PullWallet(polychromes: 1600, encryptedMasterTapes: 3))

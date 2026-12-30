@@ -96,7 +96,7 @@ class Project:
         return group
 
     def target(self, name, source, product, product_kind, target_kind, settings, *, packages=(),
-               resources=(), extra_phases=(), dependencies=(), release=None, shared=()):
+               resources=(), extra_phases=(), dependencies=(), release=None, shared=(), sources=(), testflight=None):
         group = self.folder(source)
         reference = self.object(product, "PBXFileReference", explicitFileType=product_kind, path=product,
                                 sourceTree="BUILT_PRODUCTS_DIR")
@@ -109,13 +109,13 @@ class Project:
             products.append(dependency)
             frameworks.append(self.object(f"{name}-{package}-build", "PBXBuildFile", productRef=dependency))
         phases = [
-            self.phase(name + "-sources", "PBXSourcesBuildPhase"),
+            self.phase(name + "-sources", "PBXSourcesBuildPhase", sources),
             self.phase(name + "-frameworks", "PBXFrameworksBuildPhase", frameworks),
             self.phase(name + "-resources", "PBXResourcesBuildPhase", resources),
             *extra_phases,
         ]
         return self.object(name, "PBXNativeTarget",
-                           buildConfigurationList=self.configs(name, settings, Release=release or {}),
+                           buildConfigurationList=self.configs(name, settings, Release=release or {}, TestFlight=testflight or {}),
                            buildPhases=array(phases), buildRules="()", dependencies=array(dependencies),
                            fileSystemSynchronizedGroups=array([group, *shared]), name=name,
                            packageProductDependencies=array(products), productName=name, productReference=reference,
@@ -174,6 +174,7 @@ class Project:
         assets = self.file(f"{APP}/Assets.xcassets", "folder.assetcatalog")
         icons = self.file(f"{APP}/AlternateIcons.xcassets", "folder.assetcatalog")
         fixtures = self.file("Packages/StationPublicUI/TestSupport/StationPublicFixtureData/Fixture", "folder")
+        visor = self.file("Packages/StationPublicUI/Sources/StationPublicUI/Lab/VisorHatch.metal", "sourcecode.metal")
         app_privacy = self.file(f"{APP}/PrivacyInfo.xcprivacy", "text.xml")
         notices = self.file("THIRD_PARTY_NOTICES.md", "net.daringfireball.markdown")
         app = self.target(NAME, f"{APP}/Sources", f"{NAME}.app", "wrapper.application", "application", {
@@ -183,7 +184,8 @@ class Project:
         }, packages=PACKAGES,
             resources=(assets, icons, fixtures, app_privacy, notices), extra_phases=(phase, watch_phase),
             dependencies=(self.dependency("extension", WIDGET), self.dependency("watch", WATCH)),
-            release={"EXCLUDED_SOURCE_FILE_NAMES": '"$(inherited) Fixture"'})
+            sources=(visor,), release={"EXCLUDED_SOURCE_FILE_NAMES": '"$(inherited) Fixture VisorHatch.metal"'},
+            testflight={"EXCLUDED_SOURCE_FILE_NAMES": '"$(inherited) Fixture"'})
         tests = self.target(f"{NAME}Tests", f"{APP}/Tests", f"{NAME}Tests.xctest", "wrapper.cfbundle",
                             "bundle.unit-test", {
                                 **signing, "PRODUCT_BUNDLE_IDENTIFIER": f"{BUNDLE}.tests",

@@ -613,6 +613,10 @@ extension PullPlanner: Codable {
             let legacy = try c.decodeIfPresent([SignalChannel: GachaPity].self, forKey: .pity) ?? [:]
             pity = legacy.mapValues { ChannelPity(pity: $0, source: .manual, setAt: nil) }
         }
+        let engine = GachaProbabilityEngine()
+        for (channel, entry) in pity where !(0..<engine.model(for: channel).hardPity).contains(entry.pity.pulls) {
+            throw DecodingError.dataCorruptedError(forKey: .pity, in: c, debugDescription: "Pity outside channel range")
+        }
         var seenIDs = Set<UUID>()
         let decodedPlans = try c.decodeIfPresent([SavedPullPlan].self, forKey: .plans)?.enumerated().map { index, plan in
             var plan = plan

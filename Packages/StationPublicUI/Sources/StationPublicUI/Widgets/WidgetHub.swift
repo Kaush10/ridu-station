@@ -55,7 +55,7 @@ private extension StationPreset {
         #if RIDU_PAID_PASS
         resolved(for: StationIconStore.shared.craft)
         #else
-        resolved(for: StationCraft(verified: []))
+        withFreeFrame
         #endif
     }
 }

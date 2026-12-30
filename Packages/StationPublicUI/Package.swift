@@ -16,10 +16,11 @@ let package = Package(
         .package(path: "../StationDesignKit"),
     ],
     targets: [
-        .target(name: "StationPublicUI", dependencies: [core, design], resources: [.copy("Bundled")],
+        .target(name: "StationPublicUI", dependencies: [core, design],
+                exclude: ["Lab/VisorHatch.metal"], resources: [.copy("Bundled")],
                 swiftSettings: [.defaultIsolation(MainActor.self)]),
         .target(name: "StationPublicFixtureData", path: "TestSupport/StationPublicFixtureData",
-                resources: [.copy("Fixture")]),
+                resources: [.copy("Fixture"), .process("../../Sources/StationPublicUI/Lab/VisorHatch.metal")]),
         .testTarget(name: "StationPublicUITests", dependencies: ["StationPublicUI", "StationPublicFixtureData", core, design],
                     swiftSettings: [.defaultIsolation(MainActor.self)]),
     ]

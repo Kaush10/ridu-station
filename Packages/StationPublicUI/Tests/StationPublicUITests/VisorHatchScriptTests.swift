@@ -4,6 +4,7 @@ import Metal
 import QuartzCore
 import StationDesignKit
 import StationCore
+import StationPublicFixtureData
 @testable import StationPublicUI
 import Synchronization
 import Testing
@@ -523,7 +524,7 @@ struct VisorShaderTests {
     private static let scale = 2.0
 
     private func render(_ frame: VisorFrame) throws -> (pixels: [UInt8], width: Int, height: Int) {
-        let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb))
+        let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb, bundle: visorShaderBundle))
         let width = Int(Self.size.width * Self.scale), height = Int(Self.size.height * Self.scale)
         let uniforms = VisorUniforms(frame, size: Self.size, scale: Self.scale, finish: .dark, tilt: .zero, time: 0)
         return (try #require(core.snapshot(uniforms, width: width, height: height)), width, height)
@@ -1000,7 +1001,7 @@ struct VisorFinishTests {
     private static let scale = 2.0
 
     private func plate(_ texture: VisorTexture, hardware: VisorHardware = .none) throws -> (pixels: [UInt8], width: Int) {
-        let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb))
+        let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb, bundle: visorShaderBundle))
         let width = Int(Self.size.width * Self.scale), height = Int(Self.size.height * Self.scale)
         let uniforms = VisorUniforms(VisorFrame(), size: Self.size, scale: Self.scale, finish: .dark, texture: texture,
                                      hardware: hardware, tilt: .zero, time: 0)
@@ -1033,7 +1034,7 @@ struct VisorFinishTests {
 
     private func render(_ frame: VisorFrame, finish: VisorFinish, glare: Double = VisorFinish.defaultGlare,
                         blur: Double = 0) throws -> (pixels: [UInt8], width: Int) {
-        let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb))
+        let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb, bundle: visorShaderBundle))
         let width = Int(Self.size.width * Self.scale), height = Int(Self.size.height * Self.scale)
         let uniforms = VisorUniforms(frame, size: Self.size, scale: Self.scale, finish: finish, glare: glare,
                                      tilt: .zero, time: 1)
@@ -1056,7 +1057,7 @@ struct VisorFinishTests {
 
     // The crossing focus pull: halfway through the push the hardware itself is soft, not just fading.
     @Test func theHatchGoesSoftAsTheLensRacksOntoTheApp() throws {
-        let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb))
+        let core = try #require(VisorRenderCore(colorFormat: .bgra8Unorm_srgb, bundle: visorShaderBundle))
         try #require(core.blurs)
         let script = VisorScript.unlock
         let pushes = script.time(where: \.zoom, reaches: 1.0001)

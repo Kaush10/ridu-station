@@ -3,6 +3,7 @@ import Testing
 @testable import StationCore
 
 struct StationCraftTests {
+    #if RIDU_PAID_PASS || DEBUG
     @Test(arguments: StationCraft.packs + [StationCollection.icons.productID])
     func retiredIconsQualifyForUpgrade(id: String) {
         let account = StationCraft(verified: [id])
@@ -27,15 +28,23 @@ struct StationCraftTests {
         ids.insert(StationCollection.frames.productID)
         #expect(StationCraft(verified: ids).bestOffer(prices: prices) == nil)
     }
+    #endif
 
     @Test func freeExitPreservesPhotoAndCropWithoutGrantingFrame() {
         var preset = StationPreset(uid: StoreFixtures.uid, name: "Daily")
         preset.art = .photo
         preset.frame = .smoked
         preset.x = 0.12
-        let free = preset.resolved(for: .init(verified: []))
+        let free = preset.withFreeFrame
         #expect(free.art == .photo && free.x == preset.x && free.frame == .bleed)
+        #if RIDU_PAID_PASS || DEBUG
+        #expect(preset.resolved(for: .init(verified: [])) == free)
         #expect(preset.resolved(for: .init(verified: [StationCraft.pass])) == preset)
+        #endif
+        preset.art = .hardware
+        #expect(preset.withFreeFrame.frame == .stock)
+        preset.frame = .bleed
+        #expect(preset.withFreeFrame == preset)
     }
 
     @Test func maskStripsEveryIdentityFieldAtExport() throws {

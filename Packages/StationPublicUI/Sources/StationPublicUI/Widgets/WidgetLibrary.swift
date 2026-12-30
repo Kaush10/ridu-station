@@ -68,15 +68,16 @@ nonisolated public struct WidgetLibrary: Sendable {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    #else
-    // An earlier installation may have cached access in the shared container.
-    private var verified: Set<String> { [] }
     #endif
 
     public func resolve(id: UUID?, uid: GameUID?, kind: PublicWidgetKind) -> StationPreset? {
         guard let id, let uid,
               let preset = presets.first(where: { $0.id == id && $0.uid == uid && $0.kind == kind }) else { return nil }
+        #if RIDU_PAID_PASS
         return preset.resolved(for: StationCraft(verified: verified))
+        #else
+        return preset.withFreeFrame
+        #endif
     }
 
     func save(_ preset: StationPreset, image: CGImage?) throws {

@@ -34,6 +34,10 @@ nonisolated public struct PublicWebPage: Hashable, Sendable {
         }
     }
 
+    static func isGoogleSignIn(_ url: URL?) -> Bool {
+        url?.host()?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) == "accounts.google.com"
+    }
+
     /// Verification merges into the jar that seeded the page. Omit unchanged seeds so they can't overwrite a refresh.
     public func cookieHeader(from webCookies: [HTTPCookie]) -> String {
         webCookies.filter { cookie in
