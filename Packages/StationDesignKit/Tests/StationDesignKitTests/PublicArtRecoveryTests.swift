@@ -83,6 +83,34 @@ struct PublicArtRecoveryTests {
         task.cancel()
     }
 
+    @Test func aFailedCropLeavesTheSourceAvailableToOtherViews() async throws {
+        let png = try solidPNG()
+        let requests = Mutex(0)
+        let stub = Stub(backoff: []) { _ in
+            requests.withLock { $0 += 1 }
+            return .http(status: 200, headers: ["Content-Type": "image/png"], data: png)
+        }
+        defer { stub.close() }
+        let canvas = try #require(PublicPixelSize(CGSize(width: 40, height: 40), scale: 1))
+        for _ in 0..<2 {
+            #expect(await stub.cache.framedImage(for: url, canvas: canvas, framing: "crop") { _ in nil } == nil)
+        }
+        #expect(await stub.cache.image(for: url, maxPixelSize: 64) != nil)
+        #expect(requests.withLock { $0 } == 1)
+    }
+
+    @Test func cancellationBeforeTheFirstAttemptSkipsTheFetch() async {
+        let recovery = PublicArtRecovery(cache: PublicImageCache())
+        let load = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await recovery.load({
+                Issue.record("Started a cancelled art request")
+                return .loaded("art")
+            }, onFailure: { Issue.record("Published a cancelled failure") })
+        }
+        #expect(await load.value == nil)
+    }
+
     @Test func artFromElsewhereIsAskedAgainOnlyWhileItCanStillArrive() async {
         let recovery = PublicArtRecovery(cache: PublicImageCache(), backoff: [.zero, .zero])
         var answers: [PublicArtRecovery.Attempt<String>] = [.failed(), .loaded("art"), .loaded("later")]
@@ -151,6 +179,22 @@ private func solidPNG() throws -> Data {
 @MainActor
 @Suite(.serialized)
 struct ArtOnScreenRecoveryTests {
+    @Test func retryingMissingArtDoesNotRepeatARejectedPlacement() async throws {
+        let png = try solidPNG()
+        let url = ArtHostStub.url { .success(png) }
+        let size = CGSize(width: 40, height: 40)
+        let placements = Mutex(0)
+        let screen = Screen(PublicFramedImage(url, framing: "missing", knownSize: size) { _, _ in
+            placements.withLock { $0 += 1 }
+            return nil
+        } placeholder: { Color.clear }, size: size)
+        defer { screen.close() }
+        try #require(try await screen.settles { placements.withLock { $0 } == 1 })
+        PublicArtRecovery.shared.retryNow()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(placements.withLock { $0 } == 1)
+    }
+
     @Test func artThatFailedOfflineAppearsWithoutLeavingTheScreen() async throws {
         let png = try solidPNG()
         let online = Mutex(false)

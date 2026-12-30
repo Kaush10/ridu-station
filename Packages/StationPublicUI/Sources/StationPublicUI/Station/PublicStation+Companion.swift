@@ -358,6 +358,7 @@ private final class StationCompanionClients {
     let shiyuCycles: ShiyuCycleClient
     let bossIntel: BossIntelClient
     let riduStroll: RiduStrollClient
+    var riduStrollReaders = 0
     let eventArtwork: EventArtworkClient
     let interKnotMedia: InterKnotMediaClient
     private let services: PublicServices
@@ -659,10 +660,14 @@ extension PublicStation {
 
     public func loadRiduStroll() async {
         guard !Task.isCancelled else { return }
-        inputs.companion.isLoadingRiduStroll = true
-        defer { inputs.companion.isLoadingRiduStroll = false }
-        let client = companionClients.riduStroll
-        guard let catalog = try? await client.catalog(), !Task.isCancelled else { return }
+        let clients = companionClients
+        clients.riduStrollReaders += 1
+        if clients.riduStrollReaders == 1 { inputs.companion.isLoadingRiduStroll = true }
+        defer {
+            clients.riduStrollReaders -= 1
+            if clients.riduStrollReaders == 0 { inputs.companion.isLoadingRiduStroll = false }
+        }
+        guard let catalog = try? await clients.riduStroll.catalog(), !Task.isCancelled else { return }
         inputs.companion.riduStroll = catalog
     }
 

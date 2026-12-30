@@ -8,10 +8,15 @@ import Network
 /// view waits for a reason to expect better: the network changed, the app came forward, or the player refreshed.
 /// Art the server refused, or that isn't an image, is final.
 public final class PublicArtRecovery {
-    public enum Attempt<Art> {
+    nonisolated public enum Attempt<Art> {
         case loaded(Art)
         case failed(hold: Duration = .zero)
         case refused
+
+        var value: Art? {
+            if case .loaded(let art) = self { return art }
+            return nil
+        }
     }
 
     public static let shared: PublicArtRecovery = {
@@ -39,13 +44,13 @@ public final class PublicArtRecovery {
     public func load(_ url: URL, fetch: () async -> CGImage?, onFailure: () -> Void) async -> CGImage? {
         await load({
             if let image = await fetch() { return .loaded(image) }
-            return await cache.retryHold(for: url).map { .failed(hold: $0) } ?? .refused
+            return await cache.failure(for: url)
         }, onFailure: onFailure)
     }
 
     public func load<Art>(_ attempt: () async -> Attempt<Art>, onFailure: () -> Void) async -> Art? {
         var delays = backoff[...]
-        while true {
+        while !Task.isCancelled {
             let asked = generation
             let result = await attempt()
             guard !Task.isCancelled else { return nil }
@@ -53,9 +58,9 @@ public final class PublicArtRecovery {
             onFailure()
             guard case .failed(let hold) = result else { return nil }
             await wait(since: asked, atMost: delays.popFirst().map { max($0, hold) })
-            guard !Task.isCancelled else { return nil }
             if generation != asked { delays = backoff[...] }
         }
+        return nil
     }
 
     /// The first status only says where the network stands. Each later one that can carry traffic is worth another try.
@@ -80,3 +85,5 @@ public final class PublicArtRecovery {
         waiting[id] = nil
     }
 }
+
+nonisolated extension PublicArtRecovery.Attempt: Sendable where Art: Sendable {}

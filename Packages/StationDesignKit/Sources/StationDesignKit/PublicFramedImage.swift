@@ -191,8 +191,8 @@ public struct PublicFramedImage<Placeholder: View>: View {
         let frame = frameSize
         let scale = displayScale
         let place = place
-        let image = await PublicArtRecovery.shared.load(url) {
-            await PublicImageCache.shared.framedImage(for: url, canvas: canvas, framing: framing, fade: request.fade) { pixels in
+        let image = await PublicArtRecovery.shared.load {
+            await PublicImageCache.shared.framedAttempt(for: url, canvas: canvas, framing: framing, fade: request.fade) { pixels in
                 FramedImageGeometry.placement(place(pixels, frame), scale: scale)
             }
         } onFailure: {

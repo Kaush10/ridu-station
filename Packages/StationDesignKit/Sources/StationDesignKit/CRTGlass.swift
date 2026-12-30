@@ -549,7 +549,8 @@ public actor PublicImageCache {
     private let downloadLimiter: ConcurrencyLimiter
     nonisolated private let memory = Mutex(Memory())
     nonisolated private let memoryWarningObserver = MemoryWarningObserver()
-    private var inFlight: [MemoryKey: Task<CGImage?, Never>] = [:]
+    typealias ImageAttempt = PublicArtRecovery.Attempt<CGImage>
+    private var inFlight: [MemoryKey: Task<ImageAttempt, Never>] = [:]
     private var inFlightDownloads: [URL: Task<DownloadOutcome, Never>] = [:]
     /// Failures answered without the network until they expire: final ones, and servers that named a time to come back.
     private var negativeCache: [URL: (expiresAt: Date, isFinal: Bool)] = [:]
@@ -746,7 +747,7 @@ public actor PublicImageCache {
             renderFromData: { bytes in
                 Self.downsample(bytes, maxPixelSize: limit)
             }
-        )
+        ).value
     }
 
     /// Pre-decodes a bounded batch of URLs into memory off the main actor. Stops immediately when cancelled.
@@ -772,6 +773,11 @@ public actor PublicImageCache {
     /// `fade` multiplies the crop's alpha over the visible art, the placed rect cut to the canvas, as it is drawn.
     public func framedImage(for url: URL, canvas: PublicPixelSize, framing: String, fade: PublicEdgeFade? = nil,
                             place: @escaping @Sendable (CGSize) -> CGRect?) async -> CGImage? {
+        await framedAttempt(for: url, canvas: canvas, framing: framing, fade: fade, place: place).value
+    }
+
+    func framedAttempt(for url: URL, canvas: PublicPixelSize, framing: String, fade: PublicEdgeFade?,
+                       place: @escaping @Sendable (CGSize) -> CGRect?) async -> ImageAttempt {
         await image(
             for: MemoryKey(url: url, maxPixelSize: canvas.longEdge,
                            framing: canvas.key(framing, fade: fade)),
@@ -786,13 +792,13 @@ public actor PublicImageCache {
 
     private func image(for key: MemoryKey,
                        renderFromDisk: @escaping @Sendable (URL) -> CGImage?,
-                       renderFromData: @escaping @Sendable (Data) -> CGImage?) async -> CGImage? {
-        guard !Task.isCancelled else { return nil }
-        if let cached = memory.withLock({ $0.image(for: key) }) { return cached }
+                       renderFromData: @escaping @Sendable (Data) -> CGImage?) async -> ImageAttempt {
+        guard !Task.isCancelled else { return .refused }
+        if let cached = memory.withLock({ $0.image(for: key) }) { return .loaded(cached) }
         if let running = inFlight[key] {
             return await running.value
         }
-        let task = Task<CGImage?, Never> {
+        let task = Task {
             await self.loadAndStore(key: key, renderFromDisk: renderFromDisk, renderFromData: renderFromData)
         }
         inFlight[key] = task
@@ -803,29 +809,33 @@ public actor PublicImageCache {
 
     private func loadAndStore(key: MemoryKey,
                               renderFromDisk: @escaping @Sendable (URL) -> CGImage?,
-                              renderFromData: @escaping @Sendable (Data) -> CGImage?) async -> CGImage? {
+                              renderFromData: @escaping @Sendable (Data) -> CGImage?) async -> ImageAttempt {
         let fileURL = diskURL(for: key.url)
         let timestamp = now()
-        if let image = await Self.decodeDiskFileAsync(at: fileURL, timestamp: timestamp, decode: renderFromDisk) {
-            guard !Task.isCancelled else { return nil }
+        let disk = await Self.decodeDiskFileAsync(at: fileURL, timestamp: timestamp, decode: renderFromDisk)
+        if case .refused = disk { return disk }
+        if let image = disk.value {
+            guard !Task.isCancelled else { return .refused }
             lastDiskAccessByFileName[fileURL.lastPathComponent] = timestamp
             storeInMemory(image, for: key)
             if lastDiskPruneAt == nil && !startupPruneScheduled {
                 startupPruneScheduled = true
                 Task(priority: .utility) { await self.pruneDiskIfUnpruned() }
             }
-            return image
+            return disk
         }
         if lastDiskPruneAt == nil { await pruneDisk(at: now(), keeping: nil) }
-        guard !Task.isCancelled else { return nil }
+        guard !Task.isCancelled else { return .refused }
         let outcome = await fetchRemoteCoalesced(url: key.url)
-        guard case .data(let bytes) = outcome, !Task.isCancelled else { return nil }
-        guard let decoded = await Self.decodeDataAsync(bytes, decode: renderFromData), !Task.isCancelled else {
+        guard case .data(let bytes) = outcome, !Task.isCancelled else { return failure(for: key.url) }
+        let decoded = await Self.decodeDataAsync(bytes, decode: renderFromData)
+        guard !Task.isCancelled else { return .refused }
+        if case .failed = decoded {
             recordNegativeCache(for: key.url)
-            return nil
+            return .refused
         }
         await writeDisk(bytes, to: fileURL)
-        storeInMemory(decoded, for: key)
+        if let image = decoded.value { storeInMemory(image, for: key) }
         return decoded
     }
 
@@ -834,18 +844,20 @@ public actor PublicImageCache {
         await pruneDisk(at: now(), keeping: nil)
     }
 
-    @concurrent private static func decodeDataAsync(_ bytes: Data, decode: @Sendable (Data) -> CGImage?) async -> CGImage? {
-        decode(bytes)
+    @concurrent private static func decodeDataAsync(_ bytes: Data, decode: @Sendable (Data) -> CGImage?)
+        async -> ImageAttempt {
+        if let image = decode(bytes) { return .loaded(image) }
+        return downsample(bytes, maxPixelSize: 1) == nil ? .failed() : .refused
     }
 
     private static let diskMutations = Mutex(())
     private static let diskTouchInterval: TimeInterval = 3600
 
     @concurrent private static func decodeDiskFileAsync(at url: URL, timestamp: Date,
-                                                        decode: @Sendable (URL) -> CGImage?) async -> CGImage? {
+                                                        decode: @Sendable (URL) -> CGImage?) async -> ImageAttempt {
         let path = url.path(percentEncoded: false)
         var original = stat()
-        guard stat(path, &original) == 0 else { return nil }
+        guard stat(path, &original) == 0 else { return .failed() }
         if let image = decode(url) {
             let diskMtime = Double(original.st_mtimespec.tv_sec) + Double(original.st_mtimespec.tv_nsec) / 1e9
             if abs(timestamp.timeIntervalSince1970 - diskMtime) >= diskTouchInterval {
@@ -854,18 +866,17 @@ public actor PublicImageCache {
                 values.contentModificationDate = timestamp
                 try? mutableURL.setResourceValues(values)
             }
-            return image
+            return .loaded(image)
         }
         // A failed crop does not imply a corrupt source. Another size may also have replaced it.
-        if downsample(at: url, maxPixelSize: 1) == nil {
-            diskMutations.withLock { _ in
-                var current = stat()
-                if stat(path, &current) == 0, current.st_ino == original.st_ino {
-                    try? FileManager.default.removeItem(at: url)
-                }
+        if downsample(at: url, maxPixelSize: 1) != nil { return .refused }
+        diskMutations.withLock { _ in
+            var current = stat()
+            if stat(path, &current) == 0, current.st_ino == original.st_ino {
+                try? FileManager.default.removeItem(at: url)
             }
         }
-        return nil
+        return .failed()
     }
 
     @concurrent private static func validateImagePayloadAsync(_ bytes: Data, maxBytes: Int) async -> Bool {
@@ -953,6 +964,10 @@ public actor PublicImageCache {
         case .data, .transientFailure: break
         }
         return outcome
+    }
+
+    func failure(for url: URL) -> ImageAttempt {
+        retryHold(for: url).map { .failed(hold: $0) } ?? .refused
     }
 
     /// How long to leave `url` alone after a failed load. Nil once it was refused or answered with something that isn't art.

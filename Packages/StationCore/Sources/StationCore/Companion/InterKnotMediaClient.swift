@@ -190,6 +190,8 @@ public struct InterKnotMediaClient: Sendable {
             let fallback: URL?
             do {
                 fallback = try await wiki.imageURL(file)
+            } catch is CancellationError {
+                return .transientFailure
             } catch {
                 if !Task.isCancelled { StationLog.record(.media(.ticketLookupFailed)) }
                 if CodexArtwork.canStillLoad(after: error) {
@@ -198,7 +200,7 @@ public struct InterKnotMediaClient: Sendable {
                 return sawTransientFailure ? .transientFailure : .negativeFailure
             }
             if Task.isCancelled { return .transientFailure }
-            guard let fallback else {
+            guard let fallback, fallback != ticket.sourceImage else {
                 if !Task.isCancelled { StationLog.record(.media(.ticketLookupFailed)) }
                 return sawTransientFailure ? .transientFailure : .negativeFailure
             }
@@ -277,10 +279,6 @@ public struct InterKnotMediaClient: Sendable {
                 session: wiki.session,
                 retryPolicy: retryPolicy
             )
-            guard response.url.flatMap(CompanionURL.https) != nil else {
-                StationLog.record(.media(.ticketDownloadFailed))
-                return .negativeFailure
-            }
             let format = try CompanionMediaValidator.validateImage(
                 bytes: bytes,
                 response: response,
@@ -293,17 +291,12 @@ public struct InterKnotMediaClient: Sendable {
             return .data(bytes)
         } catch is CancellationError {
             return .transientFailure
-        } catch let error as CompanionAssetError {
+        } catch {
             if !Task.isCancelled {
                 StationLog.record(.media(.ticketDownloadFailed))
             }
             if CompanionCacheLimits.defaultShouldNegativeCache(error) { return .negativeFailure }
             return CodexArtwork.canStillLoad(after: error) ? .transientFailure : .refused
-        } catch {
-            if !Task.isCancelled {
-                StationLog.record(.media(.ticketDownloadFailed))
-            }
-            return .transientFailure
         }
     }
 }

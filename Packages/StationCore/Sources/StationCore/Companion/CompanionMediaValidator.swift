@@ -46,19 +46,39 @@ struct CompanionRetryPolicy: Sendable {
 }
 
 enum CompanionHTTP {
+    private final class Redirects: NSObject, URLSessionTaskDelegate {
+        let accepts: @Sendable (URL) -> Bool
+
+        init(accepts: @escaping @Sendable (URL) -> Bool) {
+            self.accepts = accepts
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? {
+            request.url.map(accepts) == true ? request : nil
+        }
+    }
+
     static func data(
         for request: URLRequest,
         session: URLSession,
-        retryPolicy: CompanionRetryPolicy = .default
+        retryPolicy: CompanionRetryPolicy = .default,
+        accepts: @escaping @Sendable (URL) -> Bool = { CompanionURL.https($0) != nil }
     ) async throws -> (Data, HTTPURLResponse) {
+        let redirects = Redirects(accepts: accepts)
         let attempts = max(1, retryPolicy.maxAttempts)
         var attempt = 1
 
         while true {
             try Task.checkCancellation()
             do {
-                let (data, response) = try await session.httpData(for: request)
+                let (data, response) = try await session.httpData(for: request, delegate: redirects)
                 try Task.checkCancellation()
+                let refusedRedirect = (300..<400).contains(response.statusCode)
+                    && response.value(forHTTPHeaderField: "Location") != nil
+                guard response.url.map(accepts) == true, !refusedRedirect else {
+                    throw URLError(.unsupportedURL)
+                }
 
                 if isRetryableStatus(response.statusCode), attempt < attempts {
                     let delay = retryPolicy.delay(

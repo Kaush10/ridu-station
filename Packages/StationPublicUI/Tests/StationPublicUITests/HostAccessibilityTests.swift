@@ -7,6 +7,65 @@ import Testing
 
 @MainActor
 struct HostAccessibilityTests {
+    @Test(arguments: ["Calendar", "Total Collected"])
+    func aQuickReturnToThePassOpensOnTheTotal(from label: String) async throws {
+        let pass = try #require(TodayPass(in: try await openScene(.todayPass).inputs))
+        _ = Self.enableAccessibility
+        func well(_ shown: Bool) -> some View {
+            TodayPassWell(pass: pass, shown: shown)
+        }
+        let host = NSHostingView(rootView: well(true))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 346, height: 247),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        func button(_ title: String) -> AnyObject? {
+            host.layoutSubtreeIfNeeded()
+            return descendants(host).first { $0.accessibilityLabel?() == title }
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        let control = try #require(button(label))
+        try #require(control.accessibilityPerformPress?() == true)
+        try await Task.sleep(for: .milliseconds(300))
+        try #require(button("Total Collected") == nil)
+        host.rootView = well(false)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(250))
+        host.rootView = well(true)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(button("Total Collected") != nil)
+    }
+
+    @Test func expiringAPassDuringOpeningRestoresTheBroadcastLayout() async throws {
+        let station = try await openScene(.todayPass)
+        let pass = try #require(TodayPass(in: station.inputs))
+        let channels = TodayBroadcastChannel.channels(in: station.inputs)
+        try #require(!channels.isEmpty)
+        let choice = TodayDeckChoice(defaults: nil)
+        let navigation = PublicNavigation(todayDeck: choice)
+        func deck(_ current: TodayPass?) -> some View {
+            TodayBroadcastDeck(channels: channels, battery: nil, pass: current, now: station.inputs.now, choice: choice) {}
+                .environment(station).environment(navigation)
+        }
+        _ = Self.enableAccessibility
+        let host = NSHostingView(rootView: deck(pass))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 370, height: 600),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        let tab = try #require(descendants(host).first { $0.accessibilityIdentifier?() == "today.interKnotPass" })
+        try #require(tab.accessibilityPerformPress?() == true)
+        try #require(choice.mode == .pass)
+        host.layoutSubtreeIfNeeded()
+        host.rootView = deck(nil)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(350))
+        host.layoutSubtreeIfNeeded()
+        #expect(host.fittingSize.height == TodayDeckLayout.Boxes(.battery, channel: true, battery: false).slab)
+    }
+
     @Test(arguments: [PublicFixtureScene.accountColdStart, .accountOffline, .account])
     func accountExplainsItsAffiliationAndLinksToPrivacy(scene: PublicFixtureScene) async throws {
         let station = try await openScene(scene)
@@ -87,11 +146,12 @@ struct HostAccessibilityTests {
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        func descendants(_ node: AnyObject) -> [AnyObject] {
-            let children = node.accessibilityChildren?() ?? []
-            return [node] + children.flatMap { descendants($0 as AnyObject) }
-        }
         try withExtendedLifetime(window) { try check(descendants(host)) }
+    }
+
+    private func descendants(_ node: AnyObject) -> [AnyObject] {
+        let children = node.accessibilityChildren?() ?? []
+        return [node] + children.flatMap { descendants($0 as AnyObject) }
     }
 }
 #endif

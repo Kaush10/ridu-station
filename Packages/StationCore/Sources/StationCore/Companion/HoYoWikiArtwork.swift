@@ -79,29 +79,36 @@ struct HoYoWikiArtwork: Sendable {
     }
 
     static func isCDN(_ url: URL) -> Bool {
-        CompanionURL.https(url) != nil && ["act-upload.hoyoverse.com", "act-webstatic.hoyoverse.com"].contains(url.host())
+        guard let host = CompanionURL.https(url)?.host()?.lowercased() else { return false }
+        return host == "act-upload.hoyoverse.com" || host == "act-webstatic.hoyoverse.com"
     }
 
     func interfaceAnimation(named name: String) async throws -> URL? {
+        try Task.checkCancellation()
         let entries = try await engines.value(for: "en-us", staleWhileRevalidate: true) { try await loadEngines() }
+        try Task.checkCancellation()
         guard let id = entries[name], !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
         // Yesterday Calls and Grill O'Wisp label the inventory turntable as the interface.
         // Keep their Japanese equipment art separate from previously cached turntables.
         let useJapanese = id == "964" || id == "936"
-        return try await discs.value(for: useJapanese ? "ja-jp-\(id)" : id, staleWhileRevalidate: true) {
-            if !useJapanese, let url = try await gallery(id, language: "en-us", label: "Interface Animation") {
+        let disc = try await discs.value(for: useJapanese ? "ja-jp-\(id)" : id, staleWhileRevalidate: true) {
+            var malformed = false
+            if !useJapanese,
+               let url = try await gallery(id, language: "en-us", label: "Interface Animation", malformed: &malformed) {
                 return Disc(url: url)
             }
             // The same entry IDs have more complete equipment art in other languages.
             // The inventory turntable and the agent effects are different animations.
-            if id == "3" { // Demara Battery Mark II has its equipment view in the second Korean close-up.
-                return try await Disc(url: gallery(id, language: "ko-kr", label: "클로즈업 시연 2"))
-            }
-            return try await Disc(url: gallery(id, language: "ja-jp", label: "装備画面"))
-        }.url
+            let (language, label) = id == "3" ? ("ko-kr", "클로즈업 시연 2") : ("ja-jp", "装備画面")
+            let url = try await gallery(id, language: language, label: label, malformed: &malformed)
+            if url == nil && malformed { throw CompanionAssetError.invalidPayload }
+            return Disc(url: url)
+        }
+        try Task.checkCancellation()
+        return disc.url
     }
 
-    private func gallery(_ id: String, language: String, label: String) async throws -> URL? {
+    private func gallery(_ id: String, language: String, label: String, malformed: inout Bool) async throws -> URL? {
         guard var url = URLComponents(url: Self.api.appending(path: "entry_page"), resolvingAgainstBaseURL: false) else {
             throw URLError(.badURL)
         }
@@ -111,6 +118,7 @@ struct HoYoWikiArtwork: Sendable {
         let components = page.page.modules.flatMap(\.components)
         for component in components where component.componentId == "gallery_character" {
             guard let gallery = try? JSONDecoder().decode(Gallery.self, from: Data(component.data.utf8)) else {
+                malformed = true
                 continue
             }
             for item in gallery.list where item.key.localizedCaseInsensitiveContains(label) {
@@ -151,10 +159,8 @@ struct HoYoWikiArtwork: Sendable {
         let asset = try await media.value(for: url.absoluteString, staleWhileRevalidate: true) {
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
             request.httpShouldHandleCookies = false
-            let (bytes, response) = try await CompanionHTTP.data(for: request, session: session, retryPolicy: retryPolicy)
-            guard response.url.map(Self.isCDN) == true else {
-                throw CompanionAssetError.unsupportedURL
-            }
+            let (bytes, response) = try await CompanionHTTP.data(for: request, session: session, retryPolicy: retryPolicy,
+                                                                  accepts: Self.isCDN)
             let format = try CompanionMediaValidator.validateImage(bytes: bytes, response: response, maxBytes: maxBytes)
             return CodexArtwork.Asset(url: url, bytes: bytes, format: format)
         }
@@ -179,12 +185,13 @@ struct HoYoWikiArtwork: Sendable {
         request.setValue("zzz", forHTTPHeaderField: "x-rpc-wiki_app")
         request.setValue("https://wiki.hoyolab.com", forHTTPHeaderField: "Origin")
         request.setValue("https://wiki.hoyolab.com", forHTTPHeaderField: "Referer")
-        let (data, response) = try await CompanionHTTP.data(for: request, session: session, retryPolicy: retryPolicy)
+        let (data, response) = try await CompanionHTTP.data(for: request, session: session, retryPolicy: retryPolicy) {
+            CompanionURL.https($0)?.host()?.lowercased() == Self.api.host()
+        }
         try Task.checkCancellation()
         guard (200..<300).contains(response.statusCode) else {
             throw CompanionAssetError.httpStatus(response.statusCode)
         }
-        guard response.url?.host() == Self.api.host() else { throw URLError(.badServerResponse) }
         guard !CompanionMediaValidator.isHTMLContentType(response) else {
             throw CompanionAssetError.invalidContentType(CompanionMediaValidator.mediaType(of: response) ?? "text/html")
         }

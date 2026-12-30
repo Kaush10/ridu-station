@@ -53,21 +53,22 @@ struct CompanionWikiManifestHardeningTests {
         #expect(!CodexArtwork.allowed(insecure))
     }
 
-    @Test func manifestRejectsHTTPAfterRedirectEvenWithValidJSON() async throws {
+    @Test(arguments: [false, true])
+    func manifestFollowsOnlyHTTPSRedirects(secure: Bool) async throws {
         let folder = TemporaryFolder()
         let url = try #require(URL(string: "https://assets.example.test/manifest.json"))
-        let target = "http://assets.example.test/final.json"
+        let target = "\(secure ? "https" : "http")://assets.example.test/final.json"
         let server = StubServer { request in
             request.url == url ? .redirect(to: target) : .json(#"{"schemaVersion":2}"#)
         }
         let artwork = CodexArtwork(cacheDirectory: folder.url, session: server.session)
-        do {
-            _ = try await artwork.loadManifest(from: url)
-            Issue.record("Accepted a manifest over HTTP")
-        } catch let error as URLError {
-            #expect(error.code == .unsupportedURL)
+        if secure {
+            #expect(try await artwork.loadManifest(from: url).schemaVersion == 2)
+            #expect(server.requests.map(\.url.absoluteString) == [url.absoluteString, target])
+        } else {
+            await #expect(throws: URLError(.unsupportedURL)) { try await artwork.loadManifest(from: url) }
+            #expect(server.requests.map(\.url) == [url])
         }
-        #expect(server.requests.map(\.url.absoluteString) == [url.absoluteString, target])
     }
 
     @Test func cancelledCallerCannotReadCachedManifest() async throws {

@@ -357,7 +357,8 @@ public struct CodexArtwork: Sendable {
         self.session = session
         self.instanceManifest = manifest
         self.retryPolicy = retryPolicy
-        wiki = HoYoWikiArtwork(session: session, directory: cacheDirectory, retryPolicy: retryPolicy, now: now)
+        wiki = HoYoWikiArtwork(session: session, directory: cacheDirectory, retryPolicy: retryPolicy,
+                               negativeCacheTTL: negativeCacheTTL, now: now)
         media = CompanionCache(
             directory: cacheDirectory,
             namespace: "codex-artwork",
@@ -528,15 +529,23 @@ public struct CodexArtwork: Sendable {
         switch error {
         case CompanionAssetError.httpStatus(let status), CatalogError.httpStatus(let status):
             status != 429 && CompanionHTTP.isRetryableStatus(status)
-        case is DecodingError: false
+        case is DecodingError, is CancellationError: false
         default: !CompanionCacheLimits.defaultShouldNegativeCache(error)
         }
     }
 
     public func wEngineArt(for engine: CatalogWEngine, animated: Bool) async throws -> Asset {
-        if animated, let asset = try? await wEngineDisc(for: engine) { return asset }
-        try Task.checkCancellation()
-        return try await load(candidates: wEngineIconURLs(for: engine))
+        var discError: (any Error)?
+        if animated {
+            do {
+                if let asset = try await wEngineDisc(for: engine) { return asset }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                discError = error
+            }
+        }
+        return try await load(candidates: wEngineIconURLs(for: engine), after: discError)
     }
 
     public func load(_ url: URL) async throws -> Asset {
@@ -546,10 +555,8 @@ public struct CodexArtwork: Sendable {
         let asset = try await media.value(for: url.absoluteString, staleWhileRevalidate: true) {
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
             request.httpShouldHandleCookies = false
-            let (bytes, response) = try await CompanionHTTP.data(for: request, session: session, retryPolicy: retryPolicy)
-            guard response.url.map(Self.allowed) == true else {
-                throw CompanionAssetError.unsupportedURL
-            }
+            let (bytes, response) = try await CompanionHTTP.data(for: request, session: session, retryPolicy: retryPolicy,
+                                                                  accepts: Self.allowed)
             let format = try CompanionMediaValidator.validateImage(
                 bytes: bytes,
                 response: response,
@@ -563,21 +570,23 @@ public struct CodexArtwork: Sendable {
 
     /// Loads the first valid asset from an ordered list of primary + fallback URLs.
     public func load(candidates urls: [URL]) async throws -> Asset {
+        try await load(candidates: urls, after: nil)
+    }
+
+    private func load(candidates urls: [URL], after priorError: (any Error)?) async throws -> Asset {
         var seen: Set<URL> = []
-        let unique = urls.filter { seen.insert($0).inserted }
-        guard !unique.isEmpty else { throw CompanionAssetError.unsupportedURL }
-        var lastError: any Error = CompanionAssetError.unsupportedURL
-        for url in unique {
+        var failure: any Error = priorError ?? CompanionAssetError.unsupportedURL
+        for url in urls where seen.insert(url).inserted {
             try Task.checkCancellation()
             do {
                 return try await load(url)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                lastError = error
+                if !Self.canStillLoad(after: failure) { failure = error }
             }
         }
-        throw lastError
+        throw failure
     }
 
     /// Fetches and caches an OTA `art-manifest-v1.json` overlay from an HTTPS endpoint.
@@ -590,9 +599,6 @@ public struct CodexArtwork: Sendable {
             request.httpShouldHandleCookies = false
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             let (data, response) = try await CompanionHTTP.data(for: request, session: session, retryPolicy: retryPolicy)
-            guard let finalURL = response.url, CompanionURL.https(finalURL) != nil else {
-                throw URLError(.unsupportedURL)
-            }
             guard (200..<300).contains(response.statusCode) else {
                 throw CompanionAssetError.httpStatus(response.statusCode)
             }
@@ -702,9 +708,6 @@ public struct CodexArtwork: Sendable {
             "upload-os-bbs.hoyolab.com",
         ].contains(host) { return true }
 
-        // Keep the CDN host list in HoYoWikiArtwork and give it the same case-insensitive match.
-        var components = URLComponents(url: url, resolvingAgainstBaseURL: true)
-        components?.host = host
-        return components?.url.map(HoYoWikiArtwork.isCDN) == true
+        return HoYoWikiArtwork.isCDN(url)
     }
 }

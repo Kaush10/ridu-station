@@ -66,6 +66,14 @@ struct TodayPassWell: View {
                 .todayStage(shown, away: TodayWellCues.away, enter: TodayWellCues.toggleIn, exit: TodayWellCues.out(4))
         }
         .sensoryFeedback(PublicHaptics.segment, trigger: landings)
+        .onChange(of: shown) {
+            guard shown else { return }
+            still {
+                page = opening
+                showsSince = false
+                base = TodayWellCues.deckBase
+            }
+        }
         .environment(\.todayWellWave, TodayWellWave.Phase(risen: visible, reduced: reduceMotion, base: base))
         .task(id: Visit(shown: shown, page: page)) { await visit() }
     }
@@ -77,8 +85,6 @@ struct TodayPassWell: View {
         let page: Page
     }
 
-    /// Arriving, the page rises and its hero springs up after its header. Leaving, everything melts out; once the card
-    /// has covered the well it resets to its opening page, unflipped.
     private func visit() async {
         if shown {
             still { heroUp = false }
@@ -87,13 +93,6 @@ struct TodayPassWell: View {
             heroUp = true
         } else {
             risen = false
-            guard (try? await TodayMotion.sleep(TodayWellCues.settle)) != nil else { return }
-            still {
-                page = opening
-                showsSince = false
-                heroUp = false
-                base = TodayWellCues.deckBase
-            }
         }
     }
 
@@ -413,8 +412,6 @@ nonisolated enum TodayWellCues {
     static let pageOut = PublicMotion.wellPageOut
     static var pageLeave: AnyTransition { .asymmetric(insertion: .identity, removal: .opacity) }
     static let chipLands = 0.2
-    /// After this the card has covered the well and it can reset unseen.
-    static let settle = 0.5
 }
 
 /// One strip bar in the day-state key: satin claimed, polished or graphite today, graphite to come, a slot otherwise.

@@ -27,9 +27,8 @@ struct EndgameScreen: View {
 
         GeometryReader { viewport in
             let width = max(1, viewport.size.width)
-            let progress = max(0, min(1, scanProgress - scanEdgeDrag / width))
-
-            ZStack {
+            EndgameScanLayers(width: width, reduceMotion: reduceMotion, progress: scanProgress,
+                              drag: $scanEdgeDrag) { progress in
                 PublicHead(detent: navigation.detentBinding(for: .endgame), lip: board.lip, readout: board.readout,
                            title: wordmark.title, recedeProgress: progress) {
                     BrushWordmark(wordmark)
@@ -53,11 +52,9 @@ struct EndgameScreen: View {
                                 openPullAdvisor: { pullAdvisorPresented = true })
                         .equatable()
                 }
-                .offset(x: reduceMotion ? 0 : -width * 0.30 * progress)
-                .opacity(reduceMotion ? (1 - progress) : 1)
                 .allowsHitTesting(!scanSpacePresented)
                 .accessibilityHidden(scanSpacePresented)
-
+            } scan: {
                 if scanSpaceMounted {
                     EndgameSquadScanSpace(
                         inputs: inputs,
@@ -84,8 +81,6 @@ struct EndgameScreen: View {
                         }
                     )
                     .id(scanSessionID)
-                    .offset(x: reduceMotion ? 0 : width * (1 - progress))
-                    .opacity(reduceMotion ? progress : 1)
                 }
             }
         }
@@ -278,6 +273,27 @@ struct EndgameScreen: View {
             debugStage: debugStage
         )
         #endif
+    }
+}
+
+struct EndgameScanLayers<Page: View, Scan: View>: View {
+    let width: CGFloat
+    let reduceMotion: Bool
+    let progress: CGFloat
+    @Binding var drag: CGFloat
+    @ViewBuilder let page: (CGFloat) -> Page
+    @ViewBuilder let scan: Scan
+
+    var body: some View {
+        let fraction = max(0, min(1, progress - drag / width))
+        ZStack {
+            page(fraction)
+                .offset(x: reduceMotion ? 0 : -width * 0.30 * fraction)
+                .opacity(reduceMotion ? (1 - fraction) : 1)
+            scan
+                .offset(x: reduceMotion ? 0 : width * (1 - fraction))
+                .opacity(reduceMotion ? fraction : 1)
+        }
     }
 }
 

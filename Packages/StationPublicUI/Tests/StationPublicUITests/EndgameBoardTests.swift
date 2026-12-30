@@ -1,9 +1,49 @@
 import Foundation
 import StationCore
+import SwiftUI
 import Testing
 @testable import StationPublicUI
 
 struct EndgameBoardTests {
+    #if os(macOS)
+    @Observable fileprivate final class Motion {
+        var drag: CGFloat = 0
+    }
+
+    @Test func draggingTheScanMovesBothLayersWithoutRebuildingItsContents() throws {
+        @Bindable var motion = Motion()
+        var scans: [Int] = []
+        var fractions: [CGFloat] = []
+        func layers(roster: Int) -> some View {
+            EndgameScanLayers(width: 240, reduceMotion: false, progress: 1, drag: $motion.drag) { fraction in
+                let _ = fractions.append(fraction)
+                Color.black
+            } scan: {
+                let _ = scans.append(roster)
+                Color.white
+            }
+        }
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: layers(roster: 1))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 240, height: 400),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        let initial = scans.count
+        try #require(initial > 0)
+        for step in 1...120 {
+            motion.drag = CGFloat(step)
+            host.layoutSubtreeIfNeeded()
+        }
+        #expect(fractions.last == 0.5)
+        #expect(scans.count == initial)
+        host.rootView = layers(roster: 2)
+        host.layoutSubtreeIfNeeded()
+        #expect(scans.last == 2)
+    }
+    #endif
+
     @Test func bossArtKeepsTopCenterAlignmentWhenCropped() {
         let frame = CGSize(width: 252, height: 212)
         let place = EndgameBossStage.topCenteredFill
