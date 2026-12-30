@@ -39,7 +39,7 @@
     "useOTAEnkaTables": true,
     "useOTAEvents": true
   },
-  "generatedAt": "2026-12-29T01:51:52Z",
+  "generatedAt": "2026-12-30T14:15:27Z",
   "latestCatalogVersion": "3.4",
   "minSupportedVersion": "1.0.0",
   "notices": [],
@@ -51,9 +51,10 @@
       "status": "ok"
     },
     "catalogCodes": {
-      "fallbackUsed": false,
+      "detail": "1 malformed redemption code row(s); preserved prior entries",
+      "fallbackUsed": true,
       "source": "https://zenless-zone-zero.fandom.com/wiki/Redemption_Code",
-      "status": "ok"
+      "status": "degraded"
     },
     "catalogDeadlyAssault": {
       "fallbackUsed": false,
