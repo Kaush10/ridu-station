@@ -2,12 +2,19 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-struct EndgameInstrument: View {
+struct EndgameInstrument: View, @MainActor Equatable {
     let board: EndgameBoard
     let format: EndgameFormat
     let region: ServerRegion
     let expanded: Bool
     let present: (PublicSheetRoute) -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.board == rhs.board
+            && lhs.format == rhs.format
+            && lhs.region == rhs.region
+            && lhs.expanded == rhs.expanded
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

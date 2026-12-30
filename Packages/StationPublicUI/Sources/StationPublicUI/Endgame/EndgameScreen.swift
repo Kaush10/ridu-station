@@ -35,20 +35,23 @@ struct EndgameScreen: View {
                     BrushWordmark(wordmark)
                 } medium: {
                     EndgameInstrument(board: board, format: format, region: inputs.region, expanded: false, present: present)
+                        .equatable()
                         .publicHeadReadout(board.headStatus.map(PublicHeadReadout.endgame))
                 } expanded: {
                     EndgameInstrument(board: board, format: format, region: inputs.region, expanded: true, present: present)
+                        .equatable()
                 } content: {
                     EndgameBody(board: board, format: format, region: inputs.region,
                                 hasSelectableBuffs: !(inputs.companion.currentAssaultBrief?.selectableBuffs.isEmpty ?? true),
                                 read: EndgameReadState(
                                     reading: board.isLinked ? inputs.isReading : inputs.companion.isLoadingCycle,
                                     offline: inputs.isOffline || inputs.companion.isOffline),
-                                savedScans: savedScans,
+                                savedScans: savedScans, reduceMotion: reduceMotion, displayScale: displayScale,
                                 present: present, presentCodex: presentCodex, openAfterglow: openAfterglow,
                                 openSquadScan: { openScanSpace(savedRecord: nil, board: board) },
                                 openSavedScan: { record in openScanSpace(savedRecord: record, board: board) },
                                 openPullAdvisor: { pullAdvisorPresented = true })
+                        .equatable()
                 }
                 .offset(x: reduceMotion ? 0 : -width * 0.30 * progress)
                 .opacity(reduceMotion ? (1 - progress) : 1)
