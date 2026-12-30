@@ -29,7 +29,6 @@ struct EndgameBoardTests {
         }
     }
 
-    /// Dragging Squad Scan away updates the screen on every frame. The page under it skips every update it equals.
     @Test func thePageUnderAScanStaysEqualUntilSomethingItShowsChanges() async throws {
         let inputs = try await openScene(.endgame).inputs
         let board = EndgameBoard(inputs)

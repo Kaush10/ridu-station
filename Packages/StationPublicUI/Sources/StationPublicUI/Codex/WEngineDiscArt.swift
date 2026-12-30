@@ -140,7 +140,6 @@ private struct WEnginePlayback: View {
         }
     }
 
-    /// Nil when the engine has no animated disc. The item icon stands in while a failed one is asked for again.
     private func disc(of engine: CatalogWEngine) async -> CodexArtwork.Asset? {
         await PublicArtRecovery.shared.load {
             do {

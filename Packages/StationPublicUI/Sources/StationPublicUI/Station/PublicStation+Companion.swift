@@ -421,7 +421,6 @@ extension PublicStation {
         return await Self.loadTicketArt(interKnotMedia, on: day)
     }
 
-    /// Whether the day's ticket can still arrive after a failed load.
     func canStillLoadInterKnotTicketArt(on day: GameDay) async -> Bool {
         guard inputs.remoteArt else { return false }
         return await interKnotMedia.canStillLoad(on: day)

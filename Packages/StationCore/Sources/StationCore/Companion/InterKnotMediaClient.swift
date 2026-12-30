@@ -18,7 +18,6 @@ public struct InterKnotMediaClient: Sendable {
     private enum DownloadOutcome: Sendable {
         case data(Data)
         case negativeFailure
-        /// The server won't hand the file over now, though the file may be fine.
         case refused
         case transientFailure
     }
@@ -92,8 +91,6 @@ public struct InterKnotMediaClient: Sendable {
         await cutout(for: await turn(on: day))
     }
 
-    /// Whether a day's cutout that failed to load can still arrive. False once its art was found missing or unusable, or a
-    /// server refused it.
     public func canStillLoad(on day: GameDay) async -> Bool {
         await !cutouts.isNegativelyCached(turn(on: day).stem)
     }

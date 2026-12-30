@@ -524,8 +524,6 @@ public struct CodexArtwork: Sendable {
         return asset.format == .gif || asset.format == .webP ? asset : nil
     }
 
-    /// Whether art that failed with `error` is worth asking for again. False once a server refused it, limited the
-    /// requests or sent something else.
     public static func canStillLoad(after error: any Error) -> Bool {
         switch error {
         case CompanionAssetError.httpStatus(let status), CatalogError.httpStatus(let status):

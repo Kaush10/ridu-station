@@ -80,7 +80,6 @@ struct ArtRecoveryTests {
         try await settles { try screen.magentaPixels() > 1000 }
     }
 
-    /// The deck gets the next day's ticket ready once it gives up on this one.
     @Test func aTicketTheWikiLacksIsAskedForOnceAndTheNextOneFollows() async throws {
         let pass = try #require(TodayPass(in: try await openScene(.todayPass).inputs))
         let today = pass.projection.today
@@ -115,7 +114,6 @@ struct ArtRecoveryTests {
         defer { wiki.close() }
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        // The item icon is missing for good, so magenta can only be the disc.
         let icon = URL(string: "https://\(OfflineArtProtocol.host)/\(UUID().uuidString).png")
         let screen = Screen(WEngineDiscArt(engine: engine, fallback: icon, name: engine.name,
                                            artwork: CodexArtwork(cacheDirectory: folder, session: wiki.session)))
@@ -147,7 +145,6 @@ struct ArtRecoveryTests {
         try await settles { library.livePortrait(for: trial) != nil }
     }
 
-    /// Every picture moves to the stubbed host, so none of them reaches the network.
     private func offlineCatalog(_ catalog: PublicCatalog) throws -> PublicCatalog {
         let host = "https://\(OfflineArtProtocol.host)/\(UUID().uuidString)/"
         let json = String(decoding: try JSONEncoder().encode(catalog), as: UTF8.self)
@@ -227,7 +224,6 @@ private func magentaImage(as type: UTType) throws -> Data {
     return data as Data
 }
 
-/// A wiki session with no connection until `goOnline`. It then answers the given paths and has nothing else.
 private struct OfflineWiki {
     private struct State {
         var online: Bool

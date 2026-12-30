@@ -8,12 +8,9 @@ import Network
 /// view waits for a reason to expect better: the network changed, the app came forward, or the player refreshed.
 /// Art the server refused, or that isn't an image, is final.
 public final class PublicArtRecovery {
-    /// What one try at loading art came to.
     public enum Attempt<Art> {
         case loaded(Art)
-        /// The art can still arrive. `hold` is how long to leave its server alone.
         case failed(hold: Duration = .zero)
-        /// Asking again can't help.
         case refused
     }
 
@@ -39,7 +36,6 @@ public final class PublicArtRecovery {
         for waiter in waiting.values { waiter.finish() }
     }
 
-    /// Runs `fetch`, a read of `url` through the image cache, as `load(_:onFailure:)` runs an attempt.
     public func load(_ url: URL, fetch: () async -> CGImage?, onFailure: () -> Void) async -> CGImage? {
         await load({
             if let image = await fetch() { return .loaded(image) }
@@ -47,8 +43,6 @@ public final class PublicArtRecovery {
         }, onFailure: onFailure)
     }
 
-    /// Runs `attempt` until it returns art. Nil once the art is refused or the calling task is cancelled. `onFailure`
-    /// runs after every failed try, so the view can show its placeholder meanwhile.
     public func load<Art>(_ attempt: () async -> Attempt<Art>, onFailure: () -> Void) async -> Art? {
         var delays = backoff[...]
         while true {

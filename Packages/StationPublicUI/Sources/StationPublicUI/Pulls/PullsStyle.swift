@@ -140,7 +140,6 @@ struct PullsMeter: View {
 }
 
 private struct PullsMeterTrack: View {
-    /// The lit lip under the track. A canvas can't draw outside its own frame.
     private static let lip: CGFloat = 1
 
     var body: some View {

@@ -99,7 +99,6 @@ private struct TodayEventTime: View {
 
 struct TodayEventTrack: View {
     let elapsed: Double
-    /// How far the playhead stands past the layout's top and bottom. A canvas can't draw outside its own frame.
     private static let overhang: CGFloat = 3
 
     var body: some View {

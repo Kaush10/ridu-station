@@ -158,7 +158,6 @@ struct ClipLayerTests {
         #expect(corner > ground + 28)
     }
 
-    /// The playhead stands 3 points past its track's layout at the top and bottom.
     @Test func eventPlayheadKeepsItsFullHeight() async throws {
         let track = TodayEventTrack(elapsed: 0.5).frame(width: 200)
         #expect(UIHostingController(rootView: track).view.intrinsicContentSize.height == 12)
@@ -168,7 +167,6 @@ struct ClipLayerTests {
         #expect(lit.count >= 17)
     }
 
-    /// The lip shows against the page along the whole track, not only where its rounded ends leave room.
     @Test func pityMeterKeepsItsLowerLip() async throws {
         let meter = PullsMeter(fraction: 0, tone: .text).frame(width: 200)
         #expect(UIHostingController(rootView: meter).view.intrinsicContentSize.height == 6)
@@ -176,7 +174,6 @@ struct ClipLayerTests {
         #expect(pixels.luminance(atX: Int(page.width / 2), y: Int(page.height / 2) + 3) > 10)
     }
 
-    /// The lit room key is the brightest thing above the agents. Its glow has to reach past the row that holds it.
     @Test func litRoomKeyGlowsPastItsRow() async throws {
         let station = try await openScene(.endgame)
         let inputs = station.inputs, board = station.endgameBoard

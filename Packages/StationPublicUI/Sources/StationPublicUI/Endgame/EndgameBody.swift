@@ -10,7 +10,6 @@ struct EndgameBody: View, @MainActor Equatable {
     /// What an unread panel says while a read is out or the station is offline.
     var read = EndgameReadState()
     var savedScans = EndgameSquadScanSavedGroups(thisCycle: [], earlierCycles: [])
-    /// `openSquadScan` and `openSavedScan` animate and size art by these, so a change must bring in new closures.
     var reduceMotion = false
     var displayScale: CGFloat = 1
     let present: (PublicSheetRoute) -> Void
