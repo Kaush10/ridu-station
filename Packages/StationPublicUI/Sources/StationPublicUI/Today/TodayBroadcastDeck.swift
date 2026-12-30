@@ -99,13 +99,15 @@ struct TodayBroadcastDeck: View {
             .sensoryFeedback(PublicHaptics.claimLand, trigger: claim?.landings ?? 0)
             .task(id: artTurn) {
                 guard let day = pass?.projection.today else { return }
-                let loaded = await loadArt(on: day)
+                let loaded = await PublicArtRecovery.shared.load {
+                    if let loaded = await loadArt(on: day) { return .loaded(loaded) }
+                    return await station.canStillLoadInterKnotTicketArt(on: day) ? .failed() : .refused
+                } onFailure: {
+                    show(nil, on: day)
+                }
                 // A new day cancels this task; its late answer must not replace the newer art.
                 guard !Task.isCancelled else { return }
-                let next = TodayPassArt.settled(loaded, over: art, on: day)
-                if next?.ticket != art?.ticket {
-                    withAnimation(art == nil ? nil : PublicMotion.reveal) { art = next }
-                }
+                if let loaded { show(loaded, on: day) }
                 await station.prepareInterKnotTicketArt(after: day)
             }
             // Initial too: the deck can come on screen after its state was made, with a remembered pass mode to show.
@@ -153,6 +155,12 @@ struct TodayBroadcastDeck: View {
     }
 
     static let slabBacking = PublicSlabBacking(cornerRadius: 28)
+
+    private func show(_ loaded: TodayPassArt?, on day: GameDay) {
+        let next = TodayPassArt.settled(loaded, over: art, on: day)
+        guard next?.ticket != art?.ticket else { return }
+        withAnimation(art == nil ? nil : PublicMotion.reveal) { art = next }
+    }
 
     /// Battery whenever no pass is active, whatever was chosen.
     private var shown: Mode { pass == nil ? .battery : choice.mode }

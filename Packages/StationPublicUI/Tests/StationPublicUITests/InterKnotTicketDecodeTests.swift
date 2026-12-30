@@ -28,7 +28,7 @@ struct InterKnotTicketDecodeTests {
             request.url.flatMap { originals[$0.path()] }.map { FixtureReply.data($0) }
         }
         defer { session.invalidateAndCancel() }
-        let station = try makeStation(session)
+        let station = try Self.makeStation(session)
         var shown: TodayPassArt?
         for (offset, ticket) in tickets.enumerated() {
             let day = first.adding(days: offset)
@@ -54,7 +54,7 @@ struct InterKnotTicketDecodeTests {
             request.url.flatMap { originals[$0.path()] }.map { FixtureReply.data($0) } ?? .status(404)
         }
         defer { session.invalidateAndCancel() }
-        let station = try makeStation(session)
+        let station = try Self.makeStation(session)
         let picked = await station.interKnotTicketArt(on: day, labTicket: "ticket-04-alt")
         #expect(picked?.ticket == april)
         #expect(picked.map { CGSize(width: $0.image.width, height: $0.image.height) } == april.imageSize)
@@ -86,7 +86,7 @@ struct InterKnotTicketDecodeTests {
             return .status(404)
         }
         defer { session.invalidateAndCancel() }
-        let station = try makeStation(session)
+        let station = try Self.makeStation(session)
         let day = try #require(GameDay(year: 2026, month: 12, day: 1))
         #expect(await station.interKnotTicketArt(on: day)?.ticket == nil)
         let asked = requests.withLock { $0 }
@@ -95,7 +95,7 @@ struct InterKnotTicketDecodeTests {
         #expect(requests.withLock { $0 } == asked)
     }
 
-    private func makeStation(_ session: URLSession) throws -> PublicStation {
+    static func makeStation(_ session: URLSession) throws -> PublicStation {
         let base = try PublicFixture.services(for: .account)
         return PublicStation(services: PublicServices(
             storeFolder: base.storeFolder, vault: base.vault, session: session, now: base.now,
@@ -119,7 +119,8 @@ struct InterKnotTicketDecodeTests {
     }
 
     /// A 680 × 472 straight-RGBA original whose body and overhang match the ticket's sidecar.
-    private static func syntheticOriginal(for ticket: InterKnotTicketCatalog.Ticket) throws -> Data {
+    static func syntheticOriginal(for ticket: InterKnotTicketCatalog.Ticket,
+                                  body: [UInt8] = [80, 110, 150, 255]) throws -> Data {
         let width = 680
         let height = 472
         var rgba = [UInt8](repeating: 0, count: width * height * 4)
@@ -127,7 +128,7 @@ struct InterKnotTicketDecodeTests {
             let start = (y * width + x) * 4
             rgba.replaceSubrange(start..<(start + 4), with: value)
         }
-        for y in 100...395 { for x in 75..<570 { paint([80, 110, 150, 255], x: x, y: y) } }
+        for y in 100...395 { for x in 75..<570 { paint(body, x: x, y: y) } }
         let cropTop = 100 - Int(ticket.bodyRect.minY)
         paint([24, 23, 23, 64], x: 76, y: cropTop + 2)
         paint([23, 23, 23, 40], x: 90, y: cropTop + 1)

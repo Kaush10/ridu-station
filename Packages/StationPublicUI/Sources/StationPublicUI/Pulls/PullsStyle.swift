@@ -140,12 +140,16 @@ struct PullsMeter: View {
 }
 
 private struct PullsMeterTrack: View {
+    private static let lip: CGFloat = 1
+
     var body: some View {
         Canvas { context, size in
-            PublicDraw.surface(&context, in: CGRect(origin: .zero, size: size), shape: .rounded(size.height / 2),
-                               paints: [.solid(PullsStyle.well)],
-                               shadows: [.inset(0, 1, 2, 0, 0x000000BF), .outer(0, 1, 0, 0, 0xFFFFFF12)])
+            let height = size.height - Self.lip
+            PublicDraw.surface(&context, in: CGRect(x: 0, y: 0, width: size.width, height: height),
+                               shape: .rounded(height / 2), paints: [.solid(PullsStyle.well)],
+                               shadows: [.inset(0, 1, 2, 0, 0x000000BF), .outer(0, Self.lip, 0, 0, 0xFFFFFF12)])
         }
+        .padding(.bottom, -Self.lip)
     }
 }
 

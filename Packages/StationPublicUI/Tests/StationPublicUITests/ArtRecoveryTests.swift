@@ -1,10 +1,12 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import StationCore
 import StationDesignKit
 import SwiftUI
 import Synchronization
 import Testing
+import UniformTypeIdentifiers
 @testable import StationPublicUI
 
 @Suite(.serialized)
@@ -47,10 +49,7 @@ struct ArtRecoveryTests {
         let station = try await openScene(.agents)
         await station.readAgents()
         station.inputs.remoteArt = true
-        // Every picture on the card moves to the stubbed host, so none of them reaches the network.
-        let catalog = String(decoding: try JSONEncoder().encode(station.inputs.catalog), as: UTF8.self)
-            .replacing("enka.network", with: "\(OfflineArtProtocol.host)/\(UUID().uuidString)")
-        station.inputs.catalog = try JSONDecoder().decode(PublicCatalog.self, from: Data(catalog.utf8))
+        station.inputs.catalog = try offlineCatalog(station.inputs.catalog)
         let id = AgentID(1311)
         let engine = try #require(BuildBoard(station.inputs, agent: id)?.engine?.art)
         let art = try OfflineArt(at: engine)
@@ -64,6 +63,93 @@ struct ArtRecoveryTests {
         #expect(try screen.magentaPixels() == 0)
         art.goOnline()
         try await settles { try screen.magentaPixels() > 100 }
+    }
+
+    @Test func aTicketThatFailedOfflineArrivesWhileTodayStaysOpen() async throws {
+        let pass = try #require(TodayPass(in: try await openScene(.todayPass).inputs))
+        let ticket = InterKnotTicketCatalog.ticket(for: pass.projection.today)
+        let wiki = OfflineWiki([ticket.sourceImage.path(): try InterKnotTicketDecodeTests.syntheticOriginal(
+            for: ticket, body: [255, 0, 255, 255])])
+        defer { wiki.close() }
+        let screen = Screen(try deck(pass, on: wiki))
+        defer { screen.close() }
+        try await settles { !wiki.requests.isEmpty }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(try screen.magentaPixels() == 0)
+        wiki.goOnline()
+        try await settles { try screen.magentaPixels() > 1000 }
+    }
+
+    @Test func aTicketTheWikiLacksIsAskedForOnceAndTheNextOneFollows() async throws {
+        let pass = try #require(TodayPass(in: try await openScene(.todayPass).inputs))
+        let today = pass.projection.today
+        let file = { InterKnotTicketCatalog.ticket(for: $0).sourceImage.path() }
+        let wiki = OfflineWiki([:], online: true)
+        defer { wiki.close() }
+        let screen = Screen(try deck(pass, on: wiki))
+        defer { screen.close() }
+        try await settles { wiki.requests.contains(file(today.adding(days: 1))) }
+        #expect(wiki.requests.filter { $0 == file(today) }.count == 1)
+    }
+
+    private func deck(_ pass: TodayPass, on wiki: OfflineWiki) throws -> some View {
+        let choice = TodayDeckChoice(defaults: nil)
+        choice.choose(.pass)
+        return TodayBroadcastDeck(channels: [], battery: nil, pass: pass, now: pass.nextReset, choice: choice) {}
+            .environment(try InterKnotTicketDecodeTests.makeStation(wiki.session))
+            .environment(PublicNavigation())
+    }
+
+    @Test func anAnimatedDiscThatFailedOfflineArrivesWhileItsSheetStaysOpen() async throws {
+        let engine = try #require(PublicCatalog.bundled.wEngine(14137))
+        let page = #"{"list":[{"key":"Interface Animation","img":"https://act-upload.hoyoverse.com/disc.gif"}]}"#
+        let gallery = ["page": ["modules": [["components": [["component_id": "gallery_character", "data": page]]]]]]
+        let list: [String: Any] = ["list": [["entry_page_id": "1", "name": engine.name]], "total": "1"]
+        func envelope(_ data: Any) throws -> Data {
+            try JSONSerialization.data(withJSONObject: ["retcode": 0, "data": data])
+        }
+        let wiki = OfflineWiki(["/hoyowiki/zzz/wapi/get_entry_page_list": try envelope(list),
+                                "/hoyowiki/zzz/wapi/entry_page": try envelope(gallery),
+                                "/disc.gif": try magentaImage(as: .gif)])
+        defer { wiki.close() }
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let icon = URL(string: "https://\(OfflineArtProtocol.host)/\(UUID().uuidString).png")
+        let screen = Screen(WEngineDiscArt(engine: engine, fallback: icon, name: engine.name,
+                                           artwork: CodexArtwork(cacheDirectory: folder, session: wiki.session)))
+        defer { screen.close() }
+        try await settles { !wiki.requests.isEmpty }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(try screen.magentaPixels() == 0)
+        wiki.goOnline()
+        try await settles { try screen.magentaPixels() > 1000 }
+    }
+
+    @Test func aLiveActivityPortraitThatFailedOfflineIsSavedOnceItLoads() async throws {
+        let station = try await openScene(.today)
+        await station.publishWidgetFacts()
+        let trial = try #require(station.widgetSnapshot?.selected?.endgame?.assault?.runs?.first)
+        let name = try #require(trial.name)
+        let catalog = try offlineCatalog(station.inputs.catalog)
+        let art = try OfflineArt(at: try #require(catalog.bossPortrait(named: name)))
+        defer { art.close() }
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = WidgetLibrary(folder: folder)
+        let preparing = Task { await library.preparePortrait(for: trial, in: catalog) }
+        defer { preparing.cancel() }
+        try await settles { art.requests > 0 }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(library.livePortrait(for: trial) == nil)
+        art.goOnline()
+        try await settles { library.livePortrait(for: trial) != nil }
+    }
+
+    private func offlineCatalog(_ catalog: PublicCatalog) throws -> PublicCatalog {
+        let host = "https://\(OfflineArtProtocol.host)/\(UUID().uuidString)/"
+        let json = String(decoding: try JSONEncoder().encode(catalog), as: UTF8.self)
+            .replacing("\\/", with: "/").replacing("https://", with: host)
+        return try JSONDecoder().decode(PublicCatalog.self, from: Data(json.utf8))
     }
 
     private func settles(within limit: Duration = .seconds(5), _ condition: () throws -> Bool) async throws {
@@ -125,19 +211,65 @@ private struct Screen {
     }
 }
 
+private func magentaImage(as type: UTType) throws -> Data {
+    let context = try #require(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(red: 1, green: 0, blue: 1, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+    let data = NSMutableData()
+    let output = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
+    CGImageDestinationAddImage(output, try #require(context.makeImage()), nil)
+    try #require(CGImageDestinationFinalize(output))
+    return data as Data
+}
+
+private struct OfflineWiki {
+    private struct State {
+        var online: Bool
+        var requests: [String] = []
+    }
+
+    private final class Answers: Sendable {
+        let state: Mutex<State>
+
+        init(online: Bool) { state = Mutex(State(online: online)) }
+    }
+
+    let session: URLSession
+    private let answers: Answers
+
+    init(_ files: [String: Data], online: Bool = false) {
+        let answers = Answers(online: online)
+        self.answers = answers
+        session = PublicFixtureProtocol.session { request in
+            let path = request.url?.path() ?? ""
+            let online = answers.state.withLock { state in
+                state.requests.append(path)
+                return state.online
+            }
+            guard online else { return .failure(.notConnectedToInternet) }
+            return files[path].map { .data($0) } ?? .status(404)
+        }
+    }
+
+    var requests: [String] { answers.state.withLock { $0.requests } }
+
+    func goOnline() {
+        answers.state.withLock { $0.online = true }
+        PublicArtRecovery.shared.retryNow()
+    }
+
+    func close() { session.invalidateAndCancel() }
+}
+
 /// One magenta picture on a made-up host that has no connection until `goOnline`. The host's other addresses are missing.
 private struct OfflineArt {
     let url: URL
 
     init(at url: URL = URL(string: "https://\(OfflineArtProtocol.host)/\(UUID().uuidString).png")!) throws {
         self.url = url
-        let context = try #require(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
-                                             space: CGColorSpaceCreateDeviceRGB(),
-                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.setFillColor(red: 1, green: 0, blue: 1, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
-        let image = try #require(context.makeImage())
-        let png = try #require(PublicImageCache.pngData(from: image))
+        let png = try magentaImage(as: .png)
         OfflineArtProtocol.state.withLock { $0 = .init(url: url, png: png) }
         URLProtocol.registerClass(OfflineArtProtocol.self)
     }

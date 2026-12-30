@@ -29,6 +29,41 @@ struct EndgameBoardTests {
         }
     }
 
+    @Test func thePageUnderAScanStaysEqualUntilSomethingItShowsChanges() async throws {
+        let inputs = try await openScene(.endgame).inputs
+        let board = EndgameBoard(inputs)
+        let newReset = EndgameBoard(try await openScene(.endgameNewReset).inputs)
+        let scan = await EndgameSquadScanPlanner.solve(
+            bosses: EndgameSquadScanPlanner.defaultBosses(inputs: inputs, board: board), pinsByEncounter: [:],
+            mode: .ranked, context: .init(inputs: inputs, board: board))
+        let saved = EndgameSquadScanSavedGroups(thisCycle: [try #require(scan.record)], earlierCycles: [])
+
+        func page(_ board: EndgameBoard = board, in region: ServerRegion = .america, of shown: ServerRegion = .america,
+                  buffs: Bool = true, reading: Bool = false,
+                  saved: EndgameSquadScanSavedGroups = .init(thisCycle: [], earlierCycles: []),
+                  reduceMotion: Bool = false, scale: CGFloat = 2) -> EndgameBody {
+            EndgameBody(board: board, format: EndgameFormat(region: region), region: shown, hasSelectableBuffs: buffs,
+                        read: EndgameReadState(reading: reading), savedScans: saved, reduceMotion: reduceMotion,
+                        displayScale: scale) { _ in }
+        }
+        #expect(page() == page())
+        for changed in [page(newReset), page(in: .europe), page(of: .europe), page(buffs: false), page(reading: true),
+                        page(saved: saved), page(reduceMotion: true), page(scale: 3)] {
+            #expect(page() != changed)
+        }
+
+        func instrument(_ board: EndgameBoard = board, in region: ServerRegion = .america,
+                        of shown: ServerRegion = .america, expanded: Bool = false) -> EndgameInstrument {
+            EndgameInstrument(board: board, format: EndgameFormat(region: region), region: shown,
+                              expanded: expanded) { _ in }
+        }
+        #expect(instrument() == instrument())
+        for changed in [instrument(newReset), instrument(in: .europe), instrument(of: .europe),
+                        instrument(expanded: true)] {
+            #expect(instrument() != changed)
+        }
+    }
+
     @Test func rootMatchesPaper() async throws {
         let board = EndgameBoard(try await openScene(.endgame).inputs)
 

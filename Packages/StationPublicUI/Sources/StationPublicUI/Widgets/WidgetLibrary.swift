@@ -180,8 +180,9 @@ nonisolated public struct WidgetLibrary: Sendable {
 
     public func preparePortrait(for trial: PublicWidgetSnapshot.Trial?, in catalog: PublicCatalog) async {
         guard let name = trial?.name, let url = catalog.bossPortrait(named: name), livePortrait(for: trial) == nil,
-              let image = await PublicImageCache.shared.image(for: url, maxPixelSize: Self.livePortraitMaxPixelSize),
-              !Task.isCancelled else { return }
+              let image = await PublicArtRecovery.shared.load(url, fetch: {
+                  await PublicImageCache.shared.image(for: url, maxPixelSize: Self.livePortraitMaxPixelSize)
+              }, onFailure: {}), !Task.isCancelled else { return }
         try? cachePortrait(image, for: trial)
     }
 

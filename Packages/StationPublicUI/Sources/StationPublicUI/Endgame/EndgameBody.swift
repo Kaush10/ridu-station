@@ -2,7 +2,7 @@ import StationCore
 import StationDesignKit
 import SwiftUI
 
-struct EndgameBody: View {
+struct EndgameBody: View, @MainActor Equatable {
     let board: EndgameBoard
     let format: EndgameFormat
     let region: ServerRegion
@@ -10,12 +10,25 @@ struct EndgameBody: View {
     /// What an unread panel says while a read is out or the station is offline.
     var read = EndgameReadState()
     var savedScans = EndgameSquadScanSavedGroups(thisCycle: [], earlierCycles: [])
+    var reduceMotion = false
+    var displayScale: CGFloat = 1
     let present: (PublicSheetRoute) -> Void
     var presentCodex: (CodexSheetRoute) -> Void = { _ in }
     var openAfterglow: (EndgameAfterglowPlan, String?) -> Void = { _, _ in }
     var openSquadScan: () -> Void = {}
     var openSavedScan: (EndgameScanRecord) -> Void = { _ in }
     var openPullAdvisor: () -> Void = {}
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.board == rhs.board
+            && lhs.format == rhs.format
+            && lhs.region == rhs.region
+            && lhs.hasSelectableBuffs == rhs.hasSelectableBuffs
+            && lhs.read == rhs.read
+            && lhs.savedScans == rhs.savedScans
+            && lhs.reduceMotion == rhs.reduceMotion
+            && lhs.displayScale == rhs.displayScale
+    }
 
     var body: some View {
         let canShowScan = EndgameSquadScanPlanner.canShowEntry(board: board)

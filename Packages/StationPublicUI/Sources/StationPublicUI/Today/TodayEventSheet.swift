@@ -97,11 +97,13 @@ private struct TodayEventTime: View {
     static let figure = PublicTextStyle(34, .bold, expanded: true, tracking: -0.02, tabular: true, maxScale: 1.2)
 }
 
-private struct TodayEventTrack: View {
+struct TodayEventTrack: View {
     let elapsed: Double
+    private static let overhang: CGFloat = 3
 
     var body: some View {
         Canvas { context, size in
+            context.translateBy(x: 0, y: Self.overhang)
             let track = CGRect(x: 0, y: 3, width: size.width, height: 6)
             context.fill(Path(roundedRect: track, cornerRadius: 3), with: .color(PublicColor.white.opacity(0.08)))
             let x = (size.width * elapsed).rounded()
@@ -110,10 +112,11 @@ private struct TodayEventTrack: View {
                              with: .linearGradient(Gradient(colors: [PublicColor.dimMetal, PublicColor.machined]),
                                                    startPoint: CGPoint(x: 0, y: 3), endPoint: CGPoint(x: 0, y: 9)))
             }
-            let head = CGRect(x: min(max(0, x - 1.5), size.width - 3), y: -3, width: 3, height: 18)
+            let head = CGRect(x: min(max(0, x - 1.5), size.width - 3), y: -Self.overhang, width: 3, height: 18)
             context.fill(Path(roundedRect: head, cornerRadius: 2), with: .color(.white))
         }
-        .frame(height: 12)
+        .frame(height: 18)
+        .padding(.vertical, -Self.overhang)
         .accessibilityHidden(true)
     }
 }

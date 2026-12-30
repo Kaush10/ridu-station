@@ -194,6 +194,7 @@ struct EndgameSquadCustomSheet: View {
                         }
                     }
                     .scrollIndicators(.hidden)
+                    .scrollClipDisabled()
 
                     let availableIDs = availableAgentIDs
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 10)], spacing: 10) {
