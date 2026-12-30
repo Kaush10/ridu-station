@@ -44,24 +44,17 @@ struct ArtRecoveryTests {
     }
 
     @Test func artTheShareCardWentWithoutIsDrawnOnceItArrives() async throws {
-        let art = try OfflineArt()
-        defer { art.close() }
         let station = try await openScene(.agents)
         await station.readAgents()
         station.inputs.remoteArt = true
+        // Every picture on the card moves to the stubbed host, so none of them reaches the network.
+        let catalog = String(decoding: try JSONEncoder().encode(station.inputs.catalog), as: UTF8.self)
+            .replacing("enka.network", with: "\(OfflineArtProtocol.host)/\(UUID().uuidString)")
+        station.inputs.catalog = try JSONDecoder().decode(PublicCatalog.self, from: Data(catalog.utf8))
         let id = AgentID(1311)
         let engine = try #require(BuildBoard(station.inputs, agent: id)?.engine?.art)
-        let catalog = station.inputs.catalog
-        let engines = try catalog.wEngines.map { item in
-            guard item.icon == engine else { return item }
-            var fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(item)) as? [String: Any])
-            fields["icon"] = art.url.absoluteString
-            return try JSONDecoder().decode(CatalogWEngine.self, from: JSONSerialization.data(withJSONObject: fields))
-        }
-        station.inputs.catalog = try PublicCatalog(generatedAt: catalog.generatedAt, agents: catalog.agents, wEngines: engines,
-                                                   bangboos: catalog.bangboos, discSets: catalog.discSets,
-                                                   coming: catalog.coming, codes: catalog.codes)
-        try #require(BuildBoard(station.inputs, agent: id)?.engine?.art == art.url)
+        let art = try OfflineArt(at: engine)
+        defer { art.close() }
 
         // Only the render puts the engine's icon on the card, so magenta in the preview means the image was drawn again.
         let screen = Screen(ShareSheet(agent: id).environment(station).environment(PublicNavigation()))
@@ -132,11 +125,12 @@ private struct Screen {
     }
 }
 
-/// One magenta picture on a shared session that has no connection until `goOnline`. Every other address is missing.
+/// One magenta picture on a made-up host that has no connection until `goOnline`. The host's other addresses are missing.
 private struct OfflineArt {
-    let url = URL(string: "https://art-recovery.example.invalid/\(UUID().uuidString).png")!
+    let url: URL
 
-    init() throws {
+    init(at url: URL = URL(string: "https://\(OfflineArtProtocol.host)/\(UUID().uuidString).png")!) throws {
+        self.url = url
         let context = try #require(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
                                              space: CGColorSpaceCreateDeviceRGB(),
                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
@@ -166,9 +160,10 @@ nonisolated private final class OfflineArtProtocol: URLProtocol, @unchecked Send
         var requests = 0
     }
 
+    static let host = "art-recovery.example.invalid"
     static let state = Mutex(State())
 
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.scheme == "https" }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == host }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
