@@ -112,9 +112,9 @@ Recommended answers in **App Store Connect → App Information → Age Rating**:
 ## 6. Guideline Pre-Flight Checklist (2.23 / 4.1 / 5.1.1 / 5.2.1)
 
 ### Guideline 2.23 — iCloud Data Storage Guidelines
-- [ ] All downloaded/streamed artwork, wiki responses, and regenerable caches are stored under `Library/Caches` (never in `Documents/` where iCloud Backup would bloat).
-- [ ] User-created data (archive JSON, pull history, plans, widget presets) is small, structured JSON in Application Support / App Group container.
-- [ ] Optional CloudKit private database sync only runs when the build is explicitly signed with the iCloud entitlement (`StationCloudKitContainer` key present alongside the entitlement); unsigned/unentitled builds never invoke `CKContainer`.
+- [x] All downloaded/streamed artwork, wiki responses, and regenerable caches are stored under `Library/Caches` (never in `Documents/` where iCloud Backup would bloat).
+- [x] User-created data (archive JSON, pull history, plans, widget presets) is small, structured JSON in Application Support / App Group container.
+- [x] Optional CloudKit private database sync only runs when the build is explicitly signed with the iCloud entitlement (`StationCloudKitContainer` key present alongside the entitlement); unsigned/unentitled builds never invoke `CKContainer`.
 
 ### Guideline 4.1 — Copycats & Original Design
 - [ ] App name (**Ridu Station**), icon, and desk-instrument hardware UI are original and distinct from HoYoverse's official apps (*HoYoLAB*, *Zenless Zone Zero*).
@@ -129,17 +129,19 @@ Recommended answers in **App Store Connect → App Information → Age Rating**:
 
 ### Guideline 5.2.1 — Intellectual Property
 - [ ] Unofficial fan-made non-affiliation notice naming *Zenless Zone Zero*, *HoYoverse*, and *COGNOSPHERE PTE. LTD.* appears in `PRIVACY.md`, `docs/privacy.html`, `docs/support.html`, `docs/index.html`, and App Store metadata.
-- [ ] Zero HoYoverse copyrighted game artwork or Inter-Knot ticket PNGs are bundled inside the app (`THIRD_PARTY_NOTICES.md` is bundled in `RiduStation.app` and credits all open-source licenses, fonts, and streamed data sources).
+- [x] Zero HoYoverse copyrighted game artwork or Inter-Knot ticket PNGs are bundled inside the app (`THIRD_PARTY_NOTICES.md` is bundled in `RiduStation.app` and credits all open-source licenses, fonts, and streamed data sources).
 - [ ] Zero paid assets, StoreKit references, alternate paid icons, or external HoYoverse top-up/payment links exist in the Release binary (`RIDU_PAID_PASS` unset).
 
 ### Mechanical Pre-Release Verification Gate
 Run all checks before uploading a build to App Store Connect:
 
 ```bash
+python3 scripts/generate-project.py --check
+python3 scripts/check-style.py
+python3 scripts/check-docs.py
 python3 scripts/check-privacy-manifests.py --verbose
-python3 scripts/test-check-privacy-manifests.py
-python3 scripts/test-check-release-hygiene.py
-python3 scripts/check-release-hygiene.py --source-only
+python3 scripts/check-release-hygiene.py
+python3 -m unittest scripts/test_scripts.py
 python3 scripts/check-release-hygiene.py --archive /path/to/RiduStation.xcarchive
 plutil -lint \
   Apps/RiduStation/PrivacyInfo.xcprivacy \

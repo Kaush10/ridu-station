@@ -215,4 +215,23 @@ struct PublicSurfacePerfTests {
         let nanSecond = try #require(cache.image(for: surface, size: size, scale: 2, environment: environment))
         #expect(nanFirst.width == nanSecond.width)
     }
+
+    @Test func directMappedL1CacheIsolatesTraitsAndRespectsEviction() throws {
+        let cache = PublicSurfaceRasterCache(countLimit: 2)
+        let size = CGSize(width: 20, height: 20)
+        let s1 = PublicSurface(shape: .rounded(10), paints: [.solid(.primary)])
+        let s2 = PublicSurface.well()
+        let s3 = PublicSurface(shape: .rounded(10), paints: [.solid(Color(rgba: 0x336699FF))],
+                               shadows: [.inset(0, 1, 2, 0, 0x00000080)])
+
+        let imgDark = try #require(cache.image(for: s1, size: size, scale: 2, colorScheme: .dark, contrast: .standard))
+        #expect(cache.image(for: s1, size: size, scale: 2, colorScheme: .dark, contrast: .standard) === imgDark)
+        let imgLight = try #require(cache.image(for: s1, size: size, scale: 2, colorScheme: .light, contrast: .standard))
+        #expect(imgLight !== imgDark)
+        #expect(cache.image(for: s1, size: size, scale: 2, colorScheme: .light, contrast: .standard) === imgLight)
+        _ = try #require(cache.image(for: s2, size: size, scale: 2, colorScheme: .dark, contrast: .standard))
+        _ = try #require(cache.image(for: s3, size: size, scale: 2, colorScheme: .dark, contrast: .standard))
+        let rebuiltDark = try #require(cache.image(for: s1, size: size, scale: 2, colorScheme: .dark, contrast: .standard))
+        #expect(rebuiltDark !== imgDark)
+    }
 }

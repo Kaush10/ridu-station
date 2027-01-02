@@ -256,6 +256,33 @@ struct MediaWikiClient: Sendable {
 
 enum CompanionURL {
     static func https(_ url: URL) -> URL? {
+        if url.baseURL == nil {
+            let abs = url.absoluteString
+            if let fast = abs.utf8.withContiguousStorageIfAvailable({ buf -> Bool in
+                guard let ptr = buf.baseAddress else { return false }
+                let n = buf.count
+                guard n >= 9,
+                      (ptr[0] | 0x20) == 0x68, (ptr[1] | 0x20) == 0x74,
+                      (ptr[2] | 0x20) == 0x74, (ptr[3] | 0x20) == 0x70,
+                      (ptr[4] | 0x20) == 0x73,
+                      ptr[5] == 0x3A, ptr[6] == 0x2F, ptr[7] == 0x2F else { return false }
+                var i = 8
+                var hasAlnum = false
+                while i < n {
+                    let b = ptr[i]
+                    if b == 0x2F || b == 0x3F || b == 0x23 { break }
+                    if (b >= 0x61 && b <= 0x7A) || (b >= 0x41 && b <= 0x5A) || (b >= 0x30 && b <= 0x39) {
+                        hasAlnum = true
+                    } else if b != 0x2E && b != 0x2D {
+                        return false
+                    }
+                    i &+= 1
+                }
+                return hasAlnum
+            }), fast {
+                return url
+            }
+        }
         guard url.scheme?.lowercased() == "https", url.host() != nil, url.user == nil, url.password == nil else {
             return nil
         }

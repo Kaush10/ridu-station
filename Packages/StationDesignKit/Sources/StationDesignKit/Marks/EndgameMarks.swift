@@ -2,24 +2,54 @@ import SwiftUI
 import Synchronization
 
 nonisolated public struct AssaultSeal: Shape {
-    private struct PathKey: Hashable {
-        let midX: CGFloat
-        let midY: CGFloat
-        let scale: CGFloat
+    private struct PathKey: Hashable, Sendable {
+        let midXBits: UInt64
+        let midYBits: UInt64
+        let scaleBits: UInt64
+
+        @inline(__always)
+        init(midX: CGFloat, midY: CGFloat, scale: CGFloat) {
+            midXBits = midX == 0 ? 0 : UInt64(midX.bitPattern)
+            midYBits = midY == 0 ? 0 : UInt64(midY.bitPattern)
+            scaleBits = scale == 0 ? 0 : UInt64(scale.bitPattern)
+        }
+
+        @inline(__always)
+        func hash(into hasher: inout Hasher) {
+            let mixed = (midXBits &* 0x9E37_79B9_7F4A_7C15)
+                ^ (midYBits &* 0xBF58_476D_1CE4_E5B9)
+                ^ (scaleBits &* 0x94D0_49BB_1331_11EB)
+            hasher.combine(mixed)
+        }
     }
 
     private struct PathCache {
-        var entries: [PathKey: CGPath] = [:]
+        var lastKey: PathKey?
+        var lastPath: Path?
+        var entries: [PathKey: Path] = [:]
         var order: [PathKey] = []
 
-        mutating func path(for key: PathKey, build: () -> CGPath) -> CGPath {
-            if let cached = entries[key] { return cached }
+        @inline(__always)
+        mutating func path(for key: PathKey, build: () -> Path) -> Path {
+            if lastKey == key, let lastPath { return lastPath }
+            if let cached = entries[key] {
+                lastKey = key
+                lastPath = cached
+                return cached
+            }
             let built = build()
             if entries.count >= 16, !order.isEmpty {
-                entries.removeValue(forKey: order.removeFirst())
+                let evicted = order.removeFirst()
+                entries.removeValue(forKey: evicted)
+                if lastKey == evicted {
+                    lastKey = nil
+                    lastPath = nil
+                }
             }
             entries[key] = built
             order.append(key)
+            lastKey = key
+            lastPath = built
             return built
         }
     }
@@ -54,15 +84,14 @@ nonisolated public struct AssaultSeal: Shape {
         guard rect.isDrawableRect else { return Path() }
         let scale = min(rect.width, rect.height) / 64
         let key = PathKey(midX: rect.midX, midY: rect.midY, scale: scale)
-        let cached = Self.scaledCache.withLock { cache in
+        return Self.scaledCache.withLock { cache in
             cache.path(for: key) {
                 Self.unitSeal.applying(
                     CGAffineTransform(translationX: rect.midX, y: rect.midY)
                         .scaledBy(x: scale, y: scale).translatedBy(x: -32, y: -32)
-                ).cgPath
+                )
             }
         }
-        return Path(cached)
     }
 }
 

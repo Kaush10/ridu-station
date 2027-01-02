@@ -487,12 +487,16 @@ public struct PublicSlabBacking: View, Equatable {
 final class PublicSurfaceRasterCache {
     static let shared = PublicSurfaceRasterCache()
 
+    private static let directSlots = 128
+    private static let directMask: UInt64 = 127
     private let countLimit: Int
     private let byteLimit = 24 * 1_024 * 1_024
     private let imageLimit = 4 * 1_024 * 1_024
     private var entriesByKey: [Key: CacheEntry] = [:]
     private var fastKeys: [FastKey: CacheEntry] = [:]
     private var pointerKeys: [PointerKey: CacheEntry] = [:]
+    private var directKeys = Array(repeating: PointerKey.empty, count: directSlots)
+    private var directEntries = Array<CacheEntry?>(repeating: nil, count: directSlots)
     private var totalBytes = 0
     private var clock: UInt64 = 0
     private(set) var counts = StationPerf.SurfaceCacheCounts()
@@ -536,6 +540,7 @@ final class PublicSurfaceRasterCache {
         entriesByKey.removeAll(keepingCapacity: false)
         fastKeys.removeAll(keepingCapacity: false)
         pointerKeys.removeAll(keepingCapacity: false)
+        for i in 0..<Self.directSlots { directEntries[i] = nil }
         totalBytes = 0
     }
 
@@ -561,8 +566,38 @@ final class PublicSurfaceRasterCache {
     private func image(for surface: PublicSurface, size: CGSize, scale: CGFloat,
                        colorScheme: ColorScheme, contrast: ColorSchemeContrast,
                        environment suppliedEnvironment: EnvironmentValues?) -> CGImage? {
+        let pointerKey = PointerKey(size: size, scale: scale, colorScheme: colorScheme,
+                                    contrast: contrast, shape: surface.shape,
+                                    paints: surface.paints, shadows: surface.shadows)
+        let directSlot = Int(pointerKey.fastHash & Self.directMask)
+        if let entry = directEntries[directSlot], directKeys[directSlot] == pointerKey {
+            clock &+= 1
+            counts.hits += 1
+            entry.lastUse = clock
+            return entry.image
+        }
+        if let entry = pointerKeys[pointerKey] {
+            directKeys[directSlot] = pointerKey
+            directEntries[directSlot] = entry
+            clock &+= 1
+            counts.hits += 1
+            entry.lastUse = clock
+            return entry.image
+        }
+
         guard size.width.isFinite, size.height.isFinite, scale.isFinite,
               size.width > 0, size.height > 0, scale > 0 else { return nil }
+
+        let fastKey = FastKey(size: size, scale: scale, colorScheme: colorScheme,
+                              contrast: contrast, shape: surface.shape,
+                              paints: surface.paints, shadows: surface.shadows)
+        if let entry = fastKeys[fastKey] {
+            clock &+= 1
+            counts.hits += 1
+            entry.lastUse = clock
+            return entry.image
+        }
+
         let rowBytes = ceil(size.width * scale * 4 / 64) * 64
         let estimatedBytes = rowBytes * ceil(size.height * scale)
         guard estimatedBytes.isFinite, estimatedBytes <= CGFloat(imageLimit) else {
@@ -571,23 +606,6 @@ final class PublicSurfaceRasterCache {
         }
 
         clock &+= 1
-        let pointerKey = PointerKey(size: size, scale: scale, colorScheme: colorScheme,
-                                    contrast: contrast, shape: surface.shape,
-                                    paints: surface.paints, shadows: surface.shadows)
-        if let entry = pointerKeys[pointerKey] {
-            counts.hits += 1
-            entry.lastUse = clock
-            return entry.image
-        }
-
-        let fastKey = FastKey(size: size, scale: scale, colorScheme: colorScheme,
-                              contrast: contrast, shape: surface.shape,
-                              paints: surface.paints, shadows: surface.shadows)
-        if let entry = fastKeys[fastKey] {
-            counts.hits += 1
-            entry.lastUse = clock
-            return entry.image
-        }
 
         let environment: EnvironmentValues
         if let suppliedEnvironment {
@@ -648,10 +666,17 @@ final class PublicSurfaceRasterCache {
                 }
                 if let ptr = oldest.pointer, pointerKeys[ptr] === entry {
                     pointerKeys.removeValue(forKey: ptr)
+                    let slot = Int(ptr.fastHash & Self.directMask)
+                    if directEntries[slot] === entry { directEntries[slot] = nil }
                 }
             }
             fastKeys[fastKey] = entry
-            if let indexablePointer { pointerKeys[indexablePointer] = entry }
+            if let indexablePointer {
+                pointerKeys[indexablePointer] = entry
+                let slot = Int(indexablePointer.fastHash & Self.directMask)
+                directKeys[slot] = indexablePointer
+                directEntries[slot] = entry
+            }
             entry.aliases.append(Alias(fast: fastKey, pointer: indexablePointer))
             return entry.image
         }
@@ -677,7 +702,12 @@ final class PublicSurfaceRasterCache {
                                aliases: [Alias(fast: fastKey, pointer: indexablePointer)])
         entriesByKey[key] = entry
         fastKeys[fastKey] = entry
-        if let indexablePointer { pointerKeys[indexablePointer] = entry }
+        if let indexablePointer {
+            pointerKeys[indexablePointer] = entry
+            let slot = Int(indexablePointer.fastHash & Self.directMask)
+            directKeys[slot] = indexablePointer
+            directEntries[slot] = entry
+        }
         totalBytes += bytes
         return image
     }
@@ -693,6 +723,8 @@ final class PublicSurfaceRasterCache {
             }
             if let ptr = alias.pointer, pointerKeys[ptr] === entry {
                 pointerKeys.removeValue(forKey: ptr)
+                let slot = Int(ptr.fastHash & Self.directMask)
+                if directEntries[slot] === entry { directEntries[slot] = nil }
             }
         }
     }
@@ -722,29 +754,97 @@ final class PublicSurfaceRasterCache {
     }
 
     private nonisolated struct PointerKey: Hashable {
-        let width: CGFloat
-        let height: CGFloat
-        let scale: CGFloat
-        let colorScheme: ColorScheme
-        let contrast: ColorSchemeContrast
-        let shape: PublicShape
+        let wBits: UInt64
+        let hBits: UInt64
+        let sBits: UInt64
+        let meta: UInt64
+        let r0: UInt64
+        let r1: UInt64
+        let r2: UInt64
+        let r3: UInt64
         let paintsBase: UInt
-        let paintsCount: Int
         let shadowsBase: UInt
-        let shadowsCount: Int
+        let fastHash: UInt64
 
+        static let empty = PointerKey()
+
+        private init() {
+            wBits = 0; hBits = 0; sBits = 0; meta = 0
+            r0 = 0; r1 = 0; r2 = 0; r3 = 0
+            paintsBase = 0; shadowsBase = 0; fastHash = 0
+        }
+
+        @inline(__always)
+        private static func canonBits(_ value: CGFloat) -> UInt64 {
+            value == 0 ? 0 : UInt64(value.bitPattern)
+        }
+
+        @inline(__always)
         init(size: CGSize, scale: CGFloat, colorScheme: ColorScheme, contrast: ColorSchemeContrast,
              shape: PublicShape, paints: [PublicPaint], shadows: [PublicShadow]) {
-            self.width = size.width
-            self.height = size.height
-            self.scale = scale
-            self.colorScheme = colorScheme
-            self.contrast = contrast
-            self.shape = shape
-            self.paintsCount = paints.count
-            self.paintsBase = paints.isEmpty ? 0 : paints.withUnsafeBufferPointer { UInt(bitPattern: $0.baseAddress) }
-            self.shadowsCount = shadows.count
-            self.shadowsBase = shadows.isEmpty ? 0 : shadows.withUnsafeBufferPointer { UInt(bitPattern: $0.baseAddress) }
+            let w = UInt64(size.width.bitPattern)
+            let h = UInt64(size.height.bitPattern)
+            let s = UInt64(scale.bitPattern)
+            let shapeTag: UInt64
+            let cr0: UInt64, cr1: UInt64, cr2: UInt64, cr3: UInt64
+            switch shape {
+            case .rounded(let r):
+                shapeTag = 0
+                cr0 = Self.canonBits(r); cr1 = 0; cr2 = 0; cr3 = 0
+            case .continuous(let r):
+                shapeTag = 1
+                cr0 = Self.canonBits(r); cr1 = 0; cr2 = 0; cr3 = 0
+            case .corners(let a, let b, let c, let d):
+                shapeTag = 2
+                cr0 = Self.canonBits(a); cr1 = Self.canonBits(b)
+                cr2 = Self.canonBits(c); cr3 = Self.canonBits(d)
+            }
+            let schemeBit: UInt64 = colorScheme == .dark ? 1 : 0
+            let contrastBit: UInt64 = contrast == .increased ? 2 : 0
+            let packed = schemeBit | contrastBit | (shapeTag &<< 2)
+                | (UInt64(paints.count & 0x0FFF_FFFF) &<< 4)
+                | (UInt64(shadows.count & 0xFFFF_FFFF) &<< 32)
+            let pBase = paints.isEmpty ? 0 : paints.withUnsafeBufferPointer { UInt(bitPattern: $0.baseAddress) }
+            let sBase = shadows.isEmpty ? 0 : shadows.withUnsafeBufferPointer { UInt(bitPattern: $0.baseAddress) }
+            self.wBits = w
+            self.hBits = h
+            self.sBits = s
+            self.meta = packed
+            self.r0 = cr0; self.r1 = cr1; self.r2 = cr2; self.r3 = cr3
+            self.paintsBase = pBase
+            self.shadowsBase = sBase
+            var mix = (w &* 0x9E37_79B9_7F4A_7C15)
+                ^ (h &* 0xBF58_476D_1CE4_E5B9)
+                ^ (s &* 0x94D0_49BB_1331_11EB)
+                ^ packed
+                ^ (UInt64(pBase) &* 0x9E37_79B9_7F4A_7C15)
+                ^ (UInt64(sBase) &* 0xBF58_476D_1CE4_E5B9)
+                ^ (cr0 &* 0x94D0_49BB_1331_11EB)
+                ^ cr1 ^ (cr2 &* 31) ^ (cr3 &* 131)
+            mix ^= mix &>> 33
+            mix &*= 0xFF51_AFD7_ED55_8CCD
+            mix ^= mix &>> 33
+            self.fastHash = mix
+        }
+
+        @inline(__always)
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.fastHash == rhs.fastHash
+                && lhs.paintsBase == rhs.paintsBase
+                && lhs.shadowsBase == rhs.shadowsBase
+                && lhs.wBits == rhs.wBits
+                && lhs.hBits == rhs.hBits
+                && lhs.meta == rhs.meta
+                && lhs.r0 == rhs.r0
+                && lhs.sBits == rhs.sBits
+                && lhs.r1 == rhs.r1
+                && lhs.r2 == rhs.r2
+                && lhs.r3 == rhs.r3
+        }
+
+        @inline(__always)
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(fastHash)
         }
     }
 

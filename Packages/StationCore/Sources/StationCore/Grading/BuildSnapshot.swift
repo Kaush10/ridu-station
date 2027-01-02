@@ -96,11 +96,33 @@ public struct BuildSnapshot: Hashable, Codable, Sendable {
         }
 
         @inline(__always)
+        mutating func writeByteUnchecked(_ b: UInt8) {
+            base[count] = b
+            count &+= 1
+        }
+
+        @inline(__always)
+        mutating func writeStaticUnchecked(_ s: StaticString) {
+            let len = s.utf8CodeUnitCount
+            let src = s.utf8Start
+            let dst = base + count
+            if len <= 16 {
+                var i = 0
+                while i < len {
+                    dst[i] = src[i]
+                    i &+= 1
+                }
+            } else {
+                memcpy(dst, src, len)
+            }
+            count &+= len
+        }
+
+        @inline(__always)
         mutating func writeStatic(_ s: StaticString) {
             let len = s.utf8CodeUnitCount
             ensure(len)
-            memcpy(base + count, s.utf8Start, len)
-            count &+= len
+            writeStaticUnchecked(s)
         }
 
         @inline(__always)
@@ -109,8 +131,7 @@ public struct BuildSnapshot: Hashable, Codable, Sendable {
         }
 
         @inline(__always)
-        mutating func writeInt64(_ value: Int64) {
-            ensure(21)
+        mutating func writeInt64Unchecked(_ value: Int64) {
             var v: UInt64
             if value < 0 {
                 base[count] = 0x2D
@@ -124,11 +145,19 @@ public struct BuildSnapshot: Hashable, Codable, Sendable {
                 count &+= 1
                 return
             }
+            if v < 100 {
+                let tens = v / 10
+                base[count] = UInt8(tens) &+ 0x30
+                base[count &+ 1] = UInt8(v &- tens &* 10) &+ 0x30
+                count &+= 2
+                return
+            }
             var start = count
             while v > 0 {
-                base[count] = UInt8(v % 10) &+ 0x30
+                let q = v / 10
+                base[count] = UInt8(v &- q &* 10) &+ 0x30
                 count &+= 1
-                v /= 10
+                v = q
             }
             var end = count &- 1
             while start < end {
@@ -141,105 +170,160 @@ public struct BuildSnapshot: Hashable, Codable, Sendable {
         }
 
         @inline(__always)
-        mutating func writeRarity(_ rarity: Rarity?) {
+        mutating func writeInt64(_ value: Int64) {
+            ensure(21)
+            writeInt64Unchecked(value)
+        }
+
+        @inline(__always)
+        mutating func writeRarityUnchecked(_ rarity: Rarity?) {
             switch rarity {
-            case .s: writeByte(0x53)
-            case .a: writeByte(0x41)
-            case .b: writeByte(0x42)
-            case .unknown: writeByte(0x3F)
-            case nil: writeByte(0x2D)
+            case .s: writeByteUnchecked(0x53)
+            case .a: writeByteUnchecked(0x41)
+            case .b: writeByteUnchecked(0x42)
+            case .unknown: writeByteUnchecked(0x3F)
+            case nil: writeByteUnchecked(0x2D)
+            }
+        }
+
+        @inline(__always)
+        mutating func writeRarity(_ rarity: Rarity?) {
+            ensure(1)
+            writeRarityUnchecked(rarity)
+        }
+
+        @inline(__always)
+        mutating func writeTokenUnchecked(_ amount: StatAmount) {
+            writeStaticUnchecked(amount.stat.rawValueStaticUTF8)
+            writeByteUnchecked(0x3A)
+            if let scaled = Int64(exactly: (amount.value * 10_000).rounded()) {
+                writeInt64Unchecked(scaled)
+            } else if amount.value.isNaN {
+                writeStaticUnchecked("nan")
+            } else {
+                writeByteUnchecked(0x30); writeByteUnchecked(0x78)
+                let hex = String(amount.value.bitPattern, radix: 16)
+                for b in hex.utf8 { writeByteUnchecked(b) }
             }
         }
 
         @inline(__always)
         mutating func writeToken(_ amount: StatAmount) {
-            writeStatic(amount.stat.rawValueStaticUTF8)
-            writeByte(0x3A)
-            if let scaled = Int64(exactly: (amount.value * 10_000).rounded()) {
-                writeInt64(scaled)
-            } else if amount.value.isNaN {
-                writeStatic("nan")
-            } else {
-                writeByte(0x30); writeByte(0x78)
-                let hex = String(amount.value.bitPattern, radix: 16)
-                for b in hex.utf8 { writeByte(b) }
-            }
+            ensure(44)
+            writeTokenUnchecked(amount)
         }
 
         mutating func writeDisc(_ disc: DriveDisc) {
+            let subCount = disc.subs.count
+            if subCount <= 4 {
+                ensure(280)
+                writeStaticUnchecked("disc ")
+                writeInt64Unchecked(Int64(disc.slot.rawValue)); writeByteUnchecked(0x20)
+                writeInt64Unchecked(Int64(disc.setID)); writeByteUnchecked(0x20)
+                writeRarityUnchecked(disc.rarity); writeByteUnchecked(0x20)
+                writeInt64Unchecked(Int64(disc.level)); writeByteUnchecked(0x20)
+                writeTokenUnchecked(disc.main)
+                if subCount == 1 {
+                    writeByteUnchecked(0x20)
+                    writeTokenUnchecked(disc.subs[0].amount)
+                } else if subCount > 1 {
+                    var s0 = disc.subs[0].amount
+                    var s1 = disc.subs[1].amount
+                    if s1.stat.rawValueOrder < s0.stat.rawValueOrder { swap(&s0, &s1) }
+                    if subCount == 2 {
+                        writeByteUnchecked(0x20); writeTokenUnchecked(s0)
+                        writeByteUnchecked(0x20); writeTokenUnchecked(s1)
+                    } else if subCount == 3 {
+                        var s2 = disc.subs[2].amount
+                        if s2.stat.rawValueOrder < s1.stat.rawValueOrder { swap(&s1, &s2) }
+                        if s1.stat.rawValueOrder < s0.stat.rawValueOrder { swap(&s0, &s1) }
+                        writeByteUnchecked(0x20); writeTokenUnchecked(s0)
+                        writeByteUnchecked(0x20); writeTokenUnchecked(s1)
+                        writeByteUnchecked(0x20); writeTokenUnchecked(s2)
+                    } else {
+                        var s2 = disc.subs[2].amount
+                        var s3 = disc.subs[3].amount
+                        if s2.stat.rawValueOrder < s1.stat.rawValueOrder { swap(&s1, &s2) }
+                        if s1.stat.rawValueOrder < s0.stat.rawValueOrder { swap(&s0, &s1) }
+                        if s3.stat.rawValueOrder < s2.stat.rawValueOrder { swap(&s2, &s3) }
+                        if s2.stat.rawValueOrder < s1.stat.rawValueOrder { swap(&s1, &s2) }
+                        if s1.stat.rawValueOrder < s0.stat.rawValueOrder { swap(&s0, &s1) }
+                        writeByteUnchecked(0x20); writeTokenUnchecked(s0)
+                        writeByteUnchecked(0x20); writeTokenUnchecked(s1)
+                        writeByteUnchecked(0x20); writeTokenUnchecked(s2)
+                        writeByteUnchecked(0x20); writeTokenUnchecked(s3)
+                    }
+                }
+                return
+            }
             writeStatic("disc ")
             writeInt(disc.slot.rawValue); writeByte(0x20)
             writeInt(disc.setID); writeByte(0x20)
             writeRarity(disc.rarity); writeByte(0x20)
             writeInt(disc.level); writeByte(0x20)
             writeToken(disc.main)
-            let subCount = disc.subs.count
-            if subCount == 1 {
+            var subs = disc.subs.map(\.amount)
+            subs.sort { $0.stat.rawValueOrder < $1.stat.rawValueOrder }
+            for sub in subs {
                 writeByte(0x20)
-                writeToken(disc.subs[0].amount)
-            } else if subCount > 1 && subCount <= 4 {
-                var s0 = disc.subs[0].amount
-                var s1 = disc.subs[1].amount
-                if s1.stat.rawValueOrder < s0.stat.rawValueOrder { swap(&s0, &s1) }
-                if subCount == 2 {
-                    writeByte(0x20); writeToken(s0)
-                    writeByte(0x20); writeToken(s1)
-                } else if subCount == 3 {
-                    var s2 = disc.subs[2].amount
-                    if s2.stat.rawValueOrder < s1.stat.rawValueOrder { swap(&s1, &s2) }
-                    if s1.stat.rawValueOrder < s0.stat.rawValueOrder { swap(&s0, &s1) }
-                    writeByte(0x20); writeToken(s0)
-                    writeByte(0x20); writeToken(s1)
-                    writeByte(0x20); writeToken(s2)
-                } else {
-                    var s2 = disc.subs[2].amount
-                    var s3 = disc.subs[3].amount
-                    if s2.stat.rawValueOrder < s1.stat.rawValueOrder { swap(&s1, &s2) }
-                    if s1.stat.rawValueOrder < s0.stat.rawValueOrder { swap(&s0, &s1) }
-                    if s3.stat.rawValueOrder < s2.stat.rawValueOrder { swap(&s2, &s3) }
-                    if s2.stat.rawValueOrder < s1.stat.rawValueOrder { swap(&s1, &s2) }
-                    if s1.stat.rawValueOrder < s0.stat.rawValueOrder { swap(&s0, &s1) }
-                    writeByte(0x20); writeToken(s0)
-                    writeByte(0x20); writeToken(s1)
-                    writeByte(0x20); writeToken(s2)
-                    writeByte(0x20); writeToken(s3)
-                }
-            } else if subCount > 4 {
-                var subs = disc.subs.map(\.amount)
-                subs.sort { $0.stat.rawValueOrder < $1.stat.rawValueOrder }
-                for sub in subs {
-                    writeByte(0x20)
-                    writeToken(sub)
-                }
+                writeToken(sub)
             }
         }
 
         mutating func writeBuild(_ build: AgentBuild) {
-            writeStatic("engine ")
+            ensure(128)
+            writeStaticUnchecked("engine ")
             if let engine = build.engine {
-                writeInt(engine.id); writeByte(0x20)
-                writeRarity(engine.rarity); writeByte(0x20)
-                writeInt(engine.level); writeByte(0x20)
-                writeInt(engine.modification); writeByte(0x20)
-                writeInt(engine.refinement)
+                writeInt64Unchecked(Int64(engine.id)); writeByteUnchecked(0x20)
+                writeRarityUnchecked(engine.rarity); writeByteUnchecked(0x20)
+                writeInt64Unchecked(Int64(engine.level)); writeByteUnchecked(0x20)
+                writeInt64Unchecked(Int64(engine.modification)); writeByteUnchecked(0x20)
+                writeInt64Unchecked(Int64(engine.refinement))
             } else {
-                writeByte(0x2D)
+                writeByteUnchecked(0x2D)
             }
-            writeByte(0x0A)
+            writeByteUnchecked(0x0A)
             for disc in build.discs {
                 writeDisc(disc)
                 writeByte(0x0A)
             }
-            writeStatic("skills ")
+            ensure(200)
+            writeStaticUnchecked("skills ")
             if !build.skills.isEmpty {
+                var sAssist: Int?, sBasic: Int?, sChain: Int?, sCore: Int?, sDodge: Int?, sSpecial: Int?
+                for (kind, value) in build.skills {
+                    switch kind {
+                    case .assist: sAssist = value
+                    case .basic: sBasic = value
+                    case .chain: sChain = value
+                    case .core: sCore = value
+                    case .dodge: sDodge = value
+                    case .special: sSpecial = value
+                    }
+                }
                 var first = true
-                for kind in SkillKind.alphabeticalOrder {
-                    guard let value = build.skills[kind] else { continue }
-                    if !first { writeByte(0x20) }
-                    first = false
-                    writeStatic(kind.rawValueStaticUTF8)
-                    writeByte(0x3A)
-                    writeInt(value)
+                if let v = sAssist {
+                    first = false; writeStaticUnchecked("assist"); writeByteUnchecked(0x3A); writeInt64Unchecked(Int64(v))
+                }
+                if let v = sBasic {
+                    if !first { writeByteUnchecked(0x20) }
+                    first = false; writeStaticUnchecked("basic"); writeByteUnchecked(0x3A); writeInt64Unchecked(Int64(v))
+                }
+                if let v = sChain {
+                    if !first { writeByteUnchecked(0x20) }
+                    first = false; writeStaticUnchecked("chain"); writeByteUnchecked(0x3A); writeInt64Unchecked(Int64(v))
+                }
+                if let v = sCore {
+                    if !first { writeByteUnchecked(0x20) }
+                    first = false; writeStaticUnchecked("core"); writeByteUnchecked(0x3A); writeInt64Unchecked(Int64(v))
+                }
+                if let v = sDodge {
+                    if !first { writeByteUnchecked(0x20) }
+                    first = false; writeStaticUnchecked("dodge"); writeByteUnchecked(0x3A); writeInt64Unchecked(Int64(v))
+                }
+                if let v = sSpecial {
+                    if !first { writeByteUnchecked(0x20) }
+                    writeStaticUnchecked("special"); writeByteUnchecked(0x3A); writeInt64Unchecked(Int64(v))
                 }
             }
         }
@@ -309,8 +393,8 @@ public struct BuildSnapshot: Hashable, Codable, Sendable {
     }
 
     static func canonicalText(of disc: DriveDisc) -> String {
-        let bytes = withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 256) { buf -> [UInt8] in
-            var writer = CanonicalByteWriter(base: buf.baseAddress!, capacity: 256, sink: ArrayByteSink(reserveCapacity: 128))
+        let bytes = withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 320) { buf -> [UInt8] in
+            var writer = CanonicalByteWriter(base: buf.baseAddress!, capacity: 320, sink: ArrayByteSink(reserveCapacity: 128))
             writer.writeDisc(disc)
             writer.flush()
             return writer.sink.bytes

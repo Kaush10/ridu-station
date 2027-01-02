@@ -241,10 +241,12 @@ extension BuildGrade {
                 let docked: Tier = preDockTier <= .a ? .b : .a
                 tier = docked
                 score = min(preDockScore, GradingCalibration.dockedScoreCap(for: docked))
-                self.diagnostics = diagnostics + [
+                var finalDiagnostics = diagnostics
+                finalDiagnostics.append(
                     .fourPieceDocked(equippedSetID: fourPieceSetID, fit: fourPieceFit,
-                                     preferred: preferredFourPiece, undockedTier: preDockTier, dockedTier: docked),
-                ]
+                                     preferred: preferredFourPiece, undockedTier: preDockTier, dockedTier: docked)
+                )
+                self.diagnostics = finalDiagnostics
             } else {
                 tier = preDockTier
                 score = preDockScore

@@ -87,16 +87,22 @@ public struct EndgameTeamAllocator: Sendable {
         let stages = encounters.map { scoring.prepare($0.profile) }
         let canUseBitmask = scoring.canUseBitmask
         var legalCache: [[Int]: [ScoringRoster.LegalTeam]] = [:]
-        var unusedBestByCarry: [Int: Int] = [:]
+        var unusedBestByCarry: [Int] = []
         var roomLegalTeams: [[ScoringRoster.LegalTeam]] = []
         roomLegalTeams.reserveCapacity(stages.count)
         var topLists: [[Candidate]] = []
         topLists.reserveCapacity(stages.count)
+        var creativeExtras: [[Candidate]] = []
+        creativeExtras.reserveCapacity(stages.count)
         var fullCounts: [Int] = []
         fullCounts.reserveCapacity(stages.count)
         var maxGraded: [Int] = []
         maxGraded.reserveCapacity(stages.count)
         let windowMargin = 20
+        let scanMargin: Int = switch mode {
+        case .ranked: windowMargin
+        case .creative(let scoreFloor): scoreFloor == nil ? max(windowMargin, 12 * encounters.count + 16) : windowMargin
+        }
 
         for room in stages.indices {
             guard !Task.isCancelled else { throw .cancelled }
@@ -104,6 +110,7 @@ public struct EndgameTeamAllocator: Sendable {
             guard roomPins.count + unpinned.count >= 3 else {
                 roomLegalTeams.append([])
                 topLists.append([])
+                creativeExtras.append([])
                 fullCounts.append(0)
                 maxGraded.append(Int.min)
                 continue
@@ -112,9 +119,10 @@ public struct EndgameTeamAllocator: Sendable {
             if let cached = legalCache[roomPins] {
                 legalTeams = cached
             } else {
-                let computed = scoring.structurallyLegalTeams(
+                var computed: [ScoringRoster.LegalTeam] = []
+                scoring.structurallyLegalTeams(
                     pins: roomPins, available: unpinned, canUseBitmask: canUseBitmask,
-                    neutral: nil, bestByCarry: &unusedBestByCarry
+                    neutral: nil, bestByCarry: &unusedBestByCarry, into: &computed
                 )
                 legalCache[roomPins] = computed
                 legalTeams = computed
@@ -126,19 +134,36 @@ public struct EndgameTeamAllocator: Sendable {
             window.reserveCapacity(useWindow ? 512 : legalTeams.count)
             let summary = scoring.scoreStrictLegal(
                 legalTeams, against: stage,
-                slidingMargin: useWindow ? windowMargin : nil
+                slidingMargin: useWindow ? scanMargin : nil
             ) { slots, mask, graded, score, tier, primary in
                 window.append(Candidate(
                     slots: slots, mask: mask, graded: graded, score: score,
                     tier: tier, archetype: scoring.archetype(at: primary)
                 ))
             }
+            var extras: [Candidate] = []
             if useWindow && summary.fullCount > 0 {
-                let finalCutoff = summary.maxGraded &- windowMargin
-                window.removeAll { $0.graded < finalCutoff }
+                let topCutoff = summary.maxGraded &- windowMargin
+                if scanMargin > windowMargin {
+                    let scanCutoff = summary.maxGraded &- scanMargin
+                    var topOnly: [Candidate] = []
+                    topOnly.reserveCapacity(min(window.count, 256))
+                    extras.reserveCapacity(window.count)
+                    for candidate in window {
+                        if candidate.graded >= topCutoff {
+                            topOnly.append(candidate)
+                        } else if candidate.graded >= scanCutoff {
+                            extras.append(candidate)
+                        }
+                    }
+                    window = topOnly
+                } else {
+                    window.removeAll { $0.graded < topCutoff }
+                }
             }
             window.sort(by: Candidate.precedes)
             topLists.append(window)
+            creativeExtras.append(extras)
             fullCounts.append(summary.fullCount)
             maxGraded.append(summary.maxGraded)
         }
@@ -201,9 +226,20 @@ public struct EndgameTeamAllocator: Sendable {
                     roomMaxGraded.append(rMax)
                     let minNeeded = Int(clamping: Int128(floor) - Int128(sumMax - rMax))
                     var byArch: [[Candidate]] = Array(repeating: [], count: 7)
-                    if topLists[room].count == fullCounts[room] || minNeeded >= rMax &- windowMargin {
+                    var needsBucketSort: UInt8 = 0
+                    let topCovers = topLists[room].count == fullCounts[room] || minNeeded >= rMax &- windowMargin
+                    if topCovers {
                         for candidate in topLists[room] where candidate.graded >= minNeeded {
                             byArch[Self.archetypeBucketIndex(candidate.archetype)].append(candidate)
+                        }
+                    } else if scanMargin > windowMargin && minNeeded >= rMax &- scanMargin {
+                        for candidate in topLists[room] where candidate.graded >= minNeeded {
+                            byArch[Self.archetypeBucketIndex(candidate.archetype)].append(candidate)
+                        }
+                        for candidate in creativeExtras[room] where candidate.graded >= minNeeded {
+                            let idx = Self.archetypeBucketIndex(candidate.archetype)
+                            byArch[idx].append(candidate)
+                            needsBucketSort |= 1 &<< idx
                         }
                     } else {
                         _ = scoring.scoreStrictLegal(roomLegalTeams[room], against: stages[room], minGraded: minNeeded) { slots, mask, graded, score, tier, primary in
@@ -213,11 +249,12 @@ public struct EndgameTeamAllocator: Sendable {
                                 tier: tier, archetype: arch
                             ))
                         }
+                        needsBucketSort = 0x7F
                     }
                     var roomBuckets: [[Candidate]] = []
                     roomBuckets.reserveCapacity(7)
                     for idx in 0..<7 where !byArch[idx].isEmpty {
-                        if !(topLists[room].count == fullCounts[room] || minNeeded >= rMax &- windowMargin) {
+                        if (needsBucketSort & (1 &<< idx)) != 0 {
                             byArch[idx].sort(by: Candidate.precedes)
                         }
                         roomBuckets.append(byArch[idx])
@@ -303,63 +340,213 @@ public struct EndgameTeamAllocator: Sendable {
         }
     }
 
-    private static func bestCombinations(_ lists: [[Candidate]], limit: Int, floor: Int = Int.min,
-                                         useBitmask: Bool = false) -> [Combination] {
-        guard lists.allSatisfy({ !$0.isEmpty }) else { return [] }
-        var best: [Combination] = []
-        var chosen: [Candidate] = []
-        chosen.reserveCapacity(lists.count)
-        var remainingBestGraded = Array(repeating: 0, count: lists.count + 1)
-        var remainingBestScore = Array(repeating: 0, count: lists.count + 1)
-        for depth in lists.indices.reversed() {
-            remainingBestGraded[depth] = remainingBestGraded[depth + 1] + lists[depth][0].graded
-            remainingBestScore[depth] = remainingBestScore[depth + 1] + lists[depth][0].score
+    private static func bestSingleCombination(
+        _ lists: [[Candidate]], floor: Int, useBitmask: Bool
+    ) -> Combination? {
+        let count = lists.count
+        if count == 1 {
+            guard let c0 = lists[0].first, c0.graded >= floor else { return nil }
+            return Combination(teams: [c0], graded: c0.graded, score: c0.score)
         }
-        var visits = 0
-        var cancelled = false
-
-        func search(depth: Int, graded: Int, score: Int, usedMask: RosterMask) {
-            if depth == lists.count {
-                let combination = Combination(teams: chosen, graded: graded, score: score)
-                let position = best.firstIndex {
-                    combination.graded != $0.graded ? combination.graded > $0.graded : combination.score > $0.score
-                } ?? best.endIndex
-                best.insert(combination, at: position)
-                if best.count > limit { best.removeLast() }
-                return
-            }
-            let remBestGraded = remainingBestGraded[depth &+ 1]
-            let remBestScore = remainingBestScore[depth &+ 1]
-            let list = lists[depth]
-            for candidate in list {
-                visits &+= 1
-                if (visits & 255) == 0 && Task.isCancelled {
-                    cancelled = true
-                    return
+        if count == 2 {
+            let l0 = lists[0], l1 = lists[1]
+            guard !l0.isEmpty, !l1.isEmpty else { return nil }
+            let top1G = l1[0].graded, top1S = l1[0].score
+            var hasBest = false
+            var bestG = floor
+            var bestS = Int.min
+            var b0 = l0[0], b1 = l1[0]
+            var visits = 0
+            for c0 in l0 {
+                let up0G = c0.graded &+ top1G
+                if up0G < floor { break }
+                if hasBest && (up0G < bestG || (up0G == bestG && (c0.score &+ top1S) <= bestS)) { break }
+                let m0 = c0.mask
+                for c1 in l1 {
+                    visits &+= 1
+                    if (visits & 255) == 0 && Task.isCancelled {
+                        return hasBest ? Combination(teams: [b0, b1], graded: bestG, score: bestS) : nil
+                    }
+                    let g = c0.graded &+ c1.graded
+                    if g < floor { break }
+                    let s = c0.score &+ c1.score
+                    if hasBest && (g < bestG || (g == bestG && s <= bestS)) { break }
+                    if useBitmask {
+                        if m0.intersects(c1.mask) { continue }
+                    } else if c1.slots.overlaps(c0.slots) {
+                        continue
+                    }
+                    hasBest = true; bestG = g; bestS = s; b0 = c0; b1 = c1
+                    break
                 }
-                let upperGraded = graded &+ candidate.graded &+ remBestGraded
-                if upperGraded < floor { break }
-                if best.count == limit {
-                    let worst = best[best.count &- 1]
-                    if upperGraded < worst.graded
-                        || (upperGraded == worst.graded && (score &+ candidate.score &+ remBestScore) <= worst.score) {
+            }
+            return hasBest ? Combination(teams: [b0, b1], graded: bestG, score: bestS) : nil
+        }
+        if count == 3 {
+            let l0 = lists[0], l1 = lists[1], l2 = lists[2]
+            guard !l0.isEmpty, !l1.isEmpty, !l2.isEmpty else { return nil }
+            let top2G = l2[0].graded, top2S = l2[0].score
+            let rem1G = l1[0].graded &+ top2G, rem1S = l1[0].score &+ top2S
+            var hasBest = false
+            var bestG = floor
+            var bestS = Int.min
+            var b0 = l0[0], b1 = l1[0], b2 = l2[0]
+            var visits = 0
+            for c0 in l0 {
+                let up0G = c0.graded &+ rem1G
+                if up0G < floor { break }
+                if hasBest && (up0G < bestG || (up0G == bestG && (c0.score &+ rem1S) <= bestS)) { break }
+                let m0 = c0.mask
+                let g0 = c0.graded, s0 = c0.score
+                for c1 in l1 {
+                    visits &+= 1
+                    if (visits & 255) == 0 && Task.isCancelled {
+                        return hasBest ? Combination(teams: [b0, b1, b2], graded: bestG, score: bestS) : nil
+                    }
+                    let g01 = g0 &+ c1.graded
+                    let up1G = g01 &+ top2G
+                    if up1G < floor { break }
+                    let s01 = s0 &+ c1.score
+                    if hasBest && (up1G < bestG || (up1G == bestG && (s01 &+ top2S) <= bestS)) { break }
+                    if useBitmask {
+                        if m0.intersects(c1.mask) { continue }
+                    } else if c1.slots.overlaps(c0.slots) {
+                        continue
+                    }
+                    let m01 = useBitmask ? m0.union(c1.mask) : .empty
+                    for c2 in l2 {
+                        visits &+= 1
+                        if (visits & 255) == 0 && Task.isCancelled {
+                            return hasBest ? Combination(teams: [b0, b1, b2], graded: bestG, score: bestS) : nil
+                        }
+                        let g = g01 &+ c2.graded
+                        if g < floor { break }
+                        let s = s01 &+ c2.score
+                        if hasBest && (g < bestG || (g == bestG && s <= bestS)) { break }
+                        if useBitmask {
+                            if m01.intersects(c2.mask) { continue }
+                        } else if c2.slots.overlaps(c0.slots) || c2.slots.overlaps(c1.slots) {
+                            continue
+                        }
+                        hasBest = true; bestG = g; bestS = s; b0 = c0; b1 = c1; b2 = c2
                         break
                     }
                 }
-                if useBitmask {
-                    if usedMask.intersects(candidate.mask) { continue }
-                } else {
-                    if chosen.contains(where: { candidate.slots.overlaps($0.slots) }) { continue }
-                }
-                chosen.append(candidate)
-                search(depth: depth &+ 1, graded: graded &+ candidate.graded,
-                       score: score &+ candidate.score, usedMask: usedMask.union(candidate.mask))
-                chosen.removeLast()
-                if cancelled { return }
+            }
+            return hasBest ? Combination(teams: [b0, b1, b2], graded: bestG, score: bestS) : nil
+        }
+        return nil
+    }
+
+    private static func bestCombinations(_ lists: [[Candidate]], limit: Int, floor: Int = Int.min,
+                                         useBitmask: Bool = false) -> [Combination] {
+        guard limit > 0, lists.allSatisfy({ !$0.isEmpty }) else { return [] }
+        if limit == 1 && lists.count <= 3 {
+            return bestSingleCombination(lists, floor: floor, useBitmask: useBitmask).map { [$0] } ?? []
+        }
+        let count = lists.count
+        var best: [Combination] = []
+        best.reserveCapacity(min(limit, 32))
+        @inline(__always)
+        func insertBest(_ teams: [Candidate], graded: Int, score: Int,
+                        full: inout Bool, worstG: inout Int, worstS: inout Int) {
+            let combination = Combination(teams: teams, graded: graded, score: score)
+            let position = best.firstIndex {
+                graded != $0.graded ? graded > $0.graded : score > $0.score
+            } ?? best.endIndex
+            best.insert(combination, at: position)
+            if best.count > limit { best.removeLast() }
+            if best.count == limit {
+                full = true
+                let w = best[limit &- 1]
+                worstG = w.graded
+                worstS = w.score
             }
         }
-
-        search(depth: 0, graded: 0, score: 0, usedMask: .empty)
+        if count == 1 {
+            for c0 in lists[0] {
+                if c0.graded < floor { break }
+                best.append(Combination(teams: [c0], graded: c0.graded, score: c0.score))
+                if best.count == limit { break }
+            }
+            return best
+        }
+        if count == 2 {
+            let l0 = lists[0], l1 = lists[1]
+            let top1G = l1[0].graded, top1S = l1[0].score
+            var full = false
+            var worstG = Int.min
+            var worstS = Int.min
+            var visits = 0
+            for c0 in l0 {
+                let up0G = c0.graded &+ top1G
+                if up0G < floor { break }
+                if full && (up0G < worstG || (up0G == worstG && (c0.score &+ top1S) <= worstS)) { break }
+                let m0 = c0.mask
+                let g0 = c0.graded, s0 = c0.score
+                for c1 in l1 {
+                    visits &+= 1
+                    if (visits & 255) == 0 && Task.isCancelled { return best }
+                    let g = g0 &+ c1.graded
+                    if g < floor { break }
+                    let s = s0 &+ c1.score
+                    if full && (g < worstG || (g == worstG && s <= worstS)) { break }
+                    if useBitmask {
+                        if m0.intersects(c1.mask) { continue }
+                    } else if c1.slots.overlaps(c0.slots) {
+                        continue
+                    }
+                    insertBest([c0, c1], graded: g, score: s, full: &full, worstG: &worstG, worstS: &worstS)
+                }
+            }
+            return best
+        }
+        if count == 3 {
+            let l0 = lists[0], l1 = lists[1], l2 = lists[2]
+            let top2G = l2[0].graded, top2S = l2[0].score
+            let rem1G = l1[0].graded &+ top2G, rem1S = l1[0].score &+ top2S
+            var full = false
+            var worstG = Int.min
+            var worstS = Int.min
+            var visits = 0
+            for c0 in l0 {
+                let up0G = c0.graded &+ rem1G
+                if up0G < floor { break }
+                if full && (up0G < worstG || (up0G == worstG && (c0.score &+ rem1S) <= worstS)) { break }
+                let m0 = c0.mask
+                let g0 = c0.graded, s0 = c0.score
+                for c1 in l1 {
+                    visits &+= 1
+                    if (visits & 255) == 0 && Task.isCancelled { return best }
+                    let g01 = g0 &+ c1.graded
+                    let up1G = g01 &+ top2G
+                    if up1G < floor { break }
+                    let s01 = s0 &+ c1.score
+                    if full && (up1G < worstG || (up1G == worstG && (s01 &+ top2S) <= worstS)) { break }
+                    if useBitmask {
+                        if m0.intersects(c1.mask) { continue }
+                    } else if c1.slots.overlaps(c0.slots) {
+                        continue
+                    }
+                    let m01 = useBitmask ? m0.union(c1.mask) : .empty
+                    for c2 in l2 {
+                        visits &+= 1
+                        if (visits & 255) == 0 && Task.isCancelled { return best }
+                        let g = g01 &+ c2.graded
+                        if g < floor { break }
+                        let s = s01 &+ c2.score
+                        if full && (g < worstG || (g == worstG && s <= worstS)) { break }
+                        if useBitmask {
+                            if m01.intersects(c2.mask) { continue }
+                        } else if c2.slots.overlaps(c0.slots) || c2.slots.overlaps(c1.slots) {
+                            continue
+                        }
+                        insertBest([c0, c1, c2], graded: g, score: s, full: &full, worstG: &worstG, worstS: &worstS)
+                    }
+                }
+            }
+            return best
+        }
         return best
     }
 

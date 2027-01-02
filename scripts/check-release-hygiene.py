@@ -28,6 +28,7 @@ LAUNCH_DOCS = (
     Path("PRIVACY.md"),
     Path("THIRD_PARTY_NOTICES.md"),
     Path("docs/APP_STORE_LAUNCH_KIT.md"),
+    Path("docs/RIDU-LAUNCH-MAP.md"),
     Path("docs/index.html"),
     Path("docs/privacy.html"),
     Path("docs/support.html"),

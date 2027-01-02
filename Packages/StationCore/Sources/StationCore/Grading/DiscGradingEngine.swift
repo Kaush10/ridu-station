@@ -32,18 +32,28 @@ public enum DiscGradingEngine {
         var readings: [DiscRollSteps.Reading] = []
         readings.reserveCapacity(6)
         var anyUngraded = false
+        var allExact = build.source == .enka
         for disc in discs {
             let r = DiscRollSteps.reading(for: disc, from: build.source)
-            if r.precision == .ungradedHoYoLABOnly { anyUngraded = true }
+            switch r {
+            case .exact:
+                break
+            case .inferred:
+                allExact = false
+            case .ungraded:
+                anyUngraded = true
+                allExact = false
+            }
             readings.append(r)
         }
         if anyUngraded {
-            var map: [DiscSlot: DiscRollSteps.Reading] = [:]
-            map.reserveCapacity(discs.count)
+            var map = Dictionary<DiscSlot, DiscRollSteps.Reading>(minimumCapacity: discs.count)
             for idx in discs.indices { map[discs[idx].slot] = readings[idx] }
             return .ungraded(map)
         }
-        let credit = GradingCredit(build: build, profile: profile, readings: readings)
+        let credit = allExact
+            ? GradingCredit(enkaExactBuild: build, profile: profile)
+            : GradingCredit(build: build, profile: profile, readings: readings)
         let ceilingTable = profile.slotCeilingTable
         var slots: [BuildGrade.Slot] = []
         slots.reserveCapacity(6)
@@ -81,9 +91,8 @@ public enum DiscGradingEngine {
             preferredFourPiece: profile.preferredFourPiece, offRoleMainPenalty: offRoleMainPenalty))
     }
 
-    /// Fast slot effective-roll lookup for `BuildDiff`, avoiding `[StatKind: Int]` reading dictionaries and
-    /// `BuildGrade.Report` assembly when every disc has validated Enka exact rolls.
-    static func slotEffectiveRolls(_ build: AgentBuild, profile: AgentBuildProfile?)
+    static func slotEffectiveRolls(_ build: AgentBuild, profile: AgentBuildProfile?,
+                                   slotMask: UInt8 = 0b0111_1110)
         -> (Double?, Double?, Double?, Double?, Double?, Double?) {
         let discs = build.discs
         guard hasCompleteSlots(discs), build.level > 1, let profile else {
@@ -101,6 +110,7 @@ public enum DiscGradingEngine {
                 let credit = GradingCredit(enkaExactBuild: build, profile: profile)
                 var out: (Double?, Double?, Double?, Double?, Double?, Double?) = (nil, nil, nil, nil, nil, nil)
                 for disc in discs {
+                    guard (slotMask & (1 &<< disc.slot.rawValue)) != 0 else { continue }
                     let eff = exactWeightedRolls(for: disc, profile: profile, credit: credit).effective
                     switch disc.slot {
                     case .one: out.0 = eff

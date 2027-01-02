@@ -47,11 +47,16 @@ public struct RosterPullAdvisor: Sendable {
         let profiled = ownedSlots.filter { roster.units[$0].hasProfile }
         let neutral = roster.prepare(BossMatchupProfile())
         let useBitmask = roster.canUseBitmask
-        var ownedTeams: [Int: Int] = [:]
-        var ownedLegalTeams = roster.structurallyLegalTeams(
-            pins: [], available: profiled, canUseBitmask: useBitmask, neutral: neutral, bestByCarry: &ownedTeams
+        let slotCount = roster.units.count
+        var ownedTeams = Array(repeating: Int.min, count: slotCount)
+        var ownedLegalTeams: [ScoringRoster.LegalTeam] = []
+        roster.structurallyLegalTeams(
+            pins: [], available: profiled, canUseBitmask: useBitmask, computeMask: false,
+            neutral: neutral, bestByCarry: &ownedTeams, into: &ownedLegalTeams
         )
-        ownedLegalTeams.sort { $0.maxBaseScore > $1.maxBaseScore }
+        var sortScratch: [ScoringRoster.LegalTeam] = []
+        var countScratch: [Int] = []
+        Self.sortDescendingByMaxBase(&ownedLegalTeams, scratch: &sortScratch, counts: &countScratch)
         let matchups = bosses.compactMap { boss -> (name: String, stage: ScoringRoster.Stage, best: Int?)? in
             let stage = roster.prepare(boss.profile)
             let best = roster.bestStrictScore(against: stage, in: ownedLegalTeams)
@@ -60,7 +65,9 @@ public struct RosterPullAdvisor: Sendable {
         }
         var bestByFamily: [AgentCombatProfile.Archetype: Int] = [:]
         var bestByElement: [Attribute: Int] = [:]
-        for (carry, score) in ownedTeams {
+        for carry in 0..<slotCount {
+            let score = ownedTeams[carry]
+            guard score != Int.min else { continue }
             if let family = roster.units[carry].archetype?.family {
                 bestByFamily[family] = max(bestByFamily[family] ?? score, score)
             }
@@ -116,19 +123,22 @@ public struct RosterPullAdvisor: Sendable {
             (1, 1)
         }
         let fullCarry = AgentCombatProfile.Tier.t0_5.strength.carry
+        var candidateLegal: [ScoringRoster.LegalTeam] = []
+        var teams = Array(repeating: Int.min, count: slotCount)
         let ranked = indices.compactMap { index -> RankedPull? in
             let unit = roster.units[index]
             guard let id = unit.id, eligible.contains(id) else { return nil }
             var gain = 0
             var opened: [String] = []
             var improved: [String] = []
-            var teams: [Int: Int] = [:]
+            for s in 0..<slotCount { teams[s] = Int.min }
             if unit.hasProfile, profiled.count >= 2 {
-                var candidateLegal = roster.structurallyLegalTeams(
-                    pins: [index], available: profiled, canUseBitmask: useBitmask, neutral: neutral, bestByCarry: &teams
+                roster.structurallyLegalTeams(
+                    pins: [index], available: profiled, canUseBitmask: useBitmask, computeMask: false,
+                    neutral: neutral, bestByCarry: &teams, into: &candidateLegal
                 )
                 if !matchups.isEmpty && !candidateLegal.isEmpty {
-                    candidateLegal.sort { $0.maxBaseScore > $1.maxBaseScore }
+                    Self.sortDescendingByMaxBase(&candidateLegal, scratch: &sortScratch, counts: &countScratch)
                     for matchup in matchups {
                         guard let score = roster.bestStrictScore(against: matchup.stage, in: candidateLegal) else { continue }
                         let baseline = max(matchup.best ?? 0, TeamScoreBreakdown.Grade.okMinimum)
@@ -146,16 +156,27 @@ public struct RosterPullAdvisor: Sendable {
             let ceiling = TeamScoreBreakdown.Grade.excellentMinimum
             let polishCeiling = ceiling + 40
             let canPolish = unit.profile.role != .carry
-            let upgrades = teams.compactMap { carry, score -> Int? in
-                guard carry != index else { return nil }
-                let before = max(TeamScoreBreakdown.Grade.okMinimum, ownedTeams[carry] ?? 0)
+            var top1 = 0
+            var top2 = 0
+            for carry in 0..<slotCount {
+                let score = teams[carry]
+                guard score != Int.min, carry != index else { continue }
+                let ownedScore = ownedTeams[carry]
+                let before = max(TeamScoreBreakdown.Grade.okMinimum, ownedScore == Int.min ? 0 : ownedScore)
                 let baseLift = max(0, min(score, ceiling) - before)
                 let polishLift = canPolish ? max(0, min(score, polishCeiling) - max(before, ceiling)) / 2 : 0
-                return baseLift + polishLift
+                let lift = baseLift + polishLift
+                if lift >= top1 {
+                    top2 = top1
+                    top1 = lift
+                } else if lift > top2 {
+                    top2 = lift
+                }
             }
             let rawBreadth: Int
-            if let score = teams[index], let family = unit.archetype?.family, let element = unit.agent?.attribute {
-                let capped = min(score, ceiling)
+            let candidateSelfScore = teams[index]
+            if candidateSelfScore != Int.min, let family = unit.archetype?.family, let element = unit.agent?.attribute {
+                let capped = min(candidateSelfScore, ceiling)
                 let floor = TeamScoreBreakdown.Grade.okMinimum
                 let familyGain = max(0, capped - max(floor, bestByFamily[family] ?? floor))
                 let elementGain = max(0, capped - max(floor, bestByElement[element] ?? floor))
@@ -182,7 +203,7 @@ public struct RosterPullAdvisor: Sendable {
             }
             // A new carry can add a team even when an owned carry already clears the same bosses,
             // while support/stunner bottlenecks and mandatory enablers keep multi-team rosters balanced.
-            let partnerGain = upgrades.sorted(by: >).prefix(2).reduce(0, +)
+            let partnerGain = top1 + top2
             let hasTeamLift = partnerGain > 0 || gain > 0
             // A Defense support answers the shortage too, but an owned one fits too few teams to end it.
             let isSupport = unit.profile.role == .support || unit.profile.role == .defense
@@ -207,6 +228,83 @@ public struct RosterPullAdvisor: Sendable {
         return ranked.sorted { lhs, rhs in
             lhs.priority == rhs.priority ? lhs.pick.agentID < rhs.pick.agentID : lhs.priority > rhs.priority
         }.map(\.pick)
+    }
+
+    private static func sortDescendingByMaxBase(
+        _ teams: inout [ScoringRoster.LegalTeam],
+        scratch: inout [ScoringRoster.LegalTeam],
+        counts: inout [Int]
+    ) {
+        let n = teams.count
+        guard n > 1 else { return }
+        if n <= 32 {
+            teams.sort { $0.maxBaseScore > $1.maxBaseScore }
+            return
+        }
+        var minScore = Int.max
+        var maxScore = Int.min
+        var sentinelCount = 0
+        for i in 0..<n {
+            let s = teams[i].maxBaseScore
+            if s == .max {
+                sentinelCount &+= 1
+            } else {
+                let v = Int(s)
+                if v < minScore { minScore = v }
+                if v > maxScore { maxScore = v }
+            }
+        }
+        if minScore > maxScore { return }
+        let span = maxScore &- minScore &+ 1
+        if span > 1024 {
+            teams.sort { $0.maxBaseScore > $1.maxBaseScore }
+            return
+        }
+        let buckets = span &+ 1
+        if counts.count < buckets {
+            counts = Array(repeating: 0, count: buckets)
+        } else {
+            for b in 0..<buckets { counts[b] = 0 }
+        }
+        counts[0] = sentinelCount
+        teams.withUnsafeBufferPointer { src in
+            guard let srcPtr = src.baseAddress else { return }
+            counts.withUnsafeMutableBufferPointer { cBuf in
+                guard let cPtr = cBuf.baseAddress else { return }
+                for i in 0..<n {
+                    let s = srcPtr[i].maxBaseScore
+                    if s != .max {
+                        cPtr[1 &+ (maxScore &- Int(s))] &+= 1
+                    }
+                }
+                var offset = 0
+                for b in 0..<buckets {
+                    let c = cPtr[b]
+                    cPtr[b] = offset
+                    offset &+= c
+                }
+                let firstElem = srcPtr[0]
+                if scratch.count < n {
+                    scratch = Array(repeating: firstElem, count: n)
+                }
+                scratch.withUnsafeMutableBufferPointer { dst in
+                    guard let dstPtr = dst.baseAddress else { return }
+                    for i in 0..<n {
+                        let item = srcPtr[i]
+                        let bucket = item.maxBaseScore == .max ? 0 : (1 &+ (maxScore &- Int(item.maxBaseScore)))
+                        let pos = cPtr[bucket]
+                        cPtr[bucket] = pos &+ 1
+                        dstPtr[pos] = item
+                    }
+                }
+            }
+        }
+        teams.withUnsafeMutableBufferPointer { dst in
+            scratch.withUnsafeBufferPointer { src in
+                guard let dstPtr = dst.baseAddress, let srcPtr = src.baseAddress else { return }
+                for i in 0..<n { dstPtr[i] = srcPtr[i] }
+            }
+        }
     }
 }
 

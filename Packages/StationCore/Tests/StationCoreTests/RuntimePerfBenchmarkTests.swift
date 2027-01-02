@@ -346,9 +346,12 @@ struct RuntimePerfBenchmarkTests {
     }
 
     @Test func signatureAgentFastPathMatchesEnkaConvention() throws {
+        func makeEngine(rarity: Rarity, url: URL) -> CatalogWEngine {
+            CatalogWEngine(id: 1, name: "Test", rarity: rarity, specialty: .attack, icon: url)
+        }
         func makeEngine(rarity: Rarity, file: String) throws -> CatalogWEngine {
             let url = try #require(URL(string: "https://enka.network/ui/zzz/\(file)"))
-            return CatalogWEngine(id: 1, name: "Test", rarity: rarity, specialty: .attack, icon: url)
+            return makeEngine(rarity: rarity, url: url)
         }
         #expect(try makeEngine(rarity: .s, file: "Weapon_S_1161.png").signatureAgent == AgentID(1161))
         #expect(try makeEngine(rarity: .a, file: "Weapon_A_1011.png").signatureAgent == AgentID(1011))
@@ -357,6 +360,41 @@ struct RuntimePerfBenchmarkTests {
         #expect(try makeEngine(rarity: .s, file: "Weapon_S_116.png").signatureAgent == nil)
         #expect(try makeEngine(rarity: .s, file: "Weapon_S_116a.png").signatureAgent == nil)
         #expect(try makeEngine(rarity: .s, file: "Weapon_S_1161.jpg").signatureAgent == nil)
+        #expect(try makeEngine(rarity: .s, url: #require(URL(string: "http://enka.network/ui/zzz/Weapon_S_1161.png"))).signatureAgent == AgentID(1161))
+        #expect(try makeEngine(rarity: .s, url: #require(URL(string: "https://enka.network/ui/zzz/Weapon_S_1161.png?v=2#img"))).signatureAgent == AgentID(1161))
+        #expect(try makeEngine(rarity: .s, url: #require(URL(string: "https://enka.network/ui/zzz/Weapon_S_1161.png/"))).signatureAgent == AgentID(1161))
+        #expect(try makeEngine(rarity: .s, url: #require(URL(string: "https://enka.network/ui/zzz/Weapon_S_1161%2Epng"))).signatureAgent == AgentID(1161))
+        let base = try #require(URL(string: "https://enka.network/ui/zzz/"))
+        let relative = try #require(URL(string: "Weapon_S_1161.png", relativeTo: base))
+        #expect(makeEngine(rarity: .s, url: relative).signatureAgent == AgentID(1161))
+        #expect(try makeEngine(rarity: .s, url: #require(URL(string: "https://enka.network"))).signatureAgent == nil)
+    }
+
+    @Test func companionURLHttpsFastPathMatchesFoundationRules() throws {
+        let valid = [
+            "https://enka.network/ui/zzz/IconRole01.png",
+            "HTTPS://ENKA.NETWORK/ui/zzz/IconRole01.png",
+            "https://enka.network:443/ui/zzz/Icon.png?v=1#top",
+            "https://[::1]/icon.png",
+        ]
+        for raw in valid {
+            let url = try #require(URL(string: raw))
+            #expect(CompanionURL.https(url) == url)
+        }
+        let rejected = [
+            "http://enka.network/ui/zzz/Icon.png",
+            "https://user@enka.network/ui/zzz/Icon.png",
+            "https://user:pass@enka.network/ui/zzz/Icon.png",
+            "https:///missing-host.png",
+            "ftp://enka.network/ui/zzz/Icon.png",
+        ]
+        for raw in rejected {
+            let url = try #require(URL(string: raw))
+            #expect(CompanionURL.https(url) == nil)
+        }
+        let base = try #require(URL(string: "https://enka.network/ui/"))
+        let rel = try #require(URL(string: "zzz/Icon.png", relativeTo: base))
+        #expect(CompanionURL.https(rel) == rel)
     }
 
     @Test func rosterAndSnapshotHistoryPreserveValueSemantics() throws {

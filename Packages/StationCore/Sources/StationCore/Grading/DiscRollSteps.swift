@@ -49,29 +49,77 @@ public enum DiscRollSteps {
         let subs = disc.subs
         guard !subs.isEmpty else { return false }
         let upgrades = disc.level / 3
-        let maxPerLine = 1 + max(0, upgrades + startingLines(of: rarity) - 3)
-        var exactTotal = 0
-        for sub in subs {
-            let value = sub.amount.value
-            guard value.isFinite, value > 0, case .exact(let count) = sub.rolls else { return false }
-            let stat = sub.amount.stat
-            if let step = step(stat, rarity: rarity), let top = sRankStep(stat) {
-                let rolls = Double(maxPerLine)
-                let total = top * fraction(of: rarity) * rolls
-                let ceiling = max(step * rolls, stat.isPercent ? total : total.rounded())
-                if value > ceiling + step * tolerance { return false }
-                if rarity == .s {
-                    let steps = value / step
-                    guard abs(steps - steps.rounded()) < tolerance else { return false }
-                    guard steps.rounded() == Double(count) else { return false }
-                }
-            }
-            guard (1...maxPerLine).contains(count) else { return false }
-            exactTotal &+= count
-        }
         let base = startingLines(of: rarity)
+        let maxPerLine = 1 + max(0, upgrades + base - 3)
+        let maxRolls = Double(maxPerLine)
+        var exactTotal = 0
+        if rarity == .s {
+            for sub in subs {
+                let value = sub.amount.value
+                guard value.isFinite, value > 0, case .exact(let count) = sub.rolls else { return false }
+                let stat = sub.amount.stat
+                if let top = sRankStep(stat) {
+                    if value > top * maxRolls + top * tolerance { return false }
+                    let steps = value / top
+                    let rounded = steps.rounded()
+                    guard abs(steps - rounded) < tolerance, rounded == Double(count) else { return false }
+                }
+                guard count >= 1 && count <= maxPerLine else { return false }
+                exactTotal &+= count
+            }
+        } else {
+            let frac = fraction(of: rarity)
+            for sub in subs {
+                let value = sub.amount.value
+                guard value.isFinite, value > 0, case .exact(let count) = sub.rolls else { return false }
+                let stat = sub.amount.stat
+                if let step = step(stat, rarity: rarity), let top = sRankStep(stat) {
+                    let total = top * frac * maxRolls
+                    let ceiling = max(step * maxRolls, stat.isPercent ? total : total.rounded())
+                    if value > ceiling + step * tolerance { return false }
+                }
+                guard count >= 1 && count <= maxPerLine else { return false }
+                exactTotal &+= count
+            }
+        }
         let starting = exactTotal &- upgrades
         return starting >= base && starting <= base + 1 && subs.count == min(4, exactTotal)
+    }
+
+    @inline(__always)
+    private static func makeExactCounts(_ subs: [DiscSubstat], allUnique: Bool) -> [StatKind: Int] {
+        if allUnique {
+            switch subs.count {
+            case 4:
+                if case .exact(let c0) = subs[0].rolls, case .exact(let c1) = subs[1].rolls,
+                   case .exact(let c2) = subs[2].rolls, case .exact(let c3) = subs[3].rolls {
+                    return [subs[0].amount.stat: c0, subs[1].amount.stat: c1,
+                            subs[2].amount.stat: c2, subs[3].amount.stat: c3]
+                }
+            case 3:
+                if case .exact(let c0) = subs[0].rolls, case .exact(let c1) = subs[1].rolls,
+                   case .exact(let c2) = subs[2].rolls {
+                    return [subs[0].amount.stat: c0, subs[1].amount.stat: c1, subs[2].amount.stat: c2]
+                }
+            case 2:
+                if case .exact(let c0) = subs[0].rolls, case .exact(let c1) = subs[1].rolls {
+                    return [subs[0].amount.stat: c0, subs[1].amount.stat: c1]
+                }
+            case 1:
+                if case .exact(let c0) = subs[0].rolls {
+                    return [subs[0].amount.stat: c0]
+                }
+            default:
+                break
+            }
+        }
+        var counts = Dictionary<StatKind, Int>(minimumCapacity: subs.count)
+        for sub in subs {
+            if case .exact(let count) = sub.rolls {
+                counts[sub.amount.stat] = count
+            }
+        }
+        return counts
     }
 
     public static func reading(for disc: DriveDisc, from source: BuildSource) -> Reading {
@@ -80,65 +128,64 @@ public enum DiscRollSteps {
         let subs = disc.subs
         var allExact = !subs.isEmpty
         let upgrades = disc.level / 3
+        let base = startingLines(of: rarity)
         // Even the better starting roll must unlock all four lines before upgrading one.
-        let maxPerLine = 1 + max(0, upgrades + startingLines(of: rarity) - 3)
+        let maxPerLine = 1 + max(0, upgrades + base - 3)
+        let maxRolls = Double(maxPerLine)
         var exactTotal = 0
         var exactValid = allExact
+        var seenMask: UInt32 = 0
+        var allUnique = true
+        let isSRank = rarity == .s
+        let isEnka = source == .enka
+        let frac = isSRank ? 1.0 : fraction(of: rarity)
         for sub in subs {
             let value = sub.amount.value
             if !value.isFinite || value <= 0 {
                 return .ungraded(.offStep(sub.amount.stat))
             }
+            let stat = sub.amount.stat
+            let bit = stat.bitMask
+            if (seenMask & bit) != 0 { allUnique = false }
+            seenMask |= bit
             if case .exact(let count) = sub.rolls {
                 // Lower ranks may display a rounded total instead of a sum of rounded steps.
-                let stat = sub.amount.stat
-                if let step = step(stat, rarity: rarity), let top = sRankStep(stat) {
-                    let rolls = Double(maxPerLine)
-                    let total = top * fraction(of: rarity) * rolls
-                    let ceiling = max(step * rolls, stat.isPercent ? total : total.rounded())
-                    if value > ceiling + step * tolerance { return .ungraded(.impossibleRollTotal) }
-                    if rarity == .s, source == .enka {
-                        let steps = value / step
-                        guard abs(steps - steps.rounded()) < tolerance else { return .ungraded(.offStep(stat)) }
-                        guard steps.rounded() == Double(count) else { return .ungraded(.impossibleRollTotal) }
+                if isSRank {
+                    if let top = sRankStep(stat) {
+                        if value > top * maxRolls + top * tolerance { return .ungraded(.impossibleRollTotal) }
+                        if isEnka {
+                            let steps = value / top
+                            let rounded = steps.rounded()
+                            guard abs(steps - rounded) < tolerance else { return .ungraded(.offStep(stat)) }
+                            guard rounded == Double(count) else { return .ungraded(.impossibleRollTotal) }
+                        }
                     }
+                } else if let step = step(stat, rarity: rarity), let top = sRankStep(stat) {
+                    let total = top * frac * maxRolls
+                    let ceiling = max(step * maxRolls, stat.isPercent ? total : total.rounded())
+                    if value > ceiling + step * tolerance { return .ungraded(.impossibleRollTotal) }
                 }
-                guard (1...maxPerLine).contains(count) else {
+                guard count >= 1 && count <= maxPerLine else {
                     exactValid = false
                     continue
                 }
-                exactTotal += count
+                exactTotal &+= count
             } else {
                 allExact = false
                 exactValid = false
             }
         }
         if exactValid {
-            let base = startingLines(of: rarity)
-            let starting = exactTotal - upgrades
+            let starting = exactTotal &- upgrades
             exactValid = starting >= base && starting <= base + 1 && subs.count == min(4, exactTotal)
         }
-        if source == .enka, allExact {
+        if isEnka, allExact {
             guard exactValid else { return .ungraded(.impossibleRollTotal) }
-            var counts: [StatKind: Int] = [:]
-            counts.reserveCapacity(subs.count)
-            for sub in subs {
-                if case .exact(let count) = sub.rolls {
-                    counts[sub.amount.stat] = count
-                }
-            }
-            return .exact(counts)
+            return .exact(makeExactCounts(subs, allUnique: allUnique))
         }
         let reading = inferred(disc, rarity: rarity)
-        if case .ungraded = reading, source == .hoyolab, rarity != .s, allExact, exactValid {
-            var counts: [StatKind: Int] = [:]
-            counts.reserveCapacity(subs.count)
-            for sub in subs {
-                if case .exact(let count) = sub.rolls {
-                    counts[sub.amount.stat] = count
-                }
-            }
-            return .inferred(counts)
+        if case .ungraded = reading, source == .hoyolab, !isSRank, allExact, exactValid {
+            return .inferred(makeExactCounts(subs, allUnique: allUnique))
         }
         return reading
     }
@@ -146,17 +193,21 @@ public enum DiscRollSteps {
     private static func inferred(_ disc: DriveDisc, rarity: Rarity) -> Reading {
         let upgrades = disc.level / 3
         let fewestStartingLines = startingLines(of: rarity)
-        guard disc.subs.count >= min(4, fewestStartingLines + upgrades) else { return .ungraded(.missingSubstats) }
-        var counts: [StatKind: Int] = [:]
-        counts.reserveCapacity(disc.subs.count)
+        let subs = disc.subs
+        guard subs.count >= min(4, fewestStartingLines + upgrades) else { return .ungraded(.missingSubstats) }
+        var counts = Dictionary<StatKind, Int>(minimumCapacity: subs.count)
         let maxPerLine = Double(upgrades + 1)
-        for sub in disc.subs {
-            guard let step = step(sub.amount.stat, rarity: rarity) else { return .ungraded(.offStep(sub.amount.stat)) }
+        let isSRank = rarity == .s
+        for sub in subs {
+            let stat = sub.amount.stat
+            guard let step = isSRank ? sRankStep(stat) : step(stat, rarity: rarity) else {
+                return .ungraded(.offStep(stat))
+            }
             let steps = sub.amount.value / step
             let whole = steps.rounded()
-            guard whole >= 1, abs(steps - whole) < tolerance else { return .ungraded(.offStep(sub.amount.stat)) }
+            guard whole >= 1, abs(steps - whole) < tolerance else { return .ungraded(.offStep(stat)) }
             guard whole <= maxPerLine else { return .ungraded(.impossibleRollTotal) }
-            counts[sub.amount.stat] = Int(whole)
+            counts[stat] = Int(whole)
         }
         guard legalCounts(counts, level: disc.level, rarity: rarity) else { return .ungraded(.impossibleRollTotal) }
         return .inferred(counts)
