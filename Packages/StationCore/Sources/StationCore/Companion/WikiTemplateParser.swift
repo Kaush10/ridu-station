@@ -264,57 +264,82 @@ public enum WikiTemplateParser {
             previous = byte
         }
         guard hasLT || hasHeadingOrTable || hasListPrefix || hasLBracket else { return base }
-        let afterHTML: String
-        let htmlModified: Bool
+
+        var current = base
+        var blocksModified = false
         if hasLT {
-            let (stripped, changed) = stripHTMLFast(base)
-            afterHTML = stripped
-            htmlModified = changed
-        } else {
-            afterHTML = base
-            htmlModified = false
+            let (afterBlocks, changed) = stripHTMLBlocksFast(current)
+            current = afterBlocks
+            blocksModified = changed
         }
+
         var needHeading = hasHeadingOrTable
         var needList = hasListPrefix
-        var needExtLink = false
-        if htmlModified || hasHeadingOrTable || hasListPrefix || hasLBracket {
+        if blocksModified {
             var prev: UInt8 = 0
-            for byte in afterHTML.utf8 {
+            for byte in current.utf8 {
                 switch byte {
                 case 0x3D where prev == 0x3D: needHeading = true
                 case 0x7C where prev == 0x7B: needHeading = true
                 case 0x7D, 0x2D, 0x2B:
                     if prev == 0x7C { needHeading = true }
                 case 0x2A, 0x23, 0x3B, 0x3A: needList = true
-                case 0x68 where prev == 0x5B: needExtLink = true
                 default: break
                 }
                 prev = byte
             }
         }
-        guard needHeading || needList || needExtLink else { return afterHTML }
-        let mutable = NSMutableString(string: afterHTML)
-        var modified = false
-        @inline(__always)
-        func apply(_ regex: NSRegularExpression, _ template: String) {
-            let count = regex.replaceMatches(
-                in: mutable, options: [],
-                range: NSRange(location: 0, length: mutable.length),
-                withTemplate: template
-            )
-            if count > 0 { modified = true }
+
+        if needHeading || needList {
+            let mutable = NSMutableString(string: current)
+            var modified = false
+            @inline(__always)
+            func apply(_ regex: NSRegularExpression, _ template: String) {
+                let count = regex.replaceMatches(
+                    in: mutable, options: [],
+                    range: NSRange(location: 0, length: mutable.length),
+                    withTemplate: template
+                )
+                if count > 0 { modified = true }
+            }
+            if needHeading { apply(stripHeadingsTablesRegex, "$1") }
+            if needList { apply(stripListPrefixRegex, "$1") }
+            if modified { current = mutable as String }
         }
-        if needHeading { apply(stripHeadingsTablesRegex, "$1") }
-        if needList { apply(stripListPrefixRegex, "$1") }
-        if needExtLink { apply(externalLinkRegex, "$1") }
-        return modified ? (mutable as String) : afterHTML
+
+        if hasLT {
+            let (afterInline, _) = stripInlineHTMLFast(current)
+            current = afterInline
+        }
+
+        if hasLBracket {
+            var hasHTTPBracket = false
+            var prev: UInt8 = 0
+            for byte in current.utf8 {
+                if byte == 0x68 && prev == 0x5B {
+                    hasHTTPBracket = true
+                    break
+                }
+                prev = byte
+            }
+            if hasHTTPBracket {
+                let mutable = NSMutableString(string: current)
+                let count = externalLinkRegex.replaceMatches(
+                    in: mutable, options: [],
+                    range: NSRange(location: 0, length: mutable.length),
+                    withTemplate: "$1"
+                )
+                if count > 0 { current = mutable as String }
+            }
+        }
+
+        return current
     }
 
-    private static func stripHTMLFast(_ text: String) -> (String, Bool) {
+    private static func stripHTMLBlocksFast(_ text: String) -> (String, Bool) {
         let utf8 = Array(text.utf8)
         let n = utf8.count
         var out: [UInt8] = []
-        out.reserveCapacity(n)
         var i = 0
         var copyStart = 0
         var modified = false
@@ -367,30 +392,76 @@ public enum WikiTemplateParser {
         while i < n {
             guard utf8[i] == 0x3C else { i &+= 1; continue }
             guard i &+ 1 < n else { break }
+            let next = lower(utf8[i &+ 1])
+            guard next == 0x72 || next == 0x73 || next == 0x67 else { i &+= 1; continue }
+            var gt = i &+ 2
+            while gt < n && utf8[gt] != 0x3E { gt &+= 1 }
+            guard gt < n else { i &+= 1; continue }
+
+            let blockTag: StaticString? =
+                (matchTagName(i &+ 1, "ref") && (i &+ 4 == gt || !isWord(utf8[i &+ 4]))) ? "ref" :
+                (matchTagName(i &+ 1, "script") && (i &+ 7 == gt || !isWord(utf8[i &+ 7]))) ? "script" :
+                (matchTagName(i &+ 1, "style") && (i &+ 6 == gt || !isWord(utf8[i &+ 6]))) ? "style" :
+                (matchTagName(i &+ 1, "gallery") && (i &+ 8 == gt || !isWord(utf8[i &+ 8]))) ? "gallery" : nil
+            guard let blockTag else { i &+= 1; continue }
+
+            let selfClosing = gt > i &+ 1 && utf8[gt &- 1] == 0x2F
+            let endAfter: Int? = selfClosing ? (gt &+ 1) : findCloseBlock(gt &+ 1, blockTag)
+            if let endAfter {
+                if !modified { out.reserveCapacity(n); modified = true }
+                if copyStart < i { out.append(contentsOf: utf8[copyStart..<i]) }
+                i = endAfter
+                copyStart = i
+            } else {
+                i &+= 1
+            }
+        }
+        guard modified else { return (text, false) }
+        if copyStart < n { out.append(contentsOf: utf8[copyStart..<n]) }
+        return (String(decoding: out, as: UTF8.self), true)
+    }
+
+    private static func stripInlineHTMLFast(_ text: String) -> (String, Bool) {
+        let utf8 = Array(text.utf8)
+        let n = utf8.count
+        var out: [UInt8] = []
+        var i = 0
+        var copyStart = 0
+        var modified = false
+
+        @inline(__always) func lower(_ b: UInt8) -> UInt8 {
+            (b >= 0x41 && b <= 0x5A) ? (b &+ 32) : b
+        }
+
+        @inline(__always) func isAlpha(_ b: UInt8) -> Bool {
+            (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
+        }
+
+        @inline(__always) func isSpace(_ b: UInt8) -> Bool {
+            b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0B || b == 0x0C
+        }
+
+        @inline(__always) func matchTagName(_ pos: Int, _ expected: StaticString) -> Bool {
+            let len = expected.utf8CodeUnitCount
+            guard pos &+ len <= n else { return false }
+            return expected.withUTF8Buffer { exp in
+                var k = 0
+                while k < len {
+                    if lower(utf8[pos &+ k]) != exp[k] { return false }
+                    k &+= 1
+                }
+                return true
+            }
+        }
+
+        while i < n {
+            guard utf8[i] == 0x3C else { i &+= 1; continue }
+            guard i &+ 1 < n else { break }
             let next = utf8[i &+ 1]
             guard isAlpha(next) || next == 0x2F else { i &+= 1; continue }
             var gt = i &+ 2
             while gt < n && utf8[gt] != 0x3E { gt &+= 1 }
             guard gt < n else { i &+= 1; continue }
-
-            if next != 0x2F {
-                let blockTag: StaticString? =
-                    (matchTagName(i &+ 1, "ref") && (i &+ 4 == gt || !isWord(utf8[i &+ 4]))) ? "ref" :
-                    (matchTagName(i &+ 1, "script") && (i &+ 7 == gt || !isWord(utf8[i &+ 7]))) ? "script" :
-                    (matchTagName(i &+ 1, "style") && (i &+ 6 == gt || !isWord(utf8[i &+ 6]))) ? "style" :
-                    (matchTagName(i &+ 1, "gallery") && (i &+ 8 == gt || !isWord(utf8[i &+ 8]))) ? "gallery" : nil
-                if let blockTag {
-                    let selfClosing = gt > i &+ 1 && utf8[gt &- 1] == 0x2F
-                    let endAfter: Int? = selfClosing ? (gt &+ 1) : findCloseBlock(gt &+ 1, blockTag)
-                    if let endAfter {
-                        if copyStart < i { out.append(contentsOf: utf8[copyStart..<i]) }
-                        modified = true
-                        i = endAfter
-                        copyStart = i
-                        continue
-                    }
-                }
-            }
 
             let isClosing = next == 0x2F
             let nameStart = isClosing ? (i &+ 2) : (i &+ 1)
@@ -416,9 +487,9 @@ public enum WikiTemplateParser {
                 replacement = []
             }
 
+            if !modified { out.reserveCapacity(n); modified = true }
             if copyStart < i { out.append(contentsOf: utf8[copyStart..<i]) }
             if let rep = replacement, !rep.isEmpty { out.append(contentsOf: rep) }
-            modified = true
             i = gt &+ 1
             copyStart = i
         }

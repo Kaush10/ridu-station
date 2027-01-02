@@ -208,6 +208,11 @@ public final class PublicStation {
         services.saveGate(gate, account)
     }
 
+    func invalidateCachedGates() {
+        cachedGates.removeAll()
+        cachedGatesRevision &+= 1
+    }
+
     var codexBoard: CodexBoard { codex.board }
 
     /// The search engine reads the catalog, the cycles and the boss intel, all part of the board's input.
@@ -412,9 +417,8 @@ public final class PublicStation {
             inputs.archive = opened.archive
             if let account = opened.archive.profiles.selected?.linkedAccount {
                 services.migrateGate(account)
-                cachedGates.removeAll()
-                cachedGatesRevision &+= 1
             }
+            invalidateCachedGates()
             resolveAccount(sessions: opened.sessions, force: true)
             catchUpClock(toReadsIn: opened.archive)
             settleWelcome()
@@ -499,6 +503,7 @@ public final class PublicStation {
     public func refresh() async {
         PublicArtRecovery.shared.retryNow()
         await openArchiveIfNeeded()
+        invalidateCachedGates()
         recoverSession()
         tick()
         refreshedAt = services.now()
@@ -519,6 +524,7 @@ public final class PublicStation {
 
     public func resumed() async {
         PublicArtRecovery.shared.retryNow()
+        invalidateCachedGates()
         async let permissions: Void = refreshSystemPermissions()
         let recovered = recoverSession()
         tick()

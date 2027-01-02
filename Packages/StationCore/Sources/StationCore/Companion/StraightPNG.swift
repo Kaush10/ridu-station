@@ -133,7 +133,7 @@ nonisolated enum StraightPNG {
                     let filter = fRow[0]
                     let src = fRow + 1
                     let dst = dstBase + y &* rowBytes
-                    let prev = dst - rowBytes
+                    let prev = y > 0 ? dst - rowBytes : dst
                     switch filter {
                     case 0:
                         memcpy(dst, src, rowBytes)

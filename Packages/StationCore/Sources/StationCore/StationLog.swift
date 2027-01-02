@@ -274,17 +274,25 @@ public enum StationRedactor {
             p &+= 1
             while p < n && isASCIISpace(bytes[p]) { p &+= 1 }
             guard p < n else { i &+= 1; continue }
-            let valEnd: Int
+            var valEnd = -1
             if bytes[p] == 0x22 {
                 var q = p &+ 1
                 while q < n {
-                    if bytes[q] == 0x5C { q &+= 2; continue }
-                    if bytes[q] == 0x22 { break }
+                    if bytes[q] == 0x5C {
+                        if q &+ 1 < n && bytes[q &+ 1] != 0x0A {
+                            q &+= 2
+                            continue
+                        }
+                        break
+                    }
+                    if bytes[q] == 0x22 {
+                        valEnd = q &+ 1
+                        break
+                    }
                     q &+= 1
                 }
-                guard q < n else { i &+= 1; continue }
-                valEnd = q &+ 1
-            } else {
+            }
+            if valEnd < 0 {
                 var q = p
                 while q < n {
                     let b = bytes[q]

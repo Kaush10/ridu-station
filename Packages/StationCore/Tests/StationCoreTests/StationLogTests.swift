@@ -177,4 +177,21 @@ struct StationLogTests {
             }
         }
     }
+
+    @Test func redactorRedactsTruncatedAndUnterminatedJSONSecretsIdenticallyToRegexPath() {
+        let cases: [(ascii: String, expected: String)] = [
+            (#"{"ltoken_v2": "v2_secret_truncated"#, #"{"[REDACTED]":"[REDACTED]""#),
+            (#"{"cookie": "ltuid_v2=1; ltoken_v2=abc, other: 1}"#, #"{"[REDACTED]":"[REDACTED]", other: 1}"#),
+            (#"{"cookie": "ltuid_v2=1; ltoken_v2=abc, "other": 1}"#, #"{"[REDACTED]":"[REDACTED]"other": 1}"#),
+            ("{\"ltoken_v2\": \"v2_secret_line1\nnext_line", "{\"[REDACTED]\":\"[REDACTED]\"\nnext_line"),
+        ]
+        for (ascii, expected) in cases {
+            let asciiResult = StationRedactor.redact(ascii)
+            let unicodeResult = StationRedactor.redact("\u{00E9} " + ascii)
+            #expect(asciiResult == expected)
+            #expect(unicodeResult == "\u{00E9} " + expected)
+            #expect(!asciiResult.contains("v2_secret"))
+            #expect(!asciiResult.contains("ltoken_v2"))
+        }
+    }
 }

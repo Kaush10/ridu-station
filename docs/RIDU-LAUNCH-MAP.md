@@ -5,8 +5,8 @@ This document maps every screen, engine, extension, flow, and release gate in Ri
 ## Repository snapshot
 
 - **Targets (`scripts/generate-project.py`):** `RiduStation` (`com.kaush.ridustation`, iOS 27.0), `RiduStationWidgets` (`com.kaush.ridustation.widgets`), `RiduStationWatch` (`com.kaush.ridustation.watchkitapp`, watchOS 26.0), `RiduStationWatchWidgets` (`com.kaush.ridustation.watchkitapp.widgets`), `RiduStationTests`, and `RiduStationPerfUITests`.
-- **Swift packages:** `Packages/StationCore` (152 test files, 1,402 tests, plus `StationCoreBench`), `Packages/StationDesignKit` (27 test files, 262 tests), `Packages/StationPublicUI` (99 test files, 1,127 tests), and `Packages/StationPublicWidgets` (6 test files, 35 tests).
-- **App and script tests:** `Apps/RiduStation/Tests` (4 test files, 31 tests), `Apps/RiduStation/PerfUITests` (2 UI test files, 49 tests), and `scripts/` (12 Python test files, 180 tests).
+- **Swift packages:** `Packages/StationCore` (152 test files plus `StationCoreBench`), `Packages/StationDesignKit` (27 test files), `Packages/StationPublicUI` (99 test files), and `Packages/StationPublicWidgets` (6 test files).
+- **App and script tests:** `Apps/RiduStation/Tests` (4 test files), `Apps/RiduStation/PerfUITests` (2 UI test files), and `scripts/` (12 Python test files).
 - **Release posture (v1.0.0):** Free, GPLv3, zero in-app purchases (`RIDU_PAID_PASS = NO` in `Apps/RiduStation/Icons.xcconfig`), zero bundled HoYoverse game artwork, zero third-party analytics or tracking SDKs, and `ITSAppUsesNonExemptEncryption = false` across all four targets.
 
 ## 1. Surface-by-surface matrix
@@ -129,7 +129,7 @@ Status definitions:
 
 - [ ] Confirm final primary app icon in Release (`Apps/RiduStation/Assets.xcassets/AppIcon.appiconset/AppIcon.png` vs prepared light/dark Wake icon via `python3 scripts/prepare-icons.py <private-art-dir>`).
 - [ ] Decide whether v1.0 ships Welcome with `Poster.jpg` + `Glass.png` or bundles an approved silent `FirstSignal.mp4` + matching `Poster.jpg` in `Packages/StationPublicUI/Sources/StationPublicUI/Bundled/Welcome/` (verify Reduce Motion and Low Power Mode fallback).
-- [ ] Capture final App Store screenshots from public showcase surfaces (Today, Agents with sanitized Drive Discs, Codex, Pulls, Endgame) verifying zero raw UIDs, preserved `Planet Kosmos` wordmarks, `Tektur 800` CRT hero cards, `SF Pro` UI typography, bare `chevron.up.chevron.down` menus, 3-detent Top Drawer, native Liquid Glass, and `???` boss spoilers.
+- [ ] Capture final App Store screenshots from public showcase surfaces (Today, Agents with sanitized Drive Discs, and Codex only, never Pulls or Endgame), verifying zero raw UIDs, preserved `Planet Kosmos` wordmarks, `Tektur 800` CRT hero cards, `SF Pro` UI typography, bare `chevron.up.chevron.down` menus, 3-detent Top Drawer, native Liquid Glass, and `???` boss spoilers.
 
 ### Apple Developer Portal and entitlements
 
