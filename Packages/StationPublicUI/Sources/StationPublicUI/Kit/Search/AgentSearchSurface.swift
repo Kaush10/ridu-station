@@ -2,6 +2,41 @@ import StationCore
 import SwiftUI
 
 struct AgentSearchSurface: StationSearchSurface {
+    @MainActor final class Memo {
+        private struct Key: Equatable {
+            let board: AgentsBoard
+            let catalog: PublicCatalog
+            let remoteArt: Bool
+
+            static func == (lhs: Self, rhs: Self) -> Bool {
+                guard lhs.remoteArt == rhs.remoteArt, lhs.catalog == rhs.catalog else { return false }
+                let sameAgents = lhs.board.agents.count == rhs.board.agents.count
+                    && (lhs.board.agents.isEmpty || lhs.board.agents.withUnsafeBufferPointer { l in
+                        rhs.board.agents.withUnsafeBufferPointer { r in l.baseAddress == r.baseAddress }
+                    })
+                let sameKits = lhs.board.kits.count == rhs.board.kits.count
+                    && (lhs.board.kits.isEmpty || lhs.board.kits.withUnsafeBufferPointer { l in
+                        rhs.board.kits.withUnsafeBufferPointer { r in l.baseAddress == r.baseAddress }
+                    })
+                if sameAgents && sameKits { return true }
+                return lhs.board == rhs.board
+            }
+        }
+
+        private var live = StationLiveMemo<Key, AgentSearchSurface>()
+
+        func value(board: AgentsBoard, catalog: PublicCatalog, remoteArt: Bool) -> AgentSearchSurface {
+            live.value(for: Key(board: board, catalog: catalog, remoteArt: remoteArt)) {
+                let roster = board.agents.isEmpty ? board.kits : board.agents
+                return AgentSearchSurface(
+                    agents: roster.compactMap { catalog.agent($0.id) },
+                    builtAgentIDs: Set(board.agents.filter(\.isBuilt).map(\.id)),
+                    remoteArt: remoteArt
+                )
+            }
+        }
+    }
+
     let agents: [CatalogAgent]
     var builtAgentIDs: Set<AgentID> = []
     var remoteArt = true

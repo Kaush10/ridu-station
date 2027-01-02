@@ -107,8 +107,11 @@ extension PublicInputs {
     }
 
     var activeAssaultBrief: DeadlyAssaultCycleBrief? {
-        let candidates = [companion.currentAssaultBrief].compactMap { $0 } + companion.recentAssaultBriefs
-        return candidates.first { $0.startsAt <= now && now < $0.endsAt && !$0.stages.isEmpty }
+        if let current = companion.currentAssaultBrief,
+           current.startsAt <= now, now < current.endsAt, !current.stages.isEmpty {
+            return current
+        }
+        return companion.recentAssaultBriefs.first { $0.startsAt <= now && now < $0.endsAt && !$0.stages.isEmpty }
     }
 
     var activeAssaultLineup: CatalogEndgame.AssaultLineup? {
@@ -116,8 +119,18 @@ extension PublicInputs {
     }
 
     var nextAssaultBrief: DeadlyAssaultCycleBrief? {
-        let candidates = [companion.currentAssaultBrief].compactMap { $0 } + companion.recentAssaultBriefs
-        return candidates.filter { $0.startsAt > now && !$0.stages.isEmpty }.min { $0.startsAt < $1.startsAt }
+        var best: DeadlyAssaultCycleBrief?
+        if let current = companion.currentAssaultBrief, current.startsAt > now, !current.stages.isEmpty {
+            best = current
+        }
+        for brief in companion.recentAssaultBriefs where brief.startsAt > now && !brief.stages.isEmpty {
+            if let existing = best {
+                if brief.startsAt < existing.startsAt { best = brief }
+            } else {
+                best = brief
+            }
+        }
+        return best
     }
 
     var activeAssaultCycles: [AssaultCycle] {

@@ -92,7 +92,28 @@ public enum WikiTemplateParser {
 
     public static func templates(in markup: String, named name: String) -> [Template] {
         let targetKey = key(name)
-        let document = Document(withoutComments(markup))
+        let stripped = withoutComments(markup)
+        if isPureASCII(stripped) {
+            let document = ASCIIDocument(stripped)
+            return document.groups.keys.sorted().compactMap { index in
+                guard let group = document.groups[index], group.kind == .template, let field = group.fields.first else { return nil }
+                let title = document.text(field.range)
+                guard key(title) == targetKey else { return nil }
+                var parameters: [String: String] = [:]
+                var nextPosition = 1
+                for field in group.fields.dropFirst() {
+                    if let equal = field.equal {
+                        let paramName = key(document.text(field.range.lowerBound..<equal))
+                        parameters[paramName] = document.text((equal + 1)..<field.range.upperBound)
+                    } else {
+                        parameters[String(nextPosition)] = document.text(field.range)
+                        nextPosition += 1
+                    }
+                }
+                return Template(name: title, parameters: parameters)
+            }
+        }
+        let document = Document(stripped)
         return document.groups.keys.sorted().compactMap { index in
             guard let group = document.groups[index], group.kind == .template, let field = group.fields.first else { return nil }
             let title = document.text(field.range)
@@ -129,25 +150,30 @@ public enum WikiTemplateParser {
         } else {
             source = markup
         }
-        let document = Document(cleaned(source))
+        let cleanedMarkup = cleaned(source)
         var builder = ParagraphBuilder(variables: variables)
-        document.render(0..<document.characters.count, highlighted: false, depth: 0, into: &builder)
+        if isPureASCII(cleanedMarkup) {
+            let document = ASCIIDocument(cleanedMarkup)
+            document.render(0..<document.bytes.count, highlighted: false, depth: 0, into: &builder)
+        } else {
+            let document = Document(cleanedMarkup)
+            document.render(0..<document.characters.count, highlighted: false, depth: 0, into: &builder)
+        }
         builder.finishParagraph()
         return StructuredMechanic(paragraphs: builder.paragraphs)
     }
 
+    @inline(__always)
+    private static func isPureASCII(_ text: String) -> Bool {
+        for b in text.utf8 where b >= 0x80 { return false }
+        return true
+    }
+
     private static let varPercentRegex = try! NSRegularExpression(pattern: #"(\(var[1-9][0-9]*\))(\}\})%"#)
-    private static let stripBlocksRegex = try! NSRegularExpression(pattern: #"(?is)<(ref|script|style|gallery)\b[^>]*?(?:/>|>.*?</\1\s*>)"#)
     private static let stripHeadingsTablesRegex = try! NSRegularExpression(pattern: #"(?im)^\h*(?:={2,}\h*(.*?)\h*={2,}|\{\|[^\n]*|\|\}|\|[-+][^\n]*)\h*$"#)
     private static let stripListPrefixRegex = try! NSRegularExpression(pattern: #"(?m)^(\h*)[*#;:]+\h+"#)
-    private static let boldTagRegex = try! NSRegularExpression(pattern: #"(?i)</?(?:b|strong)\s*>"#)
-    private static let blockBreakRegex = try! NSRegularExpression(pattern: #"(?i)<br\s*/?>|</(?:p|li|div)\s*>"#)
-    private static let stripHTMLTagRegex = try! NSRegularExpression(pattern: #"<[a-zA-Z/][^>]*>"#)
     private static let externalLinkRegex = try! NSRegularExpression(pattern: #"\[https?://[^\s\]]+(?:\s+([^\]]+))?\]"#)
-    private static let spanTagRegex = try! NSRegularExpression(pattern: #"(?i)<(\/?)span\b([^>]*)>"#)
-    private static let classAttrRegex = try! NSRegularExpression(pattern: #"(?i)\sclass\s*=\s*["']([^"']*)["']"#)
 
-    private static let asciiTokens = tokenRegex(unicode: false)
     private static let unicodeTokens = tokenRegex(unicode: true)
 
     private static func tokenRegex(unicode: Bool) -> NSRegularExpression {
@@ -224,43 +250,252 @@ public enum WikiTemplateParser {
         var hasListPrefix = false
         var hasLBracket = false
         var previous: UInt8 = 0
-        // Removing a block or heading can join delimiters or expose a list marker.
-        // Leave line boundaries, including Unicode newlines, to the regexes.
         for byte in base.utf8 {
             switch byte {
-            case 0x3C: hasLT = true // <
-            case 0x5B: hasLBracket = true // [
-            case 0x3D where previous == 0x3D: hasHeadingOrTable = true // ==
-            case 0x7C where previous == 0x7B: hasHeadingOrTable = true // {|
+            case 0x3C: hasLT = true
+            case 0x5B: hasLBracket = true
+            case 0x3D where previous == 0x3D: hasHeadingOrTable = true
+            case 0x7C where previous == 0x7B: hasHeadingOrTable = true
             case 0x7D, 0x2D, 0x2B:
-                if previous == 0x7C { hasHeadingOrTable = true } // |} |- |+
-            case 0x2A, 0x23, 0x3B, 0x3A: hasListPrefix = true // * # ; :
+                if previous == 0x7C { hasHeadingOrTable = true }
+            case 0x2A, 0x23, 0x3B, 0x3A: hasListPrefix = true
             default: break
             }
             previous = byte
         }
         guard hasLT || hasHeadingOrTable || hasListPrefix || hasLBracket else { return base }
-        let mutable = NSMutableString(string: base)
-        var modified = false
-        @inline(__always)
-        func apply(_ regex: NSRegularExpression, _ template: String) {
-            let count = regex.replaceMatches(
-                in: mutable, options: [],
-                range: NSRange(location: 0, length: mutable.length),
-                withTemplate: template
-            )
-            if count > 0 { modified = true }
-        }
-        if hasLT { apply(stripBlocksRegex, "") }
-        if hasHeadingOrTable || modified { apply(stripHeadingsTablesRegex, "$1") }
-        if hasListPrefix { apply(stripListPrefixRegex, "$1") }
+
+        var current = base
+        var blocksModified = false
         if hasLT {
-            apply(boldTagRegex, "'''")
-            apply(blockBreakRegex, "\n\n")
-            apply(stripHTMLTagRegex, "")
+            let (afterBlocks, changed) = stripHTMLBlocksFast(current)
+            current = afterBlocks
+            blocksModified = changed
         }
-        if hasLBracket { apply(externalLinkRegex, "$1") }
-        return modified ? (mutable as String) : base
+
+        var needHeading = hasHeadingOrTable
+        var needList = hasListPrefix
+        if blocksModified {
+            var prev: UInt8 = 0
+            for byte in current.utf8 {
+                switch byte {
+                case 0x3D where prev == 0x3D: needHeading = true
+                case 0x7C where prev == 0x7B: needHeading = true
+                case 0x7D, 0x2D, 0x2B:
+                    if prev == 0x7C { needHeading = true }
+                case 0x2A, 0x23, 0x3B, 0x3A: needList = true
+                default: break
+                }
+                prev = byte
+            }
+        }
+
+        if needHeading || needList {
+            let mutable = NSMutableString(string: current)
+            var modified = false
+            @inline(__always)
+            func apply(_ regex: NSRegularExpression, _ template: String) {
+                let count = regex.replaceMatches(
+                    in: mutable, options: [],
+                    range: NSRange(location: 0, length: mutable.length),
+                    withTemplate: template
+                )
+                if count > 0 { modified = true }
+            }
+            if needHeading { apply(stripHeadingsTablesRegex, "$1") }
+            if needList { apply(stripListPrefixRegex, "$1") }
+            if modified { current = mutable as String }
+        }
+
+        if hasLT {
+            let (afterInline, _) = stripInlineHTMLFast(current)
+            current = afterInline
+        }
+
+        if hasLBracket {
+            var hasHTTPBracket = false
+            var prev: UInt8 = 0
+            for byte in current.utf8 {
+                if byte == 0x68 && prev == 0x5B {
+                    hasHTTPBracket = true
+                    break
+                }
+                prev = byte
+            }
+            if hasHTTPBracket {
+                let mutable = NSMutableString(string: current)
+                let count = externalLinkRegex.replaceMatches(
+                    in: mutable, options: [],
+                    range: NSRange(location: 0, length: mutable.length),
+                    withTemplate: "$1"
+                )
+                if count > 0 { current = mutable as String }
+            }
+        }
+
+        return current
+    }
+
+    private static func stripHTMLBlocksFast(_ text: String) -> (String, Bool) {
+        let utf8 = Array(text.utf8)
+        let n = utf8.count
+        var out: [UInt8] = []
+        var i = 0
+        var copyStart = 0
+        var modified = false
+
+        @inline(__always) func lower(_ b: UInt8) -> UInt8 {
+            (b >= 0x41 && b <= 0x5A) ? (b &+ 32) : b
+        }
+
+        @inline(__always) func isAlpha(_ b: UInt8) -> Bool {
+            (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
+        }
+
+        @inline(__always) func isWord(_ b: UInt8) -> Bool {
+            isAlpha(b) || (b >= 0x30 && b <= 0x39) || b == 0x5F
+        }
+
+        @inline(__always) func isSpace(_ b: UInt8) -> Bool {
+            b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0B || b == 0x0C
+        }
+
+        @inline(__always) func matchTagName(_ pos: Int, _ expected: StaticString) -> Bool {
+            let len = expected.utf8CodeUnitCount
+            guard pos &+ len <= n else { return false }
+            return expected.withUTF8Buffer { exp in
+                var k = 0
+                while k < len {
+                    if lower(utf8[pos &+ k]) != exp[k] { return false }
+                    k &+= 1
+                }
+                return true
+            }
+        }
+
+        func findCloseBlock(_ searchFrom: Int, _ tagName: StaticString) -> Int? {
+            let tLen = tagName.utf8CodeUnitCount
+            var p = searchFrom
+            while p &+ 3 &+ tLen <= n {
+                if utf8[p] == 0x3C && utf8[p &+ 1] == 0x2F && matchTagName(p &+ 2, tagName) {
+                    var q = p &+ 2 &+ tLen
+                    while q < n && isSpace(utf8[q]) { q &+= 1 }
+                    if q < n && utf8[q] == 0x3E {
+                        return q &+ 1
+                    }
+                }
+                p &+= 1
+            }
+            return nil
+        }
+
+        while i < n {
+            guard utf8[i] == 0x3C else { i &+= 1; continue }
+            guard i &+ 1 < n else { break }
+            let next = lower(utf8[i &+ 1])
+            guard next == 0x72 || next == 0x73 || next == 0x67 else { i &+= 1; continue }
+            var gt = i &+ 2
+            while gt < n && utf8[gt] != 0x3E { gt &+= 1 }
+            guard gt < n else { i &+= 1; continue }
+
+            let blockTag: StaticString? =
+                (matchTagName(i &+ 1, "ref") && (i &+ 4 == gt || !isWord(utf8[i &+ 4]))) ? "ref" :
+                (matchTagName(i &+ 1, "script") && (i &+ 7 == gt || !isWord(utf8[i &+ 7]))) ? "script" :
+                (matchTagName(i &+ 1, "style") && (i &+ 6 == gt || !isWord(utf8[i &+ 6]))) ? "style" :
+                (matchTagName(i &+ 1, "gallery") && (i &+ 8 == gt || !isWord(utf8[i &+ 8]))) ? "gallery" : nil
+            guard let blockTag else { i &+= 1; continue }
+
+            let selfClosing = gt > i &+ 1 && utf8[gt &- 1] == 0x2F
+            let endAfter: Int? = selfClosing ? (gt &+ 1) : findCloseBlock(gt &+ 1, blockTag)
+            if let endAfter {
+                if !modified { out.reserveCapacity(n); modified = true }
+                if copyStart < i { out.append(contentsOf: utf8[copyStart..<i]) }
+                i = endAfter
+                copyStart = i
+            } else {
+                i &+= 1
+            }
+        }
+        guard modified else { return (text, false) }
+        if copyStart < n { out.append(contentsOf: utf8[copyStart..<n]) }
+        return (String(decoding: out, as: UTF8.self), true)
+    }
+
+    private static func stripInlineHTMLFast(_ text: String) -> (String, Bool) {
+        let utf8 = Array(text.utf8)
+        let n = utf8.count
+        var out: [UInt8] = []
+        var i = 0
+        var copyStart = 0
+        var modified = false
+
+        @inline(__always) func lower(_ b: UInt8) -> UInt8 {
+            (b >= 0x41 && b <= 0x5A) ? (b &+ 32) : b
+        }
+
+        @inline(__always) func isAlpha(_ b: UInt8) -> Bool {
+            (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
+        }
+
+        @inline(__always) func isSpace(_ b: UInt8) -> Bool {
+            b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0B || b == 0x0C
+        }
+
+        @inline(__always) func matchTagName(_ pos: Int, _ expected: StaticString) -> Bool {
+            let len = expected.utf8CodeUnitCount
+            guard pos &+ len <= n else { return false }
+            return expected.withUTF8Buffer { exp in
+                var k = 0
+                while k < len {
+                    if lower(utf8[pos &+ k]) != exp[k] { return false }
+                    k &+= 1
+                }
+                return true
+            }
+        }
+
+        while i < n {
+            guard utf8[i] == 0x3C else { i &+= 1; continue }
+            guard i &+ 1 < n else { break }
+            let next = utf8[i &+ 1]
+            guard isAlpha(next) || next == 0x2F else { i &+= 1; continue }
+            var gt = i &+ 2
+            while gt < n && utf8[gt] != 0x3E { gt &+= 1 }
+            guard gt < n else { i &+= 1; continue }
+
+            let isClosing = next == 0x2F
+            let nameStart = isClosing ? (i &+ 2) : (i &+ 1)
+            var nameEnd = nameStart
+            while nameEnd < gt && isAlpha(utf8[nameEnd]) { nameEnd &+= 1 }
+            let nameLen = nameEnd &- nameStart
+            var rest = nameEnd
+            while rest < gt && isSpace(utf8[rest]) { rest &+= 1 }
+
+            let replacement: [UInt8]?
+            if rest == gt && ((nameLen == 1 && lower(utf8[nameStart]) == 0x62)
+                              || (nameLen == 6 && matchTagName(nameStart, "strong"))) {
+                replacement = [0x27, 0x27, 0x27]
+            } else if !isClosing && nameLen == 2 && matchTagName(nameStart, "br")
+                && (rest == gt || (utf8[rest] == 0x2F && rest &+ 1 == gt)) {
+                replacement = [0x0A, 0x0A]
+            } else if isClosing && rest == gt
+                && ((nameLen == 1 && lower(utf8[nameStart]) == 0x70)
+                    || (nameLen == 2 && matchTagName(nameStart, "li"))
+                    || (nameLen == 3 && matchTagName(nameStart, "div"))) {
+                replacement = [0x0A, 0x0A]
+            } else {
+                replacement = []
+            }
+
+            if !modified { out.reserveCapacity(n); modified = true }
+            if copyStart < i { out.append(contentsOf: utf8[copyStart..<i]) }
+            if let rep = replacement, !rep.isEmpty { out.append(contentsOf: rep) }
+            i = gt &+ 1
+            copyStart = i
+        }
+        guard modified else { return (text, false) }
+        if copyStart < n { out.append(contentsOf: utf8[copyStart..<n]) }
+        return (String(decoding: out, as: UTF8.self), true)
     }
 
     private static func withoutComments(_ markup: String) -> String {
@@ -287,39 +522,77 @@ public enum WikiTemplateParser {
 
     private static func withoutExtraEffectDefinitions(_ markup: String) -> String {
         guard markup.contains("zzw-extra-effect") else { return markup }
-        let ns = markup as NSString
-        let matches = spanTagRegex.matches(in: markup, options: [], range: NSRange(location: 0, length: ns.length))
-        guard !matches.isEmpty else { return markup }
-        var visible = ""
-        visible.reserveCapacity(markup.utf8.count)
-        var startLocation = 0
+        let utf8 = Array(markup.utf8)
+        let n = utf8.count
+        var out: [UInt8] = []
+        out.reserveCapacity(n)
+        var copyStart = 0
         var depth = 0
-        for tag in matches {
-            let slashRange = tag.range(at: 1)
-            let isOpen = slashRange.length == 0
+        var i = 0
+
+        @inline(__always) func lower(_ b: UInt8) -> UInt8 { (b >= 0x41 && b <= 0x5A) ? (b &+ 32) : b }
+        @inline(__always) func isWord(_ b: UInt8) -> Bool {
+            (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || (b >= 0x30 && b <= 0x39) || b == 0x5F
+        }
+        @inline(__always) func isSpace(_ b: UInt8) -> Bool {
+            b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0B || b == 0x0C
+        }
+
+        func attrHasExtraEffectClasses(_ start: Int, _ end: Int) -> Bool {
+            var p = start
+            while p &+ 6 < end {
+                if isSpace(utf8[p]),
+                   lower(utf8[p &+ 1]) == 0x63, lower(utf8[p &+ 2]) == 0x6C,
+                   lower(utf8[p &+ 3]) == 0x61, lower(utf8[p &+ 4]) == 0x73,
+                   lower(utf8[p &+ 5]) == 0x73 {
+                    var q = p &+ 6
+                    while q < end && isSpace(utf8[q]) { q &+= 1 }
+                    guard q < end && utf8[q] == 0x3D else { p &+= 1; continue }
+                    q &+= 1
+                    while q < end && isSpace(utf8[q]) { q &+= 1 }
+                    guard q < end && (utf8[q] == 0x22 || utf8[q] == 0x27) else { p &+= 1; continue }
+                    let quote = utf8[q]
+                    q &+= 1
+                    let valStart = q
+                    while q < end && utf8[q] != quote { q &+= 1 }
+                    guard q < end else { return false }
+                    let classValue = String(decoding: utf8[valStart..<q], as: UTF8.self)
+                    let classes = classValue.split(whereSeparator: \.isWhitespace)
+                    return classes.contains("mw-collapsible-content") && classes.contains("zzw-extra-effect")
+                }
+                p &+= 1
+            }
+            return false
+        }
+
+        while i &+ 5 < n {
+            guard utf8[i] == 0x3C else { i &+= 1; continue }
+            let isClose = utf8[i &+ 1] == 0x2F
+            let sPos = isClose ? (i &+ 2) : (i &+ 1)
+            guard sPos &+ 4 <= n,
+                  lower(utf8[sPos]) == 0x73, lower(utf8[sPos &+ 1]) == 0x70,
+                  lower(utf8[sPos &+ 2]) == 0x61, lower(utf8[sPos &+ 3]) == 0x6E else {
+                i &+= 1
+                continue
+            }
+            let afterSpan = sPos &+ 4
+            guard afterSpan < n && !isWord(utf8[afterSpan]) else { i &+= 1; continue }
+            var gt = afterSpan
+            while gt < n && utf8[gt] != 0x3E { gt &+= 1 }
+            guard gt < n else { break }
             if depth > 0 {
-                depth += isOpen ? 1 : -1
-                if depth == 0 { startLocation = tag.range.location + tag.range.length }
-            } else if isOpen {
-                let attrRange = tag.range(at: 2)
-                guard attrRange.length > 0,
-                      let classMatch = classAttrRegex.firstMatch(in: markup, options: [], range: attrRange) else {
-                    continue
-                }
-                let classValue = ns.substring(with: classMatch.range(at: 1))
-                let classes = classValue.split(whereSeparator: \.isWhitespace)
-                guard classes.contains("mw-collapsible-content"), classes.contains("zzw-extra-effect") else { continue }
-                if tag.range.location > startLocation {
-                    visible += ns.substring(with: NSRange(location: startLocation, length: tag.range.location - startLocation))
-                }
-                startLocation = tag.range.location
+                depth += isClose ? -1 : 1
+                if depth == 0 { copyStart = gt &+ 1 }
+            } else if !isClose, afterSpan < gt, attrHasExtraEffectClasses(afterSpan, gt) {
+                if i > copyStart { out.append(contentsOf: utf8[copyStart..<i]) }
+                copyStart = i
                 depth = 1
             }
+            i = gt &+ 1
         }
-        if startLocation < ns.length {
-            visible += ns.substring(with: NSRange(location: startLocation, length: ns.length - startLocation))
-        }
-        return visible
+        if copyStart == 0 && depth == 0 { return markup }
+        if copyStart < n { out.append(contentsOf: utf8[copyStart..<n]) }
+        return String(decoding: out, as: UTF8.self)
     }
 
     private enum Kind {
@@ -351,6 +624,233 @@ public enum WikiTemplateParser {
             fields.append(Field(range: fieldStart..<index, equal: equal))
             fieldStart = index + 1
             equal = nil
+        }
+    }
+
+    private struct ASCIIDocument {
+        let bytes: [UInt8]
+        let groups: [Int: Group]
+        let unclosed: Set<Int>
+
+        init(_ markup: String) {
+            let bytes = Array(markup.utf8)
+            self.bytes = bytes
+            let n = bytes.count
+            var groups: [Int: Group] = [:]
+            var stack: [Group] = []
+            var index = 0
+            while index < n {
+                let b = bytes[index]
+                if b == 0x3C, let end = Self.verbatimEnd(in: bytes, from: index) {
+                    index = end
+                    continue
+                }
+                if let kind = stack.last?.kind {
+                    let closedLen: Int
+                    switch kind {
+                    case .template where index &+ 1 < n && b == 0x7D && bytes[index &+ 1] == 0x7D:
+                        closedLen = 2
+                    case .parameter where index &+ 2 < n && b == 0x7D && bytes[index &+ 1] == 0x7D && bytes[index &+ 2] == 0x7D:
+                        closedLen = 3
+                    case .link where index &+ 1 < n && b == 0x5D && bytes[index &+ 1] == 0x5D:
+                        closedLen = 2
+                    default:
+                        closedLen = 0
+                    }
+                    if closedLen > 0 {
+                        var closed = stack.removeLast()
+                        closed.appendField(endingAt: index)
+                        index &+= closedLen
+                        closed.end = index
+                        groups[closed.start] = closed
+                        continue
+                    }
+                }
+                if b == 0x7B && index &+ 1 < n && bytes[index &+ 1] == 0x7B {
+                    let isParam = index &+ 2 < n && bytes[index &+ 2] == 0x7B
+                    let len = isParam ? 3 : 2
+                    stack.append(Group(kind: isParam ? .parameter : .template, start: index, end: index, fieldStart: index &+ len))
+                    index &+= len
+                    continue
+                }
+                if b == 0x5B && index &+ 1 < n && bytes[index &+ 1] == 0x5B {
+                    stack.append(Group(kind: .link, start: index, end: index, fieldStart: index &+ 2))
+                    index &+= 2
+                    continue
+                }
+                if let last = stack.indices.last {
+                    if b == 0x7C {
+                        stack[last].appendField(endingAt: index)
+                    } else if b == 0x3D, stack[last].equal == nil {
+                        stack[last].equal = index
+                    }
+                }
+                index &+= 1
+            }
+            self.groups = groups
+            unclosed = stack.isEmpty ? [] : Set(stack.map(\.start))
+        }
+
+        private static let verbatimTags: [(open: [UInt8], close: [UInt8])] = [
+            (Array("<gallery".utf8), Array("</gallery".utf8)),
+            (Array("<nowiki".utf8), Array("</nowiki".utf8)),
+        ]
+
+        @inline(__always)
+        private static func isSpace(_ b: UInt8) -> Bool {
+            b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0B || b == 0x0C
+        }
+
+        @inline(__always)
+        private static func hasCaseInsensitivePrefix(_ bytes: [UInt8], from pos: Int, _ lower: [UInt8]) -> Bool {
+            guard pos &+ lower.count <= bytes.count else { return false }
+            var k = 0
+            while k < lower.count {
+                let raw = bytes[pos &+ k]
+                let c = (raw >= 0x41 && raw <= 0x5A) ? (raw &+ 32) : raw
+                if c != lower[k] { return false }
+                k &+= 1
+            }
+            return true
+        }
+
+        private static func verbatimEnd(in bytes: [UInt8], from start: Int) -> Int? {
+            let n = bytes.count
+            for tag in verbatimTags {
+                guard hasCaseInsensitivePrefix(bytes, from: start, tag.open) else { continue }
+                let afterTag = start &+ tag.open.count
+                guard afterTag < n else { return nil }
+                let boundary = bytes[afterTag]
+                guard boundary == 0x3E || boundary == 0x2F || isSpace(boundary) else { continue }
+                var openEnd = afterTag
+                while openEnd < n && bytes[openEnd] != 0x3E { openEnd &+= 1 }
+                guard openEnd < n else { return nil }
+                if bytes[openEnd &- 1] == 0x2F { return openEnd &+ 1 }
+                var cursor = openEnd &+ 1
+                while cursor < n {
+                    if bytes[cursor] == 0x3C, hasCaseInsensitivePrefix(bytes, from: cursor, tag.close) {
+                        var closeCursor = cursor &+ tag.close.count
+                        while closeCursor < n && isSpace(bytes[closeCursor]) { closeCursor &+= 1 }
+                        if closeCursor < n && bytes[closeCursor] == 0x3E {
+                            return closeCursor &+ 1
+                        }
+                    }
+                    cursor &+= 1
+                }
+                return nil
+            }
+            return nil
+        }
+
+        func text(_ range: Range<Int>) -> String {
+            var lo = range.lowerBound
+            var hi = range.upperBound
+            while lo < hi && Self.isSpace(bytes[lo]) { lo &+= 1 }
+            while hi > lo && Self.isSpace(bytes[hi &- 1]) { hi &-= 1 }
+            if lo == hi { return "" }
+            return String(decoding: bytes[lo..<hi], as: UTF8.self)
+        }
+
+        private func normalizedKey(_ range: Range<Int>) -> String {
+            var lo = range.lowerBound
+            var hi = range.upperBound
+            while lo < hi && (Self.isSpace(bytes[lo]) || bytes[lo] == 0x5F) { lo &+= 1 }
+            while hi > lo && (Self.isSpace(bytes[hi &- 1]) || bytes[hi &- 1] == 0x5F) { hi &-= 1 }
+            guard lo < hi else { return "" }
+            let count = hi &- lo
+            return String(unsafeUninitializedCapacity: count) { out in
+                var k = 0
+                while k < count {
+                    let b = bytes[lo &+ k]
+                    if b >= 0x41 && b <= 0x5A { out[k] = b &+ 32 }
+                    else if b == 0x5F { out[k] = 0x20 }
+                    else { out[k] = b }
+                    k &+= 1
+                }
+                return count
+            }
+        }
+
+        func render(_ range: Range<Int>, highlighted: Bool, depth: Int, into builder: inout ParagraphBuilder) {
+            guard depth < 64 else { return }
+            let end = range.upperBound
+            var bold = false
+            var index = range.lowerBound
+            var textStart = index
+            let hasUnclosed = !unclosed.isEmpty
+            let hasGroups = !groups.isEmpty
+            while index < end {
+                if hasUnclosed && unclosed.contains(index) {
+                    builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
+                    return
+                }
+                if hasGroups, let group = groups[index], group.end <= end {
+                    builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
+                    if let content = visibleField(in: group) {
+                        render(content.range, highlighted: highlighted || bold || content.highlighted, depth: depth &+ 1,
+                               into: &builder)
+                    }
+                    index = group.end
+                    textStart = index
+                } else {
+                    let b = bytes[index]
+                    if b == 0x27 && index &+ 1 < end && bytes[index &+ 1] == 0x27 {
+                        builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
+                        var length = 2
+                        while index &+ length < end && bytes[index &+ length] == 0x27 { length &+= 1 }
+                        if length >= 3 { bold.toggle() }
+                        index &+= length
+                        textStart = index
+                    } else if (b == 0x7D || b == 0x5D) && index &+ 1 < end && bytes[index &+ 1] == b {
+                        builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
+                        index &+= 2
+                        textStart = index
+                    } else {
+                        index &+= 1
+                    }
+                }
+            }
+            builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
+        }
+
+        private func visibleField(in group: Group) -> (range: Range<Int>, highlighted: Bool)? {
+            guard let first = group.fields.first else { return nil }
+            let name = normalizedKey(first.range)
+            let fields = group.fields.dropFirst()
+            switch group.kind {
+            case .link:
+                let namespace = name.split(separator: ":", maxSplits: 1).first
+                if ["file", "image", "category"].contains(namespace.map(String.init) ?? "") { return nil }
+                let selected = fields.last?.range ?? first.range
+                if fields.isEmpty {
+                    var p = selected.lowerBound
+                    while p < selected.upperBound {
+                        if bytes[p] == 0x23 { return (selected.lowerBound..<p, false) }
+                        p &+= 1
+                    }
+                }
+                return (selected, false)
+            case .parameter:
+                return fields.first.map { ($0.range, false) }
+            case .template:
+                switch name {
+                case "color", "colour", "colored text":
+                    return fields.dropFirst().first.map { ($0.range, true) }
+                case "special effect", "extra effect", "glossary", "tooltip":
+                    return fields.first.map { ($0.range, true) }
+                case "nowrap", "small", "large", "nobr", "note":
+                    return fields.first.map { ($0.range, false) }
+                default:
+                    for field in fields {
+                        guard let equal = field.equal else { continue }
+                        let label = normalizedKey(field.range.lowerBound..<equal)
+                        if label == "text" || label == "label" || label == "description" {
+                            return ((equal &+ 1)..<field.range.upperBound, false)
+                        }
+                    }
+                    return nil
+                }
+            }
         }
     }
 
@@ -535,6 +1035,7 @@ public enum WikiTemplateParser {
         var paragraphs: [StructuredMechanic.Paragraph] = []
         private var spans: [StructuredMechanic.Span] = []
         private var text = ""
+        private var asciiBytes: [UInt8] = []
         private var style = StructuredMechanic.Span.Style.plain
         let variables: [Int: String]?
         private var space = false
@@ -542,11 +1043,82 @@ public enum WikiTemplateParser {
 
         init(variables: [Int: String]?) {
             self.variables = variables
+            asciiBytes.reserveCapacity(128)
         }
 
-        mutating func append(_ slice: ArraySlice<Character>, highlighted: Bool) {
+        private mutating func promoteASCIIToString() {
+            if !asciiBytes.isEmpty {
+                text.append(String(decoding: asciiBytes, as: UTF8.self))
+                asciiBytes.removeAll(keepingCapacity: true)
+            }
+        }
+
+        mutating func appendASCII(_ bytes: [UInt8], _ range: Range<Int>, highlighted: Bool) {
+            guard !range.isEmpty else { return }
+            var hasAmp = false
+            var p = range.lowerBound
+            let end = range.upperBound
+            while p < end {
+                if bytes[p] == 0x26 { hasAmp = true; break }
+                p &+= 1
+            }
+            if hasAmp {
+                appendDecoded(Self.decodeEntities(String(decoding: bytes[range], as: UTF8.self)), highlighted: highlighted)
+                return
+            }
             let nextStyle: StructuredMechanic.Span.Style = highlighted ? .highlighted : .plain
-            for character in Self.decodeEntities(String(slice)) {
+            var i = range.lowerBound
+            while i < end {
+                let b = bytes[i]
+                if b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D || b == 0x0B || b == 0x0C {
+                    space = true
+                    if b == 0x0A {
+                        lineBreaks &+= 1
+                        i &+= 1
+                    } else if b == 0x0D {
+                        lineBreaks &+= 1
+                        if i &+ 1 < end && bytes[i &+ 1] == 0x0A {
+                            i &+= 2
+                        } else {
+                            i &+= 1
+                        }
+                    } else {
+                        i &+= 1
+                    }
+                } else {
+                    if lineBreaks > 1 { finishParagraph() }
+                    let hasContent = !text.isEmpty || !asciiBytes.isEmpty || !spans.isEmpty
+                    if space && hasContent {
+                        if text.isEmpty { asciiBytes.append(0x20) } else { text.append(" ") }
+                    }
+                    if nextStyle != style {
+                        finishSpan()
+                        style = nextStyle
+                    }
+                    var wordEnd = i &+ 1
+                    while wordEnd < end {
+                        let wb = bytes[wordEnd]
+                        if wb == 0x20 || wb == 0x09 || wb == 0x0A || wb == 0x0D || wb == 0x0B || wb == 0x0C {
+                            break
+                        }
+                        wordEnd &+= 1
+                    }
+                    if text.isEmpty {
+                        asciiBytes.append(contentsOf: bytes[i..<wordEnd])
+                    } else {
+                        text.append(String(decoding: bytes[i..<wordEnd], as: UTF8.self))
+                    }
+                    space = false
+                    lineBreaks = 0
+                    i = wordEnd
+                }
+            }
+        }
+
+        private mutating func appendDecoded(_ decoded: String, highlighted: Bool) {
+            promoteASCIIToString()
+            let nextStyle: StructuredMechanic.Span.Style = highlighted ? .highlighted : .plain
+            for character in decoded {
                 if character.isWhitespace {
                     space = true
                     if character.isNewline { lineBreaks += 1 }
@@ -564,6 +1136,11 @@ public enum WikiTemplateParser {
             }
         }
 
+        mutating func append(_ slice: ArraySlice<Character>, highlighted: Bool) {
+            guard !slice.isEmpty else { return }
+            appendDecoded(Self.decodeEntities(String(slice)), highlighted: highlighted)
+        }
+
         mutating func finishParagraph() {
             finishSpan()
             if !spans.isEmpty {
@@ -575,12 +1152,32 @@ public enum WikiTemplateParser {
         }
 
         private mutating func finishSpan() {
+            if text.isEmpty {
+                guard !asciiBytes.isEmpty else { return }
+                var mayMatchToken = false
+                var hasApostrophe = false
+                for b in asciiBytes {
+                    if b >= 0x30 && b <= 0x39 { mayMatchToken = true }
+                    if b == 0x27 { hasApostrophe = true; mayMatchToken = true; break }
+                }
+                if !mayMatchToken {
+                    spans.append(.init(text: String(decoding: asciiBytes, as: UTF8.self), style: style))
+                    asciiBytes.removeAll(keepingCapacity: true)
+                    return
+                }
+                if !hasApostrophe {
+                    finishSpanASCIIBytes(asciiBytes)
+                    asciiBytes.removeAll(keepingCapacity: true)
+                    return
+                }
+                promoteASCIIToString()
+            }
             guard !text.isEmpty else { return }
             var mayMatchToken = false
             var unicode = false
             for byte in text.utf8 {
                 if (0x30...0x39).contains(byte) { mayMatchToken = true }
-                if byte >= 0x80 || byte == 0x27 { // Unicode word breaks also differ at apostrophes.
+                if byte >= 0x80 || byte == 0x27 {
                     unicode = true
                     mayMatchToken = true
                     break
@@ -591,9 +1188,13 @@ public enum WikiTemplateParser {
                 text = ""
                 return
             }
+            if !unicode {
+                finishSpanASCIIBytes(Array(text.utf8))
+                text = ""
+                return
+            }
             let ns = text as NSString
-            let tokens = unicode ? WikiTemplateParser.unicodeTokens : WikiTemplateParser.asciiTokens
-            let matches = tokens.matches(
+            let matches = WikiTemplateParser.unicodeTokens.matches(
                 in: text, options: [], range: NSRange(location: 0, length: ns.length)
             )
             if matches.isEmpty {
@@ -625,6 +1226,109 @@ public enum WikiTemplateParser {
                 spans.append(.init(text: ns.substring(from: cursor), style: style))
             }
             text = ""
+        }
+
+        private mutating func finishSpanASCIIBytes(_ bytes: [UInt8]) {
+            let n = bytes.count
+            @inline(__always) func isDigit(_ b: UInt8) -> Bool { b >= 0x30 && b <= 0x39 }
+            @inline(__always) func isAlpha(_ b: UInt8) -> Bool { (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) }
+            @inline(__always) func isWord(_ b: UInt8) -> Bool { isAlpha(b) || isDigit(b) || b == 0x5F }
+            @inline(__always) func isAlnum(_ b: UInt8) -> Bool { isAlpha(b) || isDigit(b) }
+            @inline(__always) func isHorizSpace(_ b: UInt8) -> Bool { b == 0x20 || b == 0x09 }
+            @inline(__always) func scanNumber(_ from: Int) -> Int {
+                var p = from
+                while p < n && isDigit(bytes[p]) { p &+= 1 }
+                while p &+ 1 < n && (bytes[p] == 0x2C || bytes[p] == 0x2E) && isDigit(bytes[p &+ 1]) {
+                    p &+= 2
+                    while p < n && isDigit(bytes[p]) { p &+= 1 }
+                }
+                return p
+            }
+
+            let perfPoints: [UInt8] = Array("Performance Points".utf8)
+            var cursor = 0
+            var i = 0
+            var matchedAny = false
+
+            while i < n {
+                let b = bytes[i]
+                if b == 0x28, i &+ 5 < n,
+                   bytes[i &+ 1] == 0x76, bytes[i &+ 2] == 0x61, bytes[i &+ 3] == 0x72,
+                   bytes[i &+ 4] >= 0x31 && bytes[i &+ 4] <= 0x39 {
+                    var p = i &+ 5
+                    while p < n && isDigit(bytes[p]) { p &+= 1 }
+                    if p < n && bytes[p] == 0x29 {
+                        let idStart = i &+ 4
+                        let idEnd = p
+                        p &+= 1
+                        let hasPct = p < n && bytes[p] == 0x25
+                        if hasPct { p &+= 1 }
+                        if let variables {
+                            var id = 0
+                            var overflow = false
+                            for k in idStart..<idEnd {
+                                let (m, o1) = id.multipliedReportingOverflow(by: 10)
+                                let (a, o2) = m.addingReportingOverflow(Int(bytes[k] &- 0x30))
+                                if o1 || o2 { overflow = true; break }
+                                id = a
+                            }
+                            if !overflow {
+                                matchedAny = true
+                                if cursor < i {
+                                    spans.append(.init(text: String(decoding: bytes[cursor..<i], as: UTF8.self), style: style))
+                                }
+                                let value = variables[id] ?? "?"
+                                let suffix = (hasPct && !value.hasSuffix("%")) ? "%" : ""
+                                spans.append(.init(text: value + suffix, style: .highlighted, kind: .variable, variableIndex: id))
+                                cursor = p
+                            }
+                        }
+                        i = p
+                        continue
+                    }
+                }
+                if isDigit(b), (i == 0 || !isWord(bytes[i &- 1])) {
+                    var p = scanNumber(i)
+                    while p &+ 1 < n && bytes[p] == 0x2F && isDigit(bytes[p &+ 1]) {
+                        p = scanNumber(p &+ 1)
+                    }
+                    var end = p
+                    if p < n && bytes[p] == 0x25 {
+                        end = p &+ 1
+                    } else if p < n && bytes[p] == 0x73 && (p &+ 1 == n || !isWord(bytes[p &+ 1])) {
+                        end = p &+ 1
+                    } else if p < n && isHorizSpace(bytes[p]) {
+                        var sp = p
+                        while sp < n && isHorizSpace(bytes[sp]) { sp &+= 1 }
+                        if sp &+ perfPoints.count <= n {
+                            var eq = true
+                            for k in 0..<perfPoints.count {
+                                if bytes[sp &+ k] != perfPoints[k] { eq = false; break }
+                            }
+                            if eq && (sp &+ perfPoints.count == n || !isWord(bytes[sp &+ perfPoints.count])) {
+                                end = sp &+ perfPoints.count
+                            }
+                        }
+                    }
+                    if end == n || !isAlnum(bytes[end]) {
+                        matchedAny = true
+                        if cursor < i {
+                            spans.append(.init(text: String(decoding: bytes[cursor..<i], as: UTF8.self), style: style))
+                        }
+                        spans.append(.init(text: String(decoding: bytes[i..<end], as: UTF8.self), style: style, kind: .fixed))
+                        cursor = end
+                        i = end
+                        continue
+                    }
+                }
+                i &+= 1
+            }
+
+            if !matchedAny {
+                spans.append(.init(text: String(decoding: bytes, as: UTF8.self), style: style))
+            } else if cursor < n {
+                spans.append(.init(text: String(decoding: bytes[cursor..<n], as: UTF8.self), style: style))
+            }
         }
 
         private static let namedEntities: [String: String] = [

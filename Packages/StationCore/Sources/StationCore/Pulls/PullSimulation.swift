@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public struct PullMilestones: Hashable, Sendable {
     public let p10: Int
@@ -87,7 +88,8 @@ public struct PullGoalBreakdown: Hashable, Sendable, Identifiable {
         PullQuantiles(fifty: cashbackMilestones.p50, eighty: cashbackMilestones.p80, ninetyFive: cashbackMilestones.p95)
     }
 
-    init(goalIndex: Int, goal: PullGoal, budget: Int, rawCDF: [Double], cashbackCDF: [Double]) {
+    init(goalIndex: Int, goal: PullGoal, budget: Int, rawCDF: [Double], cashbackCDF: [Double],
+         rawMilestones: PullMilestones? = nil, cashbackMilestones: PullMilestones? = nil) {
         id = goalIndex
         self.goalIndex = goalIndex
         self.goal = goal
@@ -95,8 +97,8 @@ public struct PullGoalBreakdown: Hashable, Sendable, Identifiable {
         self.cashbackCDF = cashbackCDF
         rawProbability = PullSimulationReport.probability(in: rawCDF, within: budget)
         cashbackProbability = PullSimulationReport.probability(in: cashbackCDF, within: budget)
-        rawMilestones = PullMilestones(fromCDF: rawCDF)
-        cashbackMilestones = PullMilestones(fromCDF: cashbackCDF)
+        self.rawMilestones = rawMilestones ?? PullMilestones(fromCDF: rawCDF)
+        self.cashbackMilestones = cashbackMilestones ?? PullMilestones(fromCDF: cashbackCDF)
     }
 
     public func verdict(atPulls pulls: Int, includeCashback: Bool) -> PullOddsVerdict {
@@ -194,6 +196,40 @@ public struct PullSimulationReport: Hashable, Sendable {
 }
 
 public struct PullSimulationEngine: Hashable, Sendable {
+    private struct CurveCacheKey: Hashable, Sendable {
+        struct GoalSpec: Hashable, Sendable {
+            let channel: SignalChannel
+            let winTapes: Int
+        }
+
+        let probabilityEngine: GachaProbabilityEngine
+        let cashbackProfile: PullCashbackProfile
+        let goalSpecs: [GoalSpec]
+        let exclusivePity: GachaPity
+        let wEnginePity: GachaPity
+        let stablePity: GachaPity
+        let bangbooPity: GachaPity
+        let startSignal: Int
+    }
+
+    private struct CachedCurves: Sendable {
+        let rawCumulativeDistributions: [PullDistribution]
+        let rawDistribution: PullDistribution
+        let rawCDFs: [[Double]]
+        let rawCDF: [Double]
+        let rawMilestones: PullMilestones
+        let goalRawMilestones: [PullMilestones]
+        let cycles: [PullCashbackSolver.GoalCycles]
+        let cashbackCDFs: [[Double]]
+        let cashbackCDF: [Double]
+        let cashbackMilestones: PullMilestones
+        let goalCashbackMilestones: [PullMilestones]
+        let expectedCashbackInitialPulls: Double
+    }
+
+    private static let curveCacheLimit = 16
+    private static let curveCache = Mutex<[(key: CurveCacheKey, value: CachedCurves)]>([])
+
     public let probabilityEngine: GachaProbabilityEngine
 
     public init(probabilityEngine: GachaProbabilityEngine = GachaProbabilityEngine()) {
@@ -205,45 +241,102 @@ public struct PullSimulationEngine: Hashable, Sendable {
         throws(PullPlanError) -> PullSimulationReport {
         let clampedBudget = max(0, budget)
         let clampedSignal = max(0, startingResidualSignal)
-        // The dense refund distribution stores two Doubles per upfront tape. Limit
-        // zero padding from imported balances to 16 MiB, including on empty plans.
         guard clampedSignal / ResidualSignalPayout.perTape <= 1_048_576 else { throw .residualSignalOutOfRange }
-        let channels = goals.map(\.channel)
 
-        let rawCumulativeDistributions = try probabilityEngine.cumulativePulls(forChannels: channels, from: pity)
-        let rawDistribution = rawCumulativeDistributions.last ?? .certainNow
-        let rawCDFs = rawCumulativeDistributions.map(Self.cdf(from:))
-        let rawCDF = rawCDFs.last ?? [1.0]
-
-        let solver = PullCashbackSolver(probabilityEngine: probabilityEngine, cashbackProfile: cashbackProfile)
-        let (cashbackCDFs, refundDistribution, cashbackOutcome) = solver.solve(
-            goals: goals,
-            pity: pity,
-            budget: clampedBudget,
-            startingResidualSignal: clampedSignal,
-            rawHardCaps: rawCumulativeDistributions.map(\.maxPulls)
+        let goalSpecs: [CurveCacheKey.GoalSpec] = goals.enumerated().map { index, goal in
+            CurveCacheKey.GoalSpec(
+                channel: goal.channel,
+                winTapes: index == goals.count - 1 ? 0 : goal.featuredResidualSignal / ResidualSignalPayout.perTape
+            )
+        }
+        let cacheKey = CurveCacheKey(
+            probabilityEngine: probabilityEngine,
+            cashbackProfile: cashbackProfile,
+            goalSpecs: goalSpecs,
+            exclusivePity: pity[.exclusive] ?? .fresh,
+            wEnginePity: pity[.wEngine] ?? .fresh,
+            stablePity: pity[.stable] ?? .fresh,
+            bangbooPity: pity[.bangboo] ?? .fresh,
+            startSignal: clampedSignal
         )
-        let cashbackCDF = cashbackCDFs.last ?? [1.0]
+        let solver = PullCashbackSolver(probabilityEngine: probabilityEngine, cashbackProfile: cashbackProfile)
+        let curves: CachedCurves
+        if let hit = Self.curveCache.withLock({ entries -> CachedCurves? in
+            guard let idx = entries.firstIndex(where: { $0.key == cacheKey }) else { return nil }
+            let entry = entries[idx]
+            if idx != entries.count - 1 {
+                entries.remove(at: idx)
+                entries.append(entry)
+            }
+            return entry.value
+        }) {
+            curves = hit
+        } else {
+            let channels = goals.map(\.channel)
+            let rawCumulativeDistributions = try probabilityEngine.cumulativePulls(forChannels: channels, from: pity)
+            let rawDistribution = rawCumulativeDistributions.last ?? .certainNow
+            let rawCDFs = rawCumulativeDistributions.map(Self.cdf(from:))
+            let rawCDF = rawCDFs.last ?? [1.0]
+            let prepared = solver.prepareCurves(
+                goals: goals,
+                pity: pity,
+                startingResidualSignal: clampedSignal,
+                rawHardCaps: rawCumulativeDistributions.map(\.maxPulls)
+            )
+            let cashbackCDF = prepared.cashbackCDFs.last ?? [1.0]
+            let goalRawMilestones = rawCDFs.map(PullMilestones.init(fromCDF:))
+            let goalCashbackMilestones = prepared.cashbackCDFs.map(PullMilestones.init(fromCDF:))
+            let built = CachedCurves(
+                rawCumulativeDistributions: rawCumulativeDistributions,
+                rawDistribution: rawDistribution,
+                rawCDFs: rawCDFs,
+                rawCDF: rawCDF,
+                rawMilestones: goalRawMilestones.last ?? PullMilestones(fromCDF: rawCDF),
+                goalRawMilestones: goalRawMilestones,
+                cycles: prepared.cycles,
+                cashbackCDFs: prepared.cashbackCDFs,
+                cashbackCDF: cashbackCDF,
+                cashbackMilestones: goalCashbackMilestones.last ?? PullMilestones(fromCDF: cashbackCDF),
+                goalCashbackMilestones: goalCashbackMilestones,
+                expectedCashbackInitialPulls: Self.expectedPulls(fromCDF: cashbackCDF)
+            )
+            Self.curveCache.withLock { entries in
+                if let idx = entries.firstIndex(where: { $0.key == cacheKey }) {
+                    entries.remove(at: idx)
+                } else if entries.count >= Self.curveCacheLimit {
+                    entries.removeFirst()
+                }
+                entries.append((cacheKey, built))
+            }
+            curves = built
+        }
 
-        let rawProbability = PullSimulationReport.probability(in: rawCDF, within: clampedBudget)
-        let cashbackProbability = PullSimulationReport.probability(in: cashbackCDF, within: clampedBudget)
-        let expectedCashbackInitialPulls = Self.expectedPulls(fromCDF: cashbackCDF)
+        let (refundDistribution, cashbackOutcome) = solver.solveBudget(
+            cycles: curves.cycles,
+            budget: clampedBudget,
+            startingResidualSignal: clampedSignal
+        )
+
+        let rawProbability = PullSimulationReport.probability(in: curves.rawCDF, within: clampedBudget)
+        let cashbackProbability = PullSimulationReport.probability(in: curves.cashbackCDF, within: clampedBudget)
 
         let summary = PullSimulationSummary(
             budget: clampedBudget,
             rawProbability: rawProbability,
             cashbackProbability: cashbackProbability,
             probabilityDelta: cashbackProbability - rawProbability,
-            expectedRawPulls: rawDistribution.expectedPulls,
-            expectedCashbackInitialPulls: expectedCashbackInitialPulls,
-            hardCapPulls: rawDistribution.maxPulls,
-            rawMilestones: PullMilestones(fromCDF: rawCDF),
-            cashbackMilestones: PullMilestones(fromCDF: cashbackCDF)
+            expectedRawPulls: curves.rawDistribution.expectedPulls,
+            expectedCashbackInitialPulls: curves.expectedCashbackInitialPulls,
+            hardCapPulls: curves.rawDistribution.maxPulls,
+            rawMilestones: curves.rawMilestones,
+            cashbackMilestones: curves.cashbackMilestones
         )
 
         let breakdowns = goals.indices.map { index in
             PullGoalBreakdown(goalIndex: index, goal: goals[index], budget: clampedBudget,
-                              rawCDF: rawCDFs[index], cashbackCDF: cashbackCDFs[index])
+                              rawCDF: curves.rawCDFs[index], cashbackCDF: curves.cashbackCDFs[index],
+                              rawMilestones: curves.goalRawMilestones[index],
+                              cashbackMilestones: curves.goalCashbackMilestones[index])
         }
 
         return PullSimulationReport(
@@ -251,11 +344,11 @@ public struct PullSimulationEngine: Hashable, Sendable {
             budget: clampedBudget,
             startingResidualSignal: clampedSignal,
             cashbackProfile: cashbackProfile,
-            rawDistribution: rawDistribution,
-            rawCDF: rawCDF,
-            cashbackCDF: cashbackCDF,
+            rawDistribution: curves.rawDistribution,
+            rawCDF: curves.rawCDF,
+            cashbackCDF: curves.cashbackCDF,
             refundDistribution: refundDistribution,
-            rawOutcome: .raw(cdfs: rawCDFs, budget: clampedBudget),
+            rawOutcome: .raw(cdfs: curves.rawCDFs, budget: clampedBudget),
             cashbackOutcome: cashbackOutcome,
             summary: summary,
             goalBreakdowns: breakdowns

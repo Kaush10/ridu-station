@@ -298,49 +298,6 @@ struct TeamSlots: Comparable, Hashable {
         }
     }
 
-    /// Stops early if `visit` returns `true`.
-    static func forEachUntil(pins: [Int], available: [Int], size: Int, _ visit: (TeamSlots) -> Bool) {
-        let first = pins.first ?? 0
-        let second = pins.count >= 2 ? pins[1] : 0
-        let third = pins.count == 3 ? pins[2] : 0
-        let count = available.count
-        switch size - pins.count {
-        case 0:
-            _ = visit(TeamSlots(first, second, third))
-        case 1:
-            for a in available { if visit(TeamSlots(first, second, a)) { return } }
-        case 2:
-            var i = 0
-            while i < count {
-                let a = available[i]
-                var j = i &+ 1
-                while j < count {
-                    if visit(TeamSlots(first, a, available[j])) { return }
-                    j &+= 1
-                }
-                i &+= 1
-            }
-        case 3:
-            var i = 0
-            while i < count {
-                let a = available[i]
-                var j = i &+ 1
-                while j < count {
-                    let b = available[j]
-                    var k = j &+ 1
-                    while k < count {
-                        if visit(TeamSlots(sorted: a, b, available[k])) { return }
-                        k &+= 1
-                    }
-                    j &+= 1
-                }
-                i &+= 1
-            }
-        default:
-            preconditionFailure("A team has at most three slots.")
-        }
-    }
-
     var members: [Int] { [first, second, third].filter { $0 != 0 } }
 
     func overlaps(_ other: Self) -> Bool {
@@ -655,20 +612,6 @@ struct ScoringRoster {
         let minimumDefensiveAssists: Int
         /// Exact upper bound on positive score delta over a non-Lumiflux, non-freeze/frostbite `BaseLead.baseScore`.
         let maxBonus: Int
-
-        @inline(__always)
-        func isCarryViable(_ index: Int) -> Bool {
-            let m = matchups[index]
-            return m.shill != .stronglyOpposes && m.affinity != .resistance
-        }
-
-        @inline(__always)
-        func isCarryPairViable(_ first: Int, _ second: Int) -> Bool {
-            let m1 = matchups[first]
-            let m2 = matchups[second]
-            if m1.shill == .stronglyOpposes || m2.shill == .stronglyOpposes { return false }
-            return m1.affinity != .resistance || m2.affinity != .resistance
-        }
 
         init(_ boss: BossMatchupProfile, units: [ScoringAgent], activeSlots: [Int]) {
             var built = Array(repeating: Matchup.neutral, count: units.count)

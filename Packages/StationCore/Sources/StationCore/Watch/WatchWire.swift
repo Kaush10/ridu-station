@@ -70,13 +70,22 @@ public enum WatchWire {
     }
 
     static func encode(_ snapshot: WatchStationSnapshot) throws(WatchPayloadError) -> Data {
-        guard let data = try? JSONEncoder().encode(snapshot) else { throw .malformed }
+        let data: Data
+        if let fast = FastWatchWireCodec.encode(snapshot) {
+            data = fast
+        } else {
+            guard let encoded = try? JSONEncoder().encode(snapshot) else { throw .malformed }
+            data = encoded
+        }
         guard data.count <= maxPayloadBytes else { throw .tooLarge(bytes: data.count) }
         return data
     }
 
     static func decodeSnapshot(_ data: Data) throws(WatchPayloadError) -> WatchStationSnapshot {
         guard data.count <= maxPayloadBytes else { throw .tooLarge(bytes: data.count) }
+        if let fast = FastWatchWireCodec.decode(data) {
+            return fast
+        }
         let decoder = JSONDecoder()
         if let snapshot = try? decoder.decode(WatchStationSnapshot.self, from: data) {
             guard snapshot.schemaVersion == WatchStationSnapshot.schemaVersion else {

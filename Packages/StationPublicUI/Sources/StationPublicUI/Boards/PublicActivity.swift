@@ -68,25 +68,39 @@ public struct PublicActivity: Hashable, Sendable {
 
         private var cached: (key: Key, window: PullWindow, value: PublicActivity)?
 
+        func isValid(for inputs: PublicInputs, uid: GameUID) -> Bool {
+            guard let cached else { return false }
+            let today = inputs.clock.day(containing: inputs.now)
+            let key = Key(uid: uid, today: today, region: inputs.region, activity: inputs.archive.activity,
+                          builds: inputs.archive.builds, pulls: inputs.archive.pulls, catalog: inputs.catalog)
+            guard cached.key == key else { return false }
+            return Self.windowMatches(cached.window, now: inputs.now, region: inputs.region)
+        }
+
+        private static func windowMatches(_ window: PullWindow, now: Date, region: ServerRegion) -> Bool {
+            let futureOK = window.earliestFutureSRank.map { now < $0 } ?? true
+            guard futureOK else { return false }
+            let newestOK = window.newestIncludedSRank.map { $0 <= now } ?? true
+            guard newestOK else { return false }
+            if window.oldestIncludedSRank == nil && window.latestExpiredSRank == nil {
+                return true
+            }
+            let earliest = EventsBoard.calendar(for: region).date(byAdding: .month, value: -6, to: now)
+            let oldestOK = window.oldestIncludedSRank.map { oldest in
+                earliest.map { $0 <= oldest } ?? false
+            } ?? true
+            let expiredOK = window.latestExpiredSRank.map { expired in
+                earliest.map { expired < $0 } ?? false
+            } ?? true
+            return oldestOK && expiredOK
+        }
+
         func value(for inputs: PublicInputs, uid: GameUID) -> PublicActivity {
             let today = inputs.clock.day(containing: inputs.now)
             let key = Key(uid: uid, today: today, region: inputs.region, activity: inputs.archive.activity,
                           builds: inputs.archive.builds, pulls: inputs.archive.pulls, catalog: inputs.catalog)
-            if let cached, cached.key == key {
-                let now = inputs.now
-                let window = cached.window
-                let earliest = EventsBoard.calendar(for: inputs.region).date(byAdding: .month, value: -6, to: now)
-                let futureOK = window.earliestFutureSRank.map { now < $0 } ?? true
-                let newestOK = window.newestIncludedSRank.map { $0 <= now } ?? true
-                let oldestOK = window.oldestIncludedSRank.map { oldest in
-                    earliest.map { $0 <= oldest } ?? false
-                } ?? true
-                let expiredOK = window.latestExpiredSRank.map { expired in
-                    earliest.map { expired < $0 } ?? false
-                } ?? true
-                if futureOK && newestOK && oldestOK && expiredOK {
-                    return cached.value
-                }
+            if let cached, cached.key == key, Self.windowMatches(cached.window, now: inputs.now, region: inputs.region) {
+                return cached.value
             }
             let (built, window) = PublicActivity.makeWithWindow(inputs, uid: uid)
             cached = (key, window, built)

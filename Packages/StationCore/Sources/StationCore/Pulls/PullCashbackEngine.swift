@@ -176,7 +176,7 @@ struct PullCashbackSolver {
         let startSub: Int
     }
 
-    private struct MomentEntry: Sendable {
+    struct MomentEntry: Sendable {
         let netPulls: Int
         let remainder: Int
         let probability: Double
@@ -216,12 +216,12 @@ struct PullCashbackSolver {
         var aRankWithoutM6 = CycleMoments()
     }
 
-    private struct NetHit: Sendable {
+    struct NetHit: Sendable {
         let netPulls: Int
         let probability: Double
     }
 
-    private struct BudgetHit: Sendable {
+    struct BudgetHit: Sendable {
         let netPulls: Int
         let prob: Double
         let mean: Double
@@ -291,7 +291,7 @@ struct PullCashbackSolver {
         }
     }
 
-    private struct CycleTable: Sendable {
+    struct CycleTable: Sendable {
         struct FromRemainder: Sendable {
             let hits: [MomentEntry]
             let hitsByEndRem: [[NetHit]]
@@ -304,7 +304,7 @@ struct PullCashbackSolver {
         let starts: [FromRemainder]
     }
 
-    private struct GoalCycles {
+    struct GoalCycles: Sendable {
         let first: CycleTable
         let afterLoss: CycleTable?
         let winRate: Double
@@ -545,18 +545,15 @@ struct PullCashbackSolver {
     let probabilityEngine: GachaProbabilityEngine
     let cashbackProfile: PullCashbackProfile
 
-    func solve(goals: [PullGoal], pity: [SignalChannel: GachaPity], budget: Int, startingResidualSignal: Int,
-               rawHardCaps: [Int]) -> ([[Double]], RefundDistribution, PullOutcomeStats) {
+    func prepareCurves(goals: [PullGoal], pity: [SignalChannel: GachaPity], startingResidualSignal: Int,
+                       rawHardCaps: [Int]) -> (cycles: [GoalCycles], cashbackCDFs: [[Double]]) {
         let startTapes = startingResidualSignal / ResidualSignalPayout.perTape
         let startSignalRemainder = startingResidualSignal % ResidualSignalPayout.perTape
         let startRem = startSignalRemainder / 4
         let startSub = startSignalRemainder % 4
 
         guard !goals.isEmpty else {
-            let outcome = PullOutcomeStats(mean: 0, secondMoment: 0,
-                                           remainingOnSuccess: Double(budget) + Double(startTapes), maximumPulls: 0,
-                                           milestoneStopProbabilities: [1])
-            return ([], .pointMass(at: startTapes, budget: budget), outcome)
+            return ([], [])
         }
 
         var cycleCache: [CycleKey: CycleTable] = [:]
@@ -596,8 +593,19 @@ struct PullCashbackSolver {
         }
 
         let cashbackCDFs = solveCashbackCDFs(cycles: cycles, startTapes: startTapes, startRem: startRem, rawHardCaps: rawHardCaps)
-        let (refundDistribution, outcome) = solveBudget(cycles: cycles, budget: budget, startTapes: startTapes, startRem: startRem)
-        return (cashbackCDFs, refundDistribution, outcome)
+        return (cycles, cashbackCDFs)
+    }
+
+    func solveBudget(cycles: [GoalCycles], budget: Int, startingResidualSignal: Int) -> (RefundDistribution, PullOutcomeStats) {
+        let startTapes = startingResidualSignal / ResidualSignalPayout.perTape
+        let startRem = (startingResidualSignal % ResidualSignalPayout.perTape) / 4
+        guard !cycles.isEmpty else {
+            let outcome = PullOutcomeStats(mean: 0, secondMoment: 0,
+                                           remainingOnSuccess: Double(budget) + Double(startTapes), maximumPulls: 0,
+                                           milestoneStopProbabilities: [1])
+            return (.pointMass(at: startTapes, budget: budget), outcome)
+        }
+        return solveBudget(cycles: cycles, budget: budget, startTapes: startTapes, startRem: startRem)
     }
 
     private func solveCashbackCDFs(cycles: [GoalCycles], startTapes: Int, startRem: Int, rawHardCaps: [Int]) -> [[Double]] {

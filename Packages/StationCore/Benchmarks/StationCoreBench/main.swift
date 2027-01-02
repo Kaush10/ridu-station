@@ -405,6 +405,152 @@ private enum BenchFixtures {
         )
         return snap
     }
+
+    static func makeMatureArchive(catalog: PublicCatalog) -> PublicArchive {
+        var archive = makeLargeArchive(catalog: catalog, pullCount: 6_000)
+        let base = now.addingTimeInterval(-365 * 86_400)
+        var assaults: [AssaultCycle] = []
+        var shiyus: [ShiyuCycle] = []
+        for idx in 0..<24 {
+            let opens = base.addingTimeInterval(Double(idx) * 14 * 86_400)
+            let closes = opens.addingTimeInterval(14 * 86_400)
+            assaults.append(AssaultCycle(
+                id: 1_000 + idx, opens: opens, closes: closes, stars: 9, score: 62_000 + idx * 100,
+                runs: [
+                    .init(boss: "Dead End Butcher", stars: 3, score: 21_500, buffs: []),
+                    .init(boss: "Notorious - Pompey", stars: 3, score: 20_400, buffs: []),
+                    .init(boss: "Unknown Corruption Complex", stars: 3, score: 20_100 + idx * 100, buffs: []),
+                ]
+            ))
+            shiyus.append(ShiyuCycle(
+                id: 62_000 + idx, opens: opens, closes: closes,
+                outcome: .cleared(rating: .s, frontier: 7, score: 24_000 + idx * 50)
+            ))
+        }
+        archive.endgame.recordAssaultRead(assaults, for: uid, readAt: now)
+        archive.endgame.recordShiyuRead(shiyus, for: uid, readAt: now)
+        for dayOffset in 0..<365 {
+            let instant = base.addingTimeInterval(Double(dayOffset) * 86_400 + 3600)
+            let snap = TodaySnapshot(
+                uid: uid,
+                readAt: instant,
+                battery: BatteryReading(current: 160, max: 240, fullAt: instant.addingTimeInterval(80 * 360), provenance: .live(readAt: instant)),
+                engagement: TodaySnapshot.Meter(current: dayOffset % 5 == 0 ? 200 : 400, max: 400),
+                scratchCard: .scratched,
+                videoStore: .running,
+                interKnotPass: .active(expiresAt: instant.addingTimeInterval(20 * 86_400)),
+                riduWeekly: nil,
+                lostVoidBounty: nil,
+                memberCardClaimedToday: true
+            )
+            try? archive.recordToday(snap)
+        }
+        for i in 0..<50 {
+            archive.claims.setClaimed(true, eventID: "evt-\(i)@2026-01-01", for: uid)
+        }
+        return archive
+    }
+
+    static func makeSyntheticTicketPNG() -> Data {
+        let width = 680
+        let height = 472
+        let ticket = InterKnotTicketCatalog.tickets[0]
+        let geometry = ticket.geometry
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        let bodyRow = Array(repeating: [80, 110, 150, 255] as [UInt8], count: 495).flatMap { $0 }
+        for y in 100...395 {
+            let start = (y * width + 75) * 4
+            rgba.replaceSubrange(start..<(start + bodyRow.count), with: bodyRow)
+        }
+        func paint(_ value: [UInt8], x: Int, y: Int) {
+            let start = (y * width + x) * 4
+            rgba.replaceSubrange(start..<(start + 4), with: value)
+        }
+        let cropTop = 100 - Int(geometry.bodyRect.minY)
+        paint([23, 23, 23, 64], x: 76, y: cropTop + 1)
+        paint([24, 23, 23, 64], x: 76, y: cropTop + 2)
+        paint([0, 0, 0, 65], x: 77, y: cropTop + 2)
+        paint([160, 50, 50, 128], x: 72 + Int(geometry.imageSize.width) - 3, y: cropTop + 18)
+        paint([160, 50, 50, 128], x: 74, y: 300)
+        paint([160, 50, 50, 128], x: 200, y: cropTop + Int(geometry.imageSize.height) - 3)
+        paint([0, 0, 0, 64], x: 600, y: 420)
+        return encodeStoredPNG(width: width, height: height, rgba: rgba)
+    }
+
+    private static func encodeStoredPNG(width: Int, height: Int, rgba: [UInt8]) -> Data {
+        var raw = [UInt8]()
+        let rowBytes = width * 4
+        raw.reserveCapacity(height * (1 + rowBytes))
+        for y in 0..<height {
+            raw.append(0)
+            let start = y * rowBytes
+            raw.append(contentsOf: rgba[start..<(start + rowBytes)])
+        }
+
+        var zlib = [UInt8]()
+        zlib.reserveCapacity(raw.count + (raw.count / 65_535 + 1) * 5 + 6)
+        zlib.append(0x78)
+        zlib.append(0x01)
+        var offset = 0
+        while offset < raw.count {
+            let len = min(65_535, raw.count - offset)
+            let isLast: UInt8 = (offset + len == raw.count) ? 1 : 0
+            zlib.append(isLast)
+            let lo = UInt8(len & 0xFF)
+            let hi = UInt8((len >> 8) & 0xFF)
+            zlib.append(lo); zlib.append(hi)
+            zlib.append(~lo); zlib.append(~hi)
+            zlib.append(contentsOf: raw[offset..<(offset + len)])
+            offset += len
+        }
+        var s1: UInt32 = 1
+        var s2: UInt32 = 0
+        for b in raw {
+            s1 = (s1 + UInt32(b)) % 65_521
+            s2 = (s2 + s1) % 65_521
+        }
+        let adler = (s2 << 16) | s1
+        zlib.append(UInt8((adler >> 24) & 0xFF))
+        zlib.append(UInt8((adler >> 16) & 0xFF))
+        zlib.append(UInt8((adler >> 8) & 0xFF))
+        zlib.append(UInt8(adler & 0xFF))
+
+        func crc32(_ bytes: [UInt8]) -> UInt32 {
+            var crc: UInt32 = 0xFFFF_FFFF
+            for b in bytes {
+                crc ^= UInt32(b)
+                for _ in 0..<8 {
+                    crc = (crc & 1) != 0 ? ((crc >> 1) ^ 0xEDB8_8320) : (crc >> 1)
+                }
+            }
+            return ~crc
+        }
+
+        func appendBE32(_ out: inout [UInt8], _ value: UInt32) {
+            out.append(UInt8((value >> 24) & 0xFF))
+            out.append(UInt8((value >> 16) & 0xFF))
+            out.append(UInt8((value >> 8) & 0xFF))
+            out.append(UInt8(value & 0xFF))
+        }
+
+        func appendChunk(_ out: inout [UInt8], _ type: [UInt8], _ payload: [UInt8]) {
+            appendBE32(&out, UInt32(payload.count))
+            var body = type
+            body.append(contentsOf: payload)
+            out.append(contentsOf: body)
+            appendBE32(&out, crc32(body))
+        }
+
+        var png: [UInt8] = [137, 80, 78, 71, 13, 10, 26, 10]
+        var ihdr: [UInt8] = []
+        appendBE32(&ihdr, UInt32(width))
+        appendBE32(&ihdr, UInt32(height))
+        ihdr.append(contentsOf: [8, 6, 0, 0, 0])
+        appendChunk(&png, Array("IHDR".utf8), ihdr)
+        appendChunk(&png, Array("IDAT".utf8), zlib)
+        appendChunk(&png, Array("IEND".utf8), [])
+        return Data(png)
+    }
 }
 
 private struct FNV64 {
@@ -1125,6 +1271,70 @@ do {
                 acc &+= snap.battery.current &+ snap.engagement.current
             }
             return acc
+        })
+    }
+
+    if shouldRun("CatalogDecode_Bundled_x20") {
+        let catalogURL = URL(filePath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Sources/StationCore/Bundled/Catalog/catalog.json")
+        let catalogBytes = try Data(contentsOf: catalogURL)
+        record(try measure("CatalogDecode_Bundled_x20", work: "\(catalogBytes.count) B x 20 decodes", opts: opts) {
+            var hash = FNV64()
+            for _ in 0..<20 {
+                let decoded = try PublicCatalog.decode(catalogBytes)
+                hash.mix(decoded.agents.count)
+                hash.mix(decoded.wEngines.count)
+                hash.mix(decoded.bangboos.count)
+                hash.mix(decoded.discSets.count)
+                hash.mix(decoded.codes.count)
+                hash.mix(decoded.coming.count)
+                hash.mix(decoded.endgame.bosses.count)
+                hash.mix(decoded.endgame.assaultLineups.count)
+                hash.mix(decoded.endgame.shiyuWindows.count)
+                hash.mix(decoded.standardPool.agents.count)
+                hash.mix(decoded.standardPool.wEngines.count)
+                if let first = decoded.agents.first {
+                    hash.mix(first.id.rawValue)
+                    hash.mix(first.name)
+                    hash.mix(first.portrait.absoluteString)
+                }
+                if let last = decoded.discSets.last {
+                    hash.mix(last.id)
+                    hash.mix(last.name)
+                }
+            }
+            return hash.checksum
+        })
+    }
+
+    if shouldRun("PublicArchiveEq_Mature_x5000") {
+        let archiveA = BenchFixtures.makeMatureArchive(catalog: catalog)
+        let archiveB = archiveA
+        record(measure("PublicArchiveEq_Mature_x5000", work: "365d+6k pulls+24cyc+50claims == x5000", opts: opts) {
+            var acc = 0
+            for _ in 0..<5_000 {
+                if archiveA == archiveB { acc &+= 1 }
+            }
+            return acc
+        })
+    }
+
+    if shouldRun("InterKnotCutout_Synthetic_x5") {
+        let sourcePNG = BenchFixtures.makeSyntheticTicketPNG()
+        record(measure("InterKnotCutout_Synthetic_x5", work: "680x472 straight PNG cutout x 5", opts: opts) {
+            var hash = FNV64()
+            for _ in 0..<5 {
+                if let out = InterKnotTicketCutoutProcessor.cutout(from: sourcePNG) {
+                    hash.mix(Int(out.geometry.imageSize.width))
+                    hash.mix(Int(out.geometry.imageSize.height))
+                    hash.mix(Int(out.geometry.bodyRect.minX))
+                    hash.mix(Int(out.geometry.bodyRect.minY))
+                    hash.mix(out.png.count)
+                    for byte in out.png.prefix(256) { hash.mix(byte) }
+                }
+            }
+            return hash.checksum
         })
     }
 

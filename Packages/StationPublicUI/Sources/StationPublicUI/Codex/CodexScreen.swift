@@ -40,23 +40,25 @@ struct CodexScreen: View {
         let loading = loadingSubject(category, board: board)
         let layout = preferences.layout(category)
         let wordmark = BrushWordmark.Name.codex
-        let showStatus = Self.counts(board)[category] == 0 && (read.loading || read.failed)
+        let counts = Self.counts(board)
+        let showStatus = counts[category] == 0 && (read.loading || read.failed)
         let readout = loading?.uppercased() ?? deck.readout
+        let nextCycle = nextAssaultCycle(board, inputs: inputs)
         ScrollViewReader { proxy in
             PublicHead(detent: navigation.detentBinding(for: .codex), lip: .unlit,
                        readout: readout, title: wordmark.title, pageContentOwnsLayout: true) {
                 BrushWordmark(wordmark)
             } medium: {
-                instrument(board, category: category, expanded: false)
+                instrument(board, category: category, next: nextCycle, expanded: false)
             } expanded: {
-                instrument(board, category: category, expanded: true)
+                instrument(board, category: category, next: nextCycle, expanded: true)
             } content: {
                 VStack(spacing: 0) {
                     if showStatus {
                         CodexStatusRow(subject: "Codex", loading: read.loading) { read.retry() }
                             .padding(.horizontal, PublicMetric.gutter).padding(.top, 12)
                     }
-                    lead(deck, board: board, surface: surface, matches: matches, loading: loading)
+                    lead(deck, counts: counts, surface: surface, matches: matches, loading: loading)
                     // Clear the old rows before the new labels settle into the same space.
                     DeckView(kind: deck.kind, sections: deck.sections, layout: layout.wrappedValue, proxy: proxy,
                              chrome: .codex, marks: marks, onOpen: { open(deck.targets[$0.id], from: deck) },
@@ -163,10 +165,10 @@ struct CodexScreen: View {
     }
 
     @ViewBuilder
-    private func lead(_ deck: CodexDeck, board: CodexBoard, surface: CodexSearchSurface, matches: Set<String>?, loading: String?) -> some View {
+    private func lead(_ deck: CodexDeck, counts: [CodexCategory: Int], surface: CodexSearchSurface, matches: Set<String>?, loading: String?) -> some View {
         let searched = matches != nil
         if !searched || deck.isEmpty || deck.cover.specialty != nil {
-            CodexCoverDeck(cover: deck.cover, category: deck.category, counts: Self.counts(board), loading: loading, tokens: tokens) {
+            CodexCoverDeck(cover: deck.cover, category: deck.category, counts: counts, loading: loading, tokens: tokens) {
                 select($0, fromCover: true)
             }
                 .padding(.horizontal, PublicMetric.gutter)
@@ -206,7 +208,7 @@ struct CodexScreen: View {
             }
             .padding(.horizontal, PublicMetric.gutter)
             .padding(.top, 14)
-        } else if searched && deck.isEmpty && !(read.loading && Self.counts(board)[deck.category] == 0) {
+        } else if searched && deck.isEmpty && !(read.loading && counts[deck.category] == 0) {
             Group {
                 if let card = surface.suggestions(for: navigation.codexSearch).recovery {
                     SearchRecoveryCard(card, query: Bindable(navigation).codexSearch)
@@ -231,18 +233,20 @@ struct CodexScreen: View {
         Binding { navigation.codexSearch.tokens } set: { navigation.codexSearch.setTokens($0) }
     }
 
-    private func instrument(_ board: CodexBoard, category: CodexCategory, expanded: Bool) -> some View {
-        let inputs = station.inputs
+    private func nextAssaultCycle(_ board: CodexBoard, inputs: PublicInputs) -> CodexNextCycle? {
         let catalog = inputs.catalog.endgame
-        let lineup = catalog.nextAssaultLineup(after: inputs.now)
-            ?? PublicCatalog.bundled.endgame.nextAssaultLineup(after: inputs.now)
-        let next = lineup.map { lineup in
-            CodexNextCycle(opens: lineup.opens, bosses: lineup.bosses.compactMap { name in
-                let canonical = catalog.boss(named: name)?.name ?? PublicCatalog.bundled.endgame.boss(named: name)?.name ?? name
-                return board.bosses.first { $0.name == canonical }
-            })
+        guard let lineup = catalog.nextAssaultLineup(after: inputs.now)
+            ?? PublicCatalog.bundled.endgame.nextAssaultLineup(after: inputs.now) else { return nil }
+        let bosses = lineup.bosses.compactMap { name in
+            let canonical = catalog.boss(named: name)?.name ?? PublicCatalog.bundled.endgame.boss(named: name)?.name ?? name
+            return board.bosses.first { $0.name == canonical }
         }
-        return CodexInstrument(board: board, category: category, next: next?.bosses.isEmpty == false ? next : nil,
+        return bosses.isEmpty ? nil : CodexNextCycle(opens: lineup.opens, bosses: bosses)
+    }
+
+    private func instrument(_ board: CodexBoard, category: CodexCategory, next: CodexNextCycle?, expanded: Bool) -> some View {
+        let inputs = station.inputs
+        return CodexInstrument(board: board, category: category, next: next,
                                linked: inputs.account.isLinked, expanded: expanded,
                                readingCycle: read.loading || inputs.companion.isLoadingCycle, fill: fill) { place in
             switch place {

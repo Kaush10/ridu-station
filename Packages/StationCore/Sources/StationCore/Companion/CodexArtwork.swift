@@ -280,8 +280,9 @@ public struct CodexArtwork: Sendable {
     private static let sources: Sources? = {
         guard let directory = Bundle.module.resourceURL else { return nil }
         let url = directory.appending(path: "Bundled/Catalog/codex-art-sources.json")
-        guard let data = try? Data(contentsOf: url),
-              let raw = try? JSONDecoder().decode(Sources.self, from: data) else { return nil }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if let fast = parseSourcesFast(data) { return fast }
+        guard let raw = try? JSONDecoder().decode(Sources.self, from: data) else { return nil }
         return Sources(
             attributes: raw.attributes.compactMapValues(CompanionURL.https),
             specialties: raw.specialties.compactMapValues(CompanionURL.https),
@@ -291,6 +292,125 @@ public struct CodexArtwork: Sendable {
             materials: raw.materials.compactMapValues(CompanionURL.https)
         )
     }()
+
+    private static func parseSourcesFast(_ data: Data) -> Sources? {
+        data.withUnsafeBytes { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            let count = bytes.count
+            var i = 0
+
+            @inline(__always) func skipWS() {
+                while i < count {
+                    let b = bytes[i]
+                    if b == 0x20 || b == 0x0A || b == 0x0D || b == 0x09 { i &+= 1 } else { break }
+                }
+            }
+
+            @inline(__always) func consume(_ byte: UInt8) -> Bool {
+                skipWS()
+                guard i < count, bytes[i] == byte else { return false }
+                i &+= 1
+                return true
+            }
+
+            func readString() -> String? {
+                skipWS()
+                guard i < count, bytes[i] == 0x22 else { return nil }
+                i &+= 1
+                let start = i
+                var hasEscape = false
+                while i < count {
+                    let b = bytes[i]
+                    if b == 0x22 {
+                        let end = i
+                        i &+= 1
+                        if !hasEscape {
+                            return String(validating: UnsafeBufferPointer(rebasing: bytes[start..<end]), as: UTF8.self)
+                        }
+                        var out: [UInt8] = []
+                        out.reserveCapacity(end &- start)
+                        var k = start
+                        while k < end {
+                            let c = bytes[k]
+                            if c != 0x5C {
+                                if c < 0x20 { return nil }
+                                out.append(c)
+                                k &+= 1
+                                continue
+                            }
+                            k &+= 1
+                            guard k < end else { return nil }
+                            switch bytes[k] {
+                            case 0x22: out.append(0x22)
+                            case 0x5C: out.append(0x5C)
+                            case 0x2F: out.append(0x2F)
+                            case 0x6E: out.append(0x0A)
+                            case 0x72: out.append(0x0D)
+                            case 0x74: out.append(0x09)
+                            default: return nil
+                            }
+                            k &+= 1
+                        }
+                        return String(validating: out, as: UTF8.self)
+                    }
+                    if b == 0x5C {
+                        hasEscape = true
+                        i &+= 2
+                        continue
+                    }
+                    if b < 0x20 { return nil }
+                    i &+= 1
+                }
+                return nil
+            }
+
+            func readURLMap() -> [String: URL]? {
+                guard consume(0x7B) else { return nil }
+                var map: [String: URL] = [:]
+                if consume(0x7D) { return map }
+                while true {
+                    guard let k = readString(), consume(0x3A), let rawURL = readString(),
+                          let parsed = URL(string: rawURL) else { return nil }
+                    if let safe = CompanionURL.https(parsed) {
+                        map[k] = safe
+                    }
+                    if consume(0x2C) { continue }
+                    guard consume(0x7D) else { return nil }
+                    return map
+                }
+            }
+
+            guard consume(0x7B) else { return nil }
+            var attributes: [String: URL]?
+            var specialties: [String: URL]?
+            var factions: [String: URL]?
+            var bangboos: [String: URL]?
+            var bangbooIcons: [String: URL]?
+            var materials: [String: URL]?
+            if !consume(0x7D) {
+                while true {
+                    guard let key = readString(), consume(0x3A) else { return nil }
+                    switch key {
+                    case "attributes": guard let m = readURLMap() else { return nil }; attributes = m
+                    case "specialties": guard let m = readURLMap() else { return nil }; specialties = m
+                    case "factions": guard let m = readURLMap() else { return nil }; factions = m
+                    case "bangboos": guard let m = readURLMap() else { return nil }; bangboos = m
+                    case "bangbooIcons": guard let m = readURLMap() else { return nil }; bangbooIcons = m
+                    case "materials": guard let m = readURLMap() else { return nil }; materials = m
+                    default: return nil
+                    }
+                    if consume(0x2C) { continue }
+                    guard consume(0x7D) else { return nil }
+                    break
+                }
+            }
+            skipWS()
+            guard i == count, let attributes, let specialties, let factions,
+                  let bangboos, let bangbooIcons, let materials else { return nil }
+            return Sources(attributes: attributes, specialties: specialties, factions: factions,
+                           bangboos: bangboos, bangbooIcons: bangbooIcons, materials: materials)
+        }
+    }
 
     private static let overlay = Mutex<ArtManifest?>(nil)
 

@@ -134,7 +134,11 @@ public final class PublicStation {
     var diagnosticExport: String?
     @ObservationIgnored var pullImportTask: Task<Void, Never>?
     @ObservationIgnored var scheduledNotifications: [PublicNotification]?
-    @ObservationIgnored private(set) var todayBoardMemo = StationLiveMemo<TodayBoard.Input, TodayBoard>()
+    @ObservationIgnored var cachedGates: [HoYoLABAccountID: HoYoLABReadGate] = [:]
+    @ObservationIgnored var cachedGatesRevision: UInt64 = 0
+    @ObservationIgnored let widgetFactsMemo = WidgetFactsMemo()
+    @ObservationIgnored private(set) var todayBoardMemo = TodayBoard.Memo()
+    @ObservationIgnored private let todayScreenMemo = TodayScreenProjection.Memo()
     @ObservationIgnored private let publicActivityMemo = PublicActivity.Memo()
     @ObservationIgnored private(set) var codexBoardMemo = StationLiveMemo<CodexBoard.Input, CodexBoard.Projection>()
     @ObservationIgnored private(set) var agentsBoardMemo = StationLiveMemo<AgentsBoard.Input, AgentsBoard>()
@@ -174,9 +178,39 @@ public final class PublicStation {
     var todayBoard: TodayBoard {
         let inputs = inputs
         let activityMemo = publicActivityMemo
-        return todayBoardMemo.value(for: TodayBoard.Input(inputs)) {
+        return todayBoardMemo.value(for: inputs, activityMemo: activityMemo) {
             StationPerf.boardBuild.withIntervalSignpost("TodayBoard") { TodayBoard(inputs, activityMemo: activityMemo) }
         }
+    }
+
+    var todayScreen: TodayScreenProjection {
+        let inputs = inputs
+        let board = todayBoard
+        return todayScreenMemo.value(
+            board: board,
+            slowGeneration: todayBoardMemo.slowGeneration,
+            boardGeneration: todayBoardMemo.boardGeneration,
+            inputs: inputs
+        )
+    }
+
+    func gate(for account: HoYoLABAccountID) -> HoYoLABReadGate {
+        if account == inputs.account.hoYoLABID { return inputs.gate }
+        if let cached = cachedGates[account] { return cached }
+        let loaded = services.loadGate(account)
+        cachedGates[account] = loaded
+        return loaded
+    }
+
+    func persistGate(_ gate: HoYoLABReadGate, for account: HoYoLABAccountID) {
+        cachedGates[account] = gate
+        cachedGatesRevision &+= 1
+        services.saveGate(gate, account)
+    }
+
+    func invalidateCachedGates() {
+        cachedGates.removeAll()
+        cachedGatesRevision &+= 1
     }
 
     var codexBoard: CodexBoard { codex.board }
@@ -384,6 +418,7 @@ public final class PublicStation {
             if let account = opened.archive.profiles.selected?.linkedAccount {
                 services.migrateGate(account)
             }
+            invalidateCachedGates()
             resolveAccount(sessions: opened.sessions, force: true)
             catchUpClock(toReadsIn: opened.archive)
             settleWelcome()
@@ -468,6 +503,7 @@ public final class PublicStation {
     public func refresh() async {
         PublicArtRecovery.shared.retryNow()
         await openArchiveIfNeeded()
+        invalidateCachedGates()
         recoverSession()
         tick()
         refreshedAt = services.now()
@@ -488,6 +524,7 @@ public final class PublicStation {
 
     public func resumed() async {
         PublicArtRecovery.shared.retryNow()
+        invalidateCachedGates()
         async let permissions: Void = refreshSystemPermissions()
         let recovered = recoverSession()
         tick()
@@ -753,7 +790,12 @@ public final class PublicStation {
         jar = session
         inputs.account = account
         inputs.canRedeemCodes = session?.canRedeemCodes == true
-        inputs.gate = session.map { services.loadGate($0.accountID) } ?? .open
+        inputs.gate = session.map {
+            let loaded = services.loadGate($0.accountID)
+            cachedGates[$0.accountID] = loaded
+            cachedGatesRevision &+= 1
+            return loaded
+        } ?? .open
         if (wasLinked && !account.isLinked) || !inputs.gate.allowsBackgroundRead(at: services.now()) {
             cancelPendingBackgroundRefresh?()
         }
@@ -1005,7 +1047,7 @@ public final class PublicStation {
         guard gate != inputs.gate else { return }
         gateRevision &+= 1
         inputs.gate = gate
-        if let account = jar?.accountID { services.saveGate(gate, account) }
+        if let account = jar?.accountID { persistGate(gate, for: account) }
         switch gate {
         case .paused:
             StationLog.record(.refresh(.readsPaused))

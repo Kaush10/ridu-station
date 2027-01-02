@@ -19,129 +19,221 @@ nonisolated enum StraightPNG {
 
     static func decode(_ data: Data) -> Pixels? {
         data.withUnsafeBytes { raw -> Pixels? in
-            guard raw.count >= signature.count + 12,
-                  raw[0..<signature.count].elementsEqual(signature) else { return nil }
+            let bytes = raw.bindMemory(to: UInt8.self)
+            guard bytes.count >= signature.count + 12,
+                  bytes[0] == 137, bytes[1] == 80, bytes[2] == 78, bytes[3] == 71,
+                  bytes[4] == 13, bytes[5] == 10, bytes[6] == 26, bytes[7] == 10 else { return nil }
             var offset = signature.count
             var width = 0
             var height = 0
             var sawIHDR = false
+            var singleIDATRange: Range<Int>?
             var compressed = [UInt8]()
-            while offset + 12 <= raw.count {
-                let rawLength = UInt32(raw[offset]) << 24
-                    | UInt32(raw[offset + 1]) << 16
-                    | UInt32(raw[offset + 2]) << 8
-                    | UInt32(raw[offset + 3])
+            var multiIDAT = false
+            while offset + 12 <= bytes.count {
+                let rawLength = UInt32(bytes[offset]) << 24
+                    | UInt32(bytes[offset &+ 1]) << 16
+                    | UInt32(bytes[offset &+ 2]) << 8
+                    | UInt32(bytes[offset &+ 3])
                 guard rawLength <= UInt32(Int32.max) else { return nil }
                 let length = Int(rawLength)
-                guard length <= raw.count - offset - 12 else { return nil }
-                let type = String(decoding: raw[(offset + 4)..<(offset + 8)], as: UTF8.self)
-                let start = offset + 8
-                if offset == signature.count, type != "IHDR" { return nil }
-                switch type {
-                case "IHDR":
+                guard length <= bytes.count - offset - 12 else { return nil }
+                let tag = UInt32(bytes[offset &+ 4]) << 24
+                    | UInt32(bytes[offset &+ 5]) << 16
+                    | UInt32(bytes[offset &+ 6]) << 8
+                    | UInt32(bytes[offset &+ 7])
+                let start = offset &+ 8
+                if offset == signature.count, tag != 0x49484452 { return nil }
+                switch tag {
+                case 0x49484452:
                     guard !sawIHDR, offset == signature.count, length == 13 else { return nil }
-                    let rawWidth = UInt32(raw[start]) << 24
-                        | UInt32(raw[start + 1]) << 16
-                        | UInt32(raw[start + 2]) << 8
-                        | UInt32(raw[start + 3])
-                    let rawHeight = UInt32(raw[start + 4]) << 24
-                        | UInt32(raw[start + 5]) << 16
-                        | UInt32(raw[start + 6]) << 8
-                        | UInt32(raw[start + 7])
+                    let rawWidth = UInt32(bytes[start]) << 24
+                        | UInt32(bytes[start &+ 1]) << 16
+                        | UInt32(bytes[start &+ 2]) << 8
+                        | UInt32(bytes[start &+ 3])
+                    let rawHeight = UInt32(bytes[start &+ 4]) << 24
+                        | UInt32(bytes[start &+ 5]) << 16
+                        | UInt32(bytes[start &+ 6]) << 8
+                        | UInt32(bytes[start &+ 7])
                     guard rawWidth >= 1, rawWidth <= UInt32(maxDimension),
                           rawHeight >= 1, rawHeight <= UInt32(maxDimension) else { return nil }
                     let decodedWidth = Int(rawWidth)
                     let decodedHeight = Int(rawHeight)
                     let (pixelCount, overflow) = decodedWidth.multipliedReportingOverflow(by: decodedHeight)
-                    // Bit depth 8, colour type 6 (RGBA), deflate, adaptive filtering, no interlace.
                     guard !overflow, pixelCount <= maxPixelCount,
-                          raw[start + 8] == 8, raw[start + 9] == 6,
-                          raw[start + 10] == 0, raw[start + 11] == 0, raw[start + 12] == 0 else { return nil }
+                          bytes[start &+ 8] == 8, bytes[start &+ 9] == 6,
+                          bytes[start &+ 10] == 0, bytes[start &+ 11] == 0, bytes[start &+ 12] == 0 else { return nil }
                     width = decodedWidth
                     height = decodedHeight
                     sawIHDR = true
-                case "IDAT":
-                    guard sawIHDR, length <= maxCompressedBytes - compressed.count else { return nil }
-                    compressed.append(contentsOf: raw[start..<(start + length)])
-                case "IEND":
+                case 0x49444154:
+                    guard sawIHDR else { return nil }
+                    if !multiIDAT && singleIDATRange == nil {
+                        guard length <= maxCompressedBytes else { return nil }
+                        singleIDATRange = start..<(start &+ length)
+                    } else {
+                        if !multiIDAT, let first = singleIDATRange {
+                            guard length <= maxCompressedBytes - first.count else { return nil }
+                            compressed.reserveCapacity(first.count + length)
+                            compressed.append(contentsOf: bytes[first])
+                            singleIDATRange = nil
+                            multiIDAT = true
+                        }
+                        guard length <= maxCompressedBytes - compressed.count else { return nil }
+                        compressed.append(contentsOf: bytes[start..<(start &+ length)])
+                    }
+                case 0x49454E44:
                     guard sawIHDR, length == 0 else { return nil }
-                    return unfilter(compressed, width: width, height: height)
+                    if !multiIDAT, let range = singleIDATRange, let base = bytes.baseAddress {
+                        return unfilter(UnsafeBufferPointer(start: base + range.lowerBound, count: range.count),
+                                        width: width, height: height)
+                    }
+                    return compressed.withUnsafeBufferPointer { unfilter($0, width: width, height: height) }
                 default:
                     break
                 }
-                offset = start + length + 4
+                offset = start &+ length &+ 4
             }
             return nil
         }
     }
 
-    private static func unfilter(_ zlib: [UInt8], width: Int, height: Int) -> Pixels? {
-        // A zlib stream: a 2-byte RFC 1950 header, raw deflate, and a 4-byte big-endian Adler-32.
-        guard width > 0, height > 0, zlib.count > 6 else { return nil }
-        let cmf = zlib[0]
-        let flg = zlib[1]
+    private static func unfilter(_ zlib: UnsafeBufferPointer<UInt8>, width: Int, height: Int) -> Pixels? {
+        guard width > 0, height > 0, zlib.count > 6, let srcBase = zlib.baseAddress else { return nil }
+        let cmf = srcBase[0]
+        let flg = srcBase[1]
         guard cmf & 0x0F == 8, (cmf >> 4) <= 7,
               flg & 0x20 == 0,
               ((UInt16(cmf) << 8) | UInt16(flg)) % 31 == 0 else { return nil }
-        let rowBytes = width * 4
-        let expected = height * (rowBytes + 1)
-        var filtered = [UInt8](repeating: 0, count: expected + 1)
-        let written = zlib.withUnsafeBufferPointer { source in
-            filtered.withUnsafeMutableBufferPointer { destination in
-                guard let srcBase = source.baseAddress, let dstBase = destination.baseAddress else { return 0 }
-                return compression_decode_buffer(dstBase, expected + 1, srcBase + 2,
-                                                 source.count - 6, nil, COMPRESSION_ZLIB)
-            }
+        let rowBytes = width &* 4
+        let stride = rowBytes &+ 1
+        let expected = height &* stride
+        var written = 0
+        let filtered = [UInt8](unsafeUninitializedCapacity: expected &+ 1) { dst, initializedCount in
+            guard let dstBase = dst.baseAddress else { initializedCount = 0; return }
+            written = compression_decode_buffer(dstBase, expected &+ 1, srcBase + 2,
+                                                zlib.count &- 6, nil, COMPRESSION_ZLIB)
+            initializedCount = min(written, expected &+ 1)
         }
         guard written == expected else { return nil }
-        let trailer = zlib.count - 4
-        let expectedAdler = UInt32(zlib[trailer]) << 24
-            | UInt32(zlib[trailer + 1]) << 16
-            | UInt32(zlib[trailer + 2]) << 8
-            | UInt32(zlib[trailer + 3])
-        guard adler32(filtered, count: expected) == expectedAdler else { return nil }
-        var rgba = [UInt8](repeating: 0, count: height * rowBytes)
-        for y in 0..<height {
-            let filter = filtered[y * (rowBytes + 1)]
-            let input = y * (rowBytes + 1) + 1
-            let row = y * rowBytes
-            for x in 0..<rowBytes {
-                let raw = Int(filtered[input + x])
-                let left = x >= 4 ? Int(rgba[row + x - 4]) : 0
-                let up = y > 0 ? Int(rgba[row - rowBytes + x]) : 0
-                let upLeft = x >= 4 && y > 0 ? Int(rgba[row - rowBytes + x - 4]) : 0
-                let predictor: Int
-                switch filter {
-                case 0: predictor = 0
-                case 1: predictor = left
-                case 2: predictor = up
-                case 3: predictor = (left + up) / 2
-                case 4:
-                    let estimate = left + up - upLeft
-                    let toLeft = abs(estimate - left)
-                    let toUp = abs(estimate - up)
-                    let toUpLeft = abs(estimate - upLeft)
-                    predictor = toLeft <= toUp && toLeft <= toUpLeft ? left : (toUp <= toUpLeft ? up : upLeft)
-                default: return nil
+        let trailer = zlib.count &- 4
+        let expectedAdler = UInt32(srcBase[trailer]) << 24
+            | UInt32(srcBase[trailer &+ 1]) << 16
+            | UInt32(srcBase[trailer &+ 2]) << 8
+            | UInt32(srcBase[trailer &+ 3])
+        var validFilter = true
+        let rgba: [UInt8] = filtered.withUnsafeBufferPointer { filtBuf in
+            guard let fBase = filtBuf.baseAddress else { validFilter = false; return [] }
+            guard adler32(fBase, count: expected) == expectedAdler else { validFilter = false; return [] }
+            return [UInt8](unsafeUninitializedCapacity: height &* rowBytes) { outBuf, initializedCount in
+                guard let dstBase = outBuf.baseAddress else { validFilter = false; initializedCount = 0; return }
+                var y = 0
+                while y < height {
+                    let fRow = fBase + y &* stride
+                    let filter = fRow[0]
+                    let src = fRow + 1
+                    let dst = dstBase + y &* rowBytes
+                    let prev = y > 0 ? dst - rowBytes : dst
+                    switch filter {
+                    case 0:
+                        memcpy(dst, src, rowBytes)
+                    case 1:
+                        dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2]; dst[3] = src[3]
+                        var x = 4
+                        while x < rowBytes {
+                            dst[x] = src[x] &+ dst[x &- 4]
+                            x &+= 1
+                        }
+                    case 2:
+                        if y == 0 {
+                            memcpy(dst, src, rowBytes)
+                        } else {
+                            var x = 0
+                            while x < rowBytes {
+                                dst[x] = src[x] &+ prev[x]
+                                x &+= 1
+                            }
+                        }
+                    case 3:
+                        if y == 0 {
+                            dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2]; dst[3] = src[3]
+                            var x = 4
+                            while x < rowBytes {
+                                dst[x] = src[x] &+ (dst[x &- 4] >> 1)
+                                x &+= 1
+                            }
+                        } else {
+                            dst[0] = src[0] &+ (prev[0] >> 1)
+                            dst[1] = src[1] &+ (prev[1] >> 1)
+                            dst[2] = src[2] &+ (prev[2] >> 1)
+                            dst[3] = src[3] &+ (prev[3] >> 1)
+                            var x = 4
+                            while x < rowBytes {
+                                let avg = UInt8((UInt16(dst[x &- 4]) &+ UInt16(prev[x])) >> 1)
+                                dst[x] = src[x] &+ avg
+                                x &+= 1
+                            }
+                        }
+                    case 4:
+                        if y == 0 {
+                            dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2]; dst[3] = src[3]
+                            var x = 4
+                            while x < rowBytes {
+                                dst[x] = src[x] &+ dst[x &- 4]
+                                x &+= 1
+                            }
+                        } else {
+                            dst[0] = src[0] &+ prev[0]
+                            dst[1] = src[1] &+ prev[1]
+                            dst[2] = src[2] &+ prev[2]
+                            dst[3] = src[3] &+ prev[3]
+                            var x = 4
+                            while x < rowBytes {
+                                let a = Int(dst[x &- 4])
+                                let b = Int(prev[x])
+                                let c = Int(prev[x &- 4])
+                                let p = a &+ b &- c
+                                let pa = abs(p &- a)
+                                let pb = abs(p &- b)
+                                let pc = abs(p &- c)
+                                let pred = (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c)
+                                dst[x] = src[x] &+ UInt8(truncatingIfNeeded: pred)
+                                x &+= 1
+                            }
+                        }
+                    default:
+                        validFilter = false
+                        initializedCount = 0
+                        return
+                    }
+                    y &+= 1
                 }
-                rgba[row + x] = UInt8(truncatingIfNeeded: raw + predictor)
+                initializedCount = height &* rowBytes
             }
         }
+        guard validFilter else { return nil }
         return Pixels(width: width, height: height, rgba: rgba)
     }
 
-    private static func adler32(_ bytes: [UInt8], count: Int) -> UInt32 {
+    private static func adler32(_ bytes: UnsafePointer<UInt8>, count: Int) -> UInt32 {
         let modulus: UInt32 = 65_521
-        let blockSize = 4096
+        let blockSize = 5552
         var s1: UInt32 = 1
         var s2: UInt32 = 0
         var index = 0
         while index < count {
-            let end = min(index + blockSize, count)
+            let end = min(index &+ blockSize, count)
+            while index &+ 4 <= end {
+                s1 &+= UInt32(bytes[index]); s2 &+= s1
+                s1 &+= UInt32(bytes[index &+ 1]); s2 &+= s1
+                s1 &+= UInt32(bytes[index &+ 2]); s2 &+= s1
+                s1 &+= UInt32(bytes[index &+ 3]); s2 &+= s1
+                index &+= 4
+            }
             while index < end {
-                s1 += UInt32(bytes[index])
-                s2 += s1
-                index += 1
+                s1 &+= UInt32(bytes[index])
+                s2 &+= s1
+                index &+= 1
             }
             s1 %= modulus
             s2 %= modulus

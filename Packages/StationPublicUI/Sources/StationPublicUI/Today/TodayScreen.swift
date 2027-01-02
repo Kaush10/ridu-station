@@ -16,16 +16,14 @@ struct TodayScreen: View {
 
     var body: some View {
         let inputs = station.inputs
-        let board = station.todayBoard
-        let cards = TodayAccountCards(in: inputs)
-        let channels = TodayBroadcastChannel.channels(in: inputs)
-        let codes = TodayCodesCard.resolve(board: board, inputs: inputs)
-        let instrument = TodayBatteryInstrument(board, in: inputs)
-        let broadcastBattery = instrument.map {
-            TodayBroadcastBattery(instrument: $0, dailies: board.bulbs,
-                                  nextDailyReset: inputs.clock.nextDailyReset(after: inputs.now))
-        }
-        let headReadout = TodayFormat().headReadout(board, mode: .battery, in: inputs, instrument: instrument)
+        let projection = station.todayScreen
+        let board = projection.board
+        let cards = projection.cards
+        let channels = projection.channels
+        let codes = projection.codes
+        let instrument = projection.instrument
+        let broadcastBattery = projection.broadcastBattery
+        let headReadout = projection.headReadout
         #if DEBUG || TESTFLIGHT
         let _ = Self.enablePendingTracking
         // Read in the same pass as the board: readiness and the inputs it vouches for change together.
@@ -81,6 +79,239 @@ struct TodayScreen: View {
             #if DEBUG || TESTFLIGHT
             claim.rearm()
             #endif
+        }
+    }
+}
+
+struct TodayScreenProjection {
+    let board: TodayBoard
+    let cards: TodayAccountCards
+    let channels: [TodayBroadcastChannel]
+    let codes: TodayCodesCard?
+    let instrument: TodayBatteryInstrument?
+    let broadcastBattery: TodayBroadcastBattery?
+    let headReadout: PublicHeadReadout
+
+    @MainActor final class Memo {
+        private struct CardsKey: Equatable {
+            let slowGeneration: UInt64
+            let membership: InterKnotMembershipHistory
+            let blocked: HoYoLABError?
+            let remoteArt: Bool
+            let passDaysLeft: Int?
+        }
+
+        private struct ChannelsKey: Equatable {
+            let slowGeneration: UInt64
+            let banners: [SignalBanner]?
+            let remoteArt: Bool
+            let assaultRevision: UInt64
+        }
+
+        private struct CodesKey: Equatable {
+            let slowGeneration: UInt64
+            let hasNewCodes: Bool
+            let redemptions: [CodeRedemption.Code: CodeRedemption]
+            let canRedeemCodes: Bool
+        }
+
+        private struct BatteryKey: Equatable {
+            let boardGeneration: UInt64
+            let zone: TimeZone
+        }
+
+        private var cachedCards: (key: CardsKey, value: TodayAccountCards)?
+        private var cachedChannels: (key: ChannelsKey, validFrom: Date, validUntil: Date, value: [TodayBroadcastChannel])?
+        private var cachedCodes: (key: CodesKey, validFrom: Date, validUntil: Date, value: TodayCodesCard?)?
+        private var cachedBattery: (
+            key: BatteryKey,
+            validFrom: Date,
+            validUntil: Date,
+            instrument: TodayBatteryInstrument?,
+            broadcastBattery: TodayBroadcastBattery?,
+            headReadout: PublicHeadReadout
+        )?
+
+        func value(board: TodayBoard, slowGeneration: UInt64, boardGeneration: UInt64,
+                   inputs: PublicInputs) -> TodayScreenProjection {
+            let now = inputs.now
+            let clock = inputs.clock
+
+            let blocked: HoYoLABError? = switch inputs.gate {
+            case .paused(let error, _): error
+            case .retryLater(let error, let date) where date > now: error
+            default: nil
+            }
+            let cardsKey = CardsKey(
+                slowGeneration: slowGeneration,
+                membership: inputs.archive.membership,
+                blocked: blocked,
+                remoteArt: inputs.remoteArt,
+                passDaysLeft: inputs.account.isLinked ? inputs.today?.interKnotPass.daysLeft(at: now) : nil
+            )
+            let cards: TodayAccountCards
+            if let cachedCards, cachedCards.key == cardsKey {
+                cards = cachedCards.value
+            } else {
+                let built = TodayAccountCards(in: inputs)
+                cachedCards = (cardsKey, built)
+                cards = built
+            }
+
+            let channelsKey = ChannelsKey(
+                slowGeneration: slowGeneration,
+                banners: inputs.banners?.content,
+                remoteArt: inputs.remoteArt,
+                assaultRevision: inputs.companion.assaultRevision
+            )
+            let channels: [TodayBroadcastChannel]
+            if let cachedChannels, cachedChannels.key == channelsKey,
+               now >= cachedChannels.validFrom, now < cachedChannels.validUntil {
+                channels = cachedChannels.value
+            } else {
+                let built = TodayBroadcastChannel.channels(in: inputs)
+                let (vf, vu) = Self.channelsValidityWindow(for: inputs)
+                cachedChannels = (channelsKey, vf, vu, built)
+                channels = built
+            }
+
+            let codesKey = CodesKey(
+                slowGeneration: slowGeneration,
+                hasNewCodes: board.activeNow.codes != nil,
+                redemptions: inputs.redemptions,
+                canRedeemCodes: inputs.canRedeemCodes
+            )
+            let codes: TodayCodesCard?
+            if let cachedCodes, cachedCodes.key == codesKey,
+               now >= cachedCodes.validFrom, now < cachedCodes.validUntil {
+                codes = cachedCodes.value
+            } else {
+                let built = TodayCodesCard.resolve(board: board, inputs: inputs)
+                let (vf, vu) = Self.codesValidityWindow(for: inputs)
+                cachedCodes = (codesKey, vf, vu, built)
+                codes = built
+            }
+
+            let batteryKey = BatteryKey(
+                boardGeneration: boardGeneration,
+                zone: NSTimeZone.default
+            )
+            let instrument: TodayBatteryInstrument?
+            let broadcastBattery: TodayBroadcastBattery?
+            let headReadout: PublicHeadReadout
+            if let cachedBattery, cachedBattery.key == batteryKey,
+               now >= cachedBattery.validFrom, now < cachedBattery.validUntil {
+                instrument = cachedBattery.instrument
+                broadcastBattery = cachedBattery.broadcastBattery
+                headReadout = cachedBattery.headReadout
+            } else {
+                let nextReset = clock.nextDailyReset(after: now)
+                let builtInstrument = TodayBatteryInstrument(board, in: inputs)
+                let builtBroadcast = builtInstrument.map {
+                    TodayBroadcastBattery(instrument: $0, dailies: board.bulbs, nextDailyReset: nextReset)
+                }
+                let builtReadout = TodayFormat().headReadout(board, mode: .battery, in: inputs, instrument: builtInstrument)
+                let (vf, vu) = Self.batteryValidityWindow(instrument: builtInstrument, now: now)
+                cachedBattery = (batteryKey, vf, vu, builtInstrument, builtBroadcast, builtReadout)
+                instrument = builtInstrument
+                broadcastBattery = builtBroadcast
+                headReadout = builtReadout
+            }
+
+            return TodayScreenProjection(
+                board: board,
+                cards: cards,
+                channels: channels,
+                codes: codes,
+                instrument: instrument,
+                broadcastBattery: broadcastBattery,
+                headReadout: headReadout
+            )
+        }
+
+        private static func channelsValidityWindow(for inputs: PublicInputs) -> (Date, Date) {
+            let now = inputs.now
+            let region = inputs.region
+            var validFrom = Date.distantPast
+            var validUntil = Date.distantFuture
+            @inline(__always) func bound(_ date: Date) {
+                if date <= now {
+                    if date > validFrom { validFrom = date }
+                } else if date < validUntil {
+                    validUntil = date
+                }
+            }
+            if let feed = inputs.events?.content {
+                let interval = feed.versionWindow.interval(on: region)
+                bound(interval.start); bound(interval.end)
+            }
+            for banner in inputs.banners?.content ?? [] {
+                let interval = banner.window.interval(on: region)
+                bound(interval.start); bound(interval.end)
+            }
+            if let uid = inputs.uid {
+                for listed in inputs.archive.endgame.shiyuCycles(of: uid) {
+                    bound(listed.cycle.opens); bound(listed.cycle.closes)
+                }
+                for listed in inputs.archive.endgame.assaultCycles(of: uid) {
+                    bound(listed.cycle.opens); bound(listed.cycle.closes)
+                }
+            }
+            let catalogEndgame = inputs.catalog.endgame
+            for window in catalogEndgame.shiyuWindows {
+                bound(window.opens); bound(window.closes)
+            }
+            let scheduled = CatalogEndgame.scheduledShiyuWindow(at: now, on: region)
+            bound(scheduled.opens); bound(scheduled.closes); bound(scheduled.closes.addingTimeInterval(1))
+            for lineup in catalogEndgame.assaultLineups {
+                bound(lineup.opens); bound(lineup.closes)
+            }
+            for lineup in PublicCatalog.bundled.endgame.assaultLineups {
+                bound(lineup.opens); bound(lineup.closes)
+            }
+            if let brief = inputs.companion.currentAssaultBrief {
+                bound(brief.startsAt); bound(brief.endsAt)
+            }
+            for brief in inputs.companion.recentAssaultBriefs {
+                bound(brief.startsAt); bound(brief.endsAt)
+            }
+            return (validFrom, validUntil)
+        }
+
+        private static func codesValidityWindow(for inputs: PublicInputs) -> (Date, Date) {
+            let now = inputs.now
+            let region = inputs.region
+            var validFrom = Date.distantPast
+            var validUntil = Date.distantFuture
+            for entry in inputs.catalog.codes where entry.regions.contains(region) {
+                guard let expires = entry.expires else { continue }
+                if expires <= now {
+                    if expires > validFrom { validFrom = expires }
+                } else if expires < validUntil {
+                    validUntil = expires
+                }
+            }
+            return (validFrom, validUntil)
+        }
+
+        private static func batteryValidityWindow(instrument: TodayBatteryInstrument?, now: Date) -> (Date, Date) {
+            guard let instrument else { return (.distantPast, .distantFuture) }
+            switch instrument.battery.state {
+            case .charging(_, let fullAt):
+                if instrument.reading.state == .amber {
+                    return (now, now)
+                }
+                let amberEdge = fullAt.addingTimeInterval(-4 * 3600)
+                if now < amberEdge {
+                    return (.distantPast, amberEdge)
+                }
+                return (now, now)
+            case .capped:
+                if instrument.reading.backup != nil {
+                    return (now, now)
+                }
+                return (.distantPast, .distantFuture)
+            }
         }
     }
 }

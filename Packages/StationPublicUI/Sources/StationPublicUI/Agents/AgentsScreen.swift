@@ -26,6 +26,8 @@ struct AgentsScreen: View {
     @State private var paged = DeckPageMark<AgentsDeckTarget>()
     @State private var deckMemo = AgentsDeck.Memo()
     @State private var facesMemo = AgentsDeckFaces.Memo()
+    @State private var agentSurfaceMemo = AgentSearchSurface.Memo()
+    @State private var bangbooSurfaceMemo = BangbooSearchSurface.Memo()
     @AppStorage(CodexListScope.agents.layoutKey) private var agentsLayout = CodexListLayout.gallery
     @AppStorage(CodexListScope.agents.sortKey) private var agentsSort = "level"
     @AppStorage(CodexListScope.bangboos.layoutKey) private var bangboosLayout = CodexListLayout.gallery
@@ -372,11 +374,7 @@ struct AgentsScreen: View {
     }
 
     private func agentSurface(_ board: AgentsBoard) -> AgentSearchSurface {
-        let catalog = station.inputs.catalog
-        let roster = board.agents.isEmpty ? board.kits : board.agents
-        return AgentSearchSurface(agents: roster.compactMap { catalog.agent($0.id) },
-                                  builtAgentIDs: Set(board.agents.filter(\.isBuilt).map(\.id)),
-                                  remoteArt: station.inputs.remoteArt)
+        agentSurfaceMemo.value(board: board, catalog: station.inputs.catalog, remoteArt: station.inputs.remoteArt)
     }
 
     private func searchFace(_ board: AgentsBoard) -> StationSearchFace<AgentSearchQuery> {
@@ -384,9 +382,9 @@ struct AgentsScreen: View {
         case .agents:
             return StationSearchFace(agentSurface(board))
         case .bangboos:
-            let catalog = station.inputs.catalog
-            let owned = board.bangboos.compactMap { catalog.bangboo($0.id) }
-            return StationSearchFace(BangbooSearchSurface(bangboos: owned, remoteArt: station.inputs.remoteArt))
+            return StationSearchFace(bangbooSurfaceMemo.value(
+                board: board, catalog: station.inputs.catalog, remoteArt: station.inputs.remoteArt
+            ))
         }
     }
 

@@ -132,4 +132,12 @@ struct WikiTemplateParserTests {
             "GalleryPrefixNotVerbatim",
         ])
     }
+
+    @Test func structuredCleaningPreservesBlockHeadingListInlineStageOrder() {
+        #expect(WikiTemplateParser.structured("<div>Text</div>* item").text == "Text\n\n* item")
+        #expect(WikiTemplateParser.structured("<br>== Heading ==").text == "== Heading ==")
+        #expect(WikiTemplateParser.structured("<div>== Heading ==</div>").text == "== Heading ==")
+        #expect(WikiTemplateParser.structured("Lead<ref>unclosed note").text == "Leadunclosed note")
+        #expect(WikiTemplateParser.structured("Lead<ref>closed note</ref> tail").text == "Lead tail")
+    }
 }
