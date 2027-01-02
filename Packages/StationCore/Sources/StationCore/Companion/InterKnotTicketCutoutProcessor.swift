@@ -35,55 +35,69 @@ public enum InterKnotTicketCutoutProcessor {
         var artAcross = Span()
         var artDown = Span()
         var rows = [Span](repeating: Span(), count: height)
-        var columns = [Span](repeating: Span(), count: width)
-        rgba.withUnsafeMutableBufferPointer { rgbaBuf in
+        var colFirst = [Int32](repeating: -1, count: width)
+        var colLast = [Int32](repeating: -1, count: width)
+        rgba.withUnsafeMutableBytes { rgbaRaw in
             rows.withUnsafeMutableBufferPointer { rowsBuf in
-                columns.withUnsafeMutableBufferPointer { colsBuf in
-                    guard let pBase = rgbaBuf.baseAddress,
-                          let rBase = rowsBuf.baseAddress,
-                          let cBase = colsBuf.baseAddress else { return }
-                    var y = 0
-                    while y < height {
-                        let rowPtr = pBase + y &* stride
-                        var rowSpan = Span()
-                        var x = 0
-                        while x < width {
-                            let px = x &* 4
-                            let alpha = rowPtr[px &+ 3]
-                            if alpha <= 64 {
-                                let r = rowPtr[px]
-                                let g = rowPtr[px &+ 1]
-                                let b = rowPtr[px &+ 2]
-                                if r < 24 && g < 24 && b < 24 {
-                                    rowPtr[px] = 0
-                                    rowPtr[px &+ 1] = 0
-                                    rowPtr[px &+ 2] = 0
-                                    rowPtr[px &+ 3] = 0
+                colFirst.withUnsafeMutableBufferPointer { cfBuf in
+                    colLast.withUnsafeMutableBufferPointer { clBuf in
+                        guard let pRaw = rgbaRaw.baseAddress,
+                              let rBase = rowsBuf.baseAddress,
+                              let cfBase = cfBuf.baseAddress,
+                              let clBase = clBuf.baseAddress else { return }
+                        var y = 0
+                        while y < height {
+                            let y32 = Int32(y)
+                            let rowRaw = pRaw + y &* stride
+                            var rowArtFirst = Int.max
+                            var rowArtLast = -1
+                            var rowSpanFirst = Int.max
+                            var rowSpanLast = -1
+                            var x = 0
+                            while x < width {
+                                let px = UInt32(littleEndian: rowRaw.loadUnaligned(fromByteOffset: x &* 4, as: UInt32.self))
+                                if px == 0 {
                                     x &+= 1
                                     continue
                                 }
-                                if alpha == 64 {
-                                    artAcross.add(x)
-                                    artDown.add(y)
+                                let alpha = px >> 24
+                                if alpha > 64 {
+                                    if x < rowArtFirst { rowArtFirst = x }
+                                    rowArtLast = x
+                                    if alpha >= 250 {
+                                        if x < rowSpanFirst { rowSpanFirst = x }
+                                        rowSpanLast = x
+                                        if cfBase[x] < 0 { cfBase[x] = y32 }
+                                        clBase[x] = y32
+                                    }
+                                } else {
+                                    let r = px & 0xFF
+                                    let g = (px >> 8) & 0xFF
+                                    let b = (px >> 16) & 0xFF
+                                    if r < 24 && g < 24 && b < 24 {
+                                        rowRaw.storeBytes(of: UInt32(0), toByteOffset: x &* 4, as: UInt32.self)
+                                    } else if alpha == 64 {
+                                        if x < rowArtFirst { rowArtFirst = x }
+                                        rowArtLast = x
+                                    }
                                 }
-                            } else {
-                                artAcross.add(x)
-                                artDown.add(y)
-                                if alpha >= 250 {
-                                    rowSpan.add(x)
-                                    cBase[x].add(y)
-                                }
+                                x &+= 1
                             }
-                            x &+= 1
+                            if rowArtLast >= 0 {
+                                if rowArtFirst < artAcross.first { artAcross.first = rowArtFirst }
+                                if rowArtLast > artAcross.last { artAcross.last = rowArtLast }
+                                if y < artDown.first { artDown.first = y }
+                                artDown.last = y
+                            }
+                            rBase[y] = Span(first: rowSpanFirst, last: rowSpanLast)
+                            y &+= 1
                         }
-                        rBase[y] = rowSpan
-                        y &+= 1
                     }
                 }
             }
         }
         guard let art = artAcross.range, let artRows = artDown.range,
-              let body = printedBody(rows: rows, columns: columns, width: width, height: height) else {
+              let body = printedBody(rows: rows, colFirst: colFirst, colLast: colLast, width: width, height: height) else {
             return nil
         }
         let geometry = InterKnotTicketCatalog.Geometry(reach: .init(
@@ -127,17 +141,11 @@ public enum InterKnotTicketCutoutProcessor {
         var first = Int.max
         var last = -1
 
-        @inline(__always)
-        mutating func add(_ position: Int) {
-            if position < first { first = position }
-            if position > last { last = position }
-        }
-
         var isValid: Bool { first <= last }
         var range: ClosedRange<Int>? { first <= last ? first...last : nil }
     }
 
-    private static func printedBody(rows: [Span], columns: [Span], width maxX: Int, height maxY: Int)
+    private static func printedBody(rows: [Span], colFirst: [Int32], colLast: [Int32], width maxX: Int, height maxY: Int)
         -> (x: ClosedRange<Int>, y: ClosedRange<Int>)? {
         var leftCounts = [Int](repeating: 0, count: maxX)
         var hasRow = false
@@ -159,9 +167,12 @@ public enum InterKnotTicketCutoutProcessor {
 
         var bottomCounts = [Int](repeating: 0, count: maxY)
         var hasCol = false
-        for span in columns where span.isValid {
-            hasCol = true
-            bottomCounts[span.last] &+= 1
+        for x in 0..<maxX {
+            let last = Int(colLast[x])
+            if last >= 0 {
+                hasCol = true
+                bottomCounts[last] &+= 1
+            }
         }
         guard hasCol else { return nil }
         var bottom = 0
@@ -182,7 +193,8 @@ public enum InterKnotTicketCutoutProcessor {
         var rightMatches = 0
         for span in rows where span.isValid && span.last == right { rightMatches &+= 1 }
         var topMatches = 0
-        for span in columns where span.isValid && span.first == top { topMatches &+= 1 }
+        let top32 = Int32(top)
+        for x in 0..<maxX where colFirst[x] == top32 { topMatches &+= 1 }
         guard rightMatches >= bodyHeight / 8, topMatches >= bodyWidth / 8 else { return nil }
         return (left...right, top...bottom)
     }

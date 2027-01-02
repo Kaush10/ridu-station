@@ -33,32 +33,43 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
         private static let posixLocale = Locale(identifier: "en_US_POSIX")
 
         static func key(_ name: String) -> String {
-            var allASCII = true
-            for byte in name.utf8 where byte >= 0x80 {
-                allASCII = false
-                break
-            }
-            if allASCII {
-                var out: [UInt8] = []
-                out.reserveCapacity(name.utf8.count + 4)
-                var pendingSpace = false
-                for raw in name.utf8 {
-                    if raw == 0x2D { // '-'
-                        if !out.isEmpty { out.append(0x20) }
-                        out.append(0x2D)
-                        pendingSpace = true
-                    } else if raw == 0x5F || raw == 0x20 || raw == 0x09 || raw == 0x0A || raw == 0x0D || raw == 0x0B || raw == 0x0C {
-                        if !out.isEmpty { pendingSpace = true }
-                    } else {
-                        if pendingSpace {
-                            out.append(0x20)
-                            pendingSpace = false
-                        }
-                        let lower = (raw >= 0x41 && raw <= 0x5A) ? (raw &+ 32) : raw
-                        out.append(lower)
-                    }
+            if let fast = name.utf8.withContiguousStorageIfAvailable({ buf -> String? in
+                guard let ptr = buf.baseAddress else { return "" }
+                let n = buf.count
+                var i = 0
+                while i < n {
+                    if ptr[i] >= 0x80 { return nil }
+                    i &+= 1
                 }
-                return String(decoding: out, as: UTF8.self)
+                if n == 0 { return "" }
+                let maxCap = n &* 2 &+ 1
+                return String(unsafeUninitializedCapacity: maxCap) { dst in
+                    guard let out = dst.baseAddress else { return 0 }
+                    var outCount = 0
+                    var pendingSpace = false
+                    var k = 0
+                    while k < n {
+                        let raw = ptr[k]
+                        if raw == 0x2D {
+                            if outCount > 0 { out[outCount] = 0x20; outCount &+= 1 }
+                            out[outCount] = 0x2D; outCount &+= 1
+                            pendingSpace = true
+                        } else if raw == 0x5F || raw == 0x20 || raw == 0x09 || raw == 0x0A || raw == 0x0D || raw == 0x0B || raw == 0x0C {
+                            if outCount > 0 { pendingSpace = true }
+                        } else {
+                            if pendingSpace {
+                                out[outCount] = 0x20; outCount &+= 1
+                                pendingSpace = false
+                            }
+                            out[outCount] = (raw >= 0x41 && raw <= 0x5A) ? (raw &+ 32) : raw
+                            outCount &+= 1
+                        }
+                        k &+= 1
+                    }
+                    return outCount
+                }
+            }), let result = fast {
+                return result
             }
 
             let folded = name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
