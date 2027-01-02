@@ -1,7 +1,17 @@
 import Foundation
 
 struct GradingCredit {
-    private(set) var multipliers: [StatKind: Double] = [:]
+    private var scaledMask: UInt32 = 0
+    private var mFlatHP = 1.0
+    private var mHPPercent = 1.0
+    private var mFlatATK = 1.0
+    private var mATKPercent = 1.0
+    private var mFlatDEF = 1.0
+    private var mDEFPercent = 1.0
+    private var mCritRate = 1.0
+    private var mCritDMG = 1.0
+    private var mPen = 1.0
+    private var mAnomalyProficiency = 1.0
     private(set) var diagnostics: [BuildGrade.Diagnostic] = []
     private(set) var kitTargets: [BuildGrade.KitTarget] = []
 
@@ -12,7 +22,6 @@ struct GradingCredit {
         applyKitRequirements(build: build, profile: profile)
     }
 
-    /// Zero-dictionary credit evaluation when every disc in `build` has validated `.exact` Enka roll counts.
     init(enkaExactBuild build: AgentBuild, profile: AgentBuildProfile) {
         for overcap in profile.overcaps {
             applyOvercapEnkaExact(overcap, total: build.stats[overcap.stat] ?? 0, discs: build.discs)
@@ -35,13 +44,6 @@ struct GradingCredit {
         finishOvercap(overcap, total: total, step: step, rolls: rolls)
     }
 
-    init(build: AgentBuild, profile: AgentBuildProfile, sRankRolls: [[StatKind: Double]]) {
-        for overcap in profile.overcaps {
-            applyOvercap(overcap, total: build.stats[overcap.stat] ?? 0, sRankRolls: sRankRolls)
-        }
-        applyKitRequirements(build: build, profile: profile)
-    }
-
     private mutating func applyKitRequirements(build: AgentBuild, profile: AgentBuildProfile) {
         for requirement in profile.kitRequirements {
             guard let evaluation = requirement.evaluate(build) else { continue }
@@ -54,7 +56,20 @@ struct GradingCredit {
 
     @inline(__always)
     func multiplier(for stat: StatKind) -> Double {
-        multipliers.isEmpty ? 1 : (multipliers[stat] ?? 1)
+        guard scaledMask != 0, (scaledMask & stat.bitMask) != 0 else { return 1 }
+        switch stat {
+        case .flatHP: return mFlatHP
+        case .hpPercent: return mHPPercent
+        case .flatATK: return mFlatATK
+        case .atkPercent: return mATKPercent
+        case .flatDEF: return mFlatDEF
+        case .defPercent: return mDEFPercent
+        case .critRate: return mCritRate
+        case .critDMG: return mCritDMG
+        case .pen: return mPen
+        case .anomalyProficiency: return mAnomalyProficiency
+        default: return 1
+        }
     }
 
     private mutating func applyOvercap(_ overcap: AgentBuildProfile.Overcap, total: Double,
@@ -63,17 +78,10 @@ struct GradingCredit {
               let step = DiscRollSteps.sRankStep(overcap.stat), step.isFinite, step > 0 else { return }
         var rolls = 0.0
         for index in discs.indices {
-            guard let rarity = discs[index].rarity, let count = readings[index].rolls[overcap.stat] else { continue }
+            guard index < readings.count,
+                  let rarity = discs[index].rarity, let count = readings[index].rolls[overcap.stat] else { continue }
             rolls += Double(count) * DiscRollSteps.sRankEquivalent(overcap.stat, rarity: rarity)
         }
-        finishOvercap(overcap, total: total, step: step, rolls: rolls)
-    }
-
-    private mutating func applyOvercap(_ overcap: AgentBuildProfile.Overcap, total: Double,
-                                       sRankRolls: [[StatKind: Double]]) {
-        guard total.isFinite, overcap.limit.isFinite, total > overcap.limit,
-              let step = DiscRollSteps.sRankStep(overcap.stat), step.isFinite, step > 0 else { return }
-        let rolls = sRankRolls.reduce(0.0) { $0 + ($1[overcap.stat] ?? 0) }
         finishOvercap(overcap, total: total, step: step, rolls: rolls)
     }
 
@@ -125,6 +133,19 @@ struct GradingCredit {
 
     private mutating func scale(_ stat: StatKind, by factor: Double) {
         guard factor.isFinite else { return }
-        multipliers[stat, default: 1] *= factor
+        scaledMask |= stat.bitMask
+        switch stat {
+        case .flatHP: mFlatHP *= factor
+        case .hpPercent: mHPPercent *= factor
+        case .flatATK: mFlatATK *= factor
+        case .atkPercent: mATKPercent *= factor
+        case .flatDEF: mFlatDEF *= factor
+        case .defPercent: mDEFPercent *= factor
+        case .critRate: mCritRate *= factor
+        case .critDMG: mCritDMG *= factor
+        case .pen: mPen *= factor
+        case .anomalyProficiency: mAnomalyProficiency *= factor
+        default: break
+        }
     }
 }

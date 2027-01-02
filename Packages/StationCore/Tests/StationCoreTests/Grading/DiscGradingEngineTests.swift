@@ -397,7 +397,7 @@ struct DiscGradingEngineTests {
                 agentID: AgentID(1311), source: .enka, level: 60, mindscape: 0,
                 engine: nil, discs: [disc], skills: [:], stats: [.atk: 3600]
             ))
-            let credit = GradingCredit(build: build, profile: astraProfile, sRankRolls: [])
+            let credit = GradingCredit(build: build, profile: astraProfile, readings: [])
             #expect(credit.multiplier(for: .flatATK) == 1)
             #expect(credit.multiplier(for: .atkPercent) == 1)
         }
@@ -411,5 +411,41 @@ struct DiscGradingEngineTests {
         #expect(empty.weakestSlot.effectiveRolls == 0)
         #expect(empty.weakestSlot.headroom == 0)
         #expect(empty.weakestSlot.score == 0)
+    }
+
+    @Test func exactReadingsCoverOneThroughFourSubstatsAndLowerRarities() throws {
+        let twoLine = try #require(DriveDisc(
+            slot: .one, setID: 31000, rarity: .b, level: 0,
+            main: StatAmount(.flatHP, 400),
+            subs: [
+                DiscSubstat(StatAmount(.critRate, 0.8), rolls: .exact(1)),
+                DiscSubstat(StatAmount(.critDMG, 1.6), rolls: .exact(1)),
+            ]
+        ))
+        #expect(DiscRollSteps.reading(for: twoLine, from: .enka) == .exact([.critRate: 1, .critDMG: 1]))
+
+        let threeLine = try #require(DriveDisc(
+            slot: .one, setID: 31000, rarity: .s, level: 0,
+            main: StatAmount(.flatHP, 2200),
+            subs: [
+                DiscSubstat(StatAmount(.critRate, 2.4), rolls: .exact(1)),
+                DiscSubstat(StatAmount(.critDMG, 4.8), rolls: .exact(1)),
+                DiscSubstat(StatAmount(.atkPercent, 3.0), rolls: .exact(1)),
+            ]
+        ))
+        #expect(DiscRollSteps.reading(for: threeLine, from: .enka) == .exact([.critRate: 1, .critDMG: 1, .atkPercent: 1]))
+
+        let fourLine = try #require(DriveDisc(
+            slot: .one, setID: 31000, rarity: .s, level: 15,
+            main: StatAmount(.flatHP, 2200),
+            subs: [
+                DiscSubstat(StatAmount(.critRate, 7.2), rolls: .exact(3)),
+                DiscSubstat(StatAmount(.critDMG, 14.4), rolls: .exact(3)),
+                DiscSubstat(StatAmount(.atkPercent, 6.0), rolls: .exact(2)),
+                DiscSubstat(StatAmount(.flatATK, 19), rolls: .exact(1)),
+            ]
+        ))
+        #expect(DiscRollSteps.reading(for: fourLine, from: .enka)
+                == .exact([.critRate: 3, .critDMG: 3, .atkPercent: 2, .flatATK: 1]))
     }
 }

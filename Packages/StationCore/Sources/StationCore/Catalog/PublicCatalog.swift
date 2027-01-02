@@ -132,18 +132,15 @@ public struct PublicCatalog: Hashable, Sendable {
                 teamCombat: TeamCombatCatalog = .init(), patchVersion: String? = nil,
                 buildOverrides: [AgentID: CatalogBuildOverride]? = nil,
                 buildProfileOverrides: [AgentID: AgentBuildProfileOverride] = [:]) throws(CatalogError) {
-        var byAgentID: [AgentID: CatalogAgent] = [:]
-        byAgentID.reserveCapacity(agents.count)
+        var byAgentID = Dictionary<AgentID, CatalogAgent>(minimumCapacity: agents.count)
         for agent in agents {
             guard byAgentID.updateValue(agent, forKey: agent.id) == nil else {
                 throw .invalid(.duplicateAgent(agent.id))
             }
         }
 
-        var byEngineID: [Int: CatalogWEngine] = [:]
-        byEngineID.reserveCapacity(wEngines.count)
-        var sigByAgent: [AgentID: CatalogWEngine] = [:]
-        sigByAgent.reserveCapacity(wEngines.count)
+        var byEngineID = Dictionary<Int, CatalogWEngine>(minimumCapacity: wEngines.count)
+        var sigByAgent = Dictionary<AgentID, CatalogWEngine>(minimumCapacity: wEngines.count)
         for engine in wEngines {
             guard byEngineID.updateValue(engine, forKey: engine.id) == nil else {
                 throw .invalid(.duplicateWEngine(engine.id))
@@ -159,15 +156,13 @@ public struct PublicCatalog: Hashable, Sendable {
             }
         }
 
-        var seenBangbooNames: Set<String> = []
-        seenBangbooNames.reserveCapacity(bangboos.count)
+        var seenBangbooNames = Set<String>(minimumCapacity: bangboos.count)
         for bangboo in bangboos {
             guard seenBangbooNames.insert(bangboo.name).inserted else {
                 throw .invalid(.duplicateBangboo(bangboo.name))
             }
         }
-        var byBangbooID: [Int: CatalogBangboo] = [:]
-        byBangbooID.reserveCapacity(bangboos.count)
+        var byBangbooID = Dictionary<Int, CatalogBangboo>(minimumCapacity: bangboos.count)
         for bangboo in bangboos {
             if let id = bangboo.id {
                 guard byBangbooID.updateValue(bangboo, forKey: id) == nil else {
@@ -176,10 +171,8 @@ public struct PublicCatalog: Hashable, Sendable {
             }
         }
 
-        var bySetID: [Int: DiscSet] = [:]
-        bySetID.reserveCapacity(discSets.count)
-        var byDomain: [DiscSet.CleanupDomain: [DiscSet]] = [:]
-        byDomain.reserveCapacity(discSets.count / 2 + 1)
+        var bySetID = Dictionary<Int, DiscSet>(minimumCapacity: discSets.count)
+        var byDomain = Dictionary<DiscSet.CleanupDomain, [DiscSet]>(minimumCapacity: discSets.count / 2 + 1)
         for set in discSets {
             guard bySetID.updateValue(set, forKey: set.id) == nil else {
                 throw .invalid(.duplicateDiscSet(set.id))
@@ -190,29 +183,26 @@ public struct PublicCatalog: Hashable, Sendable {
             throw .invalid(.unpairedCleanupDomain(domain))
         }
 
-        var seenComing: Set<AgentID> = []
+        var seenComing = Set<AgentID>(minimumCapacity: coming.count)
         for entry in coming {
             if let id = entry.agentID, !seenComing.insert(id).inserted {
                 throw .invalid(.duplicateAgent(id))
             }
         }
         if !standardPool.agents.isEmpty {
-            var seenPoolAgents: Set<AgentID> = []
-            seenPoolAgents.reserveCapacity(standardPool.agents.count)
+            var seenPoolAgents = Set<AgentID>(minimumCapacity: standardPool.agents.count)
             for id in standardPool.agents {
                 guard seenPoolAgents.insert(id).inserted else { throw .invalid(.duplicateAgent(id)) }
             }
         }
         if !standardPool.wEngines.isEmpty {
-            var seenPoolEngines: Set<Int> = []
-            seenPoolEngines.reserveCapacity(standardPool.wEngines.count)
+            var seenPoolEngines = Set<Int>(minimumCapacity: standardPool.wEngines.count)
             for id in standardPool.wEngines {
                 guard seenPoolEngines.insert(id).inserted else { throw .invalid(.duplicateWEngine(id)) }
             }
         }
-        if !endgame.bossKeys.isEmpty {
-            var seenBossKeys: Set<String> = []
-            seenBossKeys.reserveCapacity(endgame.bossKeys.count)
+        if endgame.canonicalBossByKey.count != endgame.bossKeys.count {
+            var seenBossKeys = Set<String>(minimumCapacity: endgame.bossKeys.count)
             for key in endgame.bossKeys {
                 guard seenBossKeys.insert(key).inserted else { throw .invalid(.duplicateEndgameBoss(key)) }
             }
@@ -223,8 +213,7 @@ public struct PublicCatalog: Hashable, Sendable {
             }
         }
         if !codes.isEmpty {
-            var seenCodes: Set<String> = []
-            seenCodes.reserveCapacity(codes.count)
+            var seenCodes = Set<String>(minimumCapacity: codes.count)
             for entry in codes {
                 guard seenCodes.insert(entry.code).inserted else { throw .invalid(.duplicateCode(entry.code)) }
             }
@@ -261,20 +250,14 @@ public struct PublicCatalog: Hashable, Sendable {
             }
         }
 
-        // fullName fallback first, then name overrides (first match wins, matching linear scan semantics).
-        var byName: [String: CatalogAgent] = [:]
-        byName.reserveCapacity(agents.count * 2)
-        for agent in agents {
-            let fullKey = Self.fastLowercased(agent.fullName)
-            if byName[fullKey] == nil { byName[fullKey] = agent }
-        }
-        var seenNames: Set<String> = []
-        seenNames.reserveCapacity(agents.count)
+        var byName = Dictionary<String, CatalogAgent>(minimumCapacity: agents.count * 2)
         for agent in agents {
             let nameKey = Self.fastLowercased(agent.name)
-            if seenNames.insert(nameKey).inserted {
-                byName[nameKey] = agent
-            }
+            if byName[nameKey] == nil { byName[nameKey] = agent }
+        }
+        for agent in agents where agent.fullName != agent.name {
+            let fullKey = Self.fastLowercased(agent.fullName)
+            if byName[fullKey] == nil { byName[fullKey] = agent }
         }
 
         storage = Storage(generatedAt: generatedAt, agents: agents, wEngines: wEngines, bangboos: bangboos,
@@ -288,6 +271,31 @@ public struct PublicCatalog: Hashable, Sendable {
 
     @inline(__always)
     private static func fastLowercased(_ text: String) -> String {
+        if let fast = text.utf8.withContiguousStorageIfAvailable({ buf -> String? in
+            guard let ptr = buf.baseAddress else { return text }
+            let n = buf.count
+            var hasUpper = false
+            var i = 0
+            while i < n {
+                let b = ptr[i]
+                if b >= 0x80 { return nil }
+                if b >= 0x41 && b <= 0x5A { hasUpper = true }
+                i &+= 1
+            }
+            if !hasUpper { return text }
+            return String(unsafeUninitializedCapacity: n) { dst in
+                var k = 0
+                while k < n {
+                    let b = ptr[k]
+                    dst[k] = (b >= 0x41 && b <= 0x5A) ? (b &+ 32) : b
+                    k &+= 1
+                }
+                return n
+            }
+        }) {
+            if let result = fast { return result }
+            return text.lowercased()
+        }
         var hasUpper = false
         for b in text.utf8 {
             if b >= 0x80 { return text.lowercased() }

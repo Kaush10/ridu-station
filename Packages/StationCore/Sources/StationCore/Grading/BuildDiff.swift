@@ -74,27 +74,69 @@ extension BuildDiff {
 
     public func slotChanges(profile: AgentBuildProfile?) -> [SlotChange] {
         guard let before = baseline.build, let after = current.build else { return [] }
-        var changed: [(slot: DiscSlot, kind: SlotChange.Kind, old: DriveDisc?, new: DriveDisc?)] = []
+        let beforeDiscs = before.discs
+        let afterDiscs = after.discs
+        let beforeIdx = Self.discIndicesBySlot(beforeDiscs)
+        let afterIdx = Self.discIndicesBySlot(afterDiscs)
+        var changed: [(slot: DiscSlot, kind: SlotChange.Kind, oldIdx: Int, newIdx: Int)] = []
         changed.reserveCapacity(DiscSlot.allCases.count)
+        var changedMask: UInt8 = 0
         for slot in DiscSlot.allCases {
-            let old = before.disc(in: slot), new = after.disc(in: slot)
+            let oldIdx = Self.index(for: slot, in: beforeIdx)
+            let newIdx = Self.index(for: slot, in: afterIdx)
             let kind: SlotChange.Kind
-            switch (old, new) {
-            case (nil, nil): continue
-            case (nil, _?): kind = .equipped
-            case (_?, nil): kind = .removed
-            case (let old?, let new?):
+            if oldIdx < 0 && newIdx < 0 {
+                continue
+            } else if oldIdx < 0 {
+                kind = .equipped
+            } else if newIdx < 0 {
+                kind = .removed
+            } else {
+                let old = beforeDiscs[oldIdx]
+                let new = afterDiscs[newIdx]
                 guard !BuildSnapshot.hasSameCanonicalDisc(old, new) else { continue }
                 kind = new.isUpgrade(of: old) ? .leveled : .swapped
             }
-            changed.append((slot, kind, old, new))
+            changedMask |= 1 &<< slot.rawValue
+            changed.append((slot, kind, oldIdx, newIdx))
         }
         guard !changed.isEmpty else { return [] }
-        let oldSlots = Self.slotRolls(before, profile: profile), newSlots = Self.slotRolls(after, profile: profile)
+        let oldSlots = Self.slotRolls(before, profile: profile, slotMask: changedMask)
+        let newSlots = Self.slotRolls(after, profile: profile, slotMask: changedMask)
         return changed.map { item in
-            SlotChange(slot: item.slot, kind: item.kind, before: item.old, after: item.new,
+            SlotChange(slot: item.slot, kind: item.kind,
+                       before: item.oldIdx >= 0 ? beforeDiscs[item.oldIdx] : nil,
+                       after: item.newIdx >= 0 ? afterDiscs[item.newIdx] : nil,
                        effectiveRollsBefore: Self.roll(for: item.slot, in: oldSlots),
                        effectiveRollsAfter: Self.roll(for: item.slot, in: newSlots))
+        }
+    }
+
+    @inline(__always)
+    private static func discIndicesBySlot(_ discs: [DriveDisc]) -> (Int, Int, Int, Int, Int, Int) {
+        var out = (-1, -1, -1, -1, -1, -1)
+        for i in discs.indices {
+            switch discs[i].slot {
+            case .one: if out.0 < 0 { out.0 = i }
+            case .two: if out.1 < 0 { out.1 = i }
+            case .three: if out.2 < 0 { out.2 = i }
+            case .four: if out.3 < 0 { out.3 = i }
+            case .five: if out.4 < 0 { out.4 = i }
+            case .six: if out.5 < 0 { out.5 = i }
+            }
+        }
+        return out
+    }
+
+    @inline(__always)
+    private static func index(for slot: DiscSlot, in indices: (Int, Int, Int, Int, Int, Int)) -> Int {
+        switch slot {
+        case .one: indices.0
+        case .two: indices.1
+        case .three: indices.2
+        case .four: indices.3
+        case .five: indices.4
+        case .six: indices.5
         }
     }
 
@@ -110,8 +152,9 @@ extension BuildDiff {
         }
     }
 
-    private static func slotRolls(_ build: AgentBuild, profile: AgentBuildProfile?) -> (Double?, Double?, Double?, Double?, Double?, Double?) {
-        DiscGradingEngine.slotEffectiveRolls(build, profile: profile)
+    private static func slotRolls(_ build: AgentBuild, profile: AgentBuildProfile?,
+                                  slotMask: UInt8) -> (Double?, Double?, Double?, Double?, Double?, Double?) {
+        DiscGradingEngine.slotEffectiveRolls(build, profile: profile, slotMask: slotMask)
     }
 }
 

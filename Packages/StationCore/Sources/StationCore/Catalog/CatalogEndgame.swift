@@ -151,10 +151,9 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
 
     public init(bosses: [Boss], assaultLineups: [AssaultLineup], shiyuWindows: [Window]) {
         self.bosses = bosses
-        self.assaultLineups = assaultLineups.sorted { $0.opens < $1.opens }
-        self.shiyuWindows = shiyuWindows.sorted { $0.opens < $1.opens }
-        var byKey: [String: Boss] = [:]
-        byKey.reserveCapacity(bosses.count * 2)
+        self.assaultLineups = assaultLineups.count > 1 ? assaultLineups.sorted { $0.opens < $1.opens } : assaultLineups
+        self.shiyuWindows = shiyuWindows.count > 1 ? shiyuWindows.sorted { $0.opens < $1.opens } : shiyuWindows
+        var byKey = Dictionary<String, Boss>(minimumCapacity: bosses.count * 2)
         // Aliases and shortNames first (first match wins), then canonical names override (first match wins).
         for boss in bosses {
             if let shortName = boss.shortName {
@@ -172,10 +171,8 @@ public struct CatalogEndgame: Hashable, Codable, Sendable {
         keys.reserveCapacity(bosses.count)
         var masked: [Bool] = []
         masked.reserveCapacity(bosses.count)
-        var byName: [String: String] = [:]
-        byName.reserveCapacity(bosses.count)
-        var canonicalMap: [String: Boss] = [:]
-        canonicalMap.reserveCapacity(bosses.count)
+        var byName = Dictionary<String, String>(minimumCapacity: bosses.count)
+        var canonicalMap = Dictionary<String, Boss>(minimumCapacity: bosses.count)
         var portraits: [URL?] = []
         portraits.reserveCapacity(bosses.count)
         for boss in bosses {

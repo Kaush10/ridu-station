@@ -4,7 +4,8 @@ enum FastCatalogParser {
     static func decode(_ data: Data) -> PublicCatalog? {
         data.withUnsafeBytes { raw in
             let bytes = raw.bindMemory(to: UInt8.self)
-            var scanner = Scanner(bytes: bytes)
+            guard let base = bytes.baseAddress, !bytes.isEmpty else { return nil }
+            var scanner = Scanner(base: base, count: bytes.count)
             guard let catalog = scanner.parseCatalog() else { return nil }
             scanner.skipWS()
             guard scanner.index == scanner.count else { return nil }
@@ -18,31 +19,35 @@ enum FastCatalogParser {
             1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
         ]
 
-        let bytes: UnsafeBufferPointer<UInt8>
+        let base: UnsafePointer<UInt8>
         let count: Int
         var index: Int = 0
 
-        init(bytes: UnsafeBufferPointer<UInt8>) {
-            self.bytes = bytes
-            self.count = bytes.count
+        init(base: UnsafePointer<UInt8>, count: Int) {
+            self.base = base
+            self.count = count
         }
 
         @inline(__always)
         mutating func skipWS() {
-            while index < count {
-                let b = bytes[index]
+            let p = base
+            let n = count
+            var i = index
+            while i < n {
+                let b = p[i]
                 if b == 0x20 || b == 0x0A || b == 0x0D || b == 0x09 {
-                    index &+= 1
+                    i &+= 1
                 } else {
                     break
                 }
             }
+            index = i
         }
 
         @inline(__always)
         mutating func consume(_ byte: UInt8) -> Bool {
             skipWS()
-            guard index < count, bytes[index] == byte else { return false }
+            guard index < count, base[index] == byte else { return false }
             index &+= 1
             return true
         }
@@ -51,8 +56,8 @@ enum FastCatalogParser {
         mutating func consumeNull() -> Bool {
             skipWS()
             guard index &+ 4 <= count,
-                  bytes[index] == 0x6E, bytes[index &+ 1] == 0x75,
-                  bytes[index &+ 2] == 0x6C, bytes[index &+ 3] == 0x6C else { return false }
+                  base[index] == 0x6E, base[index &+ 1] == 0x75,
+                  base[index &+ 2] == 0x6C, base[index &+ 3] == 0x6C else { return false }
             index &+= 4
             return true
         }
@@ -60,18 +65,20 @@ enum FastCatalogParser {
         @inline(__always)
         mutating func readKeyRange() -> Range<Int>? {
             skipWS()
-            guard index < count, bytes[index] == 0x22 else { return nil }
-            index &+= 1
-            let start = index
-            while index < count {
-                let b = bytes[index]
+            let p = base
+            let n = count
+            var i = index
+            guard i < n, p[i] == 0x22 else { return nil }
+            i &+= 1
+            let start = i
+            while i < n {
+                let b = p[i]
                 if b == 0x22 {
-                    let end = index
-                    index &+= 1
-                    return start..<end
+                    index = i &+ 1
+                    return start..<i
                 }
                 if b == 0x5C || b < 0x20 { return nil }
-                index &+= 1
+                i &+= 1
             }
             return nil
         }
@@ -79,58 +86,58 @@ enum FastCatalogParser {
         @inline(__always)
         func eq(_ range: Range<Int>, _ literal: StaticString) -> Bool {
             let len = range.upperBound &- range.lowerBound
-            guard len == literal.utf8CodeUnitCount, let base = bytes.baseAddress else { return false }
-            return literal.withUTF8Buffer { lit in
-                guard let litBase = lit.baseAddress else { return len == 0 }
-                return memcmp(base + range.lowerBound, litBase, len) == 0
-            }
+            guard len == literal.utf8CodeUnitCount else { return false }
+            return memcmp(base + range.lowerBound, literal.utf8Start, len) == 0
         }
 
         @inline(__always)
         func stringFromRange(_ range: Range<Int>) -> String? {
-            String(validating: UnsafeBufferPointer(rebasing: bytes[range]), as: UTF8.self)
+            let len = range.upperBound &- range.lowerBound
+            return String(validating: UnsafeBufferPointer(start: base + range.lowerBound, count: len), as: UTF8.self)
         }
 
         @inline(__always)
         func asciiString(_ start: Int, _ end: Int) -> String {
             let len = end &- start
-            guard len > 0, let base = bytes.baseAddress else { return "" }
-            return String(unsafeUninitializedCapacity: len) { dst in
-                if let out = dst.baseAddress {
-                    memcpy(out, base + start, len)
-                }
-                return len
-            }
+            guard len > 0 else { return "" }
+            return String(decoding: UnsafeBufferPointer(start: base + start, count: len), as: UTF8.self)
         }
 
         mutating func readString() -> String? {
             skipWS()
-            guard index < count, bytes[index] == 0x22 else { return nil }
-            index &+= 1
-            let start = index
+            let p = base
+            let n = count
+            var i = index
+            guard i < n, p[i] == 0x22 else { return nil }
+            i &+= 1
+            let start = i
             var hasEscape = false
             var orBytes: UInt8 = 0
-            while index < count {
-                let b = bytes[index]
+            while i < n {
+                let b = p[i]
+                if b > 0x22 && b != 0x5C {
+                    orBytes |= b
+                    i &+= 1
+                    continue
+                }
                 if b == 0x22 {
-                    let end = index
-                    index &+= 1
+                    index = i &+ 1
                     if !hasEscape {
                         if (orBytes & 0x80) == 0 {
-                            return asciiString(start, end)
+                            return asciiString(start, i)
                         }
-                        return String(validating: UnsafeBufferPointer(rebasing: bytes[start..<end]), as: UTF8.self)
+                        return String(validating: UnsafeBufferPointer(start: p + start, count: i &- start), as: UTF8.self)
                     }
-                    return unescape(start..<end)
+                    return unescape(start..<i)
                 }
                 if b == 0x5C {
                     hasEscape = true
-                    index &+= 2
+                    i &+= 2
                     continue
                 }
                 if b < 0x20 { return nil }
                 orBytes |= b
-                index &+= 1
+                i &+= 1
             }
             return nil
         }
@@ -141,7 +148,7 @@ enum FastCatalogParser {
             var i = range.lowerBound
             let end = range.upperBound
             while i < end {
-                let b = bytes[i]
+                let b = base[i]
                 if b != 0x5C {
                     if b < 0x20 { return nil }
                     out.append(b)
@@ -150,7 +157,7 @@ enum FastCatalogParser {
                 }
                 i &+= 1
                 guard i < end else { return nil }
-                switch bytes[i] {
+                switch base[i] {
                 case 0x22: out.append(0x22)
                 case 0x5C: out.append(0x5C)
                 case 0x2F: out.append(0x2F)
@@ -177,7 +184,7 @@ enum FastCatalogParser {
         private func parseHex4(_ pos: Int) -> UInt32? {
             var val: UInt32 = 0
             for k in 0..<4 {
-                let b = bytes[pos &+ k]
+                let b = base[pos &+ k]
                 let d: UInt32
                 if b >= 0x30 && b <= 0x39 { d = UInt32(b &- 0x30) }
                 else if b >= 0x41 && b <= 0x46 { d = UInt32(b &- 0x37) }
@@ -192,7 +199,7 @@ enum FastCatalogParser {
         mutating func readRarity() -> Rarity? {
             guard let r = readKeyRange() else { return nil }
             if r.count == 1 {
-                switch bytes[r.lowerBound] {
+                switch base[r.lowerBound] {
                 case 0x53: return .s
                 case 0x41: return .a
                 case 0x42: return .b
@@ -242,25 +249,27 @@ enum FastCatalogParser {
 
         mutating func readInt() -> Int? {
             skipWS()
-            guard index < count else { return nil }
+            let p = base
+            let n = count
+            guard index < n else { return nil }
             var negative = false
-            if bytes[index] == 0x2D {
+            if p[index] == 0x2D {
                 negative = true
                 index &+= 1
-                guard index < count else { return nil }
+                guard index < n else { return nil }
             }
-            let first = bytes[index]
+            let first = p[index]
             var value: UInt64 = 0
             if first == 0x30 {
                 index &+= 1
-                if index < count, (bytes[index] &- 0x30) <= 9 { return nil }
+                if index < n, (p[index] &- 0x30) <= 9 { return nil }
             } else {
                 let d0 = first &- 0x30
                 guard d0 <= 9 else { return nil }
                 value = UInt64(d0)
                 index &+= 1
-                while index < count {
-                    let d = bytes[index] &- 0x30
+                while index < n {
+                    let d = p[index] &- 0x30
                     if d > 9 { break }
                     let (mul, o1) = value.multipliedReportingOverflow(by: 10)
                     let (add, o2) = mul.addingReportingOverflow(UInt64(d))
@@ -269,8 +278,8 @@ enum FastCatalogParser {
                     index &+= 1
                 }
             }
-            if index < count {
-                let next = bytes[index]
+            if index < n {
+                let next = p[index]
                 if next == 0x2E || next == 0x65 || next == 0x45 { return nil }
             }
             if negative {
@@ -284,15 +293,17 @@ enum FastCatalogParser {
 
         mutating func readDouble() -> Double? {
             skipWS()
+            let p = base
+            let n = count
             let start = index
-            guard start < count else { return nil }
-            let negative = bytes[index] == 0x2D
+            guard start < n else { return nil }
+            let negative = p[index] == 0x2D
             if negative { index &+= 1 }
             let intStart = index
             var mantissa: UInt64 = 0
             var totalDigits = 0
-            while index < count {
-                let d = bytes[index] &- 0x30
+            while index < n {
+                let d = p[index] &- 0x30
                 if d > 9 { break }
                 if totalDigits <= 15 {
                     mantissa = mantissa &* 10 &+ UInt64(d)
@@ -302,11 +313,11 @@ enum FastCatalogParser {
             }
             guard index > intStart else { return nil }
             var fracDigits = 0
-            if index < count, bytes[index] == 0x2E {
+            if index < n, p[index] == 0x2E {
                 index &+= 1
                 let fracStart = index
-                while index < count {
-                    let d = bytes[index] &- 0x30
+                while index < n {
+                    let d = p[index] &- 0x30
                     if d > 9 { break }
                     if totalDigits <= 15 {
                         mantissa = mantissa &* 10 &+ UInt64(d)
@@ -318,19 +329,19 @@ enum FastCatalogParser {
                 guard index > fracStart else { return nil }
             }
             var hasExp = false
-            if index < count, bytes[index] == 0x65 || bytes[index] == 0x45 {
+            if index < n, p[index] == 0x65 || p[index] == 0x45 {
                 hasExp = true
                 index &+= 1
-                if index < count, bytes[index] == 0x2B || bytes[index] == 0x2D { index &+= 1 }
+                if index < n, p[index] == 0x2B || p[index] == 0x2D { index &+= 1 }
                 let expStart = index
-                while index < count, (bytes[index] &- 0x30) <= 9 { index &+= 1 }
+                while index < n, (p[index] &- 0x30) <= 9 { index &+= 1 }
                 guard index > expStart else { return nil }
             }
             if !hasExp && totalDigits <= 15 && fracDigits <= 15 {
                 let mag = fracDigits == 0 ? Double(mantissa) : (Double(mantissa) / Self.pow10[fracDigits])
                 return negative ? -mag : mag
             }
-            guard let text = String(validating: UnsafeBufferPointer(rebasing: bytes[start..<index]), as: UTF8.self),
+            guard let text = String(validating: UnsafeBufferPointer(start: p + start, count: index &- start), as: UTF8.self),
                   let val = Double(text), val.isFinite else { return nil }
             return val
         }
@@ -343,42 +354,44 @@ enum FastCatalogParser {
 
         mutating func readISO8601Date() -> Date? {
             skipWS()
-            guard index < count, bytes[index] == 0x22 else { return nil }
+            let p = base
+            let n = count
+            guard index < n, p[index] == 0x22 else { return nil }
             index &+= 1
             let start = index
-            while index < count && bytes[index] != 0x22 {
-                if bytes[index] == 0x5C { return nil }
+            while index < n && p[index] != 0x22 {
+                if p[index] == 0x5C { return nil }
                 index &+= 1
             }
-            guard index < count else { return nil }
+            guard index < n else { return nil }
             let end = index
             index &+= 1
             let len = end &- start
             guard len >= 20 else { return nil }
             @inline(__always) func d2(_ off: Int) -> Int? {
-                let a = bytes[start &+ off] &- 0x30
-                let b = bytes[start &+ off &+ 1] &- 0x30
+                let a = p[start &+ off] &- 0x30
+                let b = p[start &+ off &+ 1] &- 0x30
                 guard a <= 9, b <= 9 else { return nil }
                 return Int(a) * 10 &+ Int(b)
             }
-            guard bytes[start &+ 4] == 0x2D, bytes[start &+ 7] == 0x2D,
-                  bytes[start &+ 10] == 0x54, bytes[start &+ 13] == 0x3A, bytes[start &+ 16] == 0x3A,
+            guard p[start &+ 4] == 0x2D, p[start &+ 7] == 0x2D,
+                  p[start &+ 10] == 0x54, p[start &+ 13] == 0x3A, p[start &+ 16] == 0x3A,
                   let yHi = d2(0), let yLo = d2(2),
                   let month = d2(5), let day = d2(8),
                   let hour = d2(11), let minute = d2(14), let second = d2(17)
             else { return nil }
             let year = yHi * 100 &+ yLo
-            guard (1...12).contains(month), (1...31).contains(day),
-                  (0...23).contains(hour), (0...59).contains(minute), (0...59).contains(second),
+            guard month >= 1 && month <= 12, day >= 1 && day <= 31,
+                  hour >= 0 && hour <= 23, minute >= 0 && minute <= 59, second >= 0 && second <= 59,
                   let gameDay = GameDay(year: year, month: month, day: day) else { return nil }
             var tzOffset = 0
             if len == 20 {
-                guard bytes[start &+ 19] == 0x5A else { return nil }
+                guard p[start &+ 19] == 0x5A else { return nil }
             } else if len == 25 {
-                let sign = bytes[start &+ 19]
-                guard (sign == 0x2B || sign == 0x2D), bytes[start &+ 22] == 0x3A,
+                let sign = p[start &+ 19]
+                guard (sign == 0x2B || sign == 0x2D), p[start &+ 22] == 0x3A,
                       let tzH = d2(20), let tzM = d2(23),
-                      (0...23).contains(tzH), (0...59).contains(tzM) else { return nil }
+                      tzH >= 0 && tzH <= 23, tzM >= 0 && tzM <= 59 else { return nil }
                 let mag = tzH * 3600 &+ tzM * 60
                 tzOffset = sign == 0x2B ? mag : -mag
             } else {
@@ -434,7 +447,7 @@ enum FastCatalogParser {
             while true {
                 guard let key = readKeyRange(), consume(0x3A) else { return nil }
                 if key.count == 1 {
-                    switch bytes[key.lowerBound] {
+                    switch base[key.lowerBound] {
                     case 0x78: guard let v = readDouble() else { return nil }; x = v
                     case 0x79: guard let v = readDouble() else { return nil }; y = v
                     case 0x77: guard let v = readDouble() else { return nil }; w = v
@@ -724,6 +737,7 @@ enum FastCatalogParser {
         mutating func readComing() -> [ComingAgent]? {
             guard consume(0x5B) else { return nil }
             var out: [ComingAgent] = []
+            out.reserveCapacity(8)
             if consume(0x5D) { return out }
             while true {
                 guard consume(0x7B) else { return nil }
@@ -783,6 +797,7 @@ enum FastCatalogParser {
         mutating func readCodes() -> [RedemptionCodeEntry]? {
             guard consume(0x5B) else { return nil }
             var out: [RedemptionCodeEntry] = []
+            out.reserveCapacity(12)
             if consume(0x5D) { return out }
             while true {
                 guard consume(0x7B) else { return nil }
@@ -797,8 +812,49 @@ enum FastCatalogParser {
                         guard let key = readKeyRange(), consume(0x3A) else { return nil }
                         switch key.count {
                         case 4 where eq(key, "code"):
-                            guard let raw = readString(), let parsed = CodeRedemption.Code(rawValue: raw) else { return nil }
-                            code = parsed.rawValue
+                            let saved = index
+                            if let r = readKeyRange(), r.count >= 4 && r.count <= 32 {
+                                var allValid = true
+                                var hasLower = false
+                                var k = r.lowerBound
+                                while k < r.upperBound {
+                                    let b = base[k]
+                                    if (b >= 0x41 && b <= 0x5A) || (b >= 0x30 && b <= 0x39) {
+                                        k &+= 1
+                                    } else if b >= 0x61 && b <= 0x7A {
+                                        hasLower = true
+                                        k &+= 1
+                                    } else {
+                                        allValid = false
+                                        break
+                                    }
+                                }
+                                if allValid {
+                                    if !hasLower {
+                                        code = asciiString(r.lowerBound, r.upperBound)
+                                    } else {
+                                        let len = r.count
+                                        let start = r.lowerBound
+                                        code = String(unsafeUninitializedCapacity: len) { dst in
+                                            var i = 0
+                                            while i < len {
+                                                let b = base[start &+ i]
+                                                dst[i] = (b >= 0x61 && b <= 0x7A) ? (b &- 32) : b
+                                                i &+= 1
+                                            }
+                                            return len
+                                        }
+                                    }
+                                } else {
+                                    index = saved
+                                    guard let raw = readString(), let parsed = CodeRedemption.Code(rawValue: raw) else { return nil }
+                                    code = parsed.rawValue
+                                }
+                            } else {
+                                index = saved
+                                guard let raw = readString(), let parsed = CodeRedemption.Code(rawValue: raw) else { return nil }
+                                code = parsed.rawValue
+                            }
                         case 6 where eq(key, "source"):
                             guard let u = readURL() else { return nil }; source = u
                         case 7:
@@ -874,6 +930,7 @@ enum FastCatalogParser {
         mutating func readBosses() -> [CatalogEndgame.Boss]? {
             guard consume(0x5B) else { return nil }
             var out: [CatalogEndgame.Boss] = []
+            out.reserveCapacity(32)
             if consume(0x5D) { return out }
             while true {
                 guard consume(0x7B) else { return nil }

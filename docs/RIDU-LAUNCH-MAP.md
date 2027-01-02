@@ -5,7 +5,7 @@ This document maps every screen, engine, extension, flow, and release gate in Ri
 ## Repository snapshot
 
 - **Targets (`scripts/generate-project.py`):** `RiduStation` (`com.kaush.ridustation`, iOS 27.0), `RiduStationWidgets` (`com.kaush.ridustation.widgets`), `RiduStationWatch` (`com.kaush.ridustation.watchkitapp`, watchOS 26.0), `RiduStationWatchWidgets` (`com.kaush.ridustation.watchkitapp.widgets`), `RiduStationTests`, and `RiduStationPerfUITests`.
-- **Swift packages:** `Packages/StationCore` (152 test files plus `StationCoreBench`), `Packages/StationDesignKit` (27 test files), `Packages/StationPublicUI` (99 test files), and `Packages/StationPublicWidgets` (6 test files).
+- **Swift packages:** `Packages/StationCore` (163 test files plus `StationCoreBench`), `Packages/StationDesignKit` (27 test files), `Packages/StationPublicUI` (103 test files), and `Packages/StationPublicWidgets` (7 test files).
 - **App and script tests:** `Apps/RiduStation/Tests` (4 test files), `Apps/RiduStation/PerfUITests` (2 UI test files), and `scripts/` (12 Python test files).
 - **Release posture (v1.0.0):** Free, GPLv3, zero in-app purchases (`RIDU_PAID_PASS = NO` in `Apps/RiduStation/Icons.xcconfig`), zero bundled HoYoverse game artwork, zero third-party analytics or tracking SDKs, and `ITSAppUsesNonExemptEncryption = false` across all four targets.
 
@@ -55,7 +55,7 @@ Status definitions:
 | Drive Disc grading engine & build diff history | Done & Verified | `Packages/StationCore/Sources/StationCore/Grading/` | 12 `StationCoreTests/Grading` suites | None blocking v1.0. |
 | Endgame team scoring, 3-room allocator, Roster Pull Advisor | Done & Verified | `Packages/StationCore/Sources/StationCore/Endgame/` | 17 `StationCoreTests/Endgame` suites | None blocking v1.0. |
 | Gacha probability, cashback convolution, pull luck, UIGF v4 & Signal Search importer | Done & Verified | `Packages/StationCore/Sources/StationCore/Pulls/` | 14 `StationCoreTests/Pulls` suites + `ImportFuzzTests`, `UIGFAndSignalLinkFuzzTests` | None blocking v1.0. |
-| Local archive store, migrations, fast JSON codec, backup codec | Done & Verified | `Packages/StationCore/Sources/StationCore/Store/` | 21 `StationCoreTests/Store` suites + `PersistenceMergeFuzzTests`, `StorageFuzzTests` | None blocking v1.0. |
+| Local archive store, migrations, fast JSON codec, backup codec | Done & Verified | `Packages/StationCore/Sources/StationCore/Store/` | 25 `StationCoreTests/Store` suites + `PersistenceMergeFuzzTests`, `StorageFuzzTests` | None blocking v1.0. |
 | Companion wiki clients, search engines, Inter-Knot ticket cutout processor, media validator | Done & Verified | `Packages/StationCore/Sources/StationCore/Companion/` | 21 `StationCoreTests/Companion` suites | None blocking v1.0. |
 | Design kit (`PublicHead`, `CRTGlass`, `PublicImageCache`, `PublicSurfaces`, `PublicFramedImage`, `ActivityGrid`, `StationDrawer`) | Done & Verified | `Packages/StationDesignKit/Sources/StationDesignKit/` | 27 `StationDesignKitTests` suites (including 120 Hz and raster cache perf guards) | None blocking v1.0. |
 
