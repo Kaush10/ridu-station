@@ -38,9 +38,9 @@ Paste the following into **App Store Connect → App Review Information → Note
 > 3. **Pulls** — exact probability planner and offline UIGF v4 JSON history import.
 > 4. **Public Showcase Lookup (Enka.Network)** — open **Menu → Account → Use a showcase UID**, enter any valid public *Zenless Zone Zero* UID (for example, any public profile on `enka.network`), tap **Look up**, and tap **Add Proxy** to inspect public Agent builds and Drive Disc grading without signing in.
 >
-> **Optional HoYoLAB Sign-In & WKWebView Safari User-Agent Rationale**
+> **Optional HoYoLAB Sign-In (Ephemeral WKWebView)**
 > Players who want live Battery Charge, daily check-in, personal endgame timers, or code redemption may optionally link their existing HoYoLAB account. Sign-in opens HoYoLAB's own web login page (`account.hoyolab.com`) inside an ephemeral, non-persistent `WKWebView` (`WKWebsiteDataStore.nonPersistent()`).
-> - Ridu Station sets `configuration.applicationNameForUserAgent` to Safari's mobile user-agent string solely so federated identity providers offered on HoYoLAB's login page (such as Sign in with Apple and Google OAuth popups) do not reject the login flow as an embedded web view (`disallowed_useragent`).
+> - Ridu Station keeps WebKit's default user agent without any custom user-agent override. Embedded Google OAuth navigations (`accounts.google.com`) are blocked in the web view, and the sheet prompts players to sign in with their HoYoverse email.
 > - Passwords, passkeys, and verification challenges are handled exclusively on HoYoLAB's and the identity provider's pages; Ridu Station never inspects page inputs or transmits credentials to any developer server (the app has no backend server of its own).
 > - Resulting session cookies (scoped strictly to `hoyolab.com` / `hoyoverse.com`) are stored only in the device-local iOS Keychain (`ThisDeviceOnly`), never sync via iCloud Keychain, and never leave the device except in direct HTTPS requests to HoYoLAB/HoYoverse.
 >

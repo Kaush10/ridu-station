@@ -35,7 +35,7 @@ Status definitions:
 | Area | Status | Key files | Test coverage | Remaining gaps |
 | --- | --- | --- | --- | --- |
 | First-run Welcome screen (`StationEntrance` / `FirstSignalView`) | Built (Needs Polish or Verification) | `Packages/StationPublicUI/Sources/StationPublicUI/Welcome/FirstSignalView.swift`, `FirstSignalFilm.swift`, `Packages/StationPublicUI/Sources/StationPublicUI/Bundled/Welcome/Poster.jpg`, `Glass.png` | `WelcomeLifecycleTests`, `FirstSignalFilmTests` | `FirstSignal.mp4` is not bundled yet; Welcome displays `Poster.jpg` and `Glass.png` cleanly. Add approved silent video asset before submission if motion preview is planned for v1.0. |
-| Account management, HoYoLAB sign-in, Verification, Enka UID lookup | Built (Needs Polish or Verification) | `Packages/StationPublicUI/Sources/StationPublicUI/Account/AccountContent.swift`, `AccountSignInSheet.swift`, `AccountVerifySheet.swift`, `AccountUIDSheet.swift`, `PublicWebView.swift`, `Station/PublicSignIn.swift`, `Station/PublicStation+Account.swift` | `AccountBoardTests`, `AccountFlowTests`, `AccountRecoveryStressTests`, `AccountStationTests`, `MultiAccountStationTests`, `SignInRecoveryTests`, `PublicKeychainTests` | `docs/APP_STORE_LAUNCH_KIT.md` still references a Safari user-agent override that `PublicWebView.swift` no longer sets and `scripts/check-release-hygiene.py` rejects. Align App Review notes and verify login + captcha popup on iOS device. |
+| Account management, HoYoLAB sign-in, Verification, Enka UID lookup | Built (Needs Polish or Verification) | `Packages/StationPublicUI/Sources/StationPublicUI/Account/AccountContent.swift`, `AccountSignInSheet.swift`, `AccountVerifySheet.swift`, `AccountUIDSheet.swift`, `PublicWebView.swift`, `Station/PublicSignIn.swift`, `Station/PublicStation+Account.swift` | `AccountBoardTests`, `AccountFlowTests`, `AccountRecoveryStressTests`, `AccountStationTests`, `MultiAccountStationTests`, `SignInRecoveryTests`, `PublicKeychainTests` | Verify login and captcha popup on a physical iOS device. |
 | Share Studio (Agent Build share card and Endgame Trophy share card) | Done & Verified | `Packages/StationPublicUI/Sources/StationPublicUI/Agents/ShareSheet.swift`, `Endgame/EndgameShareSheet.swift`, `Share/ShareCardRenderer.swift`, `Share/AgentShareCardDrawing.swift`, `Share/EndgameShareCardDrawing.swift`, `Share/ShareCardSheet.swift` | `ShareCardTests`, `ShareCardCaptureTests`, `EndgameShareTests` | Confirm Save to Photos (`NSPhotoLibraryAddUsageDescription`), Copy PNG, and Share Sheet on a physical iPhone. |
 | Settings, Notifications, Live Activity preferences, Diagnostics, Local JSON Backup/Restore | Built (Needs Polish or Verification) | `Packages/StationPublicUI/Sources/StationPublicUI/Shell/SidebarSettingsSheet.swift`, `Settings/BackupTransfer.swift`, `Boards/SettingsBoard.swift`, `Station/PublicNotify.swift`, `Station/PublicStation+Settings.swift`, `Apps/RiduStation/Sources/StationMetricKitCollector.swift` | `SettingsBoardTests`, `PublicBackupCodecTests`, `BackupRecoveryTests`, `StationDiagnosticStoreTests` | Verify `SettingsBoard.privacyURL` and `supportURL` (currently GitHub links) vs hosted `kaushrajesh.com/ridu-station/` pages listed in `docs/APP_STORE_LAUNCH_KIT.md`. |
 | Home Screen & Lock Screen Widgets, Widget Hub & Studio, Live Activities | Built (Needs Polish or Verification) | `Extensions/RiduStationWidgets/Sources/RiduStationWidgetsBundle.swift`, `Packages/StationPublicWidgets/Sources/StationPublicWidgets/`, `Packages/StationPublicUI/Sources/StationPublicUI/Widgets/WidgetHub.swift`, `WidgetStudio.swift`, `WidgetLibrary.swift` | `WidgetBoardTests`, `WidgetTimelineTests`, `WidgetLinkTests`, `WidgetAccessibilityTests`, `ProxyEntityTests`, `LiveActivityTests`, `WidgetFactsTests`, `WidgetHubTests`, `WidgetLibraryTests` | Confirm Home Screen, Lock Screen, Dynamic Island, StandBy, and photo-picker crop preset rendering on a physical iPhone. |
@@ -63,7 +63,6 @@ Status definitions:
 
 | Item | Category | Exact location / action |
 | --- | --- | --- |
-| Align App Review Notes with `PublicWebView.swift` | Documentation / App Review | Update Section 2 of `docs/APP_STORE_LAUNCH_KIT.md` to remove the stale `applicationNameForUserAgent` paragraph so App Review notes match code and `scripts/check-release-hygiene.py`. |
 | Final primary app icon and optional welcome video | Design / Assets | Confirm whether Release uses committed `Apps/RiduStation/Assets.xcassets/AppIcon.appiconset/AppIcon.png` or prepared light/dark Wake icon via `scripts/prepare-icons.py`. Optionally supply approved `FirstSignal.mp4` + `Poster.jpg` in `Packages/StationPublicUI/Sources/StationPublicUI/Bundled/Welcome/`. |
 | Physical-device Release archive verification | QA / Release Hygiene | Build a Release `.xcarchive`, run `python3 scripts/check-release-hygiene.py --archive <path>`, and complete physical iPhone + Apple Watch smoke pass. |
 | App Store Connect metadata and live web pages | Apple Portal / App Review | Verify `https://kaushrajesh.com/ridu-station/`, `privacy.html`, and `support.html` are deployed and reachable, complete App Privacy ("Data Not Collected"), Age Rating, Export Compliance, screenshots, and App Review Notes. |
@@ -147,7 +146,7 @@ python3 scripts/check-style.py
 python3 scripts/check-docs.py
 python3 scripts/check-privacy-manifests.py --verbose
 python3 scripts/check-release-hygiene.py --source-only
-python3 scripts/test_scripts.py
+python3 -m unittest scripts/test_scripts.py
 python3 scripts/check-release-hygiene.py --archive /path/to/RiduStation.xcarchive
 plutil -lint \
   Apps/RiduStation/PrivacyInfo.xcprivacy \
@@ -158,7 +157,7 @@ plutil -lint \
 
 ### App Review and App Store Connect
 
-- [ ] Update Section 2 of `docs/APP_STORE_LAUNCH_KIT.md` to remove the obsolete `applicationNameForUserAgent` Safari override paragraph before copying App Review Notes into App Store Connect.
+- [x] Update Section 2 of `docs/APP_STORE_LAUNCH_KIT.md` to remove the obsolete Safari user-agent override paragraph so App Review Notes match `PublicWebView.swift` and `scripts/check-release-hygiene.py`.
 - [ ] Confirm `https://kaushrajesh.com/ridu-station/`, `https://kaushrajesh.com/ridu-station/privacy.html`, and `https://kaushrajesh.com/ridu-station/support.html` are live over HTTPS and match `PRIVACY.md` and `docs/privacy.html`.
 - [ ] Set **Sign-in required** to **No** in App Review Information and include Guest Mode + public Enka UID review steps.
 - [ ] Complete App Privacy as **Data Not Collected** (matching all four `PrivacyInfo.xcprivacy` manifests).

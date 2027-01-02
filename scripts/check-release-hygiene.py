@@ -15,8 +15,23 @@ ROOT = Path(__file__).resolve().parent.parent
 PROJECT = ROOT / "RiduStation.xcodeproj/project.pbxproj"
 SCHEME = ROOT / "RiduStation.xcworkspace/xcshareddata/xcschemes/RiduStation.xcscheme"
 VERSION = "1.0.0"
+APP_GROUP = "group.com.kaush.ridustation"
+HOST_BUNDLE_ID = "com.kaush.ridustation"
 NOTICE = "THIRD_PARTY_NOTICES.md"
 MANIFEST = "PrivacyInfo.xcprivacy"
+CLOUDKIT_ENTITLEMENT_KEYS = (
+    "com.apple.developer.icloud-container-identifiers",
+    "com.apple.developer.icloud-services",
+    "com.apple.developer.ubiquity-kvstore-identifier",
+)
+LAUNCH_DOCS = (
+    Path("PRIVACY.md"),
+    Path("THIRD_PARTY_NOTICES.md"),
+    Path("docs/APP_STORE_LAUNCH_KIT.md"),
+    Path("docs/index.html"),
+    Path("docs/privacy.html"),
+    Path("docs/support.html"),
+)
 TARGETS = {
     "RiduStation": ("Apps/RiduStation", "."),
     "RiduStationWidgets": ("Extensions/RiduStationWidgets", "PlugIns/RiduStationWidgets.appex"),
@@ -76,6 +91,9 @@ TICKET = re.compile(r"ticket|inter[-_ ]?knot[-_ ]?membership", re.IGNORECASE)
 PAPER_URL = re.compile(r"app\.paper\.design", re.IGNORECASE)
 LAB_SHADER = re.compile(rb"visor(?:Vertex|Fragment|BakePlate|Composite)")
 USER_AGENT_OVERRIDE = re.compile(r"\.(?:applicationNameForUserAgent|customUserAgent)\s*=(?!=)")
+USER_AGENT_LITERAL = re.compile(r'"(?:applicationNameForUserAgent|customUserAgent)"')
+USER_AGENT_DOC = re.compile(r"\b(?:applicationNameForUserAgent|customUserAgent)\b")
+PERSONAL_EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.edu\b", re.IGNORECASE)
 TEMP_MEDIA = re.compile(r"(?:^|[-_])temp\.[^/]+$", re.IGNORECASE)
 
 
@@ -232,8 +250,10 @@ def swift_problems(path, source):
             yield f"{path}:{line}: paid UI or purchase entry point requires #if {PAID_FLAG}"
         if any(debug_only for debug_only, _, _ in gates):
             continue
-        if USER_AGENT_OVERRIDE.search(cleaned):
+        if USER_AGENT_OVERRIDE.search(cleaned) or USER_AGENT_LITERAL.search(raw):
             yield f"{path}:{line}: embedded sign-in must use WebKit's default user agent"
+        if PERSONAL_EMAIL.search(raw):
+            yield f"{path}:{line}: personal university email in Release source"
         if PAPER_URL.search(raw):
             yield f"{path}:{line}: app.paper.design URL is reachable in Release"
         other_debug = OTHER_DEBUG_SYMBOL.search(cleaned) or OTHER_DEBUG_LITERAL.search(raw)
@@ -266,9 +286,14 @@ def source_problems():
                     yield f"{relative}: paid copy or external top-up link"
                 if PAPER_URL.search(content):
                     yield f"{relative}: app.paper.design URL in Release resource"
+                if PERSONAL_EMAIL.search(content):
+                    yield f"{relative}: personal university email in Release resource"
             elif path.suffix.lower() == ".json" and path.is_file():
-                if PAPER_URL.search(path.read_text(encoding="utf-8")):
+                content = path.read_text(encoding="utf-8")
+                if PAPER_URL.search(content):
                     yield f"{relative}: app.paper.design URL in Release resource"
+                if PERSONAL_EMAIL.search(content):
+                    yield f"{relative}: personal university email in Release resource"
             elif path.suffix.lower() == ".png" and TICKET.search(str(path.relative_to(ROOT / folder))):
                 yield f"{relative}: bundled Inter-Knot ticket PNG (Q13)"
             if path.is_file() and TEMP_MEDIA.search(path.name):
@@ -298,6 +323,77 @@ def info_plist_problems(repo_root=ROOT):
             continue
         if not isinstance(info, dict) or info.get("ITSAppUsesNonExemptEncryption") is not False:
             yield f"{name}: {plist_rel.as_posix()} must set ITSAppUsesNonExemptEncryption to false"
+            continue
+        if info.get("StationPublicAppGroup") != APP_GROUP:
+            yield f"{name}: {plist_rel.as_posix()} must set StationPublicAppGroup to {APP_GROUP}"
+        if name == "RiduStation":
+            usage = info.get("NSPhotoLibraryAddUsageDescription")
+            if not isinstance(usage, str) or not usage.strip():
+                yield f"{name}: {plist_rel.as_posix()} must set non-empty NSPhotoLibraryAddUsageDescription"
+        if name == "RiduStationWatch" and info.get("WKCompanionAppBundleIdentifier") != HOST_BUNDLE_ID:
+            yield f"{name}: {plist_rel.as_posix()} must set WKCompanionAppBundleIdentifier to {HOST_BUNDLE_ID}"
+        if name != "RiduStation" and "StationCloudKitContainer" in info:
+            yield f"{name}: {plist_rel.as_posix()} must not declare StationCloudKitContainer"
+
+
+def entitlements_problems(repo_root=ROOT):
+    for name, (directory, _) in TARGETS.items():
+        ent_rel = Path(directory) / f"{name}.entitlements"
+        ent_path = repo_root / ent_rel
+        if not ent_path.is_file():
+            yield f"{name}: missing {ent_rel.as_posix()}"
+            continue
+        try:
+            ent = plistlib.loads(ent_path.read_bytes())
+        except (OSError, ValueError, ExpatError, plistlib.InvalidFileException) as error:
+            yield f"{name}: invalid {ent_rel.as_posix()} ({error})"
+            continue
+        if not isinstance(ent, dict):
+            yield f"{name}: invalid {ent_rel.as_posix()} (root object must be a dictionary)"
+            continue
+        groups = ent.get("com.apple.security.application-groups")
+        if not isinstance(groups, list) or APP_GROUP not in groups:
+            yield f"{name}: {ent_rel.as_posix()} must include App Group {APP_GROUP}"
+        cloudkit_keys = [key for key in CLOUDKIT_ENTITLEMENT_KEYS if key in ent]
+        if name != "RiduStation":
+            if cloudkit_keys:
+                yield f"{name}: {ent_rel.as_posix()} must not declare iCloud entitlements ({', '.join(cloudkit_keys)})"
+            continue
+        plist_path = repo_root / directory / "Info.plist"
+        declared_container = None
+        if plist_path.is_file():
+            try:
+                info = plistlib.loads(plist_path.read_bytes())
+            except (OSError, ValueError, ExpatError, plistlib.InvalidFileException):
+                info = None
+            if isinstance(info, dict):
+                declared_container = info.get("StationCloudKitContainer")
+        services = ent.get("com.apple.developer.icloud-services")
+        containers = ent.get("com.apple.developer.icloud-container-identifiers")
+        has_cloudkit_entitlement = (
+            isinstance(services, list) and "CloudKit" in services
+            and isinstance(containers, list) and len(containers) > 0
+        )
+        if declared_container is not None:
+            if not has_cloudkit_entitlement or declared_container not in containers:
+                yield f"{name}: StationCloudKitContainer in Info.plist requires matching CloudKit entitlement"
+        elif cloudkit_keys:
+            yield f"{name}: {ent_rel.as_posix()} declares iCloud entitlements without StationCloudKitContainer in Info.plist"
+
+
+def launch_docs_problems(repo_root=ROOT):
+    for rel_path in LAUNCH_DOCS:
+        full = repo_root / rel_path
+        if not full.is_file():
+            yield f"{rel_path.as_posix()}: missing launch documentation file"
+            continue
+        text = full.read_text(encoding="utf-8")
+        if PAPER_URL.search(text):
+            yield f"{rel_path.as_posix()}: app.paper.design URL in launch documentation"
+        if USER_AGENT_DOC.search(text):
+            yield f"{rel_path.as_posix()}: stale custom user-agent reference in launch documentation"
+        if PERSONAL_EMAIL.search(text):
+            yield f"{rel_path.as_posix()}: personal university email in launch documentation"
 
 
 def privacy_manifest_problems(repo_root=ROOT, *, run_plutil=True):
@@ -495,6 +591,8 @@ def main():
     problems = [
         *source_problems(),
         *info_plist_problems(),
+        *entitlements_problems(),
+        *launch_docs_problems(),
         *privacy_manifest_problems(run_plutil=run_plutil),
         *bundled_json_problems(),
     ]

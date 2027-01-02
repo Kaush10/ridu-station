@@ -37,6 +37,16 @@ class ReleaseHygieneTests(unittest.TestCase):
                 self.assertEqual(list(GUARD["swift_problems"](path, source)), [
                     "PublicWebView.swift:1: embedded sign-in must use WebKit's default user agent",
                 ])
+                kvc = f'configuration.setValue("Safari/604.1", forKey: "{property_name}")'
+                self.assertEqual(list(GUARD["swift_problems"](path, kvc)), [
+                    "PublicWebView.swift:1: embedded sign-in must use WebKit's default user agent",
+                ])
+
+    def test_rejects_personal_university_email_in_sources(self):
+        source = 'let contact = "someone@example.edu"'
+        self.assertEqual(list(GUARD["swift_problems"](Path("About.swift"), source)), [
+            "About.swift:1: personal university email in Release source",
+        ])
 
     def test_paid_surfaces_require_a_positive_compilation_gate(self):
         check = GUARD["swift_problems"]
@@ -345,11 +355,93 @@ logger.error("\\(token)")
             for name, (directory, _) in GUARD["TARGETS"].items():
                 plist = root / directory / "Info.plist"
                 plist.parent.mkdir(parents=True, exist_ok=True)
-                value = True if name == "RiduStationWidgets" else False
-                plist.write_bytes(plistlib.dumps({"ITSAppUsesNonExemptEncryption": value}))
+                data = {
+                    "ITSAppUsesNonExemptEncryption": True if name == "RiduStationWidgets" else False,
+                    "StationPublicAppGroup": GUARD["APP_GROUP"],
+                }
+                if name == "RiduStation":
+                    data["NSPhotoLibraryAddUsageDescription"] = "Save shared cards."
+                if name == "RiduStationWatch":
+                    data["WKCompanionAppBundleIdentifier"] = GUARD["HOST_BUNDLE_ID"]
+                plist.write_bytes(plistlib.dumps(data))
             self.assertEqual(list(GUARD["info_plist_problems"](root)), [
                 "RiduStationWidgets: Extensions/RiduStationWidgets/Info.plist must set "
                 "ITSAppUsesNonExemptEncryption to false",
+            ])
+
+            app_plist = root / "Apps/RiduStation/Info.plist"
+            app_data = plistlib.loads(app_plist.read_bytes())
+            app_data["NSPhotoLibraryAddUsageDescription"] = "   "
+            app_plist.write_bytes(plistlib.dumps(app_data))
+            widget_plist = root / "Extensions/RiduStationWidgets/Info.plist"
+            widget_plist.write_bytes(plistlib.dumps({
+                "ITSAppUsesNonExemptEncryption": False,
+                "StationPublicAppGroup": "group.wrong",
+                "StationCloudKitContainer": "iCloud.bad",
+            }))
+            watch_plist = root / "Apps/RiduStationWatch/Info.plist"
+            watch_plist.write_bytes(plistlib.dumps({
+                "ITSAppUsesNonExemptEncryption": False,
+                "StationPublicAppGroup": GUARD["APP_GROUP"],
+                "WKCompanionAppBundleIdentifier": "com.example.wrong",
+            }))
+            self.assertEqual(list(GUARD["info_plist_problems"](root)), [
+                "RiduStation: Apps/RiduStation/Info.plist must set non-empty NSPhotoLibraryAddUsageDescription",
+                f"RiduStationWidgets: Extensions/RiduStationWidgets/Info.plist must set StationPublicAppGroup to {GUARD['APP_GROUP']}",
+                "RiduStationWidgets: Extensions/RiduStationWidgets/Info.plist must not declare StationCloudKitContainer",
+                f"RiduStationWatch: Apps/RiduStationWatch/Info.plist must set WKCompanionAppBundleIdentifier to {GUARD['HOST_BUNDLE_ID']}",
+            ])
+
+    def test_validates_target_entitlements_and_cloudkit_consistency(self):
+        self.assertEqual(list(GUARD["entitlements_problems"]()), [])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name, (directory, _) in GUARD["TARGETS"].items():
+                folder = root / directory
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / f"{name}.entitlements").write_bytes(plistlib.dumps({
+                    "com.apple.security.application-groups": [GUARD["APP_GROUP"]],
+                }))
+                (folder / "Info.plist").write_bytes(plistlib.dumps({
+                    "ITSAppUsesNonExemptEncryption": False,
+                    "StationPublicAppGroup": GUARD["APP_GROUP"],
+                }))
+            self.assertEqual(list(GUARD["entitlements_problems"](root)), [])
+
+            (root / "Apps/RiduStation/Info.plist").write_bytes(plistlib.dumps({
+                "ITSAppUsesNonExemptEncryption": False,
+                "StationPublicAppGroup": GUARD["APP_GROUP"],
+                "StationCloudKitContainer": "iCloud.com.kaush.ridustation",
+            }))
+            (root / "Extensions/RiduStationWidgets/RiduStationWidgets.entitlements").write_bytes(plistlib.dumps({
+                "com.apple.security.application-groups": [],
+                "com.apple.developer.icloud-services": ["CloudKit"],
+            }))
+            self.assertEqual(list(GUARD["entitlements_problems"](root)), [
+                "RiduStation: StationCloudKitContainer in Info.plist requires matching CloudKit entitlement",
+                f"RiduStationWidgets: Extensions/RiduStationWidgets/RiduStationWidgets.entitlements must include App Group {GUARD['APP_GROUP']}",
+                "RiduStationWidgets: Extensions/RiduStationWidgets/RiduStationWidgets.entitlements must not declare iCloud entitlements (com.apple.developer.icloud-services)",
+            ])
+
+    def test_validates_launch_docs_have_no_stale_ua_or_leaks(self):
+        self.assertEqual(list(GUARD["launch_docs_problems"]()), [])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for rel in GUARD["LAUNCH_DOCS"]:
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("clean doc\n", encoding="utf-8")
+            self.assertEqual(list(GUARD["launch_docs_problems"](root)), [])
+
+            (root / "docs/APP_STORE_LAUNCH_KIT.md").write_text(
+                "Uses configuration.applicationNameForUserAgent and user@example.edu\n",
+                encoding="utf-8",
+            )
+            (root / "PRIVACY.md").write_text("https://app.paper.design/x\n", encoding="utf-8")
+            self.assertEqual(list(GUARD["launch_docs_problems"](root)), [
+                "PRIVACY.md: app.paper.design URL in launch documentation",
+                "docs/APP_STORE_LAUNCH_KIT.md: stale custom user-agent reference in launch documentation",
+                "docs/APP_STORE_LAUNCH_KIT.md: personal university email in launch documentation",
             ])
 
     def test_validates_privacy_manifests_and_archive_manifest_contents(self):
