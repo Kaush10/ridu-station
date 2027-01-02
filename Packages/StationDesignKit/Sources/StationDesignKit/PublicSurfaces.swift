@@ -503,25 +503,32 @@ final class PublicSurfaceRasterCache {
     init(countLimit: Int = 96) {
         self.countLimit = countLimit
         #if os(iOS)
-        let token = NotificationCenter.default.addObserver(
-            forName: UIApplication.didReceiveMemoryWarningNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.clear() }
-        }
-        memoryWarningToken.withLock { $0 = token }
+        installMemoryWarningObserver()
         #endif
     }
 
+    #if os(iOS)
+    nonisolated private func installMemoryWarningObserver() {
+        memoryWarningToken.withLock { current in
+            current = NotificationCenter.default.addObserver(
+                forName: UIApplication.didReceiveMemoryWarningNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.clear() }
+            }
+        }
+    }
+    #endif
+
     deinit {
         #if os(iOS)
-        let token = memoryWarningToken.withLock { current -> (any NSObjectProtocol)? in
-            let existing = current
-            current = nil
-            return existing
+        memoryWarningToken.withLock { current in
+            if let token = current {
+                NotificationCenter.default.removeObserver(token)
+                current = nil
+            }
         }
-        if let token { NotificationCenter.default.removeObserver(token) }
         #endif
     }
 
