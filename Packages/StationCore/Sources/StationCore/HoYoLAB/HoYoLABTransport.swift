@@ -1,14 +1,6 @@
 import Foundation
 
 struct HoYoLABTransport: Sendable {
-    static let sharedHeaders = [
-        "x-rpc-app_version": "1.5.0",
-        "x-rpc-client_type": "5",
-        "x-rpc-language": "en-us",
-        "Referer": "https://act.hoyolab.com/",
-        "Origin": "https://act.hoyolab.com",
-    ]
-
     let session: URLSession
     let jar: HoYoLABCookieJar
     let dynamicSecret: HoYoLABDynamicSecret
@@ -38,21 +30,39 @@ struct HoYoLABTransport: Sendable {
         self.randomUnit = randomUnit
     }
 
+    private static let redirectGuard = SessionRedirectGuard()
+    private static let baseReadHeaders: [String: String] = [
+        "x-rpc-app_version": "1.5.0",
+        "x-rpc-client_type": "5",
+        "x-rpc-language": "en-us",
+        "Referer": "https://act.hoyolab.com/",
+        "Origin": "https://act.hoyolab.com",
+        // `reloadIgnoringLocalCacheData` only skips reading. Without this, URLCache writes the Cookie header to disk.
+        "Cache-Control": "no-store",
+    ]
+
     func read(_ endpoint: HoYoLABEndpoint.Read, role: GameRole, extra: [URLQueryItem] = [])
         async throws(HoYoLABError) -> HoYoLABEnvelope {
-        try await send(request(endpoint.url, query: endpoint.query(for: role) + extra, headers: [:], body: nil),
+        try await send(request(url: endpoint.url(for: role, extra: extra), headers: [:], body: nil),
                        operation: .read(endpoint))
     }
 
+    func readAgentDetail(agents: [AgentID], role: GameRole) async throws(HoYoLABError) -> HoYoLABEnvelope {
+        try await send(request(url: HoYoLABEndpoint.Read.agentDetail.agentDetailURL(for: role, agents: agents),
+                               headers: [:], body: nil),
+                       operation: .read(.agentDetail))
+    }
+
     func readRoles() async throws(HoYoLABError) -> HoYoLABEnvelope {
-        try await send(request(HoYoLABEndpoint.Read.gameRoles.url, query: [], headers: [:], body: nil),
+        try await send(request(url: HoYoLABEndpoint.Read.gameRoles.url, headers: [:], body: nil),
                        operation: .read(.gameRoles))
     }
 
     func perform(_ endpoint: HoYoLABEndpoint.Action, query: [URLQueryItem], body: Data? = nil)
         async throws(HoYoLABError) -> HoYoLABEnvelope {
-        try await send(request(endpoint.url, query: query, headers: endpoint.headers, body: body),
-                       operation: .action(endpoint))
+        let target = query.isEmpty ? endpoint.url : endpoint.url.appending(queryItems: query)
+        return try await send(request(url: target, headers: endpoint.headers, body: body),
+                              operation: .action(endpoint))
     }
 
     func tripCircuit(for operation: HoYoLABEndpoint.Operation, error: HoYoLABError, retryAfter: TimeInterval? = nil) {
@@ -60,30 +70,28 @@ struct HoYoLABTransport: Sendable {
         StationLog.recordHoYoLABFailure(error, during: operation)
     }
 
-    private func request(_ url: URL, query: [URLQueryItem], headers: [String: String], body: Data?) -> URLRequest {
-        var request = URLRequest(url: query.isEmpty ? url : url.appending(queryItems: query),
-                                 cachePolicy: .reloadIgnoringLocalCacheData)
+    private func request(url: URL, headers: [String: String], body: Data?) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpMethod = body == nil ? "GET" : "POST"
         request.httpBody = body
-        for (name, value) in Self.sharedHeaders {
-            request.setValue(value, forHTTPHeaderField: name)
+        var allHeaders = Self.baseReadHeaders
+        if !headers.isEmpty {
+            for (name, value) in headers {
+                allHeaders[name] = value
+            }
         }
-        for (name, value) in headers {
-            request.setValue(value, forHTTPHeaderField: name)
-        }
-        if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        request.setValue(dynamicSecret.header(), forHTTPHeaderField: "DS")
-        request.setValue(jar.headerValue, forHTTPHeaderField: "Cookie")
+        if body != nil { allHeaders["Content-Type"] = "application/json" }
+        allHeaders["DS"] = dynamicSecret.header()
+        allHeaders["Cookie"] = jar.headerValue
+        request.allHTTPHeaderFields = allHeaders
         request.httpShouldHandleCookies = false
-        // `reloadIgnoringLocalCacheData` only skips reading. Without this, URLCache writes the Cookie header to disk.
-        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         return request
     }
 
     private func send(_ request: URLRequest, operation: HoYoLABEndpoint.Operation) async throws(HoYoLABError)
         -> HoYoLABEnvelope {
         if Task.isCancelled { throw .cancelled }
-        let host = request.url?.host()?.lowercased() ?? operation.host
+        let host = operation.host ?? request.url?.host()?.lowercased()
         if let host, let active = circuitBreaker.activeState(for: host, scope: jar.sessionFingerprint, at: now()) {
             StationLog.record(.network(.hostCircuitShortCircuited))
             StationLog.recordHoYoLABFailure(active.failure, during: operation)
@@ -114,7 +122,7 @@ struct HoYoLABTransport: Sendable {
             try Task.checkCancellation()
             (data, response) = try await session.httpData(
                 for: request,
-                delegate: SessionRedirectGuard(),
+                delegate: Self.redirectGuard,
                 retryPolicy: effectivePolicy,
                 allowRetry: operation.isIdempotentRead,
                 now: now,
@@ -137,22 +145,26 @@ struct HoYoLABTransport: Sendable {
                                    retryAfter: retryAfter)
         }
         let retcode: Int
-        if let fast = Self.parseFastRetcode(in: data) {
-            retcode = fast
+        let fastDataRange: Range<Int>?
+        if let fast = Self.parseFastEnvelope(in: data) {
+            retcode = fast.retcode
+            fastDataRange = fast.dataRange
         } else if let status = try? JSONDecoder().decode(WireStatus.self, from: data) {
             retcode = status.retcode
+            fastDataRange = nil
         } else {
             throw TransportFailure(error: .decodeError)
         }
-        return HoYoLABEnvelope(retcode: retcode, body: data, operation: operation)
+        return HoYoLABEnvelope(retcode: retcode, body: data, operation: operation, fastDataRange: fastDataRange)
     }
 
     private static let retcodeKey: StaticString = "retcode"
+    private static let dataKey: StaticString = "data"
 
-    /// Validates a clean RFC 8259 JSON envelope and extracts top-level `"retcode"` without allocating a Foundation
-    /// JSON object graph. Returns `nil` on escapes, non-ASCII keys or a duplicate retcode so `JSONDecoder`
-    /// handles every edge case identically.
-    private static func parseFastRetcode(in data: Data) -> Int? {
+    /// Validates a clean RFC 8259 JSON envelope and extracts top-level `"retcode"` (and `"data"` byte range)
+    /// without allocating a Foundation JSON object graph. Returns `nil` on escapes, non-ASCII keys or duplicate
+    /// retcode so `JSONDecoder` handles every edge case identically.
+    private static func parseFastEnvelope(in data: Data) -> (retcode: Int, dataRange: Range<Int>?)? {
         data.withUnsafeBytes { raw in
             guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
             let count = raw.count
@@ -163,6 +175,8 @@ struct HoYoLABTransport: Sendable {
             PlainJSON.skipWS(ptr, count, &i)
             guard i < count, ptr[i] != 0x7D else { return nil }
             var foundRetcode: Int?
+            var foundDataRange: Range<Int>?
+            var dataDuplicate = false
             while true {
                 PlainJSON.skipWS(ptr, count, &i)
                 guard i < count else { return nil }
@@ -176,9 +190,20 @@ struct HoYoLABTransport: Sendable {
                 i &+= 1
                 PlainJSON.skipWS(ptr, count, &i)
                 if keyLen == 7, memcmp(ptr + keyStart, Self.retcodeKey.utf8Start, 7) == 0 {
-                    guard foundRetcode == nil, let parsed = parseSignedInt(ptr, count, &i) else { return nil }
+                    guard foundRetcode == nil, let parsed = PlainJSON.parseSignedInt(ptr, count, &i) else { return nil }
                     foundRetcode = parsed
+                } else if keyLen == 4, memcmp(ptr + keyStart, Self.dataKey.utf8Start, 4) == 0 {
+                    let valStart = i
+                    guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
+                    if foundDataRange != nil {
+                        dataDuplicate = true
+                    } else {
+                        foundDataRange = valStart..<i
+                    }
                 } else {
+                    if !PlainJSON.isCanonicalSnakeKey(ptr, keyStart, keyLen) {
+                        dataDuplicate = true
+                    }
                     guard PlainJSON.skipJSONValue(ptr, count, &i) else { return nil }
                 }
                 PlainJSON.skipWS(ptr, count, &i)
@@ -188,40 +213,9 @@ struct HoYoLABTransport: Sendable {
                 return nil
             }
             PlainJSON.skipWS(ptr, count, &i)
-            guard i == count else { return nil }
-            return foundRetcode
+            guard i == count, let retcode = foundRetcode else { return nil }
+            return (retcode, dataDuplicate ? nil : foundDataRange)
         }
-    }
-
-    @inline(__always)
-    private static func parseSignedInt(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Int? {
-        guard i < count else { return nil }
-        var negative = false
-        if ptr[i] == 0x2D {
-            negative = true
-            i &+= 1
-        }
-        let start = i
-        var value: UInt64 = 0
-        while i < count {
-            let d = ptr[i] &- 0x30
-            if d > 9 { break }
-            let (mul, o1) = value.multipliedReportingOverflow(by: 10)
-            let (add, o2) = mul.addingReportingOverflow(UInt64(d))
-            guard !o1, !o2 else { return nil }
-            value = add
-            i &+= 1
-        }
-        guard i > start else { return nil }
-        if i &- start > 1, ptr[start] == 0x30 { return nil }
-        if i < count, (ptr[i] == 0x2E || ptr[i] == 0x65 || ptr[i] == 0x45) { return nil }
-        if negative {
-            if value == UInt64(Int.max) + 1 { return Int.min }
-            guard value <= UInt64(Int.max) else { return nil }
-            return -Int(value)
-        }
-        guard value <= UInt64(Int.max) else { return nil }
-        return Int(value)
     }
 
     private func tripCircuit(forHost host: String?, error: HoYoLABError, retryAfter: TimeInterval?) {
@@ -250,7 +244,7 @@ private struct TransportFailure: Error, Sendable {
 
 /// URLSession copies the Cookie header onto a redirected request whatever its host. This stops any redirect that would
 /// carry the session outside HoYoverse; the caller then sees the 3xx status.
-private final class SessionRedirectGuard: NSObject, URLSessionTaskDelegate {
+private final class SessionRedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
     private static let domains = ["hoyolab.com", "hoyoverse.com"]
 
     func urlSession(_: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse,
@@ -265,6 +259,22 @@ struct HoYoLABEnvelope: Sendable {
     let retcode: Int
     let body: Data
     let operation: HoYoLABEndpoint.Operation
+    let fastDataRange: Range<Int>?
+
+    init(retcode: Int, body: Data, operation: HoYoLABEndpoint.Operation, fastDataRange: Range<Int>? = nil) {
+        self.retcode = retcode
+        self.body = body
+        self.operation = operation
+        self.fastDataRange = fastDataRange
+    }
+
+    func fastPayload<Value>(parse: (UnsafePointer<UInt8>, Range<Int>) -> Value?) -> Value? {
+        guard retcode == 0, let range = fastDataRange else { return nil }
+        return body.withUnsafeBytes { raw in
+            guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
+            return parse(ptr, range)
+        }
+    }
 
     func payload<Payload: Decodable>(_ type: Payload.Type) throws(HoYoLABError) -> Payload {
         guard let payload = try nullablePayload(type) else { throw malformedPayload() }

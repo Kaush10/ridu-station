@@ -317,48 +317,78 @@ enum StoreFiles {
         _ archive: PublicArchive,
         cachedHistories: CachedHistoriesBytes?
     ) throws -> (data: Data, historiesCache: CachedHistoriesBytes?) {
-        guard archive.pulls.totalRecordCount >= 32 else {
+        let histories = archive.pulls.rawHistories
+        let tracks = archive.builds.rawTracks
+        let rosterBuilds = archive.roster.rawBuildsByUID
+        let shouldFastSplice = archive.pulls.totalRecordCount >= 32
+            || archive.builds.totalSnapshotCount >= 4
+            || archive.roster.totalBuildCount >= 4
+        guard shouldFastSplice else {
             return (try encoder().encode(archive), nil)
         }
         var skeleton = archive
-        skeleton.pulls.setDecodedHistories([:])
+        if !histories.isEmpty { skeleton.pulls.setDecodedHistories([:]) }
+        if !tracks.isEmpty { skeleton.builds.clearTracksForSkeleton() }
+        if !rosterBuilds.isEmpty { skeleton.roster.clearBuildsForSkeleton() }
         let baseData = try encoder().encode(skeleton)
-        let histories = archive.pulls.rawHistories
-        if !histories.isEmpty,
-           let location = FastPullHistoriesParser.findEmptyHistoriesRange(in: baseData, nestedUnder: nil) {
-            if let cachedHistories,
-               cachedHistories.indent == location.indent,
-               // String equality folds canonical equivalents, but the archive preserves the original UTF-8.
-               cachedHistories.histories.count == histories.count,
-               histories.allSatisfy({ cachedHistories.histories[$0.key]?.sharesStorage(with: $0.value) == true }) {
-                let spliced = FastPullHistoriesEncoder.splice(encodedHistories: cachedHistories.bytes,
-                                                              into: baseData, range: location.range)
-                return (spliced, cachedHistories)
+        let reusableCache: CachedHistoriesBytes?
+        if let cachedHistories,
+           // String equality folds canonical equivalents, but the archive preserves the original UTF-8.
+           cachedHistories.histories.count == histories.count,
+           histories.allSatisfy({ cachedHistories.histories[$0.key]?.sharesStorage(with: $0.value) == true }) {
+            reusableCache = cachedHistories
+        } else {
+            reusableCache = nil
+        }
+        if let spliced = FastStoreBuildsRosterCodec.encodeSpliced(
+            into: baseData,
+            nestedUnder: nil,
+            tracks: tracks,
+            histories: histories,
+            cachedHistories: reusableCache?.bytes,
+            cachedHistoriesIndent: reusableCache?.indent,
+            captureHistoriesCache: !histories.isEmpty,
+            rosterBuilds: rosterBuilds
+        ) {
+            let nextCache: CachedHistoriesBytes?
+            if !histories.isEmpty, let indent = spliced.historiesIndent, let bytes = spliced.historiesBytes {
+                nextCache = CachedHistoriesBytes(histories: histories, indent: indent, bytes: bytes)
+            } else {
+                nextCache = nil
             }
-            if let encoded = FastPullHistoriesEncoder.encodeHistories(histories, baseIndent: location.indent) {
-                let spliced = FastPullHistoriesEncoder.splice(encodedHistories: encoded,
-                                                              into: baseData, range: location.range)
-                return (spliced, CachedHistoriesBytes(histories: histories, indent: location.indent, bytes: encoded))
-            }
+            return (spliced.data, nextCache)
         }
         return (try encoder().encode(archive), nil)
     }
 
     static func encodeBackup<Envelope: Encodable>(
         _ envelope: Envelope,
-        histories: [GameUID: PullHistory],
-        clearingHistories: (inout Envelope) -> Void
+        archive: PublicArchive,
+        clearingSections: (inout Envelope) -> Void
     ) throws -> Data {
-        let totalCount = histories.values.reduce(0) { $0 &+ $1.records.count }
-        guard totalCount >= 32 else {
+        let histories = archive.pulls.rawHistories
+        let tracks = archive.builds.rawTracks
+        let rosterBuilds = archive.roster.rawBuildsByUID
+        let shouldFastSplice = archive.pulls.totalRecordCount >= 32
+            || archive.builds.totalSnapshotCount >= 4
+            || archive.roster.totalBuildCount >= 4
+        guard shouldFastSplice else {
             return try encoder().encode(envelope)
         }
         var skeleton = envelope
-        clearingHistories(&skeleton)
+        clearingSections(&skeleton)
         let baseData = try encoder().encode(skeleton)
-        if let spliced = FastPullHistoriesEncoder.splice(histories: histories, into: baseData,
-                                                         nestedUnder: "archive") {
-            return spliced
+        if let spliced = FastStoreBuildsRosterCodec.encodeSpliced(
+            into: baseData,
+            nestedUnder: "archive",
+            tracks: tracks,
+            histories: histories,
+            cachedHistories: nil,
+            cachedHistoriesIndent: nil,
+            captureHistoriesCache: false,
+            rosterBuilds: rosterBuilds
+        ) {
+            return spliced.data
         }
         return try encoder().encode(envelope)
     }
@@ -380,40 +410,36 @@ enum StoreFiles {
         return nil
     }
 
-    /// Parses `"pulls"."histories"` directly from contiguous UTF-8 bytes so large pull logs skip Foundation's
-    /// generic keyed-container / custom-date closure overhead. Falls back to `JSONDecoder` on any unexpected
-    /// token, escape sequence, or out-of-range value so error/schema semantics stay identical.
+    /// Parses large pull histories, build tracks, and roster builds directly from contiguous UTF-8 bytes so
+    /// large archives skip Foundation's keyed-container / custom-date closure overhead. Falls back to `JSONDecoder`
+    /// on any unexpected token, escape sequence, or out-of-range value so error/schema semantics stay identical.
     private static func decodeArchiveFastPath(_ data: Data) -> PublicArchive? {
-        guard let extracted = FastPullHistoriesParser.extract(from: data, nestedUnder: nil) else { return nil }
-        let patched = patchHistoriesPlaceholder(in: data, range: extracted.range)
+        guard let sections = FastStoreBuildsRosterCodec.extractSections(
+            from: data, nestedUnder: nil, parseHistories: FastPullHistoriesParser.parseHistoriesObject
+        ) else { return nil }
+        let patched = FastStoreBuildsRosterCodec.patchPlaceholders(in: data, ranges: sections.replacements)
         guard var archive = try? decoder().decode(PublicArchive.self, from: patched) else { return nil }
-        archive.pulls.setDecodedHistories(extracted.histories)
+        if let histories = sections.histories { archive.pulls.setDecodedHistories(histories) }
+        if let tracks = sections.tracks { archive.builds.setDecodedTracks(tracks) }
+        if let rosterBuilds = sections.rosterBuilds { archive.roster.setDecodedBuilds(rosterBuilds) }
         return archive
     }
 
     static func decodeBackupFastPath<Envelope: Decodable>(
         _ data: Data,
         as type: Envelope.Type,
-        attaching: (inout Envelope, [GameUID: PullHistory]) -> Bool
+        attaching: (inout Envelope, FastStoreBuildsRosterCodec.ExtractedArchiveSections) -> Bool
     ) -> Envelope? {
         guard data.count >= 4096,
-              let extracted = FastPullHistoriesParser.extract(from: data, nestedUnder: "archive")
+              let sections = FastStoreBuildsRosterCodec.extractSections(
+                  from: data, nestedUnder: "archive", parseHistories: FastPullHistoriesParser.parseHistoriesObject
+              )
         else { return nil }
-        let patched = patchHistoriesPlaceholder(in: data, range: extracted.range)
+        let patched = FastStoreBuildsRosterCodec.patchPlaceholders(in: data, ranges: sections.replacements)
         guard var envelope = try? decoder().decode(type, from: patched),
-              attaching(&envelope, extracted.histories)
+              attaching(&envelope, sections)
         else { return nil }
         return envelope
-    }
-
-    private static func patchHistoriesPlaceholder(in data: Data, range: Range<Int>) -> Data {
-        var patched = Data()
-        patched.reserveCapacity(data.count - (range.upperBound - range.lowerBound) + 2)
-        patched.append(data.prefix(range.lowerBound))
-        patched.append(0x7B) // '{'
-        patched.append(0x7D) // '}'
-        patched.append(data.dropFirst(range.upperBound))
-        return patched
     }
 }
 
@@ -421,122 +447,7 @@ private enum FastPullHistoriesParser {
     private static let minDateRef = GameClock.supportedInstants.lowerBound.timeIntervalSinceReferenceDate
     private static let maxDateRef = GameClock.supportedInstants.upperBound.timeIntervalSinceReferenceDate
 
-    static func extract(from data: Data, nestedUnder outerKey: StaticString?) -> (range: Range<Int>, histories: [GameUID: PullHistory])? {
-        data.withUnsafeBytes { raw in
-            guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
-            let count = raw.count
-            var i = 0
-            skipWS(ptr, count, &i)
-            guard let outerKey else {
-                return extractFromArchiveObject(ptr, count, &i)
-            }
-            guard i < count, ptr[i] == 0x7B else { return nil } // '{'
-            i &+= 1
-            var found: (range: Range<Int>, histories: [GameUID: PullHistory])?
-            while true {
-                skipWS(ptr, count, &i)
-                guard i < count else { return nil }
-                if ptr[i] == 0x7D { break } // '}'
-                let keyStart = i
-                guard skipPlainString(ptr, count, &i) else { return nil }
-                let keyEnd = i
-                skipWS(ptr, count, &i)
-                guard i < count, ptr[i] == 0x3A else { return nil } // ':'
-                i &+= 1
-                skipWS(ptr, count, &i)
-                if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, outerKey) {
-                    guard found == nil, let inner = extractFromArchiveObject(ptr, count, &i) else { return nil }
-                    found = inner
-                } else {
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
-                }
-                skipWS(ptr, count, &i)
-                guard i < count else { return nil }
-                if ptr[i] == 0x2C { i &+= 1; continue }
-                if ptr[i] == 0x7D { break }
-                return nil
-            }
-            return found
-        }
-    }
-
-    private static func extractFromArchiveObject(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int)
-        -> (range: Range<Int>, histories: [GameUID: PullHistory])? {
-        guard i < count, ptr[i] == 0x7B else { return nil } // '{'
-        i &+= 1
-
-        var foundRange: Range<Int>?
-        var foundHistories: [GameUID: PullHistory]?
-
-        while true {
-            skipWS(ptr, count, &i)
-            guard i < count else { return nil }
-            if ptr[i] == 0x7D { i &+= 1; break } // '}'
-            let keyStart = i
-            guard skipPlainString(ptr, count, &i) else { return nil }
-            let keyEnd = i
-            skipWS(ptr, count, &i)
-            guard i < count, ptr[i] == 0x3A else { return nil } // ':'
-            i &+= 1
-            skipWS(ptr, count, &i)
-            if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, "pulls") {
-                guard foundRange == nil else { return nil }
-                guard let inner = extractPullsObject(ptr, count, &i) else { return nil }
-                foundRange = inner.range
-                foundHistories = inner.histories
-            } else {
-                guard skipJSONValue(ptr, count, &i) else { return nil }
-            }
-            skipWS(ptr, count, &i)
-            guard i < count else { return nil }
-            if ptr[i] == 0x2C { // ','
-                i &+= 1
-                continue
-            }
-            if ptr[i] == 0x7D { i &+= 1; break } // '}'
-            return nil
-        }
-        guard let range = foundRange, let histories = foundHistories, !histories.isEmpty else { return nil }
-        return (range, histories)
-    }
-
-    private static func extractPullsObject(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int)
-        -> (range: Range<Int>, histories: [GameUID: PullHistory])? {
-        guard i < count, ptr[i] == 0x7B else { return nil } // '{'
-        i &+= 1
-        var range: Range<Int>?
-        var histories: [GameUID: PullHistory]?
-        while true {
-            skipWS(ptr, count, &i)
-            guard i < count else { return nil }
-            if ptr[i] == 0x7D { i &+= 1; break } // '}'
-            let keyStart = i
-            guard skipPlainString(ptr, count, &i) else { return nil }
-            let keyEnd = i
-            skipWS(ptr, count, &i)
-            guard i < count, ptr[i] == 0x3A else { return nil } // ':'
-            i &+= 1
-            skipWS(ptr, count, &i)
-            if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, "histories") {
-                guard range == nil else { return nil }
-                let valStart = i
-                guard let parsed = parseHistoriesObject(ptr, count, &i) else { return nil }
-                range = valStart..<i
-                histories = parsed
-            } else {
-                guard skipJSONValue(ptr, count, &i) else { return nil }
-            }
-            skipWS(ptr, count, &i)
-            guard i < count else { return nil }
-            if ptr[i] == 0x2C { i &+= 1; continue }
-            if ptr[i] == 0x7D { i &+= 1; break }
-            return nil
-        }
-        guard let range, let histories else { return nil }
-        return (range, histories)
-    }
-
-    private static func parseHistoriesObject(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int)
+    static func parseHistoriesObject(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int)
         -> [GameUID: PullHistory]? {
         guard i < count, ptr[i] == 0x7B else { return nil } // '{'
         i &+= 1
@@ -996,440 +907,6 @@ private enum FastPullHistoriesParser {
         let len = end &- start
         guard len == literal.utf8CodeUnitCount else { return false }
         return memcmp(ptr + start, literal.utf8Start, len) == 0
-    }
-
-    private static func skipJSONValue(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool {
-        skipWS(ptr, count, &i)
-        guard i < count else { return false }
-        let b = ptr[i]
-        switch b {
-        case 0x22: // '"'
-            i &+= 1
-            while i < count {
-                let c = ptr[i]
-                if c == 0x22 { i &+= 1; return true }
-                if c == 0x5C { i &+= 2; continue }
-                i &+= 1
-            }
-            return false
-        case 0x7B, 0x5B: // '{' or '['
-            var depth = 0
-            while i < count {
-                let c = ptr[i]
-                if c == 0x22 {
-                    i &+= 1
-                    while i < count {
-                        let sc = ptr[i]
-                        if sc == 0x22 { i &+= 1; break }
-                        if sc == 0x5C { i &+= 2; continue }
-                        i &+= 1
-                    }
-                    continue
-                }
-                if c == 0x7B || c == 0x5B {
-                    depth &+= 1
-                } else if c == 0x7D || c == 0x5D {
-                    depth &-= 1
-                    if depth == 0 { i &+= 1; return true }
-                }
-                i &+= 1
-            }
-            return false
-        default:
-            let start = i
-            while i < count {
-                let c = ptr[i]
-                if c == 0x2C || c == 0x7D || c == 0x5D || c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09 {
-                    break
-                }
-                i &+= 1
-            }
-            return i > start
-        }
-    }
-    static func findEmptyHistoriesRange(in data: Data, nestedUnder outerKey: StaticString?) -> (range: Range<Int>, indent: Int)? {
-        data.withUnsafeBytes { raw in
-            guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
-            let count = raw.count
-            var i = 0
-            skipWS(ptr, count, &i)
-            if let outerKey {
-                guard i < count, ptr[i] == 0x7B else { return nil }
-                i &+= 1
-                while true {
-                    skipWS(ptr, count, &i)
-                    guard i < count else { return nil }
-                    if ptr[i] == 0x7D { return nil }
-                    let keyStart = i
-                    guard skipPlainString(ptr, count, &i) else { return nil }
-                    let keyEnd = i
-                    skipWS(ptr, count, &i)
-                    guard i < count, ptr[i] == 0x3A else { return nil }
-                    i &+= 1
-                    skipWS(ptr, count, &i)
-                    if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, outerKey) {
-                        return findEmptyHistoriesInArchive(ptr, count, &i)
-                    }
-                    guard skipJSONValue(ptr, count, &i) else { return nil }
-                    skipWS(ptr, count, &i)
-                    guard i < count else { return nil }
-                    if ptr[i] == 0x2C { i &+= 1; continue }
-                    return nil
-                }
-            }
-            return findEmptyHistoriesInArchive(ptr, count, &i)
-        }
-    }
-
-    private static func findEmptyHistoriesInArchive(_ ptr: UnsafePointer<UInt8>, _ count: Int,
-                                                    _ i: inout Int) -> (range: Range<Int>, indent: Int)? {
-        guard i < count, ptr[i] == 0x7B else { return nil }
-        i &+= 1
-        while true {
-            skipWS(ptr, count, &i)
-            guard i < count else { return nil }
-            if ptr[i] == 0x7D { return nil }
-            let keyStart = i
-            guard skipPlainString(ptr, count, &i) else { return nil }
-            let keyEnd = i
-            skipWS(ptr, count, &i)
-            guard i < count, ptr[i] == 0x3A else { return nil }
-            i &+= 1
-            skipWS(ptr, count, &i)
-            if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, "pulls") {
-                return findEmptyHistoriesInPulls(ptr, count, &i)
-            }
-            guard skipJSONValue(ptr, count, &i) else { return nil }
-            skipWS(ptr, count, &i)
-            guard i < count else { return nil }
-            if ptr[i] == 0x2C { i &+= 1; continue }
-            return nil
-        }
-    }
-
-    private static func findEmptyHistoriesInPulls(_ ptr: UnsafePointer<UInt8>, _ count: Int,
-                                                  _ i: inout Int) -> (range: Range<Int>, indent: Int)? {
-        guard i < count, ptr[i] == 0x7B else { return nil }
-        i &+= 1
-        while true {
-            skipWS(ptr, count, &i)
-            guard i < count else { return nil }
-            if ptr[i] == 0x7D { return nil }
-            let keyStart = i
-            guard skipPlainString(ptr, count, &i) else { return nil }
-            let keyEnd = i
-            skipWS(ptr, count, &i)
-            guard i < count, ptr[i] == 0x3A else { return nil }
-            i &+= 1
-            skipWS(ptr, count, &i)
-            if equalsLiteral(ptr, keyStart &+ 1, keyEnd &- 1, "histories") {
-                let valStart = i
-                guard i < count, ptr[i] == 0x7B else { return nil }
-                i &+= 1
-                skipWS(ptr, count, &i)
-                guard i < count, ptr[i] == 0x7D else { return nil }
-                i &+= 1
-                var indent = 0
-                var back = keyStart &- 1
-                while back >= 0 && ptr[back] == 0x20 {
-                    indent &+= 1
-                    back &-= 1
-                }
-                return (valStart..<i, indent)
-            }
-            guard skipJSONValue(ptr, count, &i) else { return nil }
-            skipWS(ptr, count, &i)
-            guard i < count else { return nil }
-            if ptr[i] == 0x2C { i &+= 1; continue }
-            return nil
-        }
-    }
-}
-
-private enum FastPullHistoriesEncoder {
-    private static let minDateRef = GameClock.supportedInstants.lowerBound.timeIntervalSinceReferenceDate
-    private static let maxDateRef = GameClock.supportedInstants.upperBound.timeIntervalSinceReferenceDate
-    private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
-
-    private struct ByteBufferWriter {
-        var buffer: UnsafeMutablePointer<UInt8>
-        var capacity: Int
-        var count = 0
-
-        init(initialCapacity: Int) {
-            let cap = max(256, initialCapacity)
-            buffer = .allocate(capacity: cap)
-            capacity = cap
-        }
-
-        mutating func ensure(_ needed: Int) {
-            if count &+ needed <= capacity { return }
-            var newCap = capacity &* 2
-            while newCap < count &+ needed { newCap &*= 2 }
-            let next = UnsafeMutablePointer<UInt8>.allocate(capacity: newCap)
-            memcpy(next, buffer, count)
-            buffer.deallocate()
-            buffer = next
-            capacity = newCap
-        }
-
-        @inline(__always)
-        mutating func writeByte(_ b: UInt8) {
-            ensure(1)
-            buffer[count] = b
-            count &+= 1
-        }
-
-        @inline(__always)
-        mutating func writeBytes(_ src: UnsafePointer<UInt8>, count len: Int) {
-            ensure(len)
-            memcpy(buffer + count, src, len)
-            count &+= len
-        }
-
-        @inline(__always)
-        mutating func writeArray(_ bytes: [UInt8]) {
-            bytes.withUnsafeBufferPointer { buf in
-                if let p = buf.baseAddress { writeBytes(p, count: buf.count) }
-            }
-        }
-
-        @inline(__always)
-        mutating func writeUInt64(_ value: UInt64) {
-            ensure(20)
-            if value < 10 {
-                buffer[count] = UInt8(value) &+ 0x30
-                count &+= 1
-                return
-            }
-            var start = count
-            var v = value
-            while v > 0 {
-                buffer[count] = UInt8(v % 10) &+ 0x30
-                count &+= 1
-                v /= 10
-            }
-            var end = count &- 1
-            while start < end {
-                let tmp = buffer[start]
-                buffer[start] = buffer[end]
-                buffer[end] = tmp
-                start &+= 1
-                end &-= 1
-            }
-        }
-
-        @inline(__always)
-        mutating func writeInt(_ value: Int) {
-            if value < 0 {
-                writeByte(0x2D)
-                writeUInt64(UInt64(value.magnitude))
-            } else {
-                writeUInt64(UInt64(value))
-            }
-        }
-
-        @inline(__always)
-        mutating func writeInt64(_ value: Int64) {
-            if value < 0 {
-                writeByte(0x2D)
-                writeUInt64(UInt64(value.magnitude))
-            } else {
-                writeUInt64(UInt64(value))
-            }
-        }
-
-        @inline(__always)
-        mutating func writeEscapedString(_ string: String) {
-            var s = string
-            let wrote = s.withUTF8 { utf8 -> Bool in
-                guard let base = utf8.baseAddress else { return true }
-                let len = utf8.count
-                // Fast check: no quote, backslash, or control char -> single memcpy.
-                var k = 0
-                while k < len {
-                    let b = base[k]
-                    if b == 0x22 || b == 0x5C || b < 0x20 { break }
-                    k &+= 1
-                }
-                if k == len {
-                    writeBytes(base, count: len)
-                    return true
-                }
-                if k > 0 { writeBytes(base, count: k) }
-                ensure((len &- k) &* 6)
-                while k < len {
-                    let b = base[k]
-                    if b == 0x22 {
-                        buffer[count] = 0x5C; buffer[count &+ 1] = 0x22; count &+= 2
-                    } else if b == 0x5C {
-                        buffer[count] = 0x5C; buffer[count &+ 1] = 0x5C; count &+= 2
-                    } else if b < 0x20 {
-                        switch b {
-                        case 0x08: buffer[count] = 0x5C; buffer[count &+ 1] = 0x62; count &+= 2
-                        case 0x0C: buffer[count] = 0x5C; buffer[count &+ 1] = 0x66; count &+= 2
-                        case 0x0A: buffer[count] = 0x5C; buffer[count &+ 1] = 0x6E; count &+= 2
-                        case 0x0D: buffer[count] = 0x5C; buffer[count &+ 1] = 0x72; count &+= 2
-                        case 0x09: buffer[count] = 0x5C; buffer[count &+ 1] = 0x74; count &+= 2
-                        default:
-                            buffer[count] = 0x5C; buffer[count &+ 1] = 0x75
-                            buffer[count &+ 2] = 0x30; buffer[count &+ 3] = 0x30
-                            buffer[count &+ 4] = FastPullHistoriesEncoder.hexDigits[Int(b >> 4)]
-                            buffer[count &+ 5] = FastPullHistoriesEncoder.hexDigits[Int(b & 0x0F)]
-                            count &+= 6
-                        }
-                    } else {
-                        buffer[count] = b; count &+= 1
-                    }
-                    k &+= 1
-                }
-                return true
-            }
-            _ = wrote
-        }
-
-        mutating func finishAsData() -> Data {
-            let ptr = buffer
-            let len = count
-            return Data(bytesNoCopy: ptr, count: len, deallocator: .custom { raw, _ in
-                raw.deallocate()
-            })
-        }
-
-        mutating func discard() {
-            buffer.deallocate()
-        }
-    }
-
-    static func splice(histories: [GameUID: PullHistory], into baseData: Data, nestedUnder outerKey: StaticString?) -> Data? {
-        guard !histories.isEmpty,
-              let location = FastPullHistoriesParser.findEmptyHistoriesRange(in: baseData, nestedUnder: outerKey)
-        else { return nil }
-        return encodeHistories(histories, baseIndent: location.indent, envelope: baseData, replacing: location.range)
-    }
-
-    static func splice(encodedHistories: Data, into baseData: Data, range: Range<Int>) -> Data {
-        let prefixLen = range.lowerBound
-        let tailLen = baseData.count - range.upperBound
-        let totalLen = prefixLen + encodedHistories.count + tailLen
-        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: max(1, totalLen))
-        baseData.withUnsafeBytes { raw in
-            if let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) {
-                if prefixLen > 0 { buffer.update(from: base, count: prefixLen) }
-                if tailLen > 0 { (buffer + prefixLen + encodedHistories.count).update(from: base + range.upperBound, count: tailLen) }
-            }
-        }
-        encodedHistories.withUnsafeBytes { raw in
-            if let src = raw.baseAddress?.assumingMemoryBound(to: UInt8.self), !encodedHistories.isEmpty {
-                (buffer + prefixLen).update(from: src, count: encodedHistories.count)
-            }
-        }
-        return Data(bytesNoCopy: buffer, count: totalLen, deallocator: .custom { raw, _ in
-            raw.deallocate()
-        })
-    }
-
-    static func encodeHistories(_ histories: [GameUID: PullHistory], baseIndent: Int,
-                                envelope: Data = Data(), replacing range: Range<Int> = 0..<0) -> Data? {
-        guard !histories.isEmpty else { return nil }
-        let sortedUIDs = histories.keys.sorted { $0.rawValue < $1.rawValue }
-        var totalRecords = 0
-        for uid in sortedUIDs {
-            totalRecords &+= histories[uid]?.records.count ?? 0
-        }
-        let estimatedHistoriesBytes = totalRecords * 240 + sortedUIDs.count * 48 + 64
-        var writer = ByteBufferWriter(initialCapacity: estimatedHistoriesBytes + envelope.count)
-        envelope.withUnsafeBytes { raw in
-            if let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) {
-                writer.writeBytes(base, count: range.lowerBound)
-            }
-        }
-
-        let uidIndent = Array(repeating: UInt8(0x20), count: baseIndent + 2)
-        let recIndent = Array(repeating: UInt8(0x20), count: baseIndent + 4)
-        let fieldIndent = Array(repeating: UInt8(0x20), count: baseIndent + 6)
-        let closeIndent = Array(repeating: UInt8(0x20), count: baseIndent)
-
-        let pfxOpenChannel = recIndent + [0x7B, 0x0A] + fieldIndent + Array(#""channel" : "#.utf8)
-        let pfxID = [UInt8(0x2C), 0x0A] + fieldIndent + Array(#""id" : ""#.utf8)
-        let pfxItemID = [UInt8(0x22), 0x2C, 0x0A] + fieldIndent + Array(#""itemID" : "#.utf8)
-        let pfxKindAgent = [UInt8(0x2C), 0x0A] + fieldIndent + Array(#""kind" : "agent","#.utf8) + [0x0A] + fieldIndent + Array(#""name" : ""#.utf8)
-        let pfxKindWEngine = [UInt8(0x2C), 0x0A] + fieldIndent + Array(#""kind" : "wEngine","#.utf8) + [0x0A] + fieldIndent + Array(#""name" : ""#.utf8)
-        let pfxKindBangboo = [UInt8(0x2C), 0x0A] + fieldIndent + Array(#""kind" : "bangboo","#.utf8) + [0x0A] + fieldIndent + Array(#""name" : ""#.utf8)
-        let pfxRarityS = [UInt8(0x22), 0x2C, 0x0A] + fieldIndent + Array(#""rarity" : "S","#.utf8) + [0x0A] + fieldIndent + Array(#""time" : "#.utf8)
-        let pfxRarityA = [UInt8(0x22), 0x2C, 0x0A] + fieldIndent + Array(#""rarity" : "A","#.utf8) + [0x0A] + fieldIndent + Array(#""time" : "#.utf8)
-        let pfxRarityB = [UInt8(0x22), 0x2C, 0x0A] + fieldIndent + Array(#""rarity" : "B","#.utf8) + [0x0A] + fieldIndent + Array(#""time" : "#.utf8)
-        let pfxRarityUnknown = [UInt8(0x22), 0x2C, 0x0A] + fieldIndent + Array(#""rarity" : "?","#.utf8) + [0x0A] + fieldIndent + Array(#""time" : "#.utf8)
-        let recCloseComma = [UInt8(0x0A)] + recIndent + [0x7D, 0x2C, 0x0A]
-        let recCloseEnd = [UInt8(0x0A)] + recIndent + [0x7D, 0x0A]
-
-        writer.writeByte(0x7B) // '{'
-        writer.writeByte(0x0A) // '\n'
-        for (uidIdx, uid) in sortedUIDs.enumerated() {
-            guard let history = histories[uid] else { continue }
-            writer.writeArray(uidIndent)
-            writer.writeByte(0x22)
-            writer.writeEscapedString(uid.rawValue)
-            writer.writeByte(0x22); writer.writeByte(0x20); writer.writeByte(0x3A); writer.writeByte(0x20); writer.writeByte(0x5B)
-            let records = history.records
-            if records.isEmpty {
-                writer.writeByte(0x0A); writer.writeByte(0x0A)
-                writer.writeArray(uidIndent)
-                writer.writeByte(0x5D)
-            } else {
-                writer.writeByte(0x0A)
-                let lastIdx = records.count &- 1
-                for recIdx in records.indices {
-                    let rec = records[recIdx]
-                    let ref = rec.timeReferenceInterval
-                    guard ref.isFinite, ref >= minDateRef, ref < maxDateRef else {
-                        writer.discard()
-                        return nil
-                    }
-                    writer.writeArray(pfxOpenChannel)
-                    writer.writeInt(rec.channel.rawValue)
-                    writer.writeArray(pfxID)
-                    writer.writeUInt64(rec.id.rawValue)
-                    writer.writeArray(pfxItemID)
-                    writer.writeInt(rec.itemID)
-                    switch rec.kind {
-                    case .agent: writer.writeArray(pfxKindAgent)
-                    case .wEngine: writer.writeArray(pfxKindWEngine)
-                    case .bangboo: writer.writeArray(pfxKindBangboo)
-                    }
-                    writer.writeEscapedString(rec.name)
-                    switch rec.rarity {
-                    case .s: writer.writeArray(pfxRarityS)
-                    case .a: writer.writeArray(pfxRarityA)
-                    case .b: writer.writeArray(pfxRarityB)
-                    case .unknown: writer.writeArray(pfxRarityUnknown)
-                    }
-                    let trunc = ref.rounded(.towardZero)
-                    if trunc == ref, let whole = Int64(exactly: trunc) {
-                        writer.writeInt64(whole)
-                    } else {
-                        writer.writeEscapedString(String(ref))
-                    }
-                    if recIdx < lastIdx {
-                        writer.writeArray(recCloseComma)
-                    } else {
-                        writer.writeArray(recCloseEnd)
-                    }
-                }
-                writer.writeArray(uidIndent)
-                writer.writeByte(0x5D)
-            }
-            if uidIdx + 1 < sortedUIDs.count { writer.writeByte(0x2C) }
-            writer.writeByte(0x0A)
-        }
-        writer.writeArray(closeIndent)
-        writer.writeByte(0x7D)
-        envelope.withUnsafeBytes { raw in
-            if let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) {
-                writer.writeBytes(base + range.upperBound, count: raw.count - range.upperBound)
-            }
-        }
-        return writer.finishAsData()
     }
 }
 

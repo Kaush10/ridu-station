@@ -13,23 +13,6 @@ enum GradingCalibration {
     /// (e.g., 8% CRIT Rate / 2.4%, 16% CRIT DMG / 4.8%, 10% ATK / 3%, 30 AP / 9).
     static let twoPieceRollEquivalent = 10.0 / 3.0
 
-    static func slotCeiling(_ weights: [Double]) -> Double {
-        var top1 = 0.0, top2 = 0.0, top3 = 0.0, top4 = 0.0
-        for w in weights where w.isFinite && w > 0 {
-            if w >= top1 {
-                top4 = top3; top3 = top2; top2 = top1; top1 = w
-            } else if w >= top2 {
-                top4 = top3; top3 = top2; top2 = w
-            } else if w >= top3 {
-                top4 = top3; top3 = w
-            } else if w > top4 {
-                top4 = w
-            }
-        }
-        let upgrades = Double(DiscRollSteps.maximumLevel(of: .s) / 3)
-        return (top1 + top2 + top3 + top4) + upgrades * top1
-    }
-
     /// Precomputes the top-5 substat weights for a profile once so all 6 disc slots compute their ceiling in O(1).
     struct SlotCeilingTable: Sendable {
         private let s1: StatKind?; private let w1: Double

@@ -16,6 +16,14 @@ public struct BuildSnapshot: Hashable, Codable, Sendable {
             tier = report.tier
             precision = report.precision
         }
+        init(effectiveRolls: Double, calibratedCeiling: Double, score: Double,
+             tier: BuildGrade.Tier, precision: RollPrecision) {
+            self.effectiveRolls = effectiveRolls
+            self.calibratedCeiling = calibratedCeiling
+            self.score = score
+            self.tier = tier
+            self.precision = precision
+        }
     }
 
     public let agentID: AgentID
@@ -33,7 +41,17 @@ public struct BuildSnapshot: Hashable, Codable, Sendable {
         self.build = build
     }
 
-    private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+    init(decodedAgentID: AgentID, takenAt: Date, contentHash: String, numbers: Numbers?, build: AgentBuild?) {
+        agentID = decodedAgentID
+        self.takenAt = takenAt
+        self.contentHash = contentHash
+        self.numbers = numbers
+        self.build = build
+    }
+
+    private static let hexDigits: StaticString = "0123456789abcdef"
+    private static let digitPairs: StaticString =
+        "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
 
     private protocol CanonicalByteSink {
         mutating func consume(_ buffer: UnsafeRawBufferPointer)
@@ -145,19 +163,49 @@ public struct BuildSnapshot: Hashable, Codable, Sendable {
                 count &+= 1
                 return
             }
+            let pairs = BuildSnapshot.digitPairs.utf8Start
             if v < 100 {
-                let tens = v / 10
-                base[count] = UInt8(tens) &+ 0x30
-                base[count &+ 1] = UInt8(v &- tens &* 10) &+ 0x30
+                let idx = Int(v) &* 2
+                base[count] = pairs[idx]
+                base[count &+ 1] = pairs[idx &+ 1]
                 count &+= 2
                 return
             }
+            if v < 10_000 {
+                let hi = Int(v / 100)
+                let lo = Int(v &- UInt64(hi &* 100)) &* 2
+                if hi >= 10 {
+                    let hIdx = hi &* 2
+                    base[count] = pairs[hIdx]
+                    base[count &+ 1] = pairs[hIdx &+ 1]
+                    base[count &+ 2] = pairs[lo]
+                    base[count &+ 3] = pairs[lo &+ 1]
+                    count &+= 4
+                } else {
+                    base[count] = UInt8(hi) &+ 0x30
+                    base[count &+ 1] = pairs[lo]
+                    base[count &+ 2] = pairs[lo &+ 1]
+                    count &+= 3
+                }
+                return
+            }
             var start = count
-            while v > 0 {
-                let q = v / 10
-                base[count] = UInt8(v &- q &* 10) &+ 0x30
-                count &+= 1
+            while v >= 100 {
+                let q = v / 100
+                let rem = Int(v &- q &* 100) &* 2
+                base[count] = pairs[rem &+ 1]
+                base[count &+ 1] = pairs[rem]
+                count &+= 2
                 v = q
+            }
+            if v >= 10 {
+                let idx = Int(v) &* 2
+                base[count] = pairs[idx &+ 1]
+                base[count &+ 1] = pairs[idx]
+                count &+= 2
+            } else if v > 0 {
+                base[count] = UInt8(v) &+ 0x30
+                count &+= 1
             }
             var end = count &- 1
             while start < end {
@@ -337,10 +385,11 @@ public struct BuildSnapshot: Hashable, Codable, Sendable {
             return writer.sink.hasher.finalize()
         }
         return String(unsafeUninitializedCapacity: 64) { buffer in
+            let table = hexDigits.utf8Start
             var outIdx = 0
             for byte in digest {
-                buffer[outIdx] = hexDigits[Int(byte >> 4)]
-                buffer[outIdx &+ 1] = hexDigits[Int(byte & 0x0F)]
+                buffer[outIdx] = table[Int(byte >> 4)]
+                buffer[outIdx &+ 1] = table[Int(byte & 0x0F)]
                 outIdx &+= 2
             }
             return 64
@@ -355,6 +404,16 @@ public struct BuildSnapshot: Hashable, Codable, Sendable {
         }
         let n = lhs.subs.count
         if n == 0 { return true }
+        var sameOrder = true
+        var idx = 0
+        while idx < n {
+            if !hasSameCanonicalAmount(lhs.subs[idx].amount, rhs.subs[idx].amount) {
+                sameOrder = false
+                break
+            }
+            idx &+= 1
+        }
+        if sameOrder { return true }
         var matched: UInt8 = 0
         for i in 0..<n {
             let a = lhs.subs[i].amount

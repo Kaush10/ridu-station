@@ -145,7 +145,7 @@ python3 scripts/generate-project.py --check
 python3 scripts/check-style.py
 python3 scripts/check-docs.py
 python3 scripts/check-privacy-manifests.py --verbose
-python3 scripts/check-release-hygiene.py --source-only
+python3 scripts/check-release-hygiene.py
 python3 -m unittest scripts/test_scripts.py
 python3 scripts/check-release-hygiene.py --archive /path/to/RiduStation.xcarchive
 plutil -lint \

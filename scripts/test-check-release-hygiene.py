@@ -620,6 +620,64 @@ logger.error("\\(token)")
                 ["Assets.car: unable to inspect asset catalog (xcrun not found)"],
             )
 
+    def test_rejects_personal_email_and_extension_cloudkit_in_binaries_and_archives(self):
+        with patch("subprocess.check_output", side_effect=[b"contact=member@example.edu\n", b""]):
+            self.assertEqual(list(GUARD["binary_problems"]("App", "App")), [
+                "App: personal university email in the binary",
+            ])
+
+        with tempfile.TemporaryDirectory() as temp:
+            archive = Path(temp) / "Station.xcarchive"
+            app = archive / "Products/Applications/RiduStation.app"
+            for name, (_, relative) in GUARD["TARGETS"].items():
+                bundle = app / relative
+                bundle.mkdir(parents=True, exist_ok=True)
+                info = {
+                    "CFBundleExecutable": name,
+                    "CFBundleShortVersionString": "1.0.0",
+                    "CFBundleVersion": "42",
+                    "ITSAppUsesNonExemptEncryption": False,
+                }
+                if name == "RiduStationWidgets":
+                    info["StationCloudKitContainer"] = "iCloud.com.example.leaked"
+                (bundle / "Info.plist").write_bytes(plistlib.dumps(info))
+                (bundle / "PrivacyInfo.xcprivacy").write_bytes(VALID_PRIVACY_MANIFEST)
+                (bundle / name).write_text("Production\n", encoding="utf-8")
+            (app / "THIRD_PARTY_NOTICES.md").touch()
+            leaked_json = app / "metadata.json"
+            leaked_json.write_text('{"contact":"member@example.edu"}\n', encoding="utf-8")
+
+            with patch("subprocess.check_output", return_value=b""):
+                problems = list(GUARD["archive_problems"](archive))
+            widget_bundle = app / "PlugIns/RiduStationWidgets.appex"
+            self.assertEqual(problems, [
+                f"{widget_bundle}: Info.plist must not declare StationCloudKitContainer",
+                "metadata.json: personal university email in Release resource",
+            ])
+
+    def test_validates_launch_kit_identity_and_non_affiliation_consistency(self):
+        self.assertEqual(list(GUARD["launch_kit_consistency_problems"]()), [])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "PRIVACY.md").write_text(
+                "Unofficial companion for Zenless Zone Zero, not affiliated with HoYoverse or COGNOSPHERE.\n",
+                encoding="utf-8",
+            )
+            kit = root / "docs/APP_STORE_LAUNCH_KIT.md"
+            kit.parent.mkdir(parents=True, exist_ok=True)
+            kit.write_text("\n".join(GUARD["LAUNCH_KIT_IDENTITY_TOKENS"]) + "\n", encoding="utf-8")
+            self.assertEqual(list(GUARD["launch_kit_consistency_problems"](root)), [])
+
+            (root / "PRIVACY.md").write_text("Companion app.\n", encoding="utf-8")
+            kit.write_text("1.0.0\n", encoding="utf-8")
+            problems = list(GUARD["launch_kit_consistency_problems"](root))
+            self.assertIn("PRIVACY.md: missing required non-affiliation marker 'hoyoverse'", problems)
+            self.assertIn("PRIVACY.md: missing required non-affiliation marker 'cognosphere'", problems)
+            self.assertIn(
+                f"docs/APP_STORE_LAUNCH_KIT.md: missing release identity token {GUARD['APP_GROUP']!r}",
+                problems,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

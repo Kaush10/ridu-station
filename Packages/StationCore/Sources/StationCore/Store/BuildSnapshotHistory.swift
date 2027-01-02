@@ -21,14 +21,26 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
             contentHash = snapshot.contentHash
         }
 
+        init(takenAt: Date, contentHash: String) {
+            self.takenAt = takenAt
+            self.contentHash = contentHash
+        }
+
         func matches(_ snapshot: BuildSnapshot) -> Bool {
             snapshot.takenAt == takenAt && snapshot.contentHash == contentHash
         }
     }
 
-    private struct Track: Hashable, Codable, Sendable {
+    struct Track: Hashable, Codable, Sendable {
         private(set) var snapshots: [BuildSnapshot] = []
         private(set) var pin: Pin?
+
+        init() {}
+
+        init(snapshots: [BuildSnapshot], pin: Pin?) {
+            self.snapshots = snapshots
+            self.pin = pin
+        }
 
         var latest: BuildSnapshot? { snapshots.last }
 
@@ -93,6 +105,26 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
     private var storage: Storage
     private var tracks: [GameUID: [AgentID: Track]] { storage.tracks }
 
+    var rawTracks: [GameUID: [AgentID: Track]] { storage.tracks }
+
+    var totalSnapshotCount: Int {
+        var total = 0
+        for agents in storage.tracks.values {
+            for track in agents.values {
+                total &+= track.snapshots.count
+            }
+        }
+        return total
+    }
+
+    mutating func clearTracksForSkeleton() {
+        storage = Self.emptyStorage
+    }
+
+    mutating func setDecodedTracks(_ decoded: [GameUID: [AgentID: Track]]) {
+        storage = decoded.isEmpty ? Self.emptyStorage : Storage(decoded)
+    }
+
     public init() {
         storage = Self.emptyStorage
     }
@@ -141,13 +173,18 @@ public struct BuildSnapshotHistory: Hashable, Codable, Sendable {
     mutating func recordBatch(_ snapshots: [BuildSnapshot], for uid: GameUID) {
         guard !snapshots.isEmpty else { return }
         var next = tracks
+        var uidTracks = next[uid] ?? [:]
+        uidTracks.reserveCapacity(uidTracks.count &+ snapshots.count)
         var changed = false
         for snapshot in snapshots {
-            if next[uid, default: [:]][snapshot.agentID, default: Track()].record(snapshot) {
+            if uidTracks[snapshot.agentID, default: Track()].record(snapshot) {
                 changed = true
             }
         }
-        if changed { storage = Storage(next) }
+        if changed {
+            next[uid] = uidTracks
+            storage = Storage(next)
+        }
     }
 
     public func snapshots(of agent: AgentID, for uid: GameUID) -> [BuildSnapshot] {

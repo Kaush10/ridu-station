@@ -92,6 +92,18 @@ public struct AgentRoster: Hashable, Codable, Sendable {
     }
     private var builds: [AgentID: Builds] { storage.state.builds }
 
+    var rawBuilds: [AgentID: Builds] { storage.state.builds }
+
+    mutating func clearBuildsForSkeleton() {
+        guard !storage.state.builds.isEmpty else { return }
+        mutate { $0.builds = [:] }
+    }
+
+    mutating func setDecodedBuilds(_ decoded: [AgentID: Builds]) {
+        guard !decoded.isEmpty || !storage.state.builds.isEmpty else { return }
+        mutate { $0.builds = decoded }
+    }
+
     private mutating func mutate(_ change: (inout State) -> Void) {
         var next = storage.state
         change(&next)
@@ -158,6 +170,7 @@ public struct AgentRoster: Hashable, Codable, Sendable {
     mutating func recordBuilds(_ builds: [AgentBuild], readAt: Date, now: Date = .distantFuture) {
         guard !builds.isEmpty else { return }
         mutate { state in
+            state.builds.reserveCapacity(state.builds.count &+ builds.count)
             for build in builds {
                 state.builds[build.agentID, default: Builds()].record(build, readAt: readAt, now: now)
             }
@@ -260,6 +273,35 @@ public struct RosterArchive: Hashable, Codable, Sendable {
 
     public subscript(uid: GameUID) -> AgentRoster { byUID[uid] ?? AgentRoster() }
 
+    var totalBuildCount: Int {
+        var total = 0
+        for roster in byUID.values {
+            total &+= roster.rawBuilds.count
+        }
+        return total
+    }
+
+    var rawBuildsByUID: [GameUID: [AgentID: AgentRoster.Builds]] {
+        var out: [GameUID: [AgentID: AgentRoster.Builds]] = [:]
+        out.reserveCapacity(byUID.count)
+        for (uid, roster) in byUID where !roster.rawBuilds.isEmpty {
+            out[uid] = roster.rawBuilds
+        }
+        return out
+    }
+
+    mutating func clearBuildsForSkeleton() {
+        for uid in byUID.keys {
+            byUID[uid]?.clearBuildsForSkeleton()
+        }
+    }
+
+    mutating func setDecodedBuilds(_ decoded: [GameUID: [AgentID: AgentRoster.Builds]]) {
+        for (uid, builds) in decoded {
+            byUID[uid]?.setDecodedBuilds(builds)
+        }
+    }
+
     public mutating func recordAgents(_ agents: [HoYoLABAgentSummary], for uid: GameUID, readAt: Date,
                                       now: Date = .distantFuture) {
         byUID[uid, default: AgentRoster()].recordAgents(agents, readAt: readAt, now: now)
@@ -320,13 +362,25 @@ extension AgentBuild {
         guard engine?.id == other.engine?.id, engine?.level == other.engine?.level,
               engine?.refinement == other.engine?.refinement, discs.count == other.discs.count
         else { return false }
-        for mine in discs {
-            guard let theirs = other.disc(in: mine.slot),
+        for idx in discs.indices {
+            let mine = discs[idx]
+            let theirs = other.discs[idx]
+            guard mine.slot == theirs.slot,
                   mine.setID == theirs.setID, mine.level == theirs.level,
                   mine.main.stat == theirs.main.stat, mine.subs.count == theirs.subs.count
             else { return false }
             let n = mine.subs.count
             if n == 0 { continue }
+            var sameOrder = true
+            for i in 0..<n {
+                let a = mine.subs[i].amount
+                let b = theirs.subs[i].amount
+                if a.stat != b.stat || a.value != b.value {
+                    sameOrder = false
+                    break
+                }
+            }
+            if sameOrder { continue }
             var matched: UInt8 = 0
             for i in 0..<n {
                 let a = mine.subs[i].amount

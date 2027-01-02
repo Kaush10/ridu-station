@@ -15,13 +15,14 @@ struct EnkaGradingCatalogHardeningTests {
 
         let engine = EquippedEngine(id: 1, rarity: .s, level: 60, modification: 5, refinement: 1)
         let valid = tables(level: 2_500, main: 2_500, secondary: 5_000)
-        #expect(valid.engineStats(engine)?.map(\.value) == [19, 151])
+        let validPair = valid.engineStatPair(engine)
+        #expect(validPair?.main.value == 19 && validPair?.secondary.value == 151)
         #expect(valid.discMainValue(base: 13, rarity: .s, level: 15) == 16)
-        #expect(tables(level: .max).engineStats(engine) == nil)
-        #expect(tables(main: .max).engineStats(engine) == nil)
-        #expect(tables(secondary: .max).engineStats(engine) == nil)
-        #expect(tables(main: .min).engineStats(engine) == nil)
-        #expect(tables(secondary: .min).engineStats(engine) == nil)
+        #expect(tables(level: .max).engineStatPair(engine) == nil)
+        #expect(tables(main: .max).engineStatPair(engine) == nil)
+        #expect(tables(secondary: .max).engineStatPair(engine) == nil)
+        #expect(tables(main: .min).engineStatPair(engine) == nil)
+        #expect(tables(secondary: .min).engineStatPair(engine) == nil)
         #expect(tables(level: .max).discMainValue(base: 1, rarity: .s, level: 15) == nil)
         #expect(valid.discMainValue(base: .max, rarity: .s, level: 15) == nil)
     }
@@ -35,8 +36,14 @@ struct EnkaGradingCatalogHardeningTests {
     }
 
     @Test func calibrationCountsOnlyPositiveFiniteWeightsAndPrecisionKeepsItsOrder() {
-        #expect(GradingCalibration.slotCeiling([.nan, 0.5, .infinity, -2, 1]) == 6.5)
-        #expect(GradingCalibration.slotCeiling([.nan, -.infinity, 0, -1]) == 0)
+        let mixed = GradingCalibration.SlotCeilingTable(substatWeights: [
+            .critRate: .nan, .critDMG: 0.5, .atkPercent: .infinity, .flatATK: -2, .pen: 1,
+        ])
+        #expect(mixed.ceiling(excluding: .iceDMG) == 6.5)
+        let none = GradingCalibration.SlotCeilingTable(substatWeights: [
+            .critRate: .nan, .critDMG: -.infinity, .atkPercent: 0, .flatATK: -1,
+        ])
+        #expect(none.ceiling(excluding: .iceDMG) == 0)
         let readings: [RollPrecision] = [.exactEnka, .ungradedHoYoLABOnly, .inferredFixedStep]
         #expect(readings.sorted() == [.ungradedHoYoLABOnly, .inferredFixedStep, .exactEnka])
     }

@@ -51,7 +51,7 @@ public struct RosterPullAdvisor: Sendable {
         var ownedTeams = Array(repeating: Int.min, count: slotCount)
         var ownedLegalTeams: [ScoringRoster.LegalTeam] = []
         roster.structurallyLegalTeams(
-            pins: [], available: profiled, canUseBitmask: useBitmask, computeMask: false,
+            pins: [], available: profiled, canUseBitmask: useBitmask,
             neutral: neutral, bestByCarry: &ownedTeams, into: &ownedLegalTeams
         )
         var sortScratch: [ScoringRoster.LegalTeam] = []
@@ -134,7 +134,7 @@ public struct RosterPullAdvisor: Sendable {
             for s in 0..<slotCount { teams[s] = Int.min }
             if unit.hasProfile, profiled.count >= 2 {
                 roster.structurallyLegalTeams(
-                    pins: [index], available: profiled, canUseBitmask: useBitmask, computeMask: false,
+                    pins: [index], available: profiled, canUseBitmask: useBitmask,
                     neutral: neutral, bestByCarry: &teams, into: &candidateLegal
                 )
                 if !matchups.isEmpty && !candidateLegal.isEmpty {

@@ -1,3 +1,5 @@
+import Foundation
+
 /// Plain UTF-8 JSON shared by the showcase and import scanners. Escapes fall back to JSONDecoder.
 enum PlainJSON {
     @inline(__always)
@@ -6,6 +8,72 @@ enum PlainJSON {
             let b = ptr[i]
             if b == 0x20 || b == 0x0A || b == 0x0D || b == 0x09 { i &+= 1 } else { return }
         }
+    }
+
+    @inline(__always)
+    static func equalsLiteral(_ ptr: UnsafePointer<UInt8>, _ start: Int, _ len: Int,
+                              _ literal: StaticString) -> Bool {
+        len == literal.utf8CodeUnitCount && memcmp(ptr + start, literal.utf8Start, len) == 0
+    }
+
+    @inline(__always)
+    static func isCanonicalSnakeKey(_ ptr: UnsafePointer<UInt8>, _ start: Int, _ len: Int) -> Bool {
+        var k = 0
+        while k < len {
+            let b = ptr[start &+ k]
+            if b >= 0x80 || (b >= 0x41 && b <= 0x5A) { return false }
+            if b == 0x5F, k &+ 1 < len, ptr[start &+ k &+ 1] == 0x5F { return false }
+            k &+= 1
+        }
+        return true
+    }
+
+    @inline(__always)
+    static func parseSignedInt(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Int? {
+        guard i < count else { return nil }
+        var negative = false
+        if ptr[i] == 0x2D {
+            negative = true
+            i &+= 1
+        }
+        let start = i
+        var value: UInt64 = 0
+        while i < count {
+            let d = ptr[i] &- 0x30
+            if d > 9 { break }
+            let (mul, o1) = value.multipliedReportingOverflow(by: 10)
+            let (add, o2) = mul.addingReportingOverflow(UInt64(d))
+            guard !o1, !o2 else { return nil }
+            value = add
+            i &+= 1
+        }
+        guard i > start else { return nil }
+        if i &- start > 1, ptr[start] == 0x30 { return nil }
+        if i < count, (ptr[i] == 0x2E || ptr[i] == 0x65 || ptr[i] == 0x45) { return nil }
+        if negative {
+            if value == UInt64(Int.max) + 1 { return Int.min }
+            guard value <= UInt64(Int.max) else { return nil }
+            return -Int(value)
+        }
+        guard value <= UInt64(Int.max) else { return nil }
+        return Int(value)
+    }
+
+    @inline(__always)
+    static func parseBool(_ ptr: UnsafePointer<UInt8>, _ count: Int, _ i: inout Int) -> Bool? {
+        guard i < count else { return nil }
+        if ptr[i] == 0x74 {
+            guard i &+ 4 <= count, ptr[i &+ 1] == 0x72, ptr[i &+ 2] == 0x75, ptr[i &+ 3] == 0x65 else { return nil }
+            i &+= 4
+            return true
+        }
+        if ptr[i] == 0x66 {
+            guard i &+ 5 <= count, ptr[i &+ 1] == 0x61, ptr[i &+ 2] == 0x6C,
+                  ptr[i &+ 3] == 0x73, ptr[i &+ 4] == 0x65 else { return nil }
+            i &+= 5
+            return false
+        }
+        return nil
     }
 
     @inline(__always)

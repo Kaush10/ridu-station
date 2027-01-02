@@ -302,6 +302,25 @@ struct HoYoLABHardeningTests {
             #expect(endpoint.url.absoluteString == url)
         }
     }
+
+    @Test func fastNoteAndBuildsParsersMatchStandardDecoderAndFallbackOnEdgePayloads() async throws {
+        let noteFixture = try Fixture.data("HoYoLAB/note.json")
+        let noteText = String(decoding: noteFixture, as: UTF8.self)
+        let noteStandard = try await HoYoLABFixtures.client(StubServer { _ in .json(noteText) }).today(for: role)
+        let noteEscaped = noteText.replacingOccurrences(of: #""member_card""#, with: #""member\u005fcard""#)
+        let noteFromFallback = try await HoYoLABFixtures.client(StubServer { _ in .json(noteEscaped) }).today(for: role)
+        #expect(noteStandard == noteFromFallback)
+
+        let buildFixture = try Fixture.data("HoYoLAB/avatar-info-1261.json")
+        let buildText = String(decoding: buildFixture, as: UTF8.self)
+        let buildStandard = try await HoYoLABFixtures.client(StubServer { _ in .json(buildText) })
+            .agentBuilds([AgentID(1261)], for: role)
+        let buildEscaped = buildText.replacingOccurrences(of: #""avatar_list""#, with: #""avatar\u005flist""#)
+        let buildFromFallback = try await HoYoLABFixtures.client(StubServer { _ in .json(buildEscaped) })
+            .agentBuilds([AgentID(1261)], for: role)
+        #expect(buildStandard == buildFromFallback)
+        #expect(buildStandard.count == 1)
+    }
 }
 
 /// Lets a stub handler, which runs outside the task, cancel the read that called it.

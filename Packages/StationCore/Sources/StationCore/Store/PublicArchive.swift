@@ -93,28 +93,61 @@ public struct PublicArchive: Hashable, Sendable {
                                       now: Date = .distantFuture, profiles: AgentBuildProfiles? = nil,
                                       catalog: PublicCatalog = .bundled) {
         guard !builds.isEmpty else { return }
-        let profiles = profiles ?? catalog.buildProfiles
         roster.recordBuilds(builds, for: uid, readAt: readAt, now: now)
         let current = roster[uid]
-        let summaryByID: [AgentID: HoYoLABAgentSummary]
-        if let summaries = current.agents?.value {
-            var map: [AgentID: HoYoLABAgentSummary] = [:]
-            map.reserveCapacity(summaries.count)
-            for s in summaries where map[s.id] == nil { map[s.id] = s }
-            summaryByID = map
-        } else {
-            summaryByID = [:]
+
+        var uniqueIDs: [AgentID] = []
+        uniqueIDs.reserveCapacity(builds.count)
+        var seen = Set<AgentID>(minimumCapacity: builds.count)
+        var prevID = AgentID(Int.min)
+        var sorted = true
+        for build in builds {
+            let id = build.agentID
+            if seen.insert(id).inserted {
+                if id < prevID { sorted = false }
+                prevID = id
+                uniqueIDs.append(id)
+            }
         }
+        if !sorted { uniqueIDs.sort() }
+
+        let uidTracks = self.builds.rawTracks[uid]
+        var resolvedProfiles: AgentBuildProfiles?
+        var summaryByID: [AgentID: HoYoLABAgentSummary]?
         var pending: [BuildSnapshot] = []
-        pending.reserveCapacity(builds.count)
-        for agent in Set(builds.map(\.agentID)).sorted() {
+        for agent in uniqueIDs {
             guard let build = current.build(of: agent)?.value else { continue }
-            if let latest = self.builds.snapshots(of: agent, for: uid).last(where: { $0.takenAt <= now })?.build,
-               latest.wears(sameLoadoutAs: build) { continue }
-            let summary = summaryByID[agent]
+            if let list = uidTracks?[agent]?.snapshots {
+                var latestBuild: AgentBuild?
+                for snap in list.reversed() where snap.takenAt <= now {
+                    latestBuild = snap.build
+                    break
+                }
+                if let latestBuild, latestBuild.wears(sameLoadoutAs: build) { continue }
+            }
+            let activeProfiles = resolvedProfiles ?? {
+                let p = profiles ?? catalog.buildProfiles
+                resolvedProfiles = p
+                return p
+            }()
+            let summaries: [AgentID: HoYoLABAgentSummary]
+            if let existing = summaryByID {
+                summaries = existing
+            } else if let list = current.agents?.value {
+                var map: [AgentID: HoYoLABAgentSummary] = [:]
+                map.reserveCapacity(list.count)
+                for s in list where map[s.id] == nil { map[s.id] = s }
+                summaryByID = map
+                summaries = map
+            } else {
+                summaryByID = [:]
+                summaries = [:]
+            }
+            let summary = summaries[agent]
             let entry = catalog.agent(agent)
-            let profile = profiles.profile(for: agent, specialty: summary?.specialty ?? entry?.specialty,
-                                           attribute: summary?.attribute ?? entry?.attribute)
+            let profile = activeProfiles.profile(for: agent, specialty: summary?.specialty ?? entry?.specialty,
+                                                 attribute: summary?.attribute ?? entry?.attribute)
+            if pending.isEmpty { pending.reserveCapacity(uniqueIDs.count) }
             pending.append(BuildSnapshot(build: build, grade: DiscGradingEngine.grade(build, profile: profile),
                                          takenAt: readAt))
         }
