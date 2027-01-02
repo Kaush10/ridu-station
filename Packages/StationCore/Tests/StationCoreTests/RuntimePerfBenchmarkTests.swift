@@ -683,4 +683,100 @@ struct RuntimePerfBenchmarkTests {
         let plainURL = try #require(URL(string: "https://enka.network/api/zzz/uid/1000000042"))
         #expect(StationRedactor.redact(url: plainURL) == "https://enka.network/api/zzz/uid/[REDACTED]")
     }
+
+    @Test func fastCatalogParserMatchesCanonicalJSONDecoder() throws {
+        let data = CatalogResource.data("catalog.json")
+        let fast = try #require(FastCatalogParser.decode(data))
+        let canonical = try CatalogJSON.decoder.decode(PublicCatalog.self, from: data)
+        #expect(fast == canonical)
+    }
+
+    @Test func fastEnkaTablesParserMatchesBundledTables() throws {
+        let enkaDir = Fixture.packageRoot.appending(path: "Sources/StationCore/Bundled/Enka")
+        var files: [EnkaTableFile: Data] = [:]
+        for file in EnkaTableFile.allCases {
+            files[file] = try Data(contentsOf: enkaDir.appending(path: file.fileName))
+        }
+        let locsData = try #require(files[.locs])
+        let avatarsData = try #require(files[.avatars])
+        let weaponsData = try #require(files[.weapons])
+        let equipmentsData = try #require(files[.equipments])
+        let propertyData = try #require(files[.property])
+        let weaponLevelData = try #require(files[.weaponLevel])
+        let weaponStarData = try #require(files[.weaponStar])
+        let equipLevelData = try #require(files[.equipmentLevel])
+
+        let locs = try #require(FastEnkaTablesParser.parseLocs(locsData))
+        let canonicalLocsRoot = try #require(try JSONSerialization.jsonObject(with: locsData) as? [String: Any])
+        let canonicalEN = try #require(canonicalLocsRoot["en"] as? [String: Any])
+        let canonicalLocs = canonicalEN.compactMapValues { $0 as? String }
+        #expect(locs == canonicalLocs)
+
+        let resolve: (String) -> String? = { locs[$0] }
+        let agents = try #require(FastEnkaTablesParser.parseAgents(avatarsData, name: resolve))
+        let engines = try #require(FastEnkaTablesParser.parseEngines(weaponsData, name: resolve))
+        let (discs, sets) = try #require(FastEnkaTablesParser.parseEquipments(equipmentsData, name: resolve))
+        let props = try #require(FastEnkaTablesParser.parseProperties(propertyData, name: resolve))
+        let levelRates = try #require(FastEnkaTablesParser.parseLevelRates(weaponLevelData))
+        let discRates = try #require(FastEnkaTablesParser.parseLevelRates(equipLevelData))
+        let starRates = try #require(FastEnkaTablesParser.parseEngineStars(weaponStarData))
+        let bundled = EnkaTables.bundled
+        #expect(agents.count == bundled.agents.count)
+        for (id, a) in agents {
+            let b = try #require(bundled.agents[id])
+            #expect(a.name == b.name && a.specialty == b.specialty && a.damageStats == b.damageStats)
+            #expect(a.baseProps == b.baseProps && a.growthProps == b.growthProps)
+            #expect(a.promotionProps == b.promotionProps && a.coreProps == b.coreProps)
+        }
+        #expect(engines.count == bundled.engines.count)
+        for (id, a) in engines {
+            let b = try #require(bundled.engines[id])
+            #expect(a.name == b.name && a.rarity == b.rarity && a.main == b.main && a.secondary == b.secondary)
+        }
+        #expect(discs.count == bundled.discs.count)
+        #expect(sets.count == bundled.discSets.count)
+        #expect(props == bundled.statNames)
+        #expect(levelRates == bundled.engineLevelRates)
+        #expect(discRates == bundled.discLevelRates)
+        #expect(starRates.keys == bundled.engineStars.keys)
+    }
+
+    @Test func fastWatchWireCodecMatchesStandardJSONCodec() throws {
+        let now = Date(timeIntervalSince1970: 1_767_225_600)
+        let uid = try #require(GameUID(rawValue: "1000000042"))
+        var snap = WatchStationSnapshot(
+            syncedAt: now,
+            proxyName: "Proxy",
+            region: .america,
+            themeAccent: .phosphorGreen,
+            battery: .init(current: 180, max: 240, fullAt: now.addingTimeInterval(21_600), observedAt: now),
+            dailies: .init(
+                engagementCurrent: 300, engagementMax: 400, scratchCard: .scratched, videoStore: .running,
+                checkInSignedToday: true, canClaimCheckIn: false, interKnotDaysLeft: 18,
+                interKnotClaimedToday: true, resetsAt: now.addingTimeInterval(36_000)
+            ),
+            weeklies: .init(
+                riduWeekly: .init(meter: .init(current: 900, max: 1300), resetsAt: now.addingTimeInterval(86_400)),
+                lostVoidBounty: .init(meter: .init(current: 4, max: 4), resetsAt: now.addingTimeInterval(86_400)),
+                notoriousHuntClears: 2, notoriousHuntMax: 3, weeklyResetsAt: now.addingTimeInterval(86_400)
+            ),
+            timers: [
+                .init(kind: .doubleDrop, title: "Advanced Bounty", closesAt: now.addingTimeInterval(7_200)),
+                .init(kind: .deadlyAssault(stars: 8, maxStars: 9), title: "Deadly Assault", closesAt: now.addingTimeInterval(14_400)),
+                .init(kind: .shiyuDefense(.cleared(rating: .sPlus, frontier: 7, score: 54_200)), title: "Shiyu Defense", closesAt: now.addingTimeInterval(28_800)),
+            ],
+            uid: uid,
+            revision: 42
+        )
+        snap.finishesUnlocked = true
+        snap.isEstimate = false
+
+        let fastData = try #require(FastWatchWireCodec.encode(snap))
+        let standardDecoded = try JSONDecoder().decode(WatchStationSnapshot.self, from: fastData)
+        #expect(standardDecoded == snap)
+
+        let standardData = try JSONEncoder().encode(snap)
+        let fastDecoded = try #require(FastWatchWireCodec.decode(standardData))
+        #expect(fastDecoded == snap)
+    }
 }

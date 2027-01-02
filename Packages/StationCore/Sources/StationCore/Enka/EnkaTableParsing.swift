@@ -181,6 +181,9 @@ extension EnkaTables {
     }
 
     private static func parseLocs(_ files: [EnkaTableFile: Data]) throws(EnkaTablesUnreadable) -> [String: String] {
+        if let data = files[.locs], let fast = FastEnkaTablesParser.parseLocs(data) {
+            return fast
+        }
         let root = try jsonObject(.locs, files)
         guard let rawEN = root["en"] as? [String: Any] else { throw EnkaTablesUnreadable(file: .locs) }
         var map: [String: String] = [:]
@@ -195,6 +198,9 @@ extension EnkaTables {
 
     private static func parseAgents(_ files: [EnkaTableFile: Data], name: (String) -> String?)
         throws(EnkaTablesUnreadable) -> [AgentID: Agent] {
+        if let data = files[.avatars], let fast = FastEnkaTablesParser.parseAgents(data, name: name) {
+            return fast
+        }
         let root = try jsonObject(.avatars, files)
         let expectedPromotions = StatCalculator.Progression.promotions.count
         let expectedCores = StatCalculator.Progression.coreEnhancements.count
@@ -265,6 +271,9 @@ extension EnkaTables {
 
     private static func parseEngines(_ files: [EnkaTableFile: Data], name: (String) -> String?)
         throws(EnkaTablesUnreadable) -> [Int: Engine] {
+        if let data = files[.weapons], let fast = FastEnkaTablesParser.parseEngines(data, name: name) {
+            return fast
+        }
         let root = try jsonObject(.weapons, files)
         var engines: [Int: Engine] = [:]
         engines.reserveCapacity(root.count)
@@ -284,6 +293,9 @@ extension EnkaTables {
 
     private static func parseEquipments(_ files: [EnkaTableFile: Data], name: (String) -> String?)
         throws(EnkaTablesUnreadable) -> ([Int: Disc], [Int: DiscSet]) {
+        if let data = files[.equipments], let fast = FastEnkaTablesParser.parseEquipments(data, name: name) {
+            return fast
+        }
         let root = try jsonObject(.equipments, files)
         guard let rawItems = root["Items"] as? [String: Any],
               let rawSuits = root["Suits"] as? [String: Any]
@@ -334,6 +346,9 @@ extension EnkaTables {
 
     private static func parseProperties(_ files: [EnkaTableFile: Data], name: (String) -> String?)
         throws(EnkaTablesUnreadable) -> [Int: String] {
+        if let data = files[.property], let fast = FastEnkaTablesParser.parseProperties(data, name: name) {
+            return fast
+        }
         let root = try jsonObject(.property, files)
         var statNames: [Int: String] = [:]
         statNames.reserveCapacity(root.count)
@@ -350,6 +365,9 @@ extension EnkaTables {
 
     private static func parseLevelRates(_ file: EnkaTableFile, _ files: [EnkaTableFile: Data])
         throws(EnkaTablesUnreadable) -> [Rarity: [Int: Int]] {
+        if let data = files[file], let fast = FastEnkaTablesParser.parseLevelRates(data) {
+            return fast
+        }
         let root = try jsonObject(file, files)
         guard let rawItems = root["Items"] as? [Any] else { throw EnkaTablesUnreadable(file: file) }
         var rates: [Rarity: [Int: Int]] = [:]
@@ -367,6 +385,9 @@ extension EnkaTables {
 
     private static func parseEngineStars(_ files: [EnkaTableFile: Data])
         throws(EnkaTablesUnreadable) -> [Rarity: [Int: EngineStar]] {
+        if let data = files[.weaponStar], let fast = FastEnkaTablesParser.parseEngineStars(data) {
+            return fast
+        }
         let root = try jsonObject(.weaponStar, files)
         guard let rawItems = root["Items"] as? [Any] else { throw EnkaTablesUnreadable(file: .weaponStar) }
         var engineStars: [Rarity: [Int: EngineStar]] = [:]

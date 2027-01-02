@@ -37,10 +37,6 @@ nonisolated enum WatchRadius {
     static let bay: CGFloat = 2
 }
 
-nonisolated enum WatchMotion {
-    static let settle = Animation.snappy(duration: 0.25)
-}
-
 /// The one color a reading wears.
 nonisolated enum WatchTone: Hashable {
     case accent, amber, full

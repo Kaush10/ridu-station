@@ -2,6 +2,33 @@ import StationCore
 import SwiftUI
 
 struct BangbooSearchSurface: StationSearchSurface {
+    @MainActor final class Memo {
+        private struct Key: Equatable {
+            let board: AgentsBoard
+            let catalog: PublicCatalog
+            let remoteArt: Bool
+
+            static func == (lhs: Self, rhs: Self) -> Bool {
+                guard lhs.remoteArt == rhs.remoteArt, lhs.catalog == rhs.catalog else { return false }
+                let sameBangboos = lhs.board.bangboos.count == rhs.board.bangboos.count
+                    && (lhs.board.bangboos.isEmpty || lhs.board.bangboos.withUnsafeBufferPointer { l in
+                        rhs.board.bangboos.withUnsafeBufferPointer { r in l.baseAddress == r.baseAddress }
+                    })
+                if sameBangboos { return true }
+                return lhs.board == rhs.board
+            }
+        }
+
+        private var live = StationLiveMemo<Key, BangbooSearchSurface>()
+
+        func value(board: AgentsBoard, catalog: PublicCatalog, remoteArt: Bool) -> BangbooSearchSurface {
+            live.value(for: Key(board: board, catalog: catalog, remoteArt: remoteArt)) {
+                let owned = board.bangboos.compactMap { catalog.bangboo($0.id) }
+                return BangbooSearchSurface(bangboos: owned, remoteArt: remoteArt)
+            }
+        }
+    }
+
     let bangboos: [CatalogBangboo]
     var remoteArt = true
 

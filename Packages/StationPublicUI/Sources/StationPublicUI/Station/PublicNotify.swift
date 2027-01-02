@@ -66,6 +66,7 @@ enum PublicNotifyPlan {
 
     static func requests(_ inputs: PublicInputs) -> [PublicNotification] {
         let settings = inputs.notify
+        guard settings.wantsAlerts else { return [] }
         let format = TodayFormat(zone: inputs.region.timeZone)
         var requests: [PublicNotification] = []
         if inputs.account.isLinked, settings.batteryBeforeCap, let (charge, at) = battery(inputs.today, now: inputs.now),

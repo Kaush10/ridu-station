@@ -526,4 +526,164 @@ struct RuntimeUIPerfBenchmarkTests {
         let expected = inputs.archive.pulls.history(of: uid).summary(of: .exclusive, standardPool: []).pity
         #expect(PublicRoot.pulls.sidebarFact(inputs)?.value == "Pity \(expected)")
     }
+
+    @Test @MainActor func todayMinuteTicksAndScreenProjection() async throws {
+        let station = try await openScene(.today)
+        let start = station.inputs.now
+        let (stats, check) = measure(warmup: 1, runs: 9) {
+            var hash: UInt64 = 14_695_981_039_346_656_037
+            @inline(__always) func mix(_ v: Int) {
+                hash ^= UInt64(bitPattern: Int64(v))
+                hash &*= 1_099_511_628_211
+            }
+            for minute in 0..<120 {
+                station.inputs.now = start.addingTimeInterval(Double(minute) * 60)
+                let projection = station.todayScreen
+                let board = projection.board
+                let cards = projection.cards
+                let channels = projection.channels
+                let codes = projection.codes
+                let headReadout = projection.headReadout
+                mix(board.battery?.current ?? -1)
+                mix(board.bulbs.count)
+                mix(board.activeNow.toClaim)
+                mix(cards.pass?.daysLeft ?? -1)
+                mix(cards.checkIn?.total ?? -1)
+                mix(channels.count)
+                for ch in channels { mix(ch.title.utf8.count) }
+                mix(codes?.count ?? -1)
+                if case .today(let status) = headReadout {
+                    mix(status.reading.value)
+                    mix(status.fact.utf8.count)
+                    mix(status.dailiesDone)
+                }
+            }
+            return Int(truncatingIfNeeded: hash)
+        }
+        station.inputs.now = start
+        #expect(check != 0)
+        print(stats.line("Today_120mTicks_ScreenProj", work: "120m ticks board+cards+channels+codes+head chk=\(String(format: "%016llx", UInt64(bitPattern: Int64(check))))"))
+    }
+
+    @Test @MainActor func todayMemoAndProjectionParityAcrossTicks() async throws {
+        let station = try await openScene(.today)
+        let start = station.inputs.now
+        let format = TodayFormat()
+        let initialBuilds = station.todayBoardMemo.buildCount
+        let offsets: [TimeInterval] = (0..<120).map { Double($0) * 60 } + [0, 359, 360, 361, 1800, 120]
+        for offset in offsets {
+            station.inputs.now = start.addingTimeInterval(offset)
+            let inputs = station.inputs
+            let projection = station.todayScreen
+            let freshBoard = TodayBoard(inputs)
+            let freshCards = TodayAccountCards(in: inputs)
+            let freshChannels = TodayBroadcastChannel.channels(in: inputs)
+            let freshCodes = TodayCodesCard.resolve(board: freshBoard, inputs: inputs)
+            let freshInstrument = TodayBatteryInstrument(freshBoard, in: inputs)
+            let freshHead = format.headReadout(freshBoard, mode: .battery, in: inputs, instrument: freshInstrument)
+            #expect(projection.board == freshBoard)
+            #expect(projection.cards == freshCards)
+            #expect(projection.channels.map(\.title) == freshChannels.map(\.title))
+            #expect(projection.channels.map(\.ends) == freshChannels.map(\.ends))
+            #expect(projection.codes == freshCodes)
+            #expect(projection.instrument == freshInstrument)
+            #expect(projection.headReadout == freshHead)
+        }
+        let buildsForSweep = station.todayBoardMemo.buildCount - initialBuilds
+        #expect(buildsForSweep <= 30)
+        station.inputs.now = start
+    }
+
+    @Test @MainActor func agentsSearchKeystrokeLoop() async throws {
+        let station = try await openScene(.agents)
+        await station.readAgents()
+        let board = station.agentsBoard
+        let catalog = station.inputs.catalog
+        let remoteArt = station.inputs.remoteArt
+        let surfaceMemo = AgentSearchSurface.Memo()
+        let queries = ["m", "mi", "miy", "miya", "ice", "st", "an", "sh"].map { AgentSearchQuery(text: $0) }
+        let (stats, check) = measure(warmup: 2, runs: 9) {
+            var hash: UInt64 = 14_695_981_039_346_656_037
+            @inline(__always) func mix(_ v: Int) {
+                hash ^= UInt64(bitPattern: Int64(v))
+                hash &*= 1_099_511_628_211
+            }
+            for _ in 0..<25 {
+                for query in queries {
+                    let surface = surfaceMemo.value(board: board, catalog: catalog, remoteArt: remoteArt)
+                    let result = surface.search(query)
+                    mix(result.matches.count)
+                    mix(result.filterSuggestions.count)
+                }
+            }
+            return Int(truncatingIfNeeded: hash)
+        }
+        let flipped = surfaceMemo.value(board: board, catalog: catalog, remoteArt: !remoteArt)
+        #expect(flipped.search(AgentSearchQuery(text: "miya")).matches.count == surfaceMemo.value(board: board, catalog: catalog, remoteArt: remoteArt).search(AgentSearchQuery(text: "miya")).matches.count)
+        #expect(check != 0)
+        print(stats.line("AgentsSearch_200Keystrokes", work: "200 keystrokes surface+search chk=\(String(format: "%016llx", UInt64(bitPattern: Int64(check))))"))
+    }
+
+    @Test @MainActor func widgetFactsAndNotifyPlanFanout() async throws {
+        let suiteName = "StationPublicUI.Bench.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let baseServices = try PublicFixture.services(for: .today)
+        let secondAccount = try #require(HoYoLABAccountID(rawValue: "88888888"))
+        let secondUID = try #require(GameUID(rawValue: "1000000002"))
+        let secondRole = GameRole(uid: secondUID, region: .america, nickname: "AltProxy", level: 55)
+        let secondJar = try #require(HoYoLABCookieJar(cookieHeader: "ltuid_v2=88888888; ltoken_v2=second-token; cookie_token_v2=second-cookie"))
+        try baseServices.vault.save(secondJar)
+        SavedReadGate.save(.paused(.sessionExpired(retcode: -100), since: baseServices.now()), for: secondAccount, to: defaults)
+
+        nonisolated final class DefaultsBox: @unchecked Sendable {
+            let defaults: UserDefaults
+            init(_ defaults: UserDefaults) { self.defaults = defaults }
+        }
+        let defaultsBox = DefaultsBox(defaults)
+
+        let services = PublicServices(
+            storeFolder: baseServices.storeFolder,
+            vault: baseServices.vault,
+            session: baseServices.session,
+            now: baseServices.now,
+            eventsFeed: baseServices.eventsFeed,
+            bannersAPI: baseServices.bannersAPI,
+            catalogURL: baseServices.catalogURL,
+            fallbackRegion: baseServices.fallbackRegion,
+            loadGate: { SavedReadGate.load(for: $0, from: defaultsBox.defaults) },
+            saveGate: { SavedReadGate.save($0, for: $1, to: defaultsBox.defaults) },
+            migrateGate: { SavedReadGate.migrate(to: $0, in: defaultsBox.defaults) },
+            remoteArt: false
+        )
+        let station = PublicStation(services: services)
+        await station.openArchiveIfNeeded()
+        station.inputs.archive.profiles.upsert(secondRole, linkedAccount: secondAccount)
+        station.resolveAccount(force: true)
+        station.inputs.notify = PublicNotifySettings()
+
+        let expectedFacts = station.widgetFacts
+        let (wfStats, wfCheck) = measure(warmup: 2, runs: 9) {
+            var acc = 0
+            for _ in 0..<500 {
+                let facts = station.widgetFacts
+                if facts == expectedFacts { acc &+= 1 }
+            }
+            return acc
+        }
+        #expect(wfCheck > 0)
+        print(wfStats.line("WidgetFacts_MultiAcct_x500", work: "500 widgetFacts with secondary account"))
+
+        let notifyInputs = station.inputs
+        let (npStats, npCheck) = measure(warmup: 2, runs: 9) {
+            var acc = 0
+            for _ in 0..<5_000 {
+                acc &+= PublicNotifyPlan.requests(notifyInputs).count
+            }
+            return acc
+        }
+        #expect(npCheck == 0)
+        print(npStats.line("NotifyPlan_Disabled_x5000", work: "5000 notify requests when alerts off"))
+    }
 }

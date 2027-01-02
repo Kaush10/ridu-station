@@ -23,7 +23,7 @@ public enum InterKnotTicketCutoutProcessor {
     /// The shadow threshold is tuned on the PNG's straight bytes, so they are read from its scanlines rather than
     /// from ImageIO: iOS decodes PNGs premultiplied, which rounds low-alpha colour across the threshold.
     public static func cutout(from sourcePNG: Data) -> Cutout? {
-        guard pngSource(sourcePNG, expectedSize: originalSize) != nil,
+        guard sourcePNG.count <= 4 * 1024 * 1024,
               let pixels = StraightPNG.decode(sourcePNG),
               pixels.width == Int(originalSize.width),
               pixels.height == Int(originalSize.height),
@@ -31,34 +31,59 @@ public enum InterKnotTicketCutoutProcessor {
         var rgba = pixels.rgba
         let width = pixels.width
         let height = pixels.height
-        let stride = width * 4
+        let stride = width &* 4
         var artAcross = Span()
         var artDown = Span()
         var rows = [Span](repeating: Span(), count: height)
         var columns = [Span](repeating: Span(), count: width)
-        for y in 0..<height {
-            for x in 0..<width {
-                let pixel = y * stride + x * 4
-                let alpha = rgba[pixel + 3]
-                if alpha <= 64, max(rgba[pixel], rgba[pixel + 1], rgba[pixel + 2]) < 24 {
-                    rgba[pixel] = 0
-                    rgba[pixel + 1] = 0
-                    rgba[pixel + 2] = 0
-                    rgba[pixel + 3] = 0
-                    continue
-                }
-                if alpha >= 64 {
-                    artAcross.add(x)
-                    artDown.add(y)
-                }
-                if alpha >= 250 {
-                    rows[y].add(x)
-                    columns[x].add(y)
+        rgba.withUnsafeMutableBufferPointer { rgbaBuf in
+            rows.withUnsafeMutableBufferPointer { rowsBuf in
+                columns.withUnsafeMutableBufferPointer { colsBuf in
+                    guard let pBase = rgbaBuf.baseAddress,
+                          let rBase = rowsBuf.baseAddress,
+                          let cBase = colsBuf.baseAddress else { return }
+                    var y = 0
+                    while y < height {
+                        let rowPtr = pBase + y &* stride
+                        var rowSpan = Span()
+                        var x = 0
+                        while x < width {
+                            let px = x &* 4
+                            let alpha = rowPtr[px &+ 3]
+                            if alpha <= 64 {
+                                let r = rowPtr[px]
+                                let g = rowPtr[px &+ 1]
+                                let b = rowPtr[px &+ 2]
+                                if r < 24 && g < 24 && b < 24 {
+                                    rowPtr[px] = 0
+                                    rowPtr[px &+ 1] = 0
+                                    rowPtr[px &+ 2] = 0
+                                    rowPtr[px &+ 3] = 0
+                                    x &+= 1
+                                    continue
+                                }
+                                if alpha == 64 {
+                                    artAcross.add(x)
+                                    artDown.add(y)
+                                }
+                            } else {
+                                artAcross.add(x)
+                                artDown.add(y)
+                                if alpha >= 250 {
+                                    rowSpan.add(x)
+                                    cBase[x].add(y)
+                                }
+                            }
+                            x &+= 1
+                        }
+                        rBase[y] = rowSpan
+                        y &+= 1
+                    }
                 }
             }
         }
         guard let art = artAcross.range, let artRows = artDown.range,
-              let body = printedBody(rows: rows.compactMap(\.range), columns: columns.compactMap(\.range)) else {
+              let body = printedBody(rows: rows, columns: columns, width: width, height: height) else {
             return nil
         }
         let geometry = InterKnotTicketCatalog.Geometry(reach: .init(
@@ -66,57 +91,100 @@ public enum InterKnotTicketCutoutProcessor {
             bottom: artRows.upperBound - body.y.upperBound, right: art.upperBound - body.x.upperBound
         ))
 
-        // Art that touches the original's edge still gets its margin, left clear.
         let padding = InterKnotTicketCatalog.Geometry.padding
         let cropWidth = Int(geometry.imageSize.width)
+        let cropHeight = Int(geometry.imageSize.height)
         let left = art.lowerBound - padding
         let top = artRows.lowerBound - padding
-        let kept = max(left, 0)...min(art.upperBound + padding, width - 1)
-        var crop = [UInt8](repeating: 0, count: cropWidth * Int(geometry.imageSize.height) * 4)
-        for y in max(top, 0)...min(artRows.upperBound + padding, height - 1) {
-            let source = y * stride + kept.lowerBound * 4
-            let target = ((y - top) * cropWidth + kept.lowerBound - left) * 4
-            crop.replaceSubrange(target..<(target + kept.count * 4), with: rgba[source..<(source + kept.count * 4)])
+        let keptStart = max(left, 0)
+        let keptEnd = min(art.upperBound + padding, width - 1)
+        let keptBytes = (keptEnd - keptStart + 1) &* 4
+        let dstXOffset = (keptStart - left) &* 4
+        let cropStride = cropWidth &* 4
+        var cropData = Data(count: cropStride &* cropHeight)
+        rgba.withUnsafeBufferPointer { srcBuf in
+            cropData.withUnsafeMutableBytes { dstRaw in
+                guard let srcBase = srcBuf.baseAddress, let dstBase = dstRaw.baseAddress else { return }
+                let yStart = max(top, 0)
+                let yEnd = min(artRows.upperBound + padding, height - 1)
+                var y = yStart
+                while y <= yEnd {
+                    let srcPtr = srcBase + y &* stride + keptStart &* 4
+                    let dstPtr = dstBase + (y &- top) &* cropStride + dstXOffset
+                    memcpy(dstPtr, srcPtr, keptBytes)
+                    y &+= 1
+                }
+            }
         }
-        return encode(Data(crop), size: geometry.imageSize).map { Cutout(png: $0, geometry: geometry) }
+        return encode(cropData, size: geometry.imageSize).map { Cutout(png: $0, geometry: geometry) }
     }
 
     static func matchesCutout(_ data: Data, for ticket: InterKnotTicketCatalog.Ticket) -> Bool {
         pngSource(data, expectedSize: ticket.imageSize) != nil
     }
 
-    /// The first and last position seen along a line of pixels.
     private struct Span {
-        private var first = Int.max
-        private var last = -1
+        var first = Int.max
+        var last = -1
 
+        @inline(__always)
         mutating func add(_ position: Int) {
-            first = min(first, position)
-            last = max(last, position)
+            if position < first { first = position }
+            if position > last { last = position }
         }
 
+        var isValid: Bool { first <= last }
         var range: ClosedRange<Int>? { first <= last ? first...last : nil }
     }
 
-    /// The printed body. Art covers parts of its edges and the notches cut into them, so its left and bottom edges are
-    /// the ones most rows and columns share. The other two then have a known place, and an eighth of their length
-    /// must show there.
-    private static func printedBody(rows: [ClosedRange<Int>],
-                                    columns: [ClosedRange<Int>]) -> (x: ClosedRange<Int>, y: ClosedRange<Int>)? {
-        guard let left = mostCommon(rows.map(\.lowerBound)), let bottom = mostCommon(columns.map(\.upperBound)) else {
-            return nil
+    private static func printedBody(rows: [Span], columns: [Span], width maxX: Int, height maxY: Int)
+        -> (x: ClosedRange<Int>, y: ClosedRange<Int>)? {
+        var leftCounts = [Int](repeating: 0, count: maxX)
+        var hasRow = false
+        for span in rows where span.isValid {
+            hasRow = true
+            leftCounts[span.first] &+= 1
         }
-        let width = Int(InterKnotTicketCatalog.Geometry.bodySize.width)
-        let height = Int(InterKnotTicketCatalog.Geometry.bodySize.height)
-        let right = left + width - 1
-        let top = bottom - height + 1
-        guard rows.count(where: { $0.upperBound == right }) >= height / 8,
-              columns.count(where: { $0.lowerBound == top }) >= width / 8 else { return nil }
-        return (left...right, top...bottom)
-    }
+        guard hasRow else { return nil }
+        var left = 0
+        var bestLeftCount = -1
+        for x in 0..<maxX {
+            let count = leftCounts[x]
+            if count > bestLeftCount {
+                bestLeftCount = count
+                left = x
+            }
+        }
+        guard bestLeftCount > 0 else { return nil }
 
-    private static func mostCommon(_ positions: [Int]) -> Int? {
-        Dictionary(grouping: positions, by: \.self).max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key
+        var bottomCounts = [Int](repeating: 0, count: maxY)
+        var hasCol = false
+        for span in columns where span.isValid {
+            hasCol = true
+            bottomCounts[span.last] &+= 1
+        }
+        guard hasCol else { return nil }
+        var bottom = 0
+        var bestBottomCount = -1
+        for y in 0..<maxY {
+            let count = bottomCounts[y]
+            if count > bestBottomCount {
+                bestBottomCount = count
+                bottom = y
+            }
+        }
+        guard bestBottomCount > 0 else { return nil }
+
+        let bodyWidth = Int(InterKnotTicketCatalog.Geometry.bodySize.width)
+        let bodyHeight = Int(InterKnotTicketCatalog.Geometry.bodySize.height)
+        let right = left + bodyWidth - 1
+        let top = bottom - bodyHeight + 1
+        var rightMatches = 0
+        for span in rows where span.isValid && span.last == right { rightMatches &+= 1 }
+        var topMatches = 0
+        for span in columns where span.isValid && span.first == top { topMatches &+= 1 }
+        guard rightMatches >= bodyHeight / 8, topMatches >= bodyWidth / 8 else { return nil }
+        return (left...right, top...bottom)
     }
 
     private static func pngSource(_ data: Data, expectedSize: CGSize) -> CGImageSource? {

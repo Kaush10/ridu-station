@@ -157,14 +157,4 @@ enum GradingCalibration {
         default: return 0
         }
     }
-
-    /// Real stat diff (in weighted S-rank rolls) between the equipped 2-piece set and the agent's ideal 2-piece.
-    /// Zero arbitrary penalty: any ideal 2-piece swap (AP vs AM vs ER vs Crit) scores 0.0 diff.
-    static func twoPieceRollDiff(setID: Int?, profile: AgentBuildProfile, ideal: Double? = nil) -> Double {
-        let ideal = ideal ?? profile.idealTwoPieceWeight
-        guard ideal > 0 else { return 0 }
-        guard let setID else { return -ideal * twoPieceRollEquivalent }
-        let equipped = twoPieceStatWeight(setID: setID, profile: profile, ideal: ideal)
-        return (equipped - ideal) * twoPieceRollEquivalent
-    }
 }

@@ -160,7 +160,7 @@ extension PublicStation {
             }
             return
         }
-        services.saveGate(.open, jar.accountID)
+        persistGate(.open, for: jar.accountID)
         await adoptArchive(from: store, forceAccountResolution: true)
         isChangingAccount = false
         setGate(.open)
@@ -217,7 +217,7 @@ extension PublicStation {
             accountChangeError = error
             return false
         }
-        services.saveGate(.open, account)
+        persistGate(.open, for: account)
         await adoptArchive(from: store)
         if isLastAccount { showWelcome() }
         await publishWidgetFacts()

@@ -112,16 +112,3 @@ enum AgentsStyle {
     static let attributes: [Attribute] = [.physical, .fire, .ice, .electric, .ether, .wind]
     static let specialties: [Specialty] = [.attack, .stun, .anomaly, .support, .defense, .rupture]
 }
-
-struct AgentsAttributeMark: View {
-    let attribute: Attribute?
-    var sub: CatalogAgent.SubAttribute?
-    var size: CGFloat = 13
-
-    var body: some View {
-        OfficialIcon(attribute, sub: sub, size: size)
-            .publicGlow(.black.opacity(0.6), radius: 1.5, y: 0.5)
-            .accessibilityElement()
-            .accessibilityLabel(sub?.rawValue ?? attribute?.rawValue ?? "")
-    }
-}

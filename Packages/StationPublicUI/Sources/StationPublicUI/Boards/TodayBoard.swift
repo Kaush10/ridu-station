@@ -3,8 +3,7 @@ import StationCore
 import StationDesignKit
 
 public struct TodayBoard: Hashable, Sendable {
-    struct Input: Equatable {
-        let now: Date
+    struct CoreInput: Equatable {
         let account: PublicAccount
         let region: ServerRegion
         let connection: Connection
@@ -19,11 +18,10 @@ public struct TodayBoard: Hashable, Sendable {
         let builds: BuildSnapshotHistory
         let pulls: PullHistoryStore
         let claims: EventClaimStore
-        let guestAssault: DeadlyAssaultCycleBrief?
+        let assaultRevision: UInt64
 
         init(_ inputs: PublicInputs) {
             let today = inputs.account.isLinked ? inputs.today : nil
-            now = inputs.now
             account = inputs.account
             region = inputs.region
             connection = TodayBoard.connection(inputs, snapshot: today)
@@ -38,8 +36,237 @@ public struct TodayBoard: Hashable, Sendable {
             builds = inputs.archive.builds
             pulls = inputs.archive.pulls
             claims = inputs.archive.claims
-            guestAssault = inputs.account.isLinked ? nil : inputs.activeAssaultBrief
+            assaultRevision = inputs.account.isLinked ? 0 : inputs.companion.assaultRevision
         }
+    }
+
+    struct SlowSlice {
+        let connection: Connection
+        let isFresh: Bool
+        let bulbs: [Bulb]
+        let engagement: Engagement?
+        let thisWeek: ThisWeek?
+        let activeNow: ActiveNow
+        let activity: PublicActivity?
+        let deadlines: [PublicEndgameDeadline]
+        let closingSoon: Bool
+        let headClosingSoon: Bool
+        let slabs: [Slab]
+    }
+
+    @MainActor final class Memo {
+        private var cachedSlow: (input: CoreInput, slice: SlowSlice, validFrom: Date, validUntil: Date)?
+        private var cachedBoard: (slowGeneration: UInt64, board: TodayBoard, validFrom: Date, validUntil: Date)?
+        private(set) var buildCount = 0
+        private(set) var slowGeneration: UInt64 = 0
+        private(set) var boardGeneration: UInt64 = 0
+
+        func value(for inputs: PublicInputs, activityMemo: PublicActivity.Memo, build: () -> TodayBoard) -> TodayBoard {
+            let input = CoreInput(inputs)
+            let now = inputs.now
+            let slowSlice: SlowSlice
+            if let cachedSlow, cachedSlow.input == input,
+               now >= cachedSlow.validFrom, now < cachedSlow.validUntil,
+               inputs.uid.map({ activityMemo.isValid(for: inputs, uid: $0) }) ?? true {
+                slowSlice = cachedSlow.slice
+            } else {
+                let board = build()
+                let deadlines = inputs.endgameClosingSoon
+                let slice = SlowSlice(
+                    connection: board.connection,
+                    isFresh: { if case .fresh = board.connection { return true }; return false }(),
+                    bulbs: board.bulbs,
+                    engagement: board.engagement,
+                    thisWeek: board.thisWeek,
+                    activeNow: board.activeNow,
+                    activity: board.activity,
+                    deadlines: deadlines,
+                    closingSoon: !deadlines.isEmpty || board.activeNow.rail.contains(where: \.isUrgent),
+                    headClosingSoon: board.headClosingSoon,
+                    slabs: board.slabs
+                )
+                let (slowFrom, slowUntil) = TodayBoard.slowValidityWindow(for: inputs)
+                let (batFrom, batUntil) = TodayBoard.batteryValidityWindow(for: inputs)
+                slowGeneration &+= 1
+                boardGeneration &+= 1
+                cachedSlow = (input, slice, slowFrom, slowUntil)
+                cachedBoard = (slowGeneration, board, batFrom, batUntil)
+                buildCount += 1
+                return board
+            }
+
+            if let cachedBoard, cachedBoard.slowGeneration == slowGeneration,
+               now >= cachedBoard.validFrom, now < cachedBoard.validUntil {
+                return cachedBoard.board
+            }
+            let board = TodayBoard(slow: slowSlice, snapshot: input.today, now: now)
+            let (batFrom, batUntil) = TodayBoard.batteryValidityWindow(for: inputs)
+            boardGeneration &+= 1
+            cachedBoard = (slowGeneration, board, batFrom, batUntil)
+            return board
+        }
+    }
+
+    static func batteryValidityWindow(for inputs: PublicInputs) -> (validFrom: Date, validUntil: Date) {
+        guard inputs.account.isLinked, let snapshot = inputs.today else {
+            return (.distantPast, .distantFuture)
+        }
+        let now = inputs.now
+        var validFrom = Date.distantPast
+        var validUntil = Date.distantFuture
+
+        @inline(__always)
+        func bound(_ date: Date) {
+            if date <= now {
+                if date > validFrom { validFrom = date }
+            } else if date < validUntil {
+                validUntil = date
+            }
+        }
+
+        @inline(__always)
+        func boundStrictAfter(_ date: Date) {
+            if date < now {
+                let strictLower = Date(timeIntervalSinceReferenceDate: date.timeIntervalSinceReferenceDate.nextUp)
+                if strictLower <= now, strictLower > validFrom { validFrom = strictLower }
+            } else if date == now {
+                validFrom = now
+                validUntil = now
+            } else if date < validUntil {
+                validUntil = date
+            }
+        }
+
+        let reading = snapshot.battery.estimated(at: now)
+        let step = Double(BatteryReading.secondsPerCharge)
+        if reading.current >= reading.max {
+            if now < reading.fullAt {
+                return (now, now)
+            }
+            let since = reading.fullAt
+            let lost = Int(now.timeIntervalSince(since)) / BatteryReading.secondsPerCharge
+            bound(since.addingTimeInterval(Double(lost) * step))
+            bound(since.addingTimeInterval(Double(lost + 1) * step))
+        } else {
+            let missing = reading.max - reading.current
+            let lower = reading.fullAt.addingTimeInterval(-Double(missing) * step)
+            let upper = reading.fullAt.addingTimeInterval(-Double(missing - 1) * step)
+            if reading.current > snapshot.battery.current {
+                bound(lower)
+            }
+            bound(upper)
+            bound(reading.fullAt.addingTimeInterval(-Battery.nearCapWindow))
+        }
+
+        if case .active(let expiresAt) = snapshot.interKnotPass {
+            bound(expiresAt)
+            let remaining = expiresAt.timeIntervalSince(now)
+            if remaining > 0 {
+                let d = Int(remaining / 86_400)
+                let lower = expiresAt.addingTimeInterval(-Double(d + 1) * 86_400)
+                let upper = expiresAt.addingTimeInterval(-Double(d) * 86_400)
+                boundStrictAfter(lower)
+                boundStrictAfter(upper)
+            }
+        }
+        return (validFrom, validUntil)
+    }
+
+    static func slowValidityWindow(for inputs: PublicInputs) -> (validFrom: Date, validUntil: Date) {
+        let now = inputs.now
+        let region = inputs.region
+        let clock = inputs.clock
+        var validFrom = Date.distantPast
+        var validUntil = Date.distantFuture
+
+        @inline(__always)
+        func bound(_ date: Date) {
+            if date <= now {
+                if date > validFrom { validFrom = date }
+            } else if date < validUntil {
+                validUntil = date
+            }
+        }
+
+        let todayDay = clock.day(containing: now)
+        bound(clock.start(of: todayDay))
+        bound(clock.nextDailyReset(after: now))
+        let nextWeekly = clock.nextWeeklyReset(after: now)
+        bound(nextWeekly)
+        bound(nextWeekly.addingTimeInterval(-7 * 86_400))
+        if let profileRegion = inputs.uid.flatMap({ inputs.archive.profiles[$0]?.role.region }),
+           profileRegion != region {
+            let profileClock = profileRegion.clock
+            let profileDay = profileClock.day(containing: now)
+            bound(profileClock.start(of: profileDay))
+            bound(profileClock.nextDailyReset(after: now))
+            let profileWeekly = profileClock.nextWeeklyReset(after: now)
+            bound(profileWeekly)
+            bound(profileWeekly.addingTimeInterval(-7 * 86_400))
+        }
+
+        if inputs.account.isLinked, let snapshot = inputs.today {
+            if let ridu = snapshot.riduWeekly { bound(ridu.resetsAt) }
+            if let lostVoid = snapshot.lostVoidBounty { bound(lostVoid.resetsAt) }
+        }
+
+        if let snapshot = inputs.events?.content {
+            let versionStart = snapshot.versionWindow.interval(on: region).start
+            bound(versionStart.addingTimeInterval(-PublicMaintenance.length))
+            bound(versionStart)
+        }
+
+        for event in inputs.feedEvents {
+            let interval = event.window.interval(on: region)
+            bound(interval.start)
+            bound(interval.end)
+            bound(interval.end.addingTimeInterval(-urgentWindow))
+        }
+
+        for entry in inputs.catalog.codes where entry.regions.contains(region) {
+            if let expires = entry.expires { bound(expires) }
+        }
+
+        if let uid = inputs.uid {
+            for listed in inputs.archive.endgame.shiyuCycles(of: uid) {
+                bound(listed.cycle.opens); bound(listed.cycle.closes)
+                bound(listed.cycle.closes.addingTimeInterval(-urgentWindow))
+            }
+            for listed in inputs.archive.endgame.assaultCycles(of: uid) {
+                bound(listed.cycle.opens); bound(listed.cycle.closes)
+                bound(listed.cycle.closes.addingTimeInterval(-urgentWindow))
+            }
+        }
+        if !inputs.account.isLinked {
+            let catalogEndgame = inputs.catalog.endgame
+            for window in catalogEndgame.shiyuWindows {
+                bound(window.opens); bound(window.closes)
+                bound(window.closes.addingTimeInterval(-urgentWindow))
+            }
+            let scheduled = CatalogEndgame.scheduledShiyuWindow(at: now, on: region)
+            bound(scheduled.opens)
+            bound(scheduled.closes)
+            bound(scheduled.closes.addingTimeInterval(1))
+            bound(scheduled.closes.addingTimeInterval(-urgentWindow))
+            for lineup in catalogEndgame.assaultLineups {
+                bound(lineup.opens); bound(lineup.closes)
+                bound(lineup.closes.addingTimeInterval(-urgentWindow))
+            }
+            for lineup in PublicCatalog.bundled.endgame.assaultLineups {
+                bound(lineup.opens); bound(lineup.closes)
+                bound(lineup.closes.addingTimeInterval(-urgentWindow))
+            }
+            if let brief = inputs.companion.currentAssaultBrief {
+                bound(brief.startsAt); bound(brief.endsAt)
+                bound(brief.endsAt.addingTimeInterval(-urgentWindow))
+            }
+            for brief in inputs.companion.recentAssaultBriefs {
+                bound(brief.startsAt); bound(brief.endsAt)
+                bound(brief.endsAt.addingTimeInterval(-urgentWindow))
+            }
+        }
+
+        return (validFrom, validUntil)
     }
 
     public enum Connection: Hashable, Sendable {
@@ -180,6 +407,35 @@ public struct TodayBoard: Hashable, Sendable {
 
     public init(_ inputs: PublicInputs) {
         self.init(inputs, activityMemo: nil)
+    }
+
+    init(slow: SlowSlice, snapshot: TodaySnapshot?, now: Date) {
+        connection = slow.connection
+        bulbs = slow.bulbs
+        engagement = slow.engagement
+        thisWeek = slow.thisWeek
+        activeNow = slow.activeNow
+        activity = slow.activity
+        headClosingSoon = slow.headClosingSoon
+        slabs = slow.slabs
+        let battery = snapshot.map { Self.battery($0, now: now, isEstimate: !slow.isFresh) }
+        self.battery = battery
+        let dailiesDone = !slow.bulbs.isEmpty && slow.bulbs.allSatisfy(\.isDone)
+        lip = switch (slow.isFresh, battery) {
+        case (true, let battery?) where battery.cells.first == .capped: .red
+        case (true, let battery?) where battery.isNearCap || slow.closingSoon: .amber
+        case (true, _?) where dailiesDone && !slow.closingSoon: .green
+        default: .unlit
+        }
+        if let battery {
+            readout = .battery(current: battery.current, max: battery.max, isEstimate: battery.isEstimate,
+                               dailies: slow.bulbs.map(\.isDone),
+                               weeklies: slow.thisWeek.map { [$0.notoriousHunt.isDone, $0.ridu?.isDone == true,
+                                                              $0.lostVoid?.isDone == true] } ?? [])
+        } else {
+            readout = .catalog(events: slow.activeNow.toClaim, codes: slow.activeNow.codes?.count ?? 0)
+        }
+        needsYou = snapshot == nil ? [] : Self.needsYou(battery: battery, deadlines: slow.deadlines, events: slow.activeNow.rail)
     }
 
     init(_ inputs: PublicInputs, activityMemo: PublicActivity.Memo?) {

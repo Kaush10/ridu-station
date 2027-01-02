@@ -315,7 +315,7 @@ public struct PublicCatalog: Hashable, Sendable {
 
     public static func decode(_ data: Data) throws(CatalogError) -> PublicCatalog {
         do {
-            let catalog = try CatalogJSON.decoder.decode(PublicCatalog.self, from: data)
+            let catalog = try FastCatalogParser.decode(data) ?? CatalogJSON.decoder.decode(PublicCatalog.self, from: data)
             // A published catalog must stand alone. In-memory projections can omit unused inventory.
             guard !catalog.agents.isEmpty,
                   catalog.standardPool.agents.allSatisfy({ catalog.agent($0) != nil }),
