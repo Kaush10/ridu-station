@@ -3,12 +3,6 @@ import Foundation
 public enum DiscRollSteps {
     public static let tolerance = 0.05
 
-    // S-rank fixed substat roll steps, zero variance (game substat table, as Enka reports PropertyValue).
-    static let sRank: [StatKind: Double] = [
-        .critRate: 2.4, .critDMG: 4.8, .atkPercent: 3, .hpPercent: 3, .defPercent: 4.8,
-        .anomalyProficiency: 9, .pen: 9, .flatATK: 19, .flatHP: 112, .flatDEF: 15,
-    ]
-
     @inline(__always)
     static func sRankStep(_ stat: StatKind) -> Double? {
         switch stat {

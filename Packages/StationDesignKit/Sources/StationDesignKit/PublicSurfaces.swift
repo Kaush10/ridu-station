@@ -1,5 +1,6 @@
 import SwiftUI
 #if os(iOS)
+import Synchronization
 import UIKit
 #endif
 
@@ -11,15 +12,47 @@ public extension PublicSurface {
         .init(color: Color(rgba: 0x1C1D20FF), location: 1),
     ]
 
+    fileprivate static let slabPaints: [PublicPaint] = [.linear(angle: 180, stops: slabStops)]
+    fileprivate static let slabShadows: [PublicShadow] = [
+        .inset(0, 1, 0, 0, 0xFFFFFF33), .inset(0, 0, 0, 1, 0xFFFFFF14),
+        .inset(0, -2, 3, 0, 0x00000059), .outer(0, 0, 0, 1, 0x000000FF),
+        .outer(0, 16, 30, -12, 0x000000CC),
+    ]
+    fileprivate static let slabContactShadows: [PublicShadow] = [
+        .inset(0, 1, 0, 0, 0xFFFFFF33), .inset(0, 0, 0, 1, 0xFFFFFF14),
+        .inset(0, -2, 3, 0, 0x00000059), .outer(0, 0, 0, 1, 0x000000FF),
+        .outer(0, 2, 3, 0, 0x000000B3), .outer(0, 6, 12, 0, 0x00000080),
+        .outer(0, 16, 30, -12, 0x000000CC),
+    ]
+    fileprivate static let recessPaints: [PublicPaint] = [.vertical([(0x121315FF, 0), (0x17181BFF, 1)])]
+    fileprivate static let instrumentWellPaints: [PublicPaint] = [.vertical([(0x0B0C0EFF, 0), (0x101113FF, 1)])]
+    fileprivate static let metalKeyPaints: [PublicPaint] = [.vertical([(0x3A3D42FF, 0), (0x26282CFF, 0.55), (0x1D1F22FF, 1)])]
+    fileprivate static let metalKeyShadows: [PublicShadow] = [
+        .inset(0, 1, 0, 0, 0xFFFFFF2E), .inset(0, 0, 0, 1, 0xFFFFFF1A),
+        .outer(0, 0, 0, 1, 0x000000FF), .outer(0, 4, 10, 0, 0x0000008C),
+    ]
+    fileprivate static let litKeyPaints: [PublicPaint] = [.vertical([(0xFFFFFFFF, 0), (0xECEEF0FF, 0.55), (0xD4D7DBFF, 1)])]
+    fileprivate static let litKeyShadows: [PublicShadow] = [
+        .inset(0, 1, 0, 0, 0xFFFFFFFF), .inset(0, -2, 0, 0, 0x00000024),
+        .outer(0, 0, 0, 1, 0x000000FF), .outer(0, 0, 16, 0, 0xFFFFFF29),
+        .outer(0, 4, 10, 0, 0x00000099),
+    ]
+    fileprivate static let glassGroupPaints: [PublicPaint] = [.solid(Color(rgba: 0xFFFFFF0D))]
+    fileprivate static let glassGroupShadows: [PublicShadow] = [.inset(0, 0, 0, 1, 0xFFFFFF12)]
+    fileprivate static let glassTilePaints: [PublicPaint] = [.solid(Color(rgba: 0xFFFFFF0F))]
+    fileprivate static let glassTileShadows: [PublicShadow] = [.inset(0, 1, 0, 0, 0xFFFFFF1F), .inset(0, 0, 0, 1, 0xFFFFFF14)]
+    fileprivate static let glassWellPaints: [PublicPaint] = [.solid(Color(rgba: 0x00000033))]
+    fileprivate static let glassKeyPaints: [PublicPaint] = [.solid(Color(rgba: 0xFFFFFF1A))]
+    fileprivate static let glassKeyShadows: [PublicShadow] = [.inset(0, 1, 0, 0, 0xFFFFFF24), .inset(0, 0, 0, 1, 0xFFFFFF1F)]
+    fileprivate static let glassPillPaints: [PublicPaint] = [.solid(Color(rgba: 0xFFFFFF12))]
+    fileprivate static let glassPillShadows: [PublicShadow] = [.inset(0, 0, 0, 1, 0xFFFFFF17)]
+
     /// `contact` adds the two close drop shadows a deck's cover casts on the tabs tucked under it (05.1).
     static func slab(shape: PublicShape = .continuous(PublicRadius.slab), contact: Bool = false) -> PublicSurface {
-        let close: [PublicShadow] = contact ? [.outer(0, 2, 3, 0, 0x000000B3), .outer(0, 6, 12, 0, 0x00000080)] : []
-        return PublicSurface(shape: shape,
-                             paints: [.linear(angle: 180, stops: slabStops)],
-                             shadows: [.inset(0, 1, 0, 0, 0xFFFFFF33), .inset(0, 0, 0, 1, 0xFFFFFF14),
-                                       .inset(0, -2, 3, 0, 0x00000059), .outer(0, 0, 0, 1, 0x000000FF)]
-                                 + close + [.outer(0, 16, 30, -12, 0x000000CC)],
-                             glassRole: .tile)
+        PublicSurface(shape: shape,
+                      paints: slabPaints,
+                      shadows: contact ? slabContactShadows : slabShadows,
+                      glassRole: .tile)
     }
 
     /// The LCD's glass: the head's readout and every well that reads like it.
@@ -45,12 +78,11 @@ public extension PublicSurface {
 
     /// The one recessed face. `glass` is what it becomes on a glass sheet.
     private static func recess(_ shape: PublicShape, glass: PublicGlassRole) -> PublicSurface {
-        PublicSurface(shape: shape, paints: [.vertical([(0x121315FF, 0), (0x17181BFF, 1)])],
-                      shadows: wellFrame, glassRole: glass)
+        PublicSurface(shape: shape, paints: recessPaints, shadows: wellFrame, glassRole: glass)
     }
 
     static func instrumentWell(radius: CGFloat = PublicRadius.instrument) -> PublicSurface {
-        PublicSurface(shape: .rounded(radius), paints: [.vertical([(0x0B0C0EFF, 0), (0x101113FF, 1)])], shadows: wellFrame)
+        PublicSurface(shape: .rounded(radius), paints: instrumentWellPaints, shadows: wellFrame)
     }
 
     static let head = PublicSurface(shape: .corners(0, 0, PublicRadius.head, PublicRadius.head),
@@ -59,41 +91,31 @@ public extension PublicSurface {
                                               .outer(0, 1, 0, 0, 0x000000FF), .outer(0, 22, 40, -12, 0x000000D9)])
 
     static func metalKey(shape: PublicShape = .capsule) -> PublicSurface {
-        PublicSurface(shape: shape, paints: [.vertical([(0x3A3D42FF, 0), (0x26282CFF, 0.55), (0x1D1F22FF, 1)])],
-                      shadows: [.inset(0, 1, 0, 0, 0xFFFFFF2E), .inset(0, 0, 0, 1, 0xFFFFFF1A), .outer(0, 0, 0, 1, 0x000000FF),
-                                .outer(0, 4, 10, 0, 0x0000008C)],
-                      glassRole: .key)
+        PublicSurface(shape: shape, paints: metalKeyPaints, shadows: metalKeyShadows, glassRole: .key)
     }
 
     static func litKey(shape: PublicShape = .capsule) -> PublicSurface {
-        PublicSurface(shape: shape, paints: [.vertical([(0xFFFFFFFF, 0), (0xECEEF0FF, 0.55), (0xD4D7DBFF, 1)])],
-                      shadows: [.inset(0, 1, 0, 0, 0xFFFFFFFF), .inset(0, -2, 0, 0, 0x00000024), .outer(0, 0, 0, 1, 0x000000FF),
-                                .outer(0, 0, 16, 0, 0xFFFFFF29), .outer(0, 4, 10, 0, 0x00000099)])
+        PublicSurface(shape: shape, paints: litKeyPaints, shadows: litKeyShadows)
     }
 
     static func glassGroup(shape: PublicShape = .continuous(PublicRadius.drawerGroup)) -> PublicSurface {
-        PublicSurface(shape: shape, paints: [.solid(Color(rgba: 0xFFFFFF0D))],
-                      shadows: [.inset(0, 0, 0, 1, 0xFFFFFF12)])
+        PublicSurface(shape: shape, paints: glassGroupPaints, shadows: glassGroupShadows)
     }
 
     static func glassTile(shape: PublicShape = .continuous(PublicRadius.drawerTile)) -> PublicSurface {
-        PublicSurface(shape: shape, paints: [.solid(Color(rgba: 0xFFFFFF0F))],
-                      shadows: [.inset(0, 1, 0, 0, 0xFFFFFF1F), .inset(0, 0, 0, 1, 0xFFFFFF14)])
+        PublicSurface(shape: shape, paints: glassTilePaints, shadows: glassTileShadows)
     }
 
     static func glassWell(shape: PublicShape = .rounded(PublicRadius.drawerTile)) -> PublicSurface {
-        PublicSurface(shape: shape, paints: [.solid(Color(rgba: 0x00000033))],
-                      shadows: [.inset(0, 0, 0, 1, 0xFFFFFF12)])
+        PublicSurface(shape: shape, paints: glassWellPaints, shadows: glassGroupShadows)
     }
 
     static func glassKey(shape: PublicShape = .capsule) -> PublicSurface {
-        PublicSurface(shape: shape, paints: [.solid(Color(rgba: 0xFFFFFF1A))],
-                      shadows: [.inset(0, 1, 0, 0, 0xFFFFFF24), .inset(0, 0, 0, 1, 0xFFFFFF1F)])
+        PublicSurface(shape: shape, paints: glassKeyPaints, shadows: glassKeyShadows)
     }
 
     static func glassPill(shape: PublicShape = .capsule) -> PublicSurface {
-        PublicSurface(shape: shape, paints: [.solid(Color(rgba: 0xFFFFFF12))],
-                      shadows: [.inset(0, 0, 0, 1, 0xFFFFFF17)])
+        PublicSurface(shape: shape, paints: glassPillPaints, shadows: glassPillShadows)
     }
 
     static let sheetGroundStops: [Gradient.Stop] = [
@@ -465,21 +487,56 @@ public struct PublicSlabBacking: View, Equatable {
 final class PublicSurfaceRasterCache {
     static let shared = PublicSurfaceRasterCache()
 
-    private let images = NSCache<EntryBox, CGImage>()
     private let countLimit: Int
     private let byteLimit = 24 * 1_024 * 1_024
     private let imageLimit = 4 * 1_024 * 1_024
     private var entriesByKey: [Key: CacheEntry] = [:]
     private var fastKeys: [FastKey: CacheEntry] = [:]
+    private var pointerKeys: [PointerKey: CacheEntry] = [:]
     private var totalBytes = 0
     private var clock: UInt64 = 0
-    private var nextBoxID: UInt64 = 0
     private(set) var counts = StationPerf.SurfaceCacheCounts()
+    #if os(iOS)
+    nonisolated private let memoryWarningToken = Mutex<(any NSObjectProtocol)?>(nil)
+    #endif
 
     init(countLimit: Int = 96) {
         self.countLimit = countLimit
-        images.countLimit = countLimit
-        images.totalCostLimit = byteLimit
+        #if os(iOS)
+        installMemoryWarningObserver()
+        #endif
+    }
+
+    #if os(iOS)
+    nonisolated private func installMemoryWarningObserver() {
+        memoryWarningToken.withLock { current in
+            current = NotificationCenter.default.addObserver(
+                forName: UIApplication.didReceiveMemoryWarningNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.clear() }
+            }
+        }
+    }
+    #endif
+
+    deinit {
+        #if os(iOS)
+        memoryWarningToken.withLock { current in
+            if let token = current {
+                NotificationCenter.default.removeObserver(token)
+                current = nil
+            }
+        }
+        #endif
+    }
+
+    private func clear() {
+        entriesByKey.removeAll(keepingCapacity: false)
+        fastKeys.removeAll(keepingCapacity: false)
+        pointerKeys.removeAll(keepingCapacity: false)
+        totalBytes = 0
     }
 
     nonisolated static func validatedByteCount(bytesPerRow: Int, height: Int, limit: Int) -> Int? {
@@ -513,17 +570,23 @@ final class PublicSurfaceRasterCache {
             return nil
         }
 
+        clock &+= 1
+        let pointerKey = PointerKey(size: size, scale: scale, colorScheme: colorScheme,
+                                    contrast: contrast, shape: surface.shape,
+                                    paints: surface.paints, shadows: surface.shadows)
+        if let entry = pointerKeys[pointerKey] {
+            counts.hits += 1
+            entry.lastUse = clock
+            return entry.image
+        }
+
         let fastKey = FastKey(size: size, scale: scale, colorScheme: colorScheme,
                               contrast: contrast, shape: surface.shape,
                               paints: surface.paints, shadows: surface.shadows)
-        clock &+= 1
         if let entry = fastKeys[fastKey] {
-            if let image = images.object(forKey: entry.box) {
-                counts.hits += 1
-                entry.lastUse = clock
-                return image
-            }
-            evict(entry)
+            counts.hits += 1
+            entry.lastUse = clock
+            return entry.image
         }
 
         let environment: EnvironmentValues
@@ -573,19 +636,24 @@ final class PublicSurfaceRasterCache {
             return resolved
         }
         let key = Key(size: size, scale: scale, shape: surface.shape, paints: paints, shadows: shadows)
+        let indexablePointer: PointerKey? = Self.hasNoNaN(surface) ? pointerKey : nil
         if let entry = entriesByKey[key] {
-            if let image = images.object(forKey: entry.box) {
-                counts.hits += 1
-                entry.lastUse = clock
-                // Keep room for both contrast levels in each color scheme.
-                if entry.aliases.count == 4 {
-                    fastKeys.removeValue(forKey: entry.aliases.removeFirst())
+            counts.hits += 1
+            entry.lastUse = clock
+            // Keep room for both contrast levels in each color scheme.
+            if entry.aliases.count == 4 {
+                let oldest = entry.aliases.removeFirst()
+                if fastKeys[oldest.fast] === entry {
+                    fastKeys.removeValue(forKey: oldest.fast)
                 }
-                fastKeys[fastKey] = entry
-                entry.aliases.append(fastKey)
-                return image
+                if let ptr = oldest.pointer, pointerKeys[ptr] === entry {
+                    pointerKeys.removeValue(forKey: ptr)
+                }
             }
-            evict(entry)
+            fastKeys[fastKey] = entry
+            if let indexablePointer { pointerKeys[indexablePointer] = entry }
+            entry.aliases.append(Alias(fast: fastKey, pointer: indexablePointer))
+            return entry.image
         }
 
         counts.misses += 1
@@ -605,13 +673,12 @@ final class PublicSurfaceRasterCache {
             guard let oldest = entriesByKey.values.min(by: { $0.lastUse < $1.lastUse }) else { break }
             evict(oldest)
         }
-        nextBoxID &+= 1
-        let box = EntryBox(id: nextBoxID)
-        let entry = CacheEntry(key: key, box: box, bytes: bytes, lastUse: clock, aliases: [fastKey])
+        let entry = CacheEntry(key: key, image: image, bytes: bytes, lastUse: clock,
+                               aliases: [Alias(fast: fastKey, pointer: indexablePointer)])
         entriesByKey[key] = entry
         fastKeys[fastKey] = entry
+        if let indexablePointer { pointerKeys[indexablePointer] = entry }
         totalBytes += bytes
-        images.setObject(image, forKey: box, cost: bytes)
         return image
     }
 
@@ -620,10 +687,70 @@ final class PublicSurfaceRasterCache {
             entriesByKey.removeValue(forKey: entry.key)
             totalBytes -= entry.bytes
         }
-        for alias in entry.aliases where fastKeys[alias] === entry {
-            fastKeys.removeValue(forKey: alias)
+        for alias in entry.aliases {
+            if fastKeys[alias.fast] === entry {
+                fastKeys.removeValue(forKey: alias.fast)
+            }
+            if let ptr = alias.pointer, pointerKeys[ptr] === entry {
+                pointerKeys.removeValue(forKey: ptr)
+            }
         }
-        images.removeObject(forKey: entry.box)
+    }
+
+    private static func hasNoNaN(_ surface: PublicSurface) -> Bool {
+        switch surface.shape {
+        case .rounded(let r), .continuous(let r):
+            if r.isNaN { return false }
+        case .corners(let a, let b, let c, let d):
+            if a.isNaN || b.isNaN || c.isNaN || d.isNaN { return false }
+        }
+        for paint in surface.paints {
+            switch paint {
+            case .solid, .glint:
+                break
+            case .linear(let angle, let stops):
+                if angle.isNaN { return false }
+                for stop in stops where stop.location.isNaN { return false }
+            case .stripes(let angle, _, let from, let to, let period):
+                if angle.isNaN || from.isNaN || to.isNaN || period.isNaN { return false }
+            }
+        }
+        for shadow in surface.shadows {
+            if shadow.x.isNaN || shadow.y.isNaN || shadow.blur.isNaN || shadow.spread.isNaN { return false }
+        }
+        return true
+    }
+
+    private nonisolated struct PointerKey: Hashable {
+        let width: CGFloat
+        let height: CGFloat
+        let scale: CGFloat
+        let colorScheme: ColorScheme
+        let contrast: ColorSchemeContrast
+        let shape: PublicShape
+        let paintsBase: UInt
+        let paintsCount: Int
+        let shadowsBase: UInt
+        let shadowsCount: Int
+
+        init(size: CGSize, scale: CGFloat, colorScheme: ColorScheme, contrast: ColorSchemeContrast,
+             shape: PublicShape, paints: [PublicPaint], shadows: [PublicShadow]) {
+            self.width = size.width
+            self.height = size.height
+            self.scale = scale
+            self.colorScheme = colorScheme
+            self.contrast = contrast
+            self.shape = shape
+            self.paintsCount = paints.count
+            self.paintsBase = paints.isEmpty ? 0 : paints.withUnsafeBufferPointer { UInt(bitPattern: $0.baseAddress) }
+            self.shadowsCount = shadows.count
+            self.shadowsBase = shadows.isEmpty ? 0 : shadows.withUnsafeBufferPointer { UInt(bitPattern: $0.baseAddress) }
+        }
+    }
+
+    private nonisolated struct Alias {
+        let fast: FastKey
+        let pointer: PointerKey?
     }
 
     private nonisolated struct FastKey: Hashable {
@@ -646,29 +773,17 @@ final class PublicSurfaceRasterCache {
 
     private final class CacheEntry {
         let key: Key
-        let box: EntryBox
+        let image: CGImage
         let bytes: Int
         var lastUse: UInt64
-        var aliases: [FastKey]
+        var aliases: [Alias]
 
-        init(key: Key, box: EntryBox, bytes: Int, lastUse: UInt64, aliases: [FastKey]) {
+        init(key: Key, image: CGImage, bytes: Int, lastUse: UInt64, aliases: [Alias]) {
             self.key = key
-            self.box = box
+            self.image = image
             self.bytes = bytes
             self.lastUse = lastUse
             self.aliases = aliases
-        }
-    }
-
-    private nonisolated final class EntryBox: NSObject {
-        let id: UInt64
-
-        init(id: UInt64) { self.id = id }
-
-        override var hash: Int { id.hashValue }
-
-        override func isEqual(_ object: Any?) -> Bool {
-            self === (object as AnyObject)
         }
     }
 }

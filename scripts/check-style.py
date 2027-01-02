@@ -238,12 +238,6 @@ ceremony_lab_files = {public_ui + path for path in (
     'Apps/RiduStation/Sources/RiduStationApp.swift',
 }
 
-package_source_prefixes = (
-    core_sources,
-    'Packages/StationDesignKit/Sources/',
-    ui_sources,
-    widget_sources,
-)
 dict_guarded_prefixes = (core_sources, ui_sources)
 
 
@@ -709,7 +703,6 @@ def check_repo(repo_root=root):
                     )
                 elif count < ceiling:
                     notes.append(f"{filename}: {rule} decreased from {ceiling} to {count}")
-            is_package_source = filename.startswith(package_source_prefixes)
             is_dict_guarded = filename.startswith(dict_guarded_prefixes)
             is_drawer_file = filename not in drawer_api and (
                 bool(builds_drawer.search(text))
@@ -739,9 +732,9 @@ def check_repo(repo_root=root):
 
                 if not in_debug and paper_url.search(line):
                     problems.append(f"{filename}:{index + 1}: Paper URL in non-DEBUG source: guard with #if DEBUG or remove")
-                if is_package_source and stale_brand.search(line):
+                if stale_brand.search(line):
                     problems.append(f"{filename}:{index + 1}: stale brand 'ZZZ Station': use 'Ridu Station'")
-                if filename.startswith("Packages/") and paper_doc_comment.search(line):
+                if paper_doc_comment.search(line):
                     problems.append(f"{filename}:{index + 1}: internal Paper node-ID comment: remove design-tool reference")
                 if is_dict_guarded and unique_keys_dict.search(source) and (
                     scoped_allow or not unique_keys_justification.search(line)

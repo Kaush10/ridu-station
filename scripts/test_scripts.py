@@ -2,6 +2,7 @@
 
 import importlib
 import sys
+import unittest
 from pathlib import Path
 
 
@@ -24,3 +25,7 @@ def load_tests(loader, tests, pattern):
     for script in discover_test_scripts(scripts_dir):
         tests.addTests(loader.loadTestsFromModule(importlib.import_module(script.stem)))
     return tests
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -91,18 +91,34 @@ enum FastCatalogParser {
             String(validating: UnsafeBufferPointer(rebasing: bytes[range]), as: UTF8.self)
         }
 
+        @inline(__always)
+        func asciiString(_ start: Int, _ end: Int) -> String {
+            let len = end &- start
+            guard len > 0, let base = bytes.baseAddress else { return "" }
+            return String(unsafeUninitializedCapacity: len) { dst in
+                if let out = dst.baseAddress {
+                    memcpy(out, base + start, len)
+                }
+                return len
+            }
+        }
+
         mutating func readString() -> String? {
             skipWS()
             guard index < count, bytes[index] == 0x22 else { return nil }
             index &+= 1
             let start = index
             var hasEscape = false
+            var orBytes: UInt8 = 0
             while index < count {
                 let b = bytes[index]
                 if b == 0x22 {
                     let end = index
                     index &+= 1
                     if !hasEscape {
+                        if (orBytes & 0x80) == 0 {
+                            return asciiString(start, end)
+                        }
                         return String(validating: UnsafeBufferPointer(rebasing: bytes[start..<end]), as: UTF8.self)
                     }
                     return unescape(start..<end)
@@ -113,6 +129,7 @@ enum FastCatalogParser {
                     continue
                 }
                 if b < 0x20 { return nil }
+                orBytes |= b
                 index &+= 1
             }
             return nil

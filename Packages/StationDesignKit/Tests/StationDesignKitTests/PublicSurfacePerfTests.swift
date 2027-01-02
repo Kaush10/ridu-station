@@ -188,4 +188,31 @@ struct PublicSurfacePerfTests {
                             environment: environment) == nil)
         #expect(cache.counts.oversizedFallbacks == 1)
     }
+
+    @Test func pointerKeySeparatesMutatedArraysAndEvictedEntries() throws {
+        let cache = PublicSurfaceRasterCache(countLimit: 2)
+        let size = CGSize(width: 24, height: 24)
+        let environment = EnvironmentValues()
+        var surface = PublicSurface(shape: .rounded(6), paints: [.solid(Color(rgba: 0xFF0000FF))],
+                                    shadows: [.inset(0, 1, 2, 0, 0x00000080)])
+        let first = try #require(cache.image(for: surface, size: size, scale: 2, environment: environment))
+        #expect(cache.image(for: surface, size: size, scale: 2, environment: environment) === first)
+
+        var mutated = surface
+        mutated.paints[0] = .solid(Color(rgba: 0x00FF00FF))
+        let second = try #require(cache.image(for: mutated, size: size, scale: 2, environment: environment))
+        #expect(second !== first)
+        #expect(cache.image(for: surface, size: size, scale: 2, environment: environment) === first)
+
+        var thirdSurface = surface
+        thirdSurface.shadows[0] = .inset(0, 2, 4, 0, 0x000000CC)
+        _ = try #require(cache.image(for: thirdSurface, size: size, scale: 2, environment: environment))
+        let rebuiltSecond = try #require(cache.image(for: mutated, size: size, scale: 2, environment: environment))
+        #expect(rebuiltSecond !== second)
+
+        surface.shape = .rounded(.nan)
+        let nanFirst = try #require(cache.image(for: surface, size: size, scale: 2, environment: environment))
+        let nanSecond = try #require(cache.image(for: surface, size: size, scale: 2, environment: environment))
+        #expect(nanFirst.width == nanSecond.width)
+    }
 }

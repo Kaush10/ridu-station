@@ -1,6 +1,31 @@
 import SwiftUI
+import Synchronization
 
 nonisolated public struct AssaultSeal: Shape {
+    private struct PathKey: Hashable {
+        let midX: CGFloat
+        let midY: CGFloat
+        let scale: CGFloat
+    }
+
+    private struct PathCache {
+        var entries: [PathKey: CGPath] = [:]
+        var order: [PathKey] = []
+
+        mutating func path(for key: PathKey, build: () -> CGPath) -> CGPath {
+            if let cached = entries[key] { return cached }
+            let built = build()
+            if entries.count >= 16, !order.isEmpty {
+                entries.removeValue(forKey: order.removeFirst())
+            }
+            entries[key] = built
+            order.append(key)
+            return built
+        }
+    }
+
+    private static let scaledCache = Mutex(PathCache())
+
     private static let unitSeal: Path = {
         var seal = Path(ellipseIn: CGRect(x: 5.8, y: 5.8, width: 52.4, height: 52.4))
             .strokedPath(StrokeStyle(lineWidth: 5.2))
@@ -28,8 +53,16 @@ nonisolated public struct AssaultSeal: Shape {
     public func path(in rect: CGRect) -> Path {
         guard rect.isDrawableRect else { return Path() }
         let scale = min(rect.width, rect.height) / 64
-        return Self.unitSeal.applying(CGAffineTransform(translationX: rect.midX, y: rect.midY)
-            .scaledBy(x: scale, y: scale).translatedBy(x: -32, y: -32))
+        let key = PathKey(midX: rect.midX, midY: rect.midY, scale: scale)
+        let cached = Self.scaledCache.withLock { cache in
+            cache.path(for: key) {
+                Self.unitSeal.applying(
+                    CGAffineTransform(translationX: rect.midX, y: rect.midY)
+                        .scaledBy(x: scale, y: scale).translatedBy(x: -32, y: -32)
+                ).cgPath
+            }
+        }
+        return Path(cached)
     }
 }
 

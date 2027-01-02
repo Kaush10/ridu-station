@@ -242,28 +242,63 @@ public enum WikiTemplateParser {
             .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private static func scanCleanTriggers(_ text: String) -> (hasLT: Bool, hasHeadingOrTable: Bool, hasListPrefix: Bool, hasHTTPBracket: Bool) {
+        let fast = text.utf8.withContiguousStorageIfAvailable { buf -> (Bool, Bool, Bool, Bool) in
+            guard let ptr = buf.baseAddress else { return (false, false, false, false) }
+            let n = buf.count
+            var hasLT = false
+            var hasHeadingOrTable = false
+            var hasListPrefix = false
+            var hasListCharAnywhere = false
+            var hasHTTPBracket = false
+            var atLineStart = true
+            var i = 0
+            while i < n {
+                let b = ptr[i]
+                if b == 0x0A || b == 0x0D {
+                    atLineStart = true
+                    i &+= 1
+                    continue
+                }
+                if b == 0x3C { hasLT = true }
+                if b == 0x5B && i &+ 1 < n && ptr[i &+ 1] == 0x68 { hasHTTPBracket = true }
+                if b == 0x2A || b == 0x23 || b == 0x3B || b == 0x3A { hasListCharAnywhere = true }
+                if atLineStart {
+                    if b == 0x20 || b == 0x09 {
+                        i &+= 1
+                        continue
+                    }
+                    atLineStart = false
+                    if b >= 0x80 {
+                        hasHeadingOrTable = true
+                        hasListPrefix = true
+                    } else if b == 0x2A || b == 0x23 || b == 0x3B || b == 0x3A {
+                        hasListPrefix = true
+                    } else if b == 0x3D && i &+ 1 < n && ptr[i &+ 1] == 0x3D {
+                        hasHeadingOrTable = true
+                    } else if b == 0x7B && i &+ 1 < n && ptr[i &+ 1] == 0x7C {
+                        hasHeadingOrTable = true
+                    } else if b == 0x7C && i &+ 1 < n {
+                        let next = ptr[i &+ 1]
+                        if next == 0x7D || next == 0x2D || next == 0x2B { hasHeadingOrTable = true }
+                    }
+                } else if b >= 0x80 {
+                    atLineStart = true
+                }
+                i &+= 1
+            }
+            if hasHeadingOrTable && hasListCharAnywhere { hasListPrefix = true }
+            return (hasLT, hasHeadingOrTable, hasListPrefix, hasHTTPBracket)
+        }
+        if let fast { return fast }
+        return (true, true, true, true)
+    }
+
     private static func cleaned(_ markup: String) -> String {
         let base = withoutExtraEffectDefinitions(withoutComments(markup))
         guard !base.isEmpty else { return base }
-        var hasLT = false
-        var hasHeadingOrTable = false
-        var hasListPrefix = false
-        var hasLBracket = false
-        var previous: UInt8 = 0
-        for byte in base.utf8 {
-            switch byte {
-            case 0x3C: hasLT = true
-            case 0x5B: hasLBracket = true
-            case 0x3D where previous == 0x3D: hasHeadingOrTable = true
-            case 0x7C where previous == 0x7B: hasHeadingOrTable = true
-            case 0x7D, 0x2D, 0x2B:
-                if previous == 0x7C { hasHeadingOrTable = true }
-            case 0x2A, 0x23, 0x3B, 0x3A: hasListPrefix = true
-            default: break
-            }
-            previous = byte
-        }
-        guard hasLT || hasHeadingOrTable || hasListPrefix || hasLBracket else { return base }
+        var (hasLT, needHeading, needList, hasHTTPBracket) = scanCleanTriggers(base)
+        guard hasLT || needHeading || needList || hasHTTPBracket else { return base }
 
         var current = base
         var blocksModified = false
@@ -273,21 +308,11 @@ public enum WikiTemplateParser {
             blocksModified = changed
         }
 
-        var needHeading = hasHeadingOrTable
-        var needList = hasListPrefix
         if blocksModified {
-            var prev: UInt8 = 0
-            for byte in current.utf8 {
-                switch byte {
-                case 0x3D where prev == 0x3D: needHeading = true
-                case 0x7C where prev == 0x7B: needHeading = true
-                case 0x7D, 0x2D, 0x2B:
-                    if prev == 0x7C { needHeading = true }
-                case 0x2A, 0x23, 0x3B, 0x3A: needList = true
-                default: break
-                }
-                prev = byte
-            }
+            let rescan = scanCleanTriggers(current)
+            needHeading = rescan.hasHeadingOrTable
+            needList = rescan.hasListPrefix
+            hasHTTPBracket = rescan.hasHTTPBracket
         }
 
         if needHeading || needList {
@@ -312,25 +337,14 @@ public enum WikiTemplateParser {
             current = afterInline
         }
 
-        if hasLBracket {
-            var hasHTTPBracket = false
-            var prev: UInt8 = 0
-            for byte in current.utf8 {
-                if byte == 0x68 && prev == 0x5B {
-                    hasHTTPBracket = true
-                    break
-                }
-                prev = byte
-            }
-            if hasHTTPBracket {
-                let mutable = NSMutableString(string: current)
-                let count = externalLinkRegex.replaceMatches(
-                    in: mutable, options: [],
-                    range: NSRange(location: 0, length: mutable.length),
-                    withTemplate: "$1"
-                )
-                if count > 0 { current = mutable as String }
-            }
+        if hasHTTPBracket {
+            let mutable = NSMutableString(string: current)
+            let count = externalLinkRegex.replaceMatches(
+                in: mutable, options: [],
+                range: NSRange(location: 0, length: mutable.length),
+                withTemplate: "$1"
+            )
+            if count > 0 { current = mutable as String }
         }
 
         return current
@@ -499,6 +513,59 @@ public enum WikiTemplateParser {
     }
 
     private static func withoutComments(_ markup: String) -> String {
+        if let fast = markup.utf8.withContiguousStorageIfAvailable({ buf -> String in
+            guard let ptr = buf.baseAddress else { return markup }
+            let n = buf.count
+            guard n >= 4 else { return markup }
+            var i = 0
+            var firstOpen = -1
+            while i &+ 3 < n {
+                if ptr[i] == 0x3C && ptr[i &+ 1] == 0x21 && ptr[i &+ 2] == 0x2D && ptr[i &+ 3] == 0x2D {
+                    firstOpen = i
+                    break
+                }
+                i &+= 1
+            }
+            guard firstOpen >= 0 else { return markup }
+            var out: [UInt8] = []
+            out.reserveCapacity(n)
+            var copyStart = 0
+            var open = firstOpen
+            while open >= 0 {
+                if open > copyStart {
+                    out.append(contentsOf: UnsafeBufferPointer(start: ptr + copyStart, count: open &- copyStart))
+                }
+                var scan = open &+ 4
+                var closeEnd = -1
+                while scan &+ 2 < n {
+                    if ptr[scan] == 0x2D && ptr[scan &+ 1] == 0x2D && ptr[scan &+ 2] == 0x3E {
+                        closeEnd = scan &+ 3
+                        break
+                    }
+                    scan &+= 1
+                }
+                guard closeEnd >= 0 else {
+                    copyStart = n
+                    break
+                }
+                copyStart = closeEnd
+                open = -1
+                var next = copyStart
+                while next &+ 3 < n {
+                    if ptr[next] == 0x3C && ptr[next &+ 1] == 0x21 && ptr[next &+ 2] == 0x2D && ptr[next &+ 3] == 0x2D {
+                        open = next
+                        break
+                    }
+                    next &+= 1
+                }
+            }
+            if copyStart < n {
+                out.append(contentsOf: UnsafeBufferPointer(start: ptr + copyStart, count: n &- copyStart))
+            }
+            return String(decoding: out, as: UTF8.self)
+        }) {
+            return fast
+        }
         guard let first = markup.range(of: "<!--", options: .literal) else { return markup }
         var result = ""
         result.reserveCapacity(markup.utf8.count)
@@ -520,8 +587,31 @@ public enum WikiTemplateParser {
         return result
     }
 
+    private static let extraEffectNeedle: StaticString = "zzw-extra-effect"
+
+    private static func containsExtraEffectToken(_ markup: String) -> Bool {
+        if let fast = markup.utf8.withContiguousStorageIfAvailable({ buf -> Bool in
+            let needleLen = extraEffectNeedle.utf8CodeUnitCount
+            guard let ptr = buf.baseAddress, buf.count >= needleLen else { return false }
+            let limit = buf.count &- needleLen
+            let needleBase = extraEffectNeedle.utf8Start
+            var i = 0
+            while i <= limit {
+                if ptr[i] == 0x7A && ptr[i &+ 1] == 0x7A && ptr[i &+ 2] == 0x77
+                    && memcmp(ptr + i, needleBase, needleLen) == 0 {
+                    return true
+                }
+                i &+= 1
+            }
+            return false
+        }) {
+            return fast
+        }
+        return markup.contains("zzw-extra-effect")
+    }
+
     private static func withoutExtraEffectDefinitions(_ markup: String) -> String {
-        guard markup.contains("zzw-extra-effect") else { return markup }
+        guard containsExtraEffectToken(markup) else { return markup }
         let utf8 = Array(markup.utf8)
         let n = utf8.count
         var out: [UInt8] = []
@@ -780,34 +870,36 @@ public enum WikiTemplateParser {
             let hasUnclosed = !unclosed.isEmpty
             let hasGroups = !groups.isEmpty
             while index < end {
-                if hasUnclosed && unclosed.contains(index) {
-                    builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
-                    return
-                }
-                if hasGroups, let group = groups[index], group.end <= end {
-                    builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
-                    if let content = visibleField(in: group) {
-                        render(content.range, highlighted: highlighted || bold || content.highlighted, depth: depth &+ 1,
-                               into: &builder)
+                let b = bytes[index]
+                if b == 0x7B || b == 0x5B {
+                    if hasUnclosed && unclosed.contains(index) {
+                        builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
+                        return
                     }
-                    index = group.end
+                    if hasGroups, let group = groups[index], group.end <= end {
+                        builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
+                        if let content = visibleField(in: group) {
+                            render(content.range, highlighted: highlighted || bold || content.highlighted, depth: depth &+ 1,
+                                   into: &builder)
+                        }
+                        index = group.end
+                        textStart = index
+                        continue
+                    }
+                }
+                if b == 0x27 && index &+ 1 < end && bytes[index &+ 1] == 0x27 {
+                    builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
+                    var length = 2
+                    while index &+ length < end && bytes[index &+ length] == 0x27 { length &+= 1 }
+                    if length >= 3 { bold.toggle() }
+                    index &+= length
+                    textStart = index
+                } else if (b == 0x7D || b == 0x5D) && index &+ 1 < end && bytes[index &+ 1] == b {
+                    builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
+                    index &+= 2
                     textStart = index
                 } else {
-                    let b = bytes[index]
-                    if b == 0x27 && index &+ 1 < end && bytes[index &+ 1] == 0x27 {
-                        builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
-                        var length = 2
-                        while index &+ length < end && bytes[index &+ length] == 0x27 { length &+= 1 }
-                        if length >= 3 { bold.toggle() }
-                        index &+= length
-                        textStart = index
-                    } else if (b == 0x7D || b == 0x5D) && index &+ 1 < end && bytes[index &+ 1] == b {
-                        builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
-                        index &+= 2
-                        textStart = index
-                    } else {
-                        index &+= 1
-                    }
+                    index &+= 1
                 }
             }
             builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
@@ -1053,6 +1145,106 @@ public enum WikiTemplateParser {
             }
         }
 
+        private static func decodeASCIIEntities(_ bytes: [UInt8], _ range: Range<Int>) -> [UInt8]? {
+            var out: [UInt8] = []
+            out.reserveCapacity(range.count)
+            var copyStart = range.lowerBound
+            var i = range.lowerBound
+            let end = range.upperBound
+            while i < end {
+                guard bytes[i] == 0x26 else { i &+= 1; continue }
+                let ampStart = i
+                var scan = i &+ 1
+                var replacement: UInt8?
+                if scan < end {
+                    let first = bytes[scan]
+                    if first == 0x23 {
+                        scan &+= 1
+                        var isHex = false
+                        if scan < end && (bytes[scan] == 0x78 || bytes[scan] == 0x58) {
+                            isHex = true
+                            scan &+= 1
+                        }
+                        let digitStart = scan
+                        var value: UInt32 = 0
+                        var overflow = false
+                        if isHex {
+                            while scan < end {
+                                let b = bytes[scan]
+                                let d: UInt32
+                                if b >= 0x30 && b <= 0x39 { d = UInt32(b &- 0x30) }
+                                else if b >= 0x41 && b <= 0x46 { d = UInt32(b &- 0x37) }
+                                else if b >= 0x61 && b <= 0x66 { d = UInt32(b &- 0x57) }
+                                else { break }
+                                if value > 0x0FFF_FFFF { overflow = true } else { value = (value << 4) | d }
+                                scan &+= 1
+                            }
+                        } else {
+                            while scan < end && bytes[scan] >= 0x30 && bytes[scan] <= 0x39 {
+                                let d = UInt32(bytes[scan] &- 0x30)
+                                let (m, o1) = value.multipliedReportingOverflow(by: 10)
+                                let (a, o2) = m.addingReportingOverflow(d)
+                                if o1 || o2 { overflow = true } else { value = a }
+                                scan &+= 1
+                            }
+                        }
+                        if scan > digitStart && scan < end && bytes[scan] == 0x3B {
+                            if !overflow, let scalar = UnicodeScalar(value) {
+                                if scalar.value < 0x80 {
+                                    replacement = UInt8(scalar.value)
+                                } else {
+                                    return nil
+                                }
+                            }
+                            if let rep = replacement {
+                                if copyStart < ampStart { out.append(contentsOf: bytes[copyStart..<ampStart]) }
+                                out.append(rep)
+                                copyStart = scan &+ 1
+                            }
+                            i = scan &+ 1
+                            continue
+                        }
+                    } else if (first >= 0x41 && first <= 0x5A) || (first >= 0x61 && first <= 0x7A) {
+                        let nameStart = scan
+                        while scan < end {
+                            let b = bytes[scan]
+                            if (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) { scan &+= 1 } else { break }
+                        }
+                        if scan < end && bytes[scan] == 0x3B {
+                            let len = scan &- nameStart
+                            if len == 2 {
+                                if bytes[nameStart] == 0x6C && bytes[nameStart &+ 1] == 0x74 { replacement = 0x3C }
+                                else if bytes[nameStart] == 0x67 && bytes[nameStart &+ 1] == 0x74 { replacement = 0x3E }
+                            } else if len == 3 {
+                                if bytes[nameStart] == 0x61 && bytes[nameStart &+ 1] == 0x6D && bytes[nameStart &+ 2] == 0x70 {
+                                    replacement = 0x26
+                                }
+                            } else if len == 4 {
+                                let b0 = bytes[nameStart], b1 = bytes[nameStart &+ 1], b2 = bytes[nameStart &+ 2], b3 = bytes[nameStart &+ 3]
+                                if b0 == 0x71 && b1 == 0x75 && b2 == 0x6F && b3 == 0x74 { replacement = 0x22 }
+                                else if b0 == 0x61 && b1 == 0x70 && b2 == 0x6F && b3 == 0x73 { replacement = 0x27 }
+                                else if b0 == 0x6E && b1 == 0x62 && b2 == 0x73 && b3 == 0x70 { replacement = 0x20 }
+                            }
+                            if let rep = replacement {
+                                if copyStart < ampStart { out.append(contentsOf: bytes[copyStart..<ampStart]) }
+                                out.append(rep)
+                                copyStart = scan &+ 1
+                            } else {
+                                let name = String(decoding: bytes[nameStart..<scan], as: UTF8.self)
+                                if namedEntities[name] != nil { return nil }
+                            }
+                            i = scan &+ 1
+                            continue
+                        }
+                    }
+                }
+                i = ampStart &+ 1
+            }
+            if copyStart == range.lowerBound { return nil }
+            if copyStart < end { out.append(contentsOf: bytes[copyStart..<end]) }
+            return out
+        }
+
         mutating func appendASCII(_ bytes: [UInt8], _ range: Range<Int>, highlighted: Bool) {
             guard !range.isEmpty else { return }
             var hasAmp = false
@@ -1063,9 +1255,18 @@ public enum WikiTemplateParser {
                 p &+= 1
             }
             if hasAmp {
-                appendDecoded(Self.decodeEntities(String(decoding: bytes[range], as: UTF8.self)), highlighted: highlighted)
+                if let decoded = Self.decodeASCIIEntities(bytes, range) {
+                    appendASCIIUnescaped(decoded, 0..<decoded.count, highlighted: highlighted)
+                } else {
+                    appendDecoded(Self.decodeEntities(String(decoding: bytes[range], as: UTF8.self)), highlighted: highlighted)
+                }
                 return
             }
+            appendASCIIUnescaped(bytes, range, highlighted: highlighted)
+        }
+
+        private mutating func appendASCIIUnescaped(_ bytes: [UInt8], _ range: Range<Int>, highlighted: Bool) {
+            let end = range.upperBound
             let nextStyle: StructuredMechanic.Span.Style = highlighted ? .highlighted : .plain
             var i = range.lowerBound
             while i < end {

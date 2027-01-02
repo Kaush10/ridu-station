@@ -792,6 +792,17 @@ var roster: some View {
         for path, (_, rule) in fixtures.items():
             self.assertIn(f"{path}:1: {rule} (1 > ceiling 0)", result.stderr)
 
+    def test_stale_brand_and_paper_doc_comments_apply_to_app_and_extension_sources(self):
+        app_path = "Apps/RiduStation/Sources/About.swift"
+        ext_path = "Extensions/RiduStationWidgets/Sources/Widget.swift"
+        result = self.run_check({
+            app_path: 'let title = "ZZZ Station"\n',
+            ext_path: '/// Paper `123-abc` node\nstruct Widget {}\n',
+        })
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{app_path}:1: stale brand 'ZZZ Station': use 'Ridu Station'", result.stderr)
+        self.assertIn(f"{ext_path}:1: internal Paper node-ID comment: remove design-tool reference", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

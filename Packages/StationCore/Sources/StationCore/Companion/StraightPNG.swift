@@ -216,28 +216,43 @@ nonisolated enum StraightPNG {
     }
 
     private static func adler32(_ bytes: UnsafePointer<UInt8>, count: Int) -> UInt32 {
-        let modulus: UInt32 = 65_521
-        let blockSize = 5552
-        var s1: UInt32 = 1
-        var s2: UInt32 = 0
+        let modulus: UInt64 = 65_521
+        let weights = SIMD16<UInt32>(16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1)
+        let raw = UnsafeRawPointer(bytes)
+        var s1: UInt64 = 1
+        var s2: UInt64 = 0
         var index = 0
         while index < count {
-            let end = min(index &+ blockSize, count)
-            while index &+ 4 <= end {
-                s1 &+= UInt32(bytes[index]); s2 &+= s1
-                s1 &+= UInt32(bytes[index &+ 1]); s2 &+= s1
-                s1 &+= UInt32(bytes[index &+ 2]); s2 &+= s1
-                s1 &+= UInt32(bytes[index &+ 3]); s2 &+= s1
-                index &+= 4
+            let remaining = count &- index
+            let vecChunks = min(remaining >> 4, 347)
+            if vecChunks > 0 {
+                var vS1 = SIMD16<UInt32>.zero
+                var vPS = SIMD16<UInt32>.zero
+                var c = 0
+                while c < vecChunks {
+                    let chunk = raw.loadUnaligned(fromByteOffset: index, as: SIMD16<UInt8>.self)
+                    vPS &+= vS1
+                    vS1 &+= SIMD16<UInt32>(truncatingIfNeeded: chunk)
+                    index &+= 16
+                    c &+= 1
+                }
+                let sumS1 = UInt64(vS1.wrappedSum())
+                let sumPS = UInt64(vPS.wrappedSum())
+                let weighted = UInt64((vS1 &* weights).wrappedSum())
+                s2 &+= UInt64(vecChunks &* 16) &* s1 &+ (sumPS << 4) &+ weighted
+                s1 &+= sumS1
+                s1 %= modulus
+                s2 %= modulus
+            } else {
+                while index < count {
+                    s1 &+= UInt64(bytes[index])
+                    s2 &+= s1
+                    index &+= 1
+                }
+                s1 %= modulus
+                s2 %= modulus
             }
-            while index < end {
-                s1 &+= UInt32(bytes[index])
-                s2 &+= s1
-                index &+= 1
-            }
-            s1 %= modulus
-            s2 %= modulus
         }
-        return (s2 << 16) | s1
+        return UInt32((s2 << 16) | s1)
     }
 }

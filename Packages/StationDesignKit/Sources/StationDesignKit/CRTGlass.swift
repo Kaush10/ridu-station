@@ -17,13 +17,53 @@ nonisolated public enum CRTDepth: Hashable, Sendable {
     var sheen: UInt32 { self == .hero || self == .deck ? 0xFFFFFF1F : 0xFFFFFF24 }
     var sheenEnd: CGFloat { self == .hero ? 0.30 : 0.32 }
 
+    private static let stripShadows: [PublicShadow] = [
+        .inset(0, 0, 10, 0, 0x00000080), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F),
+    ]
+    private static let tileShadows: [PublicShadow] = [
+        .inset(0, 0, 18, 0, 0x00000080), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F),
+    ]
+    private static let cardShadows: [PublicShadow] = [
+        .inset(0, 0, 24, 0, 0x00000080), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F),
+    ]
+    private static let heroShadows: [PublicShadow] = [
+        .inset(0, 0, Self.heroBlur, 0, 0x000000A6), .inset(0, 2, 6, 0, 0x000000CC), .inset(0, 1, 0, 0, 0xFFFFFF1F),
+    ]
+    private static let deckShadows: [PublicShadow] = [
+        .inset(0, 0, 36, 0, 0x000000B3), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F),
+    ]
+
+    private static let standardPaints: [PublicPaint] = [
+        CRTGlass.scanlines,
+        .linear(angle: 160, stops: [.init(color: Color(rgba: 0xFFFFFF24), location: 0),
+                                    .init(color: .clear, location: 0.32)]),
+    ]
+    private static let heroPaints: [PublicPaint] = [
+        CRTGlass.scanlines,
+        .linear(angle: 160, stops: [.init(color: Color(rgba: 0xFFFFFF1F), location: 0),
+                                    .init(color: .clear, location: 0.30)]),
+    ]
+    private static let deckPaints: [PublicPaint] = [
+        CRTGlass.scanlines,
+        .linear(angle: 160, stops: [.init(color: Color(rgba: 0xFFFFFF1F), location: 0),
+                                    .init(color: .clear, location: 0.32)]),
+    ]
+
+    var paints: [PublicPaint] {
+        switch self {
+        case .hero: Self.heroPaints
+        case .deck: Self.deckPaints
+        case .strip, .tile, .card: Self.standardPaints
+        }
+    }
+
     var shadows: [PublicShadow] {
         switch self {
-        case .strip: [.inset(0, 0, 10, 0, 0x00000080), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
-        case .tile: [.inset(0, 0, 18, 0, 0x00000080), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
-        case .card: [.inset(0, 0, 24, 0, 0x00000080), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
-        case .hero: [.inset(0, 0, Self.heroBlur, 0, 0x000000A6), .inset(0, 2, 6, 0, 0x000000CC), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
-        case .deck: [.inset(0, 0, 36, 0, 0x000000B3), .inset(0, 0, 0, 1, 0x00000099), .inset(0, 1, 0, 0, 0xFFFFFF1F)]
+        case .strip: Self.stripShadows
+        case .tile: Self.tileShadows
+        case .card: Self.cardShadows
+        case .hero: Self.heroShadows
+        case .deck: Self.deckShadows
         }
     }
 }
@@ -41,18 +81,10 @@ public struct CRTGlass: View, Equatable {
         self.knownSize = knownSize
     }
 
-    fileprivate static let scanlines = PublicPaint.stripes(angle: 180, color: Color(rgba: 0x0000002E), from: 0, to: 1, period: 3)
+    fileprivate nonisolated static let scanlines = PublicPaint.stripes(angle: 180, color: Color(rgba: 0x0000002E), from: 0, to: 1, period: 3)
 
     var surface: PublicSurface {
-        PublicSurface(
-            shape: .rounded(radius),
-            paints: [
-                Self.scanlines,
-                .linear(angle: 160, stops: [.init(color: Color(rgba: depth.sheen), location: 0),
-                                            .init(color: .clear, location: depth.sheenEnd)])
-            ],
-            shadows: depth.shadows
-        )
+        PublicSurface(shape: .rounded(radius), paints: depth.paints, shadows: depth.shadows)
     }
 
     public var body: some View {
@@ -393,6 +425,7 @@ public actor PublicImageCache {
     private static let maxNegativeCacheEntries = 512
     private static let maxRetryDelaySeconds: TimeInterval = 2.0
     private static let requestTimeoutSeconds: TimeInterval = 20
+    nonisolated private static let sRGBColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
     private struct MemoryKey: Hashable, Sendable {
         let url: URL
@@ -404,12 +437,6 @@ public actor PublicImageCache {
         let image: CGImage
         let cost: Int
         var lastUse: UInt64
-    }
-
-    nonisolated private struct DiskItem: Sendable {
-        let url: URL
-        let size: Int
-        let modifiedAt: Date
     }
 
     private enum FetchAttemptResult: Sendable {
@@ -646,6 +673,9 @@ public actor PublicImageCache {
             }
         }
         guard index < limit else { return true }
+        let first = data[index]
+        if first == 0x7B || first == 0x5B { return true }
+        guard first == 0x3C else { return false }
         let sampleEnd = data.index(index, offsetBy: min(data.distance(from: index, to: data.endIndex), 16))
         let sample = String(decoding: data[index..<sampleEnd], as: UTF8.self).lowercased()
         return sample.hasPrefix("<!")
@@ -654,8 +684,6 @@ public actor PublicImageCache {
             || sample.hasPrefix("<body")
             || sample.hasPrefix("<?xml")
             || sample.hasPrefix("<svg")
-            || sample.hasPrefix("{")
-            || sample.hasPrefix("[")
     }
 
     nonisolated private static func isAcceptableMIME(_ mimeType: String?) -> Bool {
@@ -692,7 +720,7 @@ public actor PublicImageCache {
         let width = max(1, Int((CGFloat(image.width) * scale).rounded()))
         let height = max(1, Int((CGFloat(image.height) * scale).rounded()))
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                      space: Self.sRGBColorSpace,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
             return nil
         }
@@ -915,7 +943,7 @@ public actor PublicImageCache {
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary),
               let context = CGContext(data: nil, width: canvas.width, height: canvas.height, bitsPerComponent: 8,
                                       bytesPerRow: 0,
-                                      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                      space: Self.sRGBColorSpace,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
         context.interpolationQuality = .high

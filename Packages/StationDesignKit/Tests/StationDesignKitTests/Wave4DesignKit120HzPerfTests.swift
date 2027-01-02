@@ -353,6 +353,14 @@ struct Wave4DesignKit120HzPerfTests {
             #expect(path.boundingRect.width > side * 0.8)
             #expect(path.boundingRect.height > side * 0.8)
         }
+        for i in 1...24 {
+            let side = CGFloat(10 + i)
+            let rect = CGRect(x: CGFloat(i), y: CGFloat(i), width: side, height: side)
+            let path = seal.path(in: rect)
+            #expect(!path.isEmpty)
+            #expect(abs(path.boundingRect.midX - rect.midX) < 0.5)
+            #expect(abs(path.boundingRect.midY - rect.midY) < 0.5)
+        }
     }
 
     @Test func publicImageCacheHandlesDirectoryPathsWithSpaces() async throws {

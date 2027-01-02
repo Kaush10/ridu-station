@@ -60,10 +60,6 @@ enum GradingCalibration {
             s1 = k1; w1 = v1; s2 = k2; w2 = v2; s3 = k3; w3 = v3; s4 = k4; w4 = v4; w5 = v5
         }
 
-        init(profile: AgentBuildProfile) {
-            self = profile.slotCeilingTable
-        }
-
         @inline(__always)
         func ceiling(excluding mainStat: StatKind) -> Double {
             let t1: Double, t2: Double, t3: Double, t4: Double
@@ -80,11 +76,6 @@ enum GradingCalibration {
             }
             return (t1 + t2 + t3 + t4) + 5.0 * t1
         }
-    }
-
-    @inline(__always)
-    static func slotCeiling(excluding mainStat: StatKind, profile: AgentBuildProfile) -> Double {
-        profile.slotCeilingTable.ceiling(excluding: mainStat)
     }
 
     static func penalty(_ fit: AgentBuildProfile.MainStatFit) -> Double {
@@ -128,11 +119,6 @@ enum GradingCalibration {
         }
         let valuedMainOnly = ((optimalMainMask | coreOrKitMainMask) & mainOnlyTwoPieceMask) != 0
         return valuedMainOnly ? max(substatMax, 1.0) : substatMax
-    }
-
-    @inline(__always)
-    static func idealTwoPieceWeight(for profile: AgentBuildProfile) -> Double {
-        profile.idealTwoPieceWeight
     }
 
     static func twoPieceStatWeight(setID: Int, profile: AgentBuildProfile, ideal: Double? = nil) -> Double {
