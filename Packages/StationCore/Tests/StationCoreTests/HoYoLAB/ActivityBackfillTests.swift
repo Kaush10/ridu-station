@@ -281,6 +281,26 @@ struct ActivityBackfillTests {
         #expect(server.requests.map { $0.url.lastPathComponent } == ["month_info"])
     }
 
+    @Test func awardRateLimitPreservesLedgerDaysAndReportsGlobalFailure() async throws {
+        let server = StubServer { request in
+            switch request.url.lastPathComponent {
+            case "month_info":
+                .json(#"{"retcode":0,"data":{"optional_month":["202611"]}}"#)
+            case "month_detail":
+                .json(#"{"retcode":0,"data":{"data_month":"202611","list":[{"time":"2026-11-22T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#)
+            case "award":
+                .json("{}", status: 429)
+            default:
+                .json("{}", status: 404)
+            }
+        }
+        let read = await HoYoLABFixtures.client(server).readActivityHistory(for: role, includeCheckInHistory: true)
+        #expect(read.globalFailure == .rateLimited)
+        let backfill = try #require(read.backfill)
+        #expect(backfill.days == [day("2026-11-22"): .full])
+        #expect(backfill.completedVersion == nil)
+    }
+
     @Test func cancellationStopsBackfillBeforeReadingAwards() async {
         let server = StubServer { _ in .failure(.cancelled) }
         #expect(await HoYoLABFixtures.client(server).activityBackfill(for: role) == nil)
