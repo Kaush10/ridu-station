@@ -41,8 +41,10 @@ public enum PublicBackupCodec {
                                            exportedAt: exportedAt, archive: archive)
         let data: Data
         do {
-            data = try StoreFiles.encodeBackup(envelope, histories: archive.pulls.rawHistories) { copy in
+            data = try StoreFiles.encodeBackup(envelope, archive: archive) { copy in
                 copy.archive.pulls.setDecodedHistories([:])
+                copy.archive.builds.clearTracksForSkeleton()
+                copy.archive.roster.clearBuildsForSkeleton()
             }
         } catch {
             throw .unencodable
@@ -60,11 +62,13 @@ public enum PublicBackupCodec {
     }
 
     public static func decode(_ data: Data) throws(PublicBackupError) -> PublicBackup {
-        if let fast = StoreFiles.decodeBackupFastPath(data, as: StoreBackupEnvelope.self, attaching: { envelope, histories in
+        if let fast = StoreFiles.decodeBackupFastPath(data, as: StoreBackupEnvelope.self, attaching: { envelope, sections in
             guard envelope.format == contentTypeIdentifier, envelope.schemaVersion == PublicArchive.schemaVersion else {
                 return false
             }
-            envelope.archive.pulls.setDecodedHistories(histories)
+            if let histories = sections.histories { envelope.archive.pulls.setDecodedHistories(histories) }
+            if let tracks = sections.tracks { envelope.archive.builds.setDecodedTracks(tracks) }
+            if let rosterBuilds = sections.rosterBuilds { envelope.archive.roster.setDecodedBuilds(rosterBuilds) }
             return true
         }) {
             return PublicBackup(exportedAt: fast.exportedAt, archive: fast.archive)

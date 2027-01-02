@@ -127,86 +127,131 @@ nonisolated public struct PublicEdgeFade: Hashable, Sendable {
     }
 
     func renderClipMask(width: Int, height: Int, pixelCount: Int, area: CGRect) -> CGImage? {
-        var columns = [CGFloat](repeating: 0, count: width)
-        var fullRowBytes = [UInt8](repeating: 0, count: width)
-        var firstActiveCol = width
-        var lastActiveCol = -1
-        var firstOpaqueCol = width
-        var lastOpaqueCol = -1
+        withUnsafeTemporaryAllocation(of: Double.self, capacity: width &+ height) { scalarBuf -> CGImage? in
+            withUnsafeTemporaryAllocation(of: UInt8.self, capacity: width) { fullRowBuf -> CGImage? in
+                guard let colPtr = scalarBuf.baseAddress,
+                      let fullPtr = fullRowBuf.baseAddress else { return nil }
+                let rowAlphas = colPtr + width
+                var firstActiveCol = width
+                var lastActiveCol = -1
+                var firstOpaqueCol = width
+                var lastOpaqueCol = -1
 
-        for pixel in 0..<width {
-            let x = (CGFloat(pixel) + 0.5 - area.minX) / area.width
-            guard x >= 0, x <= 1 else { continue }
-            let h = horizontal(x)
-            let clamped = h.isFinite ? min(1, max(0, h)) : 0
-            if clamped > 0 {
-                columns[pixel] = clamped
-                fullRowBytes[pixel] = UInt8((clamped * 255).rounded())
-                if pixel < firstActiveCol { firstActiveCol = pixel }
-                lastActiveCol = pixel
-                if clamped == 1 {
-                    if pixel < firstOpaqueCol { firstOpaqueCol = pixel }
-                    lastOpaqueCol = pixel
+                let areaW = Double(area.width)
+                let areaMinX = Double(area.minX)
+                var pixel = 0
+                while pixel < width {
+                    let x = (Double(pixel) + 0.5 - areaMinX) / areaW
+                    if x >= 0 && x <= 1 {
+                        let h = Double(horizontal(CGFloat(x)))
+                        let clamped = h.isFinite ? min(1.0, max(0.0, h)) : 0.0
+                        colPtr[pixel] = clamped
+                        if clamped > 0 {
+                            fullPtr[pixel] = UInt8((clamped * 255.0).rounded())
+                            if pixel < firstActiveCol { firstActiveCol = pixel }
+                            lastActiveCol = pixel
+                            if clamped == 1.0 {
+                                if pixel < firstOpaqueCol { firstOpaqueCol = pixel }
+                                lastOpaqueCol = pixel
+                            }
+                        } else {
+                            fullPtr[pixel] = 0
+                        }
+                    } else {
+                        colPtr[pixel] = 0
+                        fullPtr[pixel] = 0
+                    }
+                    pixel &+= 1
                 }
-            }
-        }
 
-        var rows = [CGFloat](repeating: 0, count: height)
-        for pixel in 0..<height {
-            let y = (CGFloat(pixel) + 0.5 - area.minY) / area.height
-            guard y >= 0, y <= 1 else { continue }
-            let v = vertical(y)
-            let clamped = v.isFinite ? min(1, max(0, v)) : 0
-            rows[pixel] = clamped
-        }
+                let areaH = Double(area.height)
+                let areaMinY = Double(area.minY)
+                pixel = 0
+                while pixel < height {
+                    let y = (Double(pixel) + 0.5 - areaMinY) / areaH
+                    if y >= 0 && y <= 1 {
+                        let v = Double(vertical(CGFloat(y)))
+                        rowAlphas[pixel] = v.isFinite ? min(1.0, max(0.0, v)) : 0.0
+                    } else {
+                        rowAlphas[pixel] = 0.0
+                    }
+                    pixel &+= 1
+                }
 
-        var data = Data(count: pixelCount)
-        if firstActiveCol <= lastActiveCol {
-            let hasOpaqueSpan = firstOpaqueCol <= lastOpaqueCol && firstOpaqueCol >= firstActiveCol && lastOpaqueCol <= lastActiveCol
-            data.withUnsafeMutableBytes { rawBuffer in
-                guard let dst = rawBuffer.bindMemory(to: UInt8.self).baseAddress else { return }
-                columns.withUnsafeBufferPointer { colBuf in
-                    guard let colPtr = colBuf.baseAddress else { return }
-                    fullRowBytes.withUnsafeBufferPointer { fullBuf in
-                        guard let fullPtr = fullBuf.baseAddress else { return }
-                        for row in 0..<height {
-                            let rowAlpha = rows[row]
-                            guard rowAlpha > 0 else { continue }
-                            let rowPtr = dst + row * width
-                            if rowAlpha == 1 {
-                                memcpy(rowPtr + firstActiveCol, fullPtr + firstActiveCol, lastActiveCol - firstActiveCol + 1)
+                let dst = UnsafeMutablePointer<UInt8>.allocate(capacity: pixelCount)
+                if firstActiveCol > lastActiveCol {
+                    memset(dst, 0, pixelCount)
+                } else {
+                    let hasOpaqueSpan = firstOpaqueCol <= lastOpaqueCol
+                        && firstOpaqueCol >= firstActiveCol && lastOpaqueCol <= lastActiveCol
+                    let activeCount = lastActiveCol &- firstActiveCol &+ 1
+                    let rightZeroStart = lastActiveCol &+ 1
+                    let rightZeroCount = width &- rightZeroStart
+                    let opaqueCount = hasOpaqueSpan ? (lastOpaqueCol &- firstOpaqueCol &+ 1) : 0
+                    var row = 0
+                    while row < height {
+                        let rowPtr = dst + row &* width
+                        let rowAlpha = rowAlphas[row]
+                        if rowAlpha <= 0 {
+                            memset(rowPtr, 0, width)
+                        } else {
+                            if firstActiveCol > 0 { memset(rowPtr, 0, firstActiveCol) }
+                            if rowAlpha == 1.0 {
+                                memcpy(rowPtr + firstActiveCol, fullPtr + firstActiveCol, activeCount)
                             } else if hasOpaqueSpan {
-                                let rowScale = rowAlpha * 255
+                                let rowScale = rowAlpha * 255.0
+                                let rowScaleV = SIMD2<Double>(repeating: rowScale)
                                 let rowByte = UInt8(rowScale.rounded())
                                 var c = firstActiveCol
-                                while c < firstOpaqueCol {
-                                    rowPtr[c] = UInt8((colPtr[c] * rowScale).rounded())
-                                    c &+= 1
+                                while c &+ 1 < firstOpaqueCol {
+                                    let v = (SIMD2<Double>(colPtr[c], colPtr[c &+ 1]) * rowScaleV).rounded(.toNearestOrAwayFromZero)
+                                    rowPtr[c] = UInt8(v[0])
+                                    rowPtr[c &+ 1] = UInt8(v[1])
+                                    c &+= 2
                                 }
-                                memset(rowPtr + firstOpaqueCol, Int32(rowByte), lastOpaqueCol - firstOpaqueCol + 1)
-                                c = lastOpaqueCol &+ 1
-                                while c <= lastActiveCol {
+                                if c < firstOpaqueCol {
                                     rowPtr[c] = UInt8((colPtr[c] * rowScale).rounded())
-                                    c &+= 1
+                                }
+                                memset(rowPtr + firstOpaqueCol, Int32(rowByte), opaqueCount)
+                                c = lastOpaqueCol &+ 1
+                                while c &+ 1 <= lastActiveCol {
+                                    let v = (SIMD2<Double>(colPtr[c], colPtr[c &+ 1]) * rowScaleV).rounded(.toNearestOrAwayFromZero)
+                                    rowPtr[c] = UInt8(v[0])
+                                    rowPtr[c &+ 1] = UInt8(v[1])
+                                    c &+= 2
+                                }
+                                if c <= lastActiveCol {
+                                    rowPtr[c] = UInt8((colPtr[c] * rowScale).rounded())
                                 }
                             } else {
-                                let rowScale = rowAlpha * 255
+                                let rowScale = rowAlpha * 255.0
+                                let rowScaleV = SIMD2<Double>(repeating: rowScale)
                                 var c = firstActiveCol
-                                while c <= lastActiveCol {
+                                while c &+ 1 <= lastActiveCol {
+                                    let v = (SIMD2<Double>(colPtr[c], colPtr[c &+ 1]) * rowScaleV).rounded(.toNearestOrAwayFromZero)
+                                    rowPtr[c] = UInt8(v[0])
+                                    rowPtr[c &+ 1] = UInt8(v[1])
+                                    c &+= 2
+                                }
+                                if c <= lastActiveCol {
                                     rowPtr[c] = UInt8((colPtr[c] * rowScale).rounded())
-                                    c &+= 1
                                 }
                             }
+                            if rightZeroCount > 0 { memset(rowPtr + rightZeroStart, 0, rightZeroCount) }
                         }
+                        row &+= 1
                     }
                 }
+                let data = Data(bytesNoCopy: dst, count: pixelCount, deallocator: .custom { raw, _ in
+                    raw.deallocate()
+                })
+                guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+                return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+                               space: CGColorSpaceCreateDeviceGray(),
+                               bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                               provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
             }
         }
-
-        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
-        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
-                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
-                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 
     private func horizontal(_ x: CGFloat) -> CGFloat {

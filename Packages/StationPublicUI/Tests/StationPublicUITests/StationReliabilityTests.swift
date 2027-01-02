@@ -696,9 +696,9 @@ struct StationReliabilityTests {
         let session = PublicFixtureProtocol.session { request in
             switch request.url?.lastPathComponent {
             case "month_info":
-                .data(Data(#"{"retcode":0,"data":{"optional_month":["202612"]}}"#.utf8))
+                .data(Data(#"{"retcode":0,"data":{"optional_month":["202611"]}}"#.utf8))
             case "month_detail":
-                .data(Data(#"{"retcode":0,"data":{"data_month":"202612","list":[{"time":"2026-12-03T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
+                .data(Data(#"{"retcode":0,"data":{"data_month":"202611","list":[{"time":"2026-11-22T16:00:00Z","num":60,"action":"daily_activity_rewards"}]}}"#.utf8))
             case "award":
                 .status(429)
             default:
@@ -708,8 +708,8 @@ struct StationReliabilityTests {
         defer { session.invalidateAndCancel() }
         let station = PublicStation(services: replacingSession(in: base, with: session))
         await station.start()
-        let yesterday = try #require(GameDay("2026-12-03"))
-        try await until { TodayBoard.day(yesterday, in: station.inputs)?.state == .full }
+        let missingDay = try #require(GameDay("2026-11-22"))
+        try await until { TodayBoard.day(missingDay, in: station.inputs)?.state == .full }
         #expect(station.inputs.today?.readAt == america(12, 4, 9, 41))
         #expect(station.inputs.gate == .retryLater(.rateLimited, at: base.now().addingTimeInterval(900)))
         #expect(station.inputs.archive.activity.needsBackfill(for: fixtureRole.uid))

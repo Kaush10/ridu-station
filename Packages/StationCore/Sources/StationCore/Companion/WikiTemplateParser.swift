@@ -92,27 +92,32 @@ public enum WikiTemplateParser {
 
     public static func templates(in markup: String, named name: String) -> [Template] {
         let targetKey = key(name)
-        let stripped = withoutComments(markup)
-        if isPureASCII(stripped) {
-            let document = ASCIIDocument(stripped)
-            return document.groups.keys.sorted().compactMap { index in
-                guard let group = document.groups[index], group.kind == .template, let field = group.fields.first else { return nil }
-                let title = document.text(field.range)
-                guard key(title) == targetKey else { return nil }
+        if isPureASCII(markup), isPureASCII(targetKey) {
+            let bytes = withoutCommentsBytes(Array(markup.utf8))
+            let document = ASCIIDocument(bytes: bytes)
+            let targetBytes = Array(targetKey.utf8)
+            var result: [Template] = []
+            for group in document.groups where group.kind == .template {
+                guard let first = group.fields.first,
+                      document.equalsNormalizedKey(first.range, targetBytes) else { continue }
+                let title = document.text(first.range)
                 var parameters: [String: String] = [:]
+                parameters.reserveCapacity(max(0, group.fields.count - 1))
                 var nextPosition = 1
                 for field in group.fields.dropFirst() {
                     if let equal = field.equal {
-                        let paramName = key(document.text(field.range.lowerBound..<equal))
+                        let paramName = document.normalizedKey(field.range.lowerBound..<equal)
                         parameters[paramName] = document.text((equal + 1)..<field.range.upperBound)
                     } else {
                         parameters[String(nextPosition)] = document.text(field.range)
                         nextPosition += 1
                     }
                 }
-                return Template(name: title, parameters: parameters)
+                result.append(Template(name: title, parameters: parameters))
             }
+            return result
         }
+        let stripped = withoutComments(markup)
         let document = Document(stripped)
         return document.groups.keys.sorted().compactMap { index in
             guard let group = document.groups[index], group.kind == .template, let field = group.fields.first else { return nil }
@@ -150,14 +155,20 @@ public enum WikiTemplateParser {
         } else {
             source = markup
         }
-        let cleanedMarkup = cleaned(source)
         var builder = ParagraphBuilder(variables: variables)
-        if isPureASCII(cleanedMarkup) {
-            let document = ASCIIDocument(cleanedMarkup)
+        if isPureASCII(source) {
+            let cleanedBytes = cleanedASCIIBytes(source)
+            let document = ASCIIDocument(bytes: cleanedBytes)
             document.render(0..<document.bytes.count, highlighted: false, depth: 0, into: &builder)
         } else {
-            let document = Document(cleanedMarkup)
-            document.render(0..<document.characters.count, highlighted: false, depth: 0, into: &builder)
+            let cleanedMarkup = cleaned(source)
+            if isPureASCII(cleanedMarkup) {
+                let document = ASCIIDocument(bytes: Array(cleanedMarkup.utf8))
+                document.render(0..<document.bytes.count, highlighted: false, depth: 0, into: &builder)
+            } else {
+                let document = Document(cleanedMarkup)
+                document.render(0..<document.characters.count, highlighted: false, depth: 0, into: &builder)
+            }
         }
         builder.finishParagraph()
         return StructuredMechanic(paragraphs: builder.paragraphs)
@@ -242,56 +253,121 @@ public enum WikiTemplateParser {
             .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    private static func scanCleanTriggers(_ text: String) -> (hasLT: Bool, hasHeadingOrTable: Bool, hasListPrefix: Bool, hasHTTPBracket: Bool) {
-        let fast = text.utf8.withContiguousStorageIfAvailable { buf -> (Bool, Bool, Bool, Bool) in
-            guard let ptr = buf.baseAddress else { return (false, false, false, false) }
-            let n = buf.count
-            var hasLT = false
-            var hasHeadingOrTable = false
-            var hasListPrefix = false
-            var hasListCharAnywhere = false
-            var hasHTTPBracket = false
-            var atLineStart = true
-            var i = 0
-            while i < n {
-                let b = ptr[i]
-                if b == 0x0A || b == 0x0D {
-                    atLineStart = true
+    private static func scanCleanTriggersBytes(_ ptr: UnsafePointer<UInt8>, _ n: Int)
+        -> (hasLT: Bool, hasHeadingOrTable: Bool, hasListPrefix: Bool, hasHTTPBracket: Bool) {
+        var hasLT = false
+        var hasHeadingOrTable = false
+        var hasListPrefix = false
+        var hasListCharAnywhere = false
+        var hasHTTPBracket = false
+        var atLineStart = true
+        var i = 0
+        while i < n {
+            let b = ptr[i]
+            if b == 0x0A || b == 0x0D {
+                atLineStart = true
+                i &+= 1
+                continue
+            }
+            if b == 0x3C { hasLT = true }
+            if b == 0x5B && i &+ 1 < n && ptr[i &+ 1] == 0x68 { hasHTTPBracket = true }
+            if b == 0x2A || b == 0x23 || b == 0x3B || b == 0x3A { hasListCharAnywhere = true }
+            if atLineStart {
+                if b == 0x20 || b == 0x09 {
                     i &+= 1
                     continue
                 }
-                if b == 0x3C { hasLT = true }
-                if b == 0x5B && i &+ 1 < n && ptr[i &+ 1] == 0x68 { hasHTTPBracket = true }
-                if b == 0x2A || b == 0x23 || b == 0x3B || b == 0x3A { hasListCharAnywhere = true }
-                if atLineStart {
-                    if b == 0x20 || b == 0x09 {
-                        i &+= 1
-                        continue
-                    }
-                    atLineStart = false
-                    if b >= 0x80 {
-                        hasHeadingOrTable = true
-                        hasListPrefix = true
-                    } else if b == 0x2A || b == 0x23 || b == 0x3B || b == 0x3A {
-                        hasListPrefix = true
-                    } else if b == 0x3D && i &+ 1 < n && ptr[i &+ 1] == 0x3D {
-                        hasHeadingOrTable = true
-                    } else if b == 0x7B && i &+ 1 < n && ptr[i &+ 1] == 0x7C {
-                        hasHeadingOrTable = true
-                    } else if b == 0x7C && i &+ 1 < n {
-                        let next = ptr[i &+ 1]
-                        if next == 0x7D || next == 0x2D || next == 0x2B { hasHeadingOrTable = true }
-                    }
-                } else if b >= 0x80 {
-                    atLineStart = true
+                atLineStart = false
+                if b >= 0x80 {
+                    hasHeadingOrTable = true
+                    hasListPrefix = true
+                } else if b == 0x2A || b == 0x23 || b == 0x3B || b == 0x3A {
+                    hasListPrefix = true
+                } else if b == 0x3D && i &+ 1 < n && ptr[i &+ 1] == 0x3D {
+                    hasHeadingOrTable = true
+                } else if b == 0x7B && i &+ 1 < n && ptr[i &+ 1] == 0x7C {
+                    hasHeadingOrTable = true
+                } else if b == 0x7C && i &+ 1 < n {
+                    let next = ptr[i &+ 1]
+                    if next == 0x7D || next == 0x2D || next == 0x2B { hasHeadingOrTable = true }
                 }
-                i &+= 1
+            } else if b >= 0x80 {
+                atLineStart = true
             }
-            if hasHeadingOrTable && hasListCharAnywhere { hasListPrefix = true }
-            return (hasLT, hasHeadingOrTable, hasListPrefix, hasHTTPBracket)
+            i &+= 1
+        }
+        if hasHeadingOrTable && hasListCharAnywhere { hasListPrefix = true }
+        return (hasLT, hasHeadingOrTable, hasListPrefix, hasHTTPBracket)
+    }
+
+    private static func scanCleanTriggers(_ text: String) -> (hasLT: Bool, hasHeadingOrTable: Bool, hasListPrefix: Bool, hasHTTPBracket: Bool) {
+        let fast = text.utf8.withContiguousStorageIfAvailable { buf -> (Bool, Bool, Bool, Bool) in
+            guard let ptr = buf.baseAddress else { return (false, false, false, false) }
+            return scanCleanTriggersBytes(ptr, buf.count)
         }
         if let fast { return fast }
         return (true, true, true, true)
+    }
+
+    private static func cleanedASCIIBytes(_ markup: String) -> [UInt8] {
+        var bytes = withoutExtraEffectDefinitionsBytes(withoutCommentsBytes(Array(markup.utf8)))
+        guard !bytes.isEmpty else { return bytes }
+        var (hasLT, needHeading, needList, hasHTTPBracket) = bytes.withUnsafeBufferPointer { buf in
+            guard let ptr = buf.baseAddress else { return (false, false, false, false) }
+            return scanCleanTriggersBytes(ptr, buf.count)
+        }
+        guard hasLT || needHeading || needList || hasHTTPBracket else { return bytes }
+
+        var blocksModified = false
+        if hasLT {
+            let (afterBlocks, changed) = stripHTMLBlocksBytes(bytes)
+            bytes = afterBlocks
+            blocksModified = changed
+        }
+
+        if blocksModified {
+            let rescan = bytes.withUnsafeBufferPointer { buf -> (Bool, Bool, Bool, Bool) in
+                guard let ptr = buf.baseAddress else { return (false, false, false, false) }
+                return scanCleanTriggersBytes(ptr, buf.count)
+            }
+            needHeading = rescan.1
+            needList = rescan.2
+            hasHTTPBracket = rescan.3
+        }
+
+        if needHeading || needList {
+            let mutable = NSMutableString(string: String(decoding: bytes, as: UTF8.self))
+            var modified = false
+            @inline(__always)
+            func apply(_ regex: NSRegularExpression, _ template: String) {
+                let count = regex.replaceMatches(
+                    in: mutable, options: [],
+                    range: NSRange(location: 0, length: mutable.length),
+                    withTemplate: template
+                )
+                if count > 0 { modified = true }
+            }
+            if needHeading { apply(stripHeadingsTablesRegex, "$1") }
+            if needList { apply(stripListPrefixRegex, "$1") }
+            if modified { bytes = Array((mutable as String).utf8) }
+        }
+
+        if hasLT {
+            let (afterInline, _) = stripInlineHTMLBytes(bytes)
+            bytes = afterInline
+        }
+
+        if hasHTTPBracket {
+            let mutable = NSMutableString(string: String(decoding: bytes, as: UTF8.self))
+            let count = externalLinkRegex.replaceMatches(
+                in: mutable, options: [],
+                range: NSRange(location: 0, length: mutable.length),
+                withTemplate: "$1"
+            )
+            if count > 0 { bytes = Array((mutable as String).utf8) }
+        }
+
+        return bytes
     }
 
     private static func cleaned(_ markup: String) -> String {
@@ -351,7 +427,11 @@ public enum WikiTemplateParser {
     }
 
     private static func stripHTMLBlocksFast(_ text: String) -> (String, Bool) {
-        let utf8 = Array(text.utf8)
+        let (out, modified) = stripHTMLBlocksBytes(Array(text.utf8))
+        return modified ? (String(decoding: out, as: UTF8.self), true) : (text, false)
+    }
+
+    private static func stripHTMLBlocksBytes(_ utf8: [UInt8]) -> ([UInt8], Bool) {
         let n = utf8.count
         var out: [UInt8] = []
         var i = 0
@@ -377,14 +457,13 @@ public enum WikiTemplateParser {
         @inline(__always) func matchTagName(_ pos: Int, _ expected: StaticString) -> Bool {
             let len = expected.utf8CodeUnitCount
             guard pos &+ len <= n else { return false }
-            return expected.withUTF8Buffer { exp in
-                var k = 0
-                while k < len {
-                    if lower(utf8[pos &+ k]) != exp[k] { return false }
-                    k &+= 1
-                }
-                return true
+            let exp = expected.utf8Start
+            var k = 0
+            while k < len {
+                if lower(utf8[pos &+ k]) != exp[k] { return false }
+                k &+= 1
             }
+            return true
         }
 
         func findCloseBlock(_ searchFrom: Int, _ tagName: StaticString) -> Int? {
@@ -430,13 +509,17 @@ public enum WikiTemplateParser {
                 i &+= 1
             }
         }
-        guard modified else { return (text, false) }
+        guard modified else { return (utf8, false) }
         if copyStart < n { out.append(contentsOf: utf8[copyStart..<n]) }
-        return (String(decoding: out, as: UTF8.self), true)
+        return (out, true)
     }
 
     private static func stripInlineHTMLFast(_ text: String) -> (String, Bool) {
-        let utf8 = Array(text.utf8)
+        let (out, modified) = stripInlineHTMLBytes(Array(text.utf8))
+        return modified ? (String(decoding: out, as: UTF8.self), true) : (text, false)
+    }
+
+    private static func stripInlineHTMLBytes(_ utf8: [UInt8]) -> ([UInt8], Bool) {
         let n = utf8.count
         var out: [UInt8] = []
         var i = 0
@@ -458,14 +541,13 @@ public enum WikiTemplateParser {
         @inline(__always) func matchTagName(_ pos: Int, _ expected: StaticString) -> Bool {
             let len = expected.utf8CodeUnitCount
             guard pos &+ len <= n else { return false }
-            return expected.withUTF8Buffer { exp in
-                var k = 0
-                while k < len {
-                    if lower(utf8[pos &+ k]) != exp[k] { return false }
-                    k &+= 1
-                }
-                return true
+            let exp = expected.utf8Start
+            var k = 0
+            while k < len {
+                if lower(utf8[pos &+ k]) != exp[k] { return false }
+                k &+= 1
             }
+            return true
         }
 
         while i < n {
@@ -485,31 +567,89 @@ public enum WikiTemplateParser {
             var rest = nameEnd
             while rest < gt && isSpace(utf8[rest]) { rest &+= 1 }
 
-            let replacement: [UInt8]?
+            let repKind: UInt8
             if rest == gt && ((nameLen == 1 && lower(utf8[nameStart]) == 0x62)
                               || (nameLen == 6 && matchTagName(nameStart, "strong"))) {
-                replacement = [0x27, 0x27, 0x27]
+                repKind = 1
             } else if !isClosing && nameLen == 2 && matchTagName(nameStart, "br")
                 && (rest == gt || (utf8[rest] == 0x2F && rest &+ 1 == gt)) {
-                replacement = [0x0A, 0x0A]
+                repKind = 2
             } else if isClosing && rest == gt
                 && ((nameLen == 1 && lower(utf8[nameStart]) == 0x70)
                     || (nameLen == 2 && matchTagName(nameStart, "li"))
                     || (nameLen == 3 && matchTagName(nameStart, "div"))) {
-                replacement = [0x0A, 0x0A]
+                repKind = 2
             } else {
-                replacement = []
+                repKind = 0
             }
 
             if !modified { out.reserveCapacity(n); modified = true }
             if copyStart < i { out.append(contentsOf: utf8[copyStart..<i]) }
-            if let rep = replacement, !rep.isEmpty { out.append(contentsOf: rep) }
+            if repKind == 1 {
+                out.append(0x27); out.append(0x27); out.append(0x27)
+            } else if repKind == 2 {
+                out.append(0x0A); out.append(0x0A)
+            }
             i = gt &+ 1
             copyStart = i
         }
-        guard modified else { return (text, false) }
+        guard modified else { return (utf8, false) }
         if copyStart < n { out.append(contentsOf: utf8[copyStart..<n]) }
-        return (String(decoding: out, as: UTF8.self), true)
+        return (out, true)
+    }
+
+    private static func withoutCommentsBytes(_ bytes: [UInt8]) -> [UInt8] {
+        let n = bytes.count
+        guard n >= 4 else { return bytes }
+        return bytes.withUnsafeBufferPointer { buf in
+            guard let ptr = buf.baseAddress else { return bytes }
+            var i = 0
+            var firstOpen = -1
+            while i &+ 3 < n {
+                if ptr[i] == 0x3C && ptr[i &+ 1] == 0x21 && ptr[i &+ 2] == 0x2D && ptr[i &+ 3] == 0x2D {
+                    firstOpen = i
+                    break
+                }
+                i &+= 1
+            }
+            guard firstOpen >= 0 else { return bytes }
+            var out: [UInt8] = []
+            out.reserveCapacity(n)
+            var copyStart = 0
+            var open = firstOpen
+            while open >= 0 {
+                if open > copyStart {
+                    out.append(contentsOf: UnsafeBufferPointer(start: ptr + copyStart, count: open &- copyStart))
+                }
+                var scan = open &+ 4
+                var closeEnd = -1
+                while scan &+ 2 < n {
+                    if ptr[scan] == 0x2D && ptr[scan &+ 1] == 0x2D && ptr[scan &+ 2] == 0x3E {
+                        closeEnd = scan &+ 3
+                        break
+                    }
+                    scan &+= 1
+                }
+                guard closeEnd >= 0 else {
+                    copyStart = n
+                    break
+                }
+                copyStart = closeEnd
+                open = -1
+                var next = copyStart
+                while next &+ 3 < n {
+                    if ptr[next] == 0x3C && ptr[next &+ 1] == 0x21 && ptr[next &+ 2] == 0x2D && ptr[next &+ 3] == 0x2D {
+                        open = next
+                        break
+                    }
+                    next &+= 1
+                }
+            }
+            if copyStart < n {
+                out.append(contentsOf: UnsafeBufferPointer(start: ptr + copyStart, count: n &- copyStart))
+            }
+            return out
+        }
     }
 
     private static func withoutComments(_ markup: String) -> String {
@@ -588,22 +728,28 @@ public enum WikiTemplateParser {
     }
 
     private static let extraEffectNeedle: StaticString = "zzw-extra-effect"
+    private static let collapsibleNeedle: StaticString = "mw-collapsible-content"
+
+    private static func containsExtraEffectBytes(_ ptr: UnsafePointer<UInt8>, _ count: Int) -> Bool {
+        let needleLen = extraEffectNeedle.utf8CodeUnitCount
+        guard count >= needleLen else { return false }
+        let limit = count &- needleLen
+        let needleBase = extraEffectNeedle.utf8Start
+        var i = 0
+        while i <= limit {
+            if ptr[i] == 0x7A && ptr[i &+ 1] == 0x7A && ptr[i &+ 2] == 0x77
+                && memcmp(ptr + i, needleBase, needleLen) == 0 {
+                return true
+            }
+            i &+= 1
+        }
+        return false
+    }
 
     private static func containsExtraEffectToken(_ markup: String) -> Bool {
         if let fast = markup.utf8.withContiguousStorageIfAvailable({ buf -> Bool in
-            let needleLen = extraEffectNeedle.utf8CodeUnitCount
-            guard let ptr = buf.baseAddress, buf.count >= needleLen else { return false }
-            let limit = buf.count &- needleLen
-            let needleBase = extraEffectNeedle.utf8Start
-            var i = 0
-            while i <= limit {
-                if ptr[i] == 0x7A && ptr[i &+ 1] == 0x7A && ptr[i &+ 2] == 0x77
-                    && memcmp(ptr + i, needleBase, needleLen) == 0 {
-                    return true
-                }
-                i &+= 1
-            }
-            return false
+            guard let ptr = buf.baseAddress else { return false }
+            return containsExtraEffectBytes(ptr, buf.count)
         }) {
             return fast
         }
@@ -612,7 +758,17 @@ public enum WikiTemplateParser {
 
     private static func withoutExtraEffectDefinitions(_ markup: String) -> String {
         guard containsExtraEffectToken(markup) else { return markup }
-        let utf8 = Array(markup.utf8)
+        let original = Array(markup.utf8)
+        let stripped = withoutExtraEffectDefinitionsBytes(original)
+        return stripped.count == original.count ? markup : String(decoding: stripped, as: UTF8.self)
+    }
+
+    private static func withoutExtraEffectDefinitionsBytes(_ utf8: [UInt8]) -> [UInt8] {
+        let hasNeedle = utf8.withUnsafeBufferPointer { buf -> Bool in
+            guard let ptr = buf.baseAddress else { return false }
+            return containsExtraEffectBytes(ptr, buf.count)
+        }
+        guard hasNeedle else { return utf8 }
         let n = utf8.count
         var out: [UInt8] = []
         out.reserveCapacity(n)
@@ -646,9 +802,28 @@ public enum WikiTemplateParser {
                     let valStart = q
                     while q < end && utf8[q] != quote { q &+= 1 }
                     guard q < end else { return false }
-                    let classValue = String(decoding: utf8[valStart..<q], as: UTF8.self)
-                    let classes = classValue.split(whereSeparator: \.isWhitespace)
-                    return classes.contains("mw-collapsible-content") && classes.contains("zzw-extra-effect")
+                    var hasCollapsible = false
+                    var hasExtra = false
+                    let collLen = collapsibleNeedle.utf8CodeUnitCount
+                    let extraLen = extraEffectNeedle.utf8CodeUnitCount
+                    let collBase = collapsibleNeedle.utf8Start
+                    let extraBase = extraEffectNeedle.utf8Start
+                    return utf8.withUnsafeBufferPointer { buf in
+                        guard let base = buf.baseAddress else { return false }
+                        var tok = valStart
+                        while tok < q {
+                            while tok < q && isSpace(base[tok]) { tok &+= 1 }
+                            let tStart = tok
+                            while tok < q && !isSpace(base[tok]) { tok &+= 1 }
+                            let tLen = tok &- tStart
+                            if tLen == collLen && memcmp(base + tStart, collBase, collLen) == 0 {
+                                hasCollapsible = true
+                            } else if tLen == extraLen && memcmp(base + tStart, extraBase, extraLen) == 0 {
+                                hasExtra = true
+                            }
+                        }
+                        return hasCollapsible && hasExtra
+                    }
                 }
                 p &+= 1
             }
@@ -680,9 +855,9 @@ public enum WikiTemplateParser {
             }
             i = gt &+ 1
         }
-        if copyStart == 0 && depth == 0 { return markup }
+        if copyStart == 0 && depth == 0 { return utf8 }
         if copyStart < n { out.append(contentsOf: utf8[copyStart..<n]) }
-        return String(decoding: out, as: UTF8.self)
+        return out
     }
 
     private enum Kind {
@@ -719,14 +894,15 @@ public enum WikiTemplateParser {
 
     private struct ASCIIDocument {
         let bytes: [UInt8]
-        let groups: [Int: Group]
+        let groups: [Group]
         let unclosed: Set<Int>
 
-        init(_ markup: String) {
-            let bytes = Array(markup.utf8)
+        init(bytes: [UInt8]) {
             self.bytes = bytes
             let n = bytes.count
-            var groups: [Int: Group] = [:]
+            var groups: [Group] = []
+            groups.reserveCapacity(8)
+            var needsSort = false
             var stack: [Group] = []
             var index = 0
             while index < n {
@@ -752,7 +928,8 @@ public enum WikiTemplateParser {
                         closed.appendField(endingAt: index)
                         index &+= closedLen
                         closed.end = index
-                        groups[closed.start] = closed
+                        if let last = groups.last, closed.start < last.start { needsSort = true }
+                        groups.append(closed)
                         continue
                     }
                 }
@@ -777,6 +954,7 @@ public enum WikiTemplateParser {
                 }
                 index &+= 1
             }
+            if needsSort { groups.sort { $0.start < $1.start } }
             self.groups = groups
             unclosed = stack.isEmpty ? [] : Set(stack.map(\.start))
         }
@@ -841,11 +1019,8 @@ public enum WikiTemplateParser {
             return String(decoding: bytes[lo..<hi], as: UTF8.self)
         }
 
-        private func normalizedKey(_ range: Range<Int>) -> String {
-            var lo = range.lowerBound
-            var hi = range.upperBound
-            while lo < hi && (Self.isSpace(bytes[lo]) || bytes[lo] == 0x5F) { lo &+= 1 }
-            while hi > lo && (Self.isSpace(bytes[hi &- 1]) || bytes[hi &- 1] == 0x5F) { hi &-= 1 }
+        func normalizedKey(_ range: Range<Int>) -> String {
+            let (lo, hi) = trimmedKeyBounds(range)
             guard lo < hi else { return "" }
             let count = hi &- lo
             return String(unsafeUninitializedCapacity: count) { out in
@@ -861,6 +1036,63 @@ public enum WikiTemplateParser {
             }
         }
 
+        @inline(__always)
+        private func trimmedKeyBounds(_ range: Range<Int>) -> (Int, Int) {
+            var lo = range.lowerBound
+            var hi = range.upperBound
+            while lo < hi && (Self.isSpace(bytes[lo]) || bytes[lo] == 0x5F) { lo &+= 1 }
+            while hi > lo && (Self.isSpace(bytes[hi &- 1]) || bytes[hi &- 1] == 0x5F) { hi &-= 1 }
+            return (lo, hi)
+        }
+
+        @inline(__always)
+        private static func normByte(_ b: UInt8) -> UInt8 {
+            if b >= 0x41 && b <= 0x5A { return b &+ 32 }
+            if b == 0x5F { return 0x20 }
+            return b
+        }
+
+        @inline(__always)
+        func equalsNormalizedKey(_ range: Range<Int>, _ expected: [UInt8]) -> Bool {
+            let (lo, hi) = trimmedKeyBounds(range)
+            let count = hi &- lo
+            guard count == expected.count else { return false }
+            var k = 0
+            while k < count {
+                if Self.normByte(bytes[lo &+ k]) != expected[k] { return false }
+                k &+= 1
+            }
+            return true
+        }
+
+        @inline(__always)
+        private func equalsNormalizedLiteral(_ lo: Int, _ hi: Int, _ literal: StaticString) -> Bool {
+            let count = hi &- lo
+            guard count == literal.utf8CodeUnitCount else { return false }
+            let exp = literal.utf8Start
+            var k = 0
+            while k < count {
+                if Self.normByte(bytes[lo &+ k]) != exp[k] { return false }
+                k &+= 1
+            }
+            return true
+        }
+
+        @inline(__always)
+        private func firstGroupIndex(atOrAfter pos: Int) -> Int {
+            var lo = 0
+            var hi = groups.count
+            while lo < hi {
+                let mid = (lo &+ hi) >> 1
+                if groups[mid].start < pos {
+                    lo = mid &+ 1
+                } else {
+                    hi = mid
+                }
+            }
+            return lo
+        }
+
         func render(_ range: Range<Int>, highlighted: Bool, depth: Int, into builder: inout ParagraphBuilder) {
             guard depth < 64 else { return }
             let end = range.upperBound
@@ -868,7 +1100,8 @@ public enum WikiTemplateParser {
             var index = range.lowerBound
             var textStart = index
             let hasUnclosed = !unclosed.isEmpty
-            let hasGroups = !groups.isEmpty
+            let groupCount = groups.count
+            var groupIdx = groupCount > 0 ? firstGroupIndex(atOrAfter: index) : 0
             while index < end {
                 let b = bytes[index]
                 if b == 0x7B || b == 0x5B {
@@ -876,15 +1109,20 @@ public enum WikiTemplateParser {
                         builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
                         return
                     }
-                    if hasGroups, let group = groups[index], group.end <= end {
-                        builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
-                        if let content = visibleField(in: group) {
-                            render(content.range, highlighted: highlighted || bold || content.highlighted, depth: depth &+ 1,
-                                   into: &builder)
+                    while groupIdx < groupCount && groups[groupIdx].start < index { groupIdx &+= 1 }
+                    if groupIdx < groupCount {
+                        let group = groups[groupIdx]
+                        if group.start == index && group.end <= end {
+                            builder.appendASCII(bytes, textStart..<index, highlighted: highlighted || bold)
+                            if let content = visibleField(in: group) {
+                                render(content.range, highlighted: highlighted || bold || content.highlighted,
+                                       depth: depth &+ 1, into: &builder)
+                            }
+                            index = group.end
+                            textStart = index
+                            groupIdx &+= 1
+                            continue
                         }
-                        index = group.end
-                        textStart = index
-                        continue
                     }
                 }
                 if b == 0x27 && index &+ 1 < end && bytes[index &+ 1] == 0x27 {
@@ -907,12 +1145,20 @@ public enum WikiTemplateParser {
 
         private func visibleField(in group: Group) -> (range: Range<Int>, highlighted: Bool)? {
             guard let first = group.fields.first else { return nil }
-            let name = normalizedKey(first.range)
             let fields = group.fields.dropFirst()
             switch group.kind {
             case .link:
-                let namespace = name.split(separator: ":", maxSplits: 1).first
-                if ["file", "image", "category"].contains(namespace.map(String.init) ?? "") { return nil }
+                let (lo, hi) = trimmedKeyBounds(first.range)
+                var colon = lo
+                while colon < hi && bytes[colon] != 0x3A { colon &+= 1 }
+                if colon > lo {
+                    let nsLen = colon &- lo
+                    if (nsLen == 4 && equalsNormalizedLiteral(lo, colon, "file"))
+                        || (nsLen == 5 && equalsNormalizedLiteral(lo, colon, "image"))
+                        || (nsLen == 8 && equalsNormalizedLiteral(lo, colon, "category")) {
+                        return nil
+                    }
+                }
                 let selected = fields.last?.range ?? first.range
                 if fields.isEmpty {
                     var p = selected.lowerBound
@@ -925,23 +1171,54 @@ public enum WikiTemplateParser {
             case .parameter:
                 return fields.first.map { ($0.range, false) }
             case .template:
-                switch name {
-                case "color", "colour", "colored text":
-                    return fields.dropFirst().first.map { ($0.range, true) }
-                case "special effect", "extra effect", "glossary", "tooltip":
-                    return fields.first.map { ($0.range, true) }
-                case "nowrap", "small", "large", "nobr", "note":
-                    return fields.first.map { ($0.range, false) }
-                default:
-                    for field in fields {
-                        guard let equal = field.equal else { continue }
-                        let label = normalizedKey(field.range.lowerBound..<equal)
-                        if label == "text" || label == "label" || label == "description" {
-                            return ((equal &+ 1)..<field.range.upperBound, false)
-                        }
+                let (lo, hi) = trimmedKeyBounds(first.range)
+                let len = hi &- lo
+                switch len {
+                case 4:
+                    if equalsNormalizedLiteral(lo, hi, "nobr") || equalsNormalizedLiteral(lo, hi, "note") {
+                        return fields.first.map { ($0.range, false) }
                     }
-                    return nil
+                case 5:
+                    if equalsNormalizedLiteral(lo, hi, "color") {
+                        return fields.dropFirst().first.map { ($0.range, true) }
+                    }
+                    if equalsNormalizedLiteral(lo, hi, "small") || equalsNormalizedLiteral(lo, hi, "large") {
+                        return fields.first.map { ($0.range, false) }
+                    }
+                case 6:
+                    if equalsNormalizedLiteral(lo, hi, "colour") {
+                        return fields.dropFirst().first.map { ($0.range, true) }
+                    }
+                    if equalsNormalizedLiteral(lo, hi, "nowrap") {
+                        return fields.first.map { ($0.range, false) }
+                    }
+                case 7 where equalsNormalizedLiteral(lo, hi, "tooltip"):
+                    return fields.first.map { ($0.range, true) }
+                case 8 where equalsNormalizedLiteral(lo, hi, "glossary"):
+                    return fields.first.map { ($0.range, true) }
+                case 12:
+                    if equalsNormalizedLiteral(lo, hi, "colored text") {
+                        return fields.dropFirst().first.map { ($0.range, true) }
+                    }
+                    if equalsNormalizedLiteral(lo, hi, "extra effect") {
+                        return fields.first.map { ($0.range, true) }
+                    }
+                case 14 where equalsNormalizedLiteral(lo, hi, "special effect"):
+                    return fields.first.map { ($0.range, true) }
+                default:
+                    break
                 }
+                for field in fields {
+                    guard let equal = field.equal else { continue }
+                    let (kLo, kHi) = trimmedKeyBounds(field.range.lowerBound..<equal)
+                    let kLen = kHi &- kLo
+                    if (kLen == 4 && equalsNormalizedLiteral(kLo, kHi, "text"))
+                        || (kLen == 5 && equalsNormalizedLiteral(kLo, kHi, "label"))
+                        || (kLen == 11 && equalsNormalizedLiteral(kLo, kHi, "description")) {
+                        return ((equal &+ 1)..<field.range.upperBound, false)
+                    }
+                }
+                return nil
             }
         }
     }
@@ -1429,6 +1706,8 @@ public enum WikiTemplateParser {
             text = ""
         }
 
+        private static let perfPointsBytes: [UInt8] = Array("Performance Points".utf8)
+
         private mutating func finishSpanASCIIBytes(_ bytes: [UInt8]) {
             let n = bytes.count
             @inline(__always) func isDigit(_ b: UInt8) -> Bool { b >= 0x30 && b <= 0x39 }
@@ -1446,7 +1725,7 @@ public enum WikiTemplateParser {
                 return p
             }
 
-            let perfPoints: [UInt8] = Array("Performance Points".utf8)
+            let perfPoints = Self.perfPointsBytes
             var cursor = 0
             var i = 0
             var matchedAny = false

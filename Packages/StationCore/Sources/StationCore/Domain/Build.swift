@@ -175,8 +175,6 @@ public struct EquippedEngine: Hashable, Codable, Sendable {
 public enum SkillKind: String, Codable, CaseIterable, CodingKeyRepresentable, Sendable {
     case basic, dodge, assist, special, chain, core
 
-    static let alphabeticalOrder: [SkillKind] = [.assist, .basic, .chain, .core, .dodge, .special]
-
     @inline(__always)
     private var hashTag: Int {
         switch self {
@@ -186,18 +184,6 @@ public enum SkillKind: String, Codable, CaseIterable, CodingKeyRepresentable, Se
         case .special: 3
         case .chain: 4
         case .core: 5
-        }
-    }
-
-    @inline(__always)
-    var rawValueStaticUTF8: StaticString {
-        switch self {
-        case .basic: "basic"
-        case .dodge: "dodge"
-        case .assist: "assist"
-        case .special: "special"
-        case .chain: "chain"
-        case .core: "core"
         }
     }
 

@@ -114,11 +114,6 @@ public struct EnkaTables: Sendable {
         return (EnkaProperty(id: row.main.id, value: main), EnkaProperty(id: row.secondary.id, value: secondary))
     }
 
-    func engineStats(_ engine: EquippedEngine) -> [EnkaProperty]? {
-        guard let pair = engineStatPair(engine) else { return nil }
-        return [pair.main, pair.secondary]
-    }
-
     func discMainValue(base: Int, rarity: Rarity, level: Int) -> Int? {
         discLevelRates[rarity]?[level].flatMap { Self.scaled(base, rate: $0) }
     }

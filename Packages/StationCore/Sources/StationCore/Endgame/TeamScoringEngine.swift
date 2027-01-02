@@ -714,7 +714,6 @@ struct ScoringRoster {
         @inline(__always) var rank: Int { Int(_rank) }
         @inline(__always) var carryStrength: Int { Int(_carryStrength) }
         @inline(__always) var partnerStrength: Int { Int(_partnerStrength) }
-        @inline(__always) var scaledSynergyNumerator: Int { Int(_scaledSynergyNumerator) }
 
         init(_ unit: ScoringAgent) {
             var f: UInt16 = 0
@@ -824,14 +823,13 @@ struct ScoringRoster {
         let base2: BaseLead
         /// Exact upper bound on baseScore across leads (`Int16.max` when `fastKind == 0 || 3 || 4`).
         let maxBaseScore: Int16
-        let mask: RosterMask
     }
 
     func prepare(_ boss: BossMatchupProfile) -> Stage { Stage(boss, units: units, activeSlots: activeSlots) }
 
     @inline(__always)
     private func makeLegalTeam(
-        a: Int, b: Int, c: Int, width: Int, computeMask: Bool,
+        a: Int, b: Int, c: Int, width: Int,
         uPtr: UnsafePointer<FastUnit>, pPtr: UnsafePointer<Pair>,
         neutral: Stage?, bestPtr: UnsafeMutablePointer<Int>?
     ) -> LegalTeam {
@@ -855,7 +853,6 @@ struct ScoringRoster {
             if uB.isCarry { if c1 == 0 { c1 = b } else { c2 = b } }
             if uC.isCarry { if c1 == 0 { c1 = c } else { c2 = c } }
         }
-        let mask: RosterMask = computeMask ? RosterMask.of(slots) : .empty
 
         var fastKind: UInt8 = 0
         var b1 = BaseLead.zero
@@ -912,7 +909,7 @@ struct ScoringRoster {
         return LegalTeam(
             slots: slots, defensive: defensive, fastKind: fastKind,
             carry1: UInt16(c1), carry2: UInt16(c2),
-            base1: b1, base2: b2, maxBaseScore: maxBase, mask: mask
+            base1: b1, base2: b2, maxBaseScore: maxBase
         )
     }
 
@@ -920,7 +917,6 @@ struct ScoringRoster {
         pins: [Int],
         available: [Int],
         canUseBitmask: Bool,
-        computeMask: Bool = true,
         neutral: Stage? = nil,
         bestByCarry: inout [Int],
         into result: inout [LegalTeam]
@@ -929,7 +925,6 @@ struct ScoringRoster {
         guard pins.count + available.count >= 3 else { return }
         let width = fastUnits.count
         let useMask = canUseBitmask && self.canUseBitmask
-        let emitMask = useMask && computeMask
         let n = available.count
         let estimatedCap: Int = switch pins.count {
         case 0: min(max(n * 16, (n * n * n) / 9), 36_000)
@@ -989,7 +984,7 @@ struct ScoringRoster {
                                             validC.formIntersection(baseCForA.union(fbPtr[b]))
                                             while let c = validC.popLowestBit() {
                                                 result.append(makeLegalTeam(
-                                                    a: a, b: b, c: c, width: width, computeMask: emitMask,
+                                                    a: a, b: b, c: c, width: width,
                                                     uPtr: uPtr, pPtr: pPtr, neutral: neutral, bestPtr: bestPtr
                                                 ))
                                             }
@@ -1022,7 +1017,7 @@ struct ScoringRoster {
                                         while let c = validC.popLowestBit() {
                                             let sorted = TeamSlots(p0, b, c)
                                             result.append(makeLegalTeam(
-                                                a: sorted.first, b: sorted.second, c: sorted.third, width: width, computeMask: emitMask,
+                                                a: sorted.first, b: sorted.second, c: sorted.third, width: width,
                                                 uPtr: uPtr, pPtr: pPtr, neutral: neutral, bestPtr: bestPtr
                                             ))
                                         }
@@ -1048,7 +1043,7 @@ struct ScoringRoster {
                                     while let c = validC.popLowestBit() {
                                         let sorted = TeamSlots(p0, p1, c)
                                         result.append(makeLegalTeam(
-                                            a: sorted.first, b: sorted.second, c: sorted.third, width: width, computeMask: emitMask,
+                                            a: sorted.first, b: sorted.second, c: sorted.third, width: width,
                                             uPtr: uPtr, pPtr: pPtr, neutral: neutral, bestPtr: bestPtr
                                         ))
                                     }
@@ -1063,7 +1058,7 @@ struct ScoringRoster {
                                     guard uB.joinIsEmpty || pPtr[b &* width &+ a].fits || pPtr[b &* width &+ c].fits else { return }
                                     guard uC.joinIsEmpty || pPtr[c &* width &+ a].fits || pPtr[c &* width &+ b].fits else { return }
                                     result.append(makeLegalTeam(
-                                        a: a, b: b, c: c, width: width, computeMask: emitMask,
+                                        a: a, b: b, c: c, width: width,
                                         uPtr: uPtr, pPtr: pPtr, neutral: neutral, bestPtr: bestPtr
                                     ))
                                 default:
@@ -1082,7 +1077,7 @@ struct ScoringRoster {
                             guard uB.joinIsEmpty || pPtr[b &* width &+ a].fits || pPtr[b &* width &+ c].fits else { return }
                             guard uC.joinIsEmpty || pPtr[c &* width &+ a].fits || pPtr[c &* width &+ b].fits else { return }
                             result.append(makeLegalTeam(
-                                a: a, b: b, c: c, width: width, computeMask: false,
+                                a: a, b: b, c: c, width: width,
                                 uPtr: uPtr, pPtr: pPtr, neutral: neutral, bestPtr: bestPtr
                             ))
                         }
@@ -1432,6 +1427,8 @@ struct ScoringRoster {
     ) -> (fullCount: Int, maxGraded: Int) {
         let minDef = stage.minimumDefensiveAssists
         let fullSuppressed = stage.suppressedEffects == .freezeOrFrostbite
+        let maxBonus = stage.maxBonus
+        let emitBitmask = canUseBitmask
         var fullCount = 0
         var roomMax = Int.min
         var cutoff = minGraded
@@ -1455,6 +1452,9 @@ struct ScoringRoster {
                         let m1 = mPtr[c1]
                         if m1.shill == .stronglyOpposes || m1.affinity == .resistance { continue }
                         fullCount &+= 1
+                        if cutoff <= roomMax && team.maxBaseScore != .max && Int(team.maxBaseScore) &+ maxBonus < cutoff {
+                            continue
+                        }
                         let upper = Self.applyStage(base: team.base1, defensive: Int(team.defensive), mLead: m1, stage: stage)
                         let score: Int
                         let graded: Int
@@ -1478,7 +1478,8 @@ struct ScoringRoster {
                         let rA = (uPtr[s.first].dealsDamage && mPtr[s.first].affinity == .resistance) ? 0 : uPtr[s.first].rank
                         let rB = (uPtr[s.second].dealsDamage && mPtr[s.second].affinity == .resistance) ? 0 : uPtr[s.second].rank
                         let rC = (uPtr[s.third].dealsDamage && mPtr[s.third].affinity == .resistance) ? 0 : uPtr[s.third].rank
-                        emit(s, team.mask, graded, score, Int16(rA &+ rB &+ rC), primary)
+                        let mask: RosterMask = emitBitmask ? RosterMask.of(s) : .empty
+                        emit(s, mask, graded, score, Int16(rA &+ rB &+ rC), primary)
                     } else if kind == 2 {
                         let c1 = Int(team.carry1)
                         let c2 = Int(team.carry2)
@@ -1489,6 +1490,9 @@ struct ScoringRoster {
                         let r2Res = m2.affinity == .resistance
                         if r1Res && r2Res { continue }
                         fullCount &+= 1
+                        if cutoff <= roomMax && team.maxBaseScore != .max && Int(team.maxBaseScore) &+ maxBonus < cutoff {
+                            continue
+                        }
                         let score: Int
                         let graded: Int
                         let primary: Int
@@ -1538,7 +1542,8 @@ struct ScoringRoster {
                         let rA = (uPtr[s.first].dealsDamage && mPtr[s.first].affinity == .resistance) ? 0 : uPtr[s.first].rank
                         let rB = (uPtr[s.second].dealsDamage && mPtr[s.second].affinity == .resistance) ? 0 : uPtr[s.second].rank
                         let rC = (uPtr[s.third].dealsDamage && mPtr[s.third].affinity == .resistance) ? 0 : uPtr[s.third].rank
-                        emit(s, team.mask, graded, score, Int16(rA &+ rB &+ rC), primary)
+                        let mask: RosterMask = emitBitmask ? RosterMask.of(s) : .empty
+                        emit(s, mask, graded, score, Int16(rA &+ rB &+ rC), primary)
                     } else {
                         let c1 = Int(team.carry1)
                         if c1 != 0 {
@@ -1569,7 +1574,8 @@ struct ScoringRoster {
                         let rA = (uPtr[s.first].dealsDamage && mPtr[s.first].affinity == .resistance) ? 0 : uPtr[s.first].rank
                         let rB = (uPtr[s.second].dealsDamage && mPtr[s.second].affinity == .resistance) ? 0 : uPtr[s.second].rank
                         let rC = (uPtr[s.third].dealsDamage && mPtr[s.third].affinity == .resistance) ? 0 : uPtr[s.third].rank
-                        emit(s, team.mask, graded, eval.score, Int16(rA &+ rB &+ rC), eval.primary)
+                        let mask: RosterMask = emitBitmask ? RosterMask.of(s) : .empty
+                        emit(s, mask, graded, eval.score, Int16(rA &+ rB &+ rC), eval.primary)
                     }
                 }
             }

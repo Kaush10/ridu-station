@@ -288,4 +288,53 @@ struct PublicBackupCodecTests {
         #expect((HoYoLABCookieJar.self as Any.Type) as? any Encodable.Type == nil)
         #expect((PublicProfile.self as Any.Type) as? any Encodable.Type != nil)
     }
+
+    @Test func fastBuildsRosterCodecMatchesStandardEncoderByteForByteAndRoundTrips() throws {
+        let uid = StoreFixtures.uid
+        var archive = try StoreFixtures.fullArchive()
+        let firstBuild = try StoreFixtures.weakerYixuan()
+        let secondBuild = try GradingFixtures.build(1371)
+        archive.roster.recordBuilds([firstBuild, secondBuild], for: uid, readAt: now, now: .distantFuture)
+        if let hoyoBuild = AgentBuild(
+            agentID: AgentID(1371), source: .hoyolab, level: 60, mindscape: 2,
+            engine: secondBuild.engine, discs: secondBuild.discs,
+            skills: secondBuild.skills, stats: secondBuild.stats
+        ) {
+            archive.roster.recordBuilds([hoyoBuild], for: uid, readAt: now.addingTimeInterval(60), now: .distantFuture)
+        }
+        archive.roster.setStarred(true, agent: AgentID(1371), for: uid)
+        if let oldest = archive.builds.snapshots(of: AgentID(1371), for: uid).first {
+            try archive.builds.pinBaseline(oldest, for: uid)
+        }
+        archive.pulls.merge(PullHistoryTests.pulls(.exclusive, from: 1, PullHistoryTests.filler(40)), for: uid)
+
+        let fastArchiveBytes = try StoreFiles.encodeArchive(archive)
+        let standardArchiveBytes = try StoreFiles.encoder().encode(archive)
+        #expect(fastArchiveBytes == standardArchiveBytes)
+
+        let decodedArchive = try #require(try StoreFiles.decodeArchive(fastArchiveBytes))
+        #expect(decodedArchive == archive)
+
+        struct ExpectedBackupEnvelope: Encodable {
+            let format: String
+            let schemaVersion: Int
+            let exportedAt: Date
+            let archive: PublicArchive
+        }
+        let backupFile = try PublicBackupCodec.export(archive, exportedAt: now, timeZone: .gmt)
+        let standardBackupBytes = try StoreFiles.encoder().encode(
+            ExpectedBackupEnvelope(format: PublicBackupCodec.contentTypeIdentifier,
+                                   schemaVersion: PublicArchive.schemaVersion,
+                                   exportedAt: now, archive: archive)
+        )
+        #expect(backupFile.data == standardBackupBytes)
+        let decodedBackup = try PublicBackupCodec.decode(backupFile.data)
+        #expect(decodedBackup.exportedAt == now)
+        #expect(decodedBackup.archive == archive)
+
+        let text = String(decoding: backupFile.data, as: UTF8.self)
+        let duplicateKey = text.replacingOccurrences(of: #""level" : 60"#, with: #""level" : 60, "level" : 60"#)
+        try #require(duplicateKey != text)
+        #expect(try PublicBackupCodec.decode(Data(duplicateKey.utf8)).archive == archive)
+    }
 }

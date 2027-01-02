@@ -25,6 +25,9 @@ CLOUDKIT_ENTITLEMENT_KEYS = (
     "com.apple.developer.ubiquity-kvstore-identifier",
 )
 LAUNCH_DOCS = (
+    Path("README.md"),
+    Path("CONTRIBUTING.md"),
+    Path("SECURITY.md"),
     Path("PRIVACY.md"),
     Path("THIRD_PARTY_NOTICES.md"),
     Path("docs/APP_STORE_LAUNCH_KIT.md"),
@@ -32,6 +35,24 @@ LAUNCH_DOCS = (
     Path("docs/index.html"),
     Path("docs/privacy.html"),
     Path("docs/support.html"),
+)
+NON_AFFILIATION_MARKERS = (
+    "unofficial",
+    "not affiliated with",
+    "hoyoverse",
+    "cognosphere",
+    "zenless zone zero",
+)
+LAUNCH_KIT_IDENTITY_TOKENS = (
+    VERSION,
+    HOST_BUNDLE_ID,
+    f"{HOST_BUNDLE_ID}.widgets",
+    f"{HOST_BUNDLE_ID}.watchkitapp",
+    f"{HOST_BUNDLE_ID}.watchkitapp.widgets",
+    APP_GROUP,
+    "https://kaushrajesh.com/ridu-station/",
+    "https://kaushrajesh.com/ridu-station/privacy.html",
+    "https://kaushrajesh.com/ridu-station/support.html",
 )
 TARGETS = {
     "RiduStation": ("Apps/RiduStation", "."),
@@ -397,6 +418,24 @@ def launch_docs_problems(repo_root=ROOT):
             yield f"{rel_path.as_posix()}: personal university email in launch documentation"
 
 
+def launch_kit_consistency_problems(repo_root=ROOT):
+    privacy_rel = Path("PRIVACY.md")
+    privacy_path = repo_root / privacy_rel
+    if privacy_path.is_file():
+        lowered = privacy_path.read_text(encoding="utf-8").lower()
+        for marker in NON_AFFILIATION_MARKERS:
+            if marker not in lowered:
+                yield f"{privacy_rel.as_posix()}: missing required non-affiliation marker {marker!r}"
+
+    kit_rel = Path("docs/APP_STORE_LAUNCH_KIT.md")
+    kit_path = repo_root / kit_rel
+    if kit_path.is_file():
+        text = kit_path.read_text(encoding="utf-8")
+        for token in LAUNCH_KIT_IDENTITY_TOKENS:
+            if token not in text:
+                yield f"{kit_rel.as_posix()}: missing release identity token {token!r}"
+
+
 def privacy_manifest_problems(repo_root=ROOT, *, run_plutil=True):
     problems, _ = PRIVACY["audit_repo"](repo_root, run_plutil=run_plutil)
     yield from problems
@@ -457,6 +496,8 @@ def binary_problems(executable, label):
             yield f"{label}: paid product identifier in the binary"
         if PAPER_URL.search(symbols):
             yield f"{label}: app.paper.design URL in the binary"
+        if PERSONAL_EMAIL.search(symbols):
+            yield f"{label}: personal university email in the binary"
     try:
         linked = subprocess.check_output(["otool", "-L", executable])
     except FileNotFoundError:
@@ -520,6 +561,8 @@ def archive_problems(path):
             yield f"{bundle}: CFBundleVersion must match RiduStation"
         if info.get("ITSAppUsesNonExemptEncryption") is not False:
             yield f"{bundle}: Info.plist must set ITSAppUsesNonExemptEncryption to false"
+        if name != "RiduStation" and "StationCloudKitContainer" in info:
+            yield f"{bundle}: Info.plist must not declare StationCloudKitContainer"
         manifest_path = bundle / MANIFEST
         if not manifest_path.is_file():
             yield f"{bundle}: missing {MANIFEST}"
@@ -553,8 +596,11 @@ def archive_problems(path):
             if resource.suffix == ".metallib" and LAB_SHADER.search(resource.read_bytes()):
                 yield f"{relative}: Lab shader in Release"
             if resource.suffix.lower() in (".json", ".strings", ".stringsdict", ".xcstrings", ".plist"):
-                if PAPER_URL.search(resource.read_bytes().replace(b"\0", b"").decode(errors="replace")):
+                decoded = resource.read_bytes().replace(b"\0", b"").decode(errors="replace")
+                if PAPER_URL.search(decoded):
                     yield f"{relative}: app.paper.design URL in Release resource"
+                if PERSONAL_EMAIL.search(decoded):
+                    yield f"{relative}: personal university email in Release resource"
         if resource.suffix in (".dylib", ".framework"):
             binary = resource / resource.stem if resource.suffix == ".framework" else resource
             if binary.is_file():
@@ -594,6 +640,7 @@ def main():
         *info_plist_problems(),
         *entitlements_problems(),
         *launch_docs_problems(),
+        *launch_kit_consistency_problems(),
         *privacy_manifest_problems(run_plutil=run_plutil),
         *bundled_json_problems(),
     ]

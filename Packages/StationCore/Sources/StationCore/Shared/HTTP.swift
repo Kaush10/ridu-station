@@ -148,8 +148,9 @@ public final class HostCircuitBreaker<Failure: Hashable & Sendable>: Sendable {
     public init() {}
 
     public func activeState(for host: String, scope: String? = nil, at now: Date) -> State? {
-        let normalized = host.lowercased()
-        return states.withLock { table in
+        states.withLock { table in
+            guard !table.isEmpty else { return nil }
+            let normalized = host.lowercased()
             if let hostWide = activeState(for: Key(host: normalized, scope: nil), in: &table, at: now) {
                 return hostWide
             }
@@ -198,8 +199,9 @@ public final class HostCircuitBreaker<Failure: Hashable & Sendable>: Sendable {
     }
 
     public func recordSuccess(for host: String, scope: String? = nil, at now: Date = .distantFuture) {
-        let normalized = host.lowercased()
         states.withLock { table in
+            guard !table.isEmpty else { return }
+            let normalized = host.lowercased()
             // A request admitted before another request tripped the breaker can finish during its cooldown.
             func clearExpired(_ key: Key) {
                 if let state = table[key], state.until <= now { table.removeValue(forKey: key) }
